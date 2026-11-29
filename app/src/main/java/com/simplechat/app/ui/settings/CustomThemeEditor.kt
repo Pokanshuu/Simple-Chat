@@ -147,6 +147,14 @@ internal fun ConversationWallpaperEditor(
 ) {
     val context = LocalContext.current
     val state = current?.toWallpaperState(context) ?: WallpaperState(opacity = 1f)
+    /*
+     * 每轮自己管 tab：原先这里把 tab 写死成 CROP、onTabChange 传空 lambda，
+     * 于是单对话壁纸**进不了「调节」页** —— 选完图之后模糊/亮度/对比度全都调不了。
+     * 已有壁纸时直接进「调节」（用户是来改参数的），没有壁纸时先停在「裁剪」。
+     */
+    var tab by rememberSaveable(current?.fileName) {
+        mutableStateOf(if (current != null) EditTab.ADJUST else EditTab.CROP)
+    }
     WallpaperEditDialog(
         path = current?.fileName,
         currentWallpaper = state,
@@ -159,8 +167,8 @@ internal fun ConversationWallpaperEditor(
             accentOpacity = com.simplechat.app.ui.theme.LocalPanelAccentOpacity.current,
         ),
         showInterfaceTab = false,
-        tab = EditTab.CROP,
-        onTabChange = {},
+        tab = tab,
+        onTabChange = { tab = it },
         textPane = TextPane.SIZE,
         onTextPaneChange = {},
         previewDark = com.simplechat.app.ui.theme.LocalIsDarkTheme.current,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -161,6 +163,14 @@ internal fun InputBar(
     } ?: 26.dp
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
+    /*
+     * 录音态输入栏要保住的高度：正常态下内容区（文本框 + 12dp + 按钮行）的实际高度。
+     *
+     * 语音 UI（VoiceComposer）的最小高是 70dp，和正常态的 26+12+按钮行并不总是相等 ——
+     * 按住说话的那一下卡片会短一两个 dp，看起来像"陷进去"一下。这里量出来，
+     * 录音态用同一个最小高度把它顶住（docs/47 §47.11）。
+     */
+    var restingContentHeight by remember { mutableStateOf(0) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     /**
@@ -248,7 +258,9 @@ internal fun InputBar(
                         ),
                         shape = shape,
                     )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
+                    .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
             ) {
                 // ── 「修改输入」标题行 ─────────────────────────
                 if (editingLabel != null) {
@@ -273,7 +285,24 @@ internal fun InputBar(
 
                 Box(Modifier.fillMaxWidth()) {
                     if (voiceState.active) {
-                        VoiceComposer(voiceState, voiceLevel, voiceCancelling, voiceTapMode, onVoiceTap)
+                        /*
+                         * 用正常态量到的高度当最小高：语音 UI 的中心内容对齐，
+                         * 卡片高度和平时一致，按住说话不会"缩一下"（docs/47 §47.11）。
+                         */
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (restingContentHeight > 0) {
+                                        Modifier.heightIn(min = with(density) { restingContentHeight.toDp() })
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            VoiceComposer(voiceState, voiceLevel, voiceCancelling, voiceTapMode, onVoiceTap)
+                        }
                     } else {
                         val startLabel = stringResource(R.string.voice_tap_to_start)
                         BasicTextField(

@@ -267,7 +267,7 @@
     <string name="generation_running_title">正在生成回复</string>
     <string name="settings_about_title">关于 SimpleChat</string>
     <string name="settings_export_all">导出所有数据</string>
-    <string name="settings_export_all_summary">导出会话、消息与全部版本</string>
+    <string name="settings_export_all_summary">会话与全部分支、消息、思考、附件、预设、压缩摘要、收藏夹与收藏（含图片）</string>
     <string name="deepseek_share_import">从 DeepSeek 分享链接导入</string>
     <string name="deepseek_share_hint">导入分享页当前对话和思考、搜索记录；不包含其他分支，附件原件无法恢复</string>
     <string name="deepseek_share_invalid_link">请输入 DeepSeek 官方分享链接</string>
@@ -981,7 +981,7 @@
     <string name="mermaid_render_failed">图表渲染失败，以下是原始代码</string>
     <string name="mermaid_loading">图表生成中…</string>
     <string name="settings_export_archive">导出全部对话（SimpleChat 备份）</string>
-    <string name="settings_export_archive_summary">包含所有对话与附件的完整备份，另附每个对话的 Markdown 文稿；可直接用于导入恢复。</string>
+    <string name="settings_export_archive_summary">完整备份：会话与分支、消息、思考、附件、预设、压缩摘要、收藏夹与收藏（含图片）；另附每个对话的 Markdown 文稿。</string>
     <string name="images_never_remind">不再提醒</string>
     <string name="settings_image_skip_notice">图片跳过提醒</string>
     <string name="search_role_user">用户消息</string>

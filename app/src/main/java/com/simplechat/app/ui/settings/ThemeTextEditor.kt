@@ -154,7 +154,7 @@ internal fun ThemeTextEditor(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().clickable { advanced = !advanced }.heightIn(min = 48.dp)
+            Row(Modifier.fillMaxWidth().clickable { advanced = !advanced }.heightIn(min = Space.Row)
                 .padding(horizontal = Space.Screen), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.theme_advanced), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Icon(if (advanced) AppIcons.ChevronUp else AppIcons.ChevronDown, null)
@@ -174,7 +174,14 @@ internal fun ThemeTextEditor(
 
 @Composable
 private fun TextSwitch(label: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Space.Screen), verticalAlignment = Alignment.CenterVertically) {
+    // 与设置页的单行开关同一套行高（Space.Row）：这里原来只有左右内边距，
+    // 行高被内容撑成 ~22dp，夹在字体选择行和「高级选项」之间看起来像两行小字。
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = Space.Row)
+            .padding(horizontal = Space.Screen),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else LocalChatColors.current.placeholder)
         AppSwitch(checked, onChange, enabled = enabled)

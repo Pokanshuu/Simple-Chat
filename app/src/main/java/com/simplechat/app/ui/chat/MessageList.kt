@@ -575,9 +575,14 @@ private fun MessageRow(
                 selectionFromMenu = true
                 onSelectingChange(selectionState)
             }
-            if (onFavorite != null) AppMenuItem(
-                stringResource(if (favorited) R.string.favorites_remove else R.string.favorites_add),
-                if (favorited) AppIcons.StarFilled else AppIcons.Star,
+            /*
+             * 未收藏 → 「收藏」；已收藏 → 只给「管理收藏」（打开收藏夹面板），
+             * 不再把「取消收藏」放在长按菜单里 —— 取消走操作栏的星标，
+             * 长按菜单里放一个和"管理"挨着的危险项，很容易点错（docs/47 §47.10）。
+             */
+            if (onFavorite != null && !favorited) AppMenuItem(
+                stringResource(R.string.favorites_add),
+                AppIcons.Star,
             ) {
                 menuOpen = false
                 onFavorite()
