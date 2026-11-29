@@ -129,6 +129,7 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
 import com.simplechat.app.ui.common.AppMenuDivider
@@ -4735,7 +4736,6 @@ private fun RecycleBinPages(
     onPurge: (List<String>) -> Unit,
 ) {
     val pager = rememberPagerState { 2 }
-    val scrollStates = listOf(rememberScrollState(), rememberScrollState())
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         val labels = listOf(stringResource(R.string.trash_conversations_tab), stringResource(R.string.trash_messages_tab))
@@ -4754,11 +4754,8 @@ private fun RecycleBinPages(
             }
         }
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
-            Column(Modifier.fillMaxSize().verticalScroll(scrollStates[page]).navigationBarsPadding()) {
-                if (page == 0) TrashPage(loadTrash, onRestore, onPurge)
-                else MessageTrashPage(repository, onMessagesRestored)
-                Spacer(Modifier.size(Space.Section))
-            }
+            if (page == 0) TrashPage(loadTrash, onRestore, onPurge)
+            else MessageTrashPage(repository, onMessagesRestored)
         }
     }
 }
@@ -4789,10 +4786,15 @@ private fun MessageTrashPage(repository: ChatRepository, onMessagesRestored: (St
             }
         }
     }
-    if (failed) Text(stringResource(R.string.trash_message_failed), color = colors.danger)
     if (rows.isEmpty()) {
-        RecycleBinEmptyState(stringResource(R.string.trash_messages_empty))
-    } else {
+        EmptyPlaceholder(
+            icon = AppIcons.Trash,
+            text = stringResource(R.string.trash_messages_empty),
+        )
+        return
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        if (failed) Text(stringResource(R.string.trash_message_failed), color = colors.danger)
         SettingsSectionLabel(stringResource(R.string.trash_messages_tab))
         SettingsCard {
             rows.forEachIndexed { index, row ->
@@ -4815,6 +4817,7 @@ private fun MessageTrashPage(repository: ChatRepository, onMessagesRestored: (St
             SettingsActionRow(label = stringResource(R.string.trash_messages_clear), hint = null, icon = AppIcons.Trash, destructive = true,
                 enabled = !busy, onClick = { pending = rows })
         }
+        Spacer(Modifier.size(Space.Section))
     }
     pending?.let { selection ->
         AppConfirmDialog(
@@ -4840,45 +4843,50 @@ private fun TrashPage(
     val list = trash ?: return
 
     if (list.isEmpty()) {
-        RecycleBinEmptyState(stringResource(R.string.trash_empty_hint))
+        EmptyPlaceholder(
+            icon = AppIcons.Trash,
+            text = stringResource(R.string.trash_empty_hint),
+        )
         return
     }
 
-    SettingsSectionLabel(stringResource(R.string.trash_group_items))
-    SettingsCard {
-        list.forEachIndexed { index, conversation ->
-            if (index > 0) RowDivider(inset = Space.Screen)
-            androidx.compose.runtime.key(conversation.id) {
-                val dayMs = 86_400_000L
-                val days = conversation.deletedAt?.let { deletedAt ->
-                    val remaining = deletedAt + com.simplechat.app.data.TRASH_RETENTION_DAYS * dayMs - System.currentTimeMillis()
-                    ((remaining.coerceAtLeast(0) + dayMs - 1) / dayMs).toInt()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        SettingsSectionLabel(stringResource(R.string.trash_group_items))
+        SettingsCard {
+            list.forEachIndexed { index, conversation ->
+                if (index > 0) RowDivider(inset = Space.Screen)
+                androidx.compose.runtime.key(conversation.id) {
+                    val dayMs = 86_400_000L
+                    val days = conversation.deletedAt?.let { deletedAt ->
+                        val remaining = deletedAt + com.simplechat.app.data.TRASH_RETENTION_DAYS * dayMs - System.currentTimeMillis()
+                        ((remaining.coerceAtLeast(0) + dayMs - 1) / dayMs).toInt()
+                    }
+                    val deleted = stringResource(R.string.trash_deleted_at, formatTrashDate(conversation.deletedAt))
+                    RecycleBinRow(
+                        title = conversation.title.ifBlank { stringResource(R.string.history_untitled) },
+                        detail = if (days == null) deleted else deleted + " · " +
+                            androidx.compose.ui.res.pluralStringResource(R.plurals.trash_days_remaining, days, days),
+                        warning = days != null && days <= 2,
+                        restoreLabel = stringResource(R.string.trash_restore),
+                        onRestore = { onRestore(listOf(conversation.id)) },
+                        onPurge = { confirmPurge = conversation },
+                    )
                 }
-                val deleted = stringResource(R.string.trash_deleted_at, formatTrashDate(conversation.deletedAt))
-                RecycleBinRow(
-                    title = conversation.title.ifBlank { stringResource(R.string.history_untitled) },
-                    detail = if (days == null) deleted else deleted + " · " +
-                        androidx.compose.ui.res.pluralStringResource(R.plurals.trash_days_remaining, days, days),
-                    warning = days != null && days <= 2,
-                    restoreLabel = stringResource(R.string.trash_restore),
-                    onRestore = { onRestore(listOf(conversation.id)) },
-                    onPurge = { confirmPurge = conversation },
-                )
             }
         }
-    }
-    Spacer(Modifier.size(Space.Section))
+        Spacer(Modifier.size(Space.Section))
 
-    SettingsCard {
-        SettingsActionRow(
-            label = stringResource(R.string.trash_empty_all),
-            icon = AppIcons.Trash,
-            hint = stringResource(R.string.trash_empty_all_hint),
-            destructive = true,
-            onClick = { confirmEmptyAll = true },
-        )
+        SettingsCard {
+            SettingsActionRow(
+                label = stringResource(R.string.trash_empty_all),
+                icon = AppIcons.Trash,
+                hint = stringResource(R.string.trash_empty_all_hint),
+                destructive = true,
+                onClick = { confirmEmptyAll = true },
+            )
+        }
+        Spacer(Modifier.size(Space.Section))
     }
-
     confirmPurge?.let { target ->
         AppConfirmDialog(
             title = stringResource(R.string.trash_purge),
@@ -4948,20 +4956,6 @@ private fun RecycleBinRow(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RecycleBinEmptyState(label: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Space.Screen, vertical = Space.Section),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Space.Gap),
-    ) {
-        val secondary = LocalChatColors.current.processText
-        Icon(AppIcons.Trash, contentDescription = null, modifier = Modifier.size(Space.Row), tint = LocalChatColors.current.danger)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = secondary,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

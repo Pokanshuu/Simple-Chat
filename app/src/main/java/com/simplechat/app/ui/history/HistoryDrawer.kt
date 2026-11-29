@@ -51,6 +51,7 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
+import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
@@ -129,18 +130,11 @@ fun HistoryDrawerContent(
         val grouped = remember(conversations) { groupConversations(conversations) }
 
         if (conversations.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.hist_empty),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.placeholder,
-                )
-            }
+            EmptyPlaceholder(
+                icon = AppIcons.MessageSquare,
+                text = stringResource(R.string.hist_empty),
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
         } else {
             LazyColumn(
                 modifier = Modifier

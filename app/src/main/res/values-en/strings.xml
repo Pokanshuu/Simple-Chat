@@ -264,8 +264,8 @@
     <string name="generation_channel">Generation progress</string>
     <string name="generation_running_title">Generating reply</string>
     <string name="settings_about_title">About SimpleChat</string>
-    <string name="settings_export_all">Export all data</string>
-    <string name="settings_export_all_summary">Exports conversations, messages and all versions</string>
+    <string name="settings_export_all">Export all data (JSON backup)</string>
+    <string name="settings_export_all_summary">Single-file full backup: conversations and branches, messages, thinking, attachments (inline), presets, compaction summaries, favorite folders and favorites (with images)</string>
     <string name="deepseek_share_import">Import from DeepSeek share link</string>
     <string name="deepseek_share_hint">Imports the shared path, reasoning and search history; other branches are not included, and attachment files cannot be recovered</string>
     <string name="deepseek_share_invalid_link">Enter a DeepSeek share link</string>
@@ -967,8 +967,8 @@
     <string name="mermaid_show_diagram">Diagram</string>
     <string name="mermaid_render_failed">Could not render the diagram. Raw code below.</string>
     <string name="mermaid_loading">Rendering diagram…</string>
-    <string name="settings_export_archive">Export all chats (SimpleChat backup)</string>
-    <string name="settings_export_archive_summary">A complete backup of every chat and attachment, plus a Markdown document per chat. Can be imported back directly.</string>
+    <string name="settings_export_archive">Export all chats (SimpleChat backup ZIP)</string>
+    <string name="settings_export_archive_summary">The same full backup plus a Markdown transcript per chat, packaged as a ZIP; can be imported directly.</string>
     <string name="import_fail_space">Not enough storage. Free space and retry incremental import.</string>
     <string name="import_fail_memory">Not enough available memory. Close other apps and retry.</string>
     <string name="import_report_not_saved">The detailed import report could not be saved. Check available storage; the counts above are still valid.</string>
@@ -1046,6 +1046,7 @@
     <string name="favorites_empty">No favorites yet</string>
     <string name="favorites_no_match">No matching favorites</string>
     <string name="favorites_empty_preview">(No text)</string>
+    <string name="favorites_uncategorized">Uncategorized</string>
     <string name="favorites_untitled">Untitled conversation</string>
     <string name="favorites_search_hint">Search favorites…</string>
     <string name="favorites_manage">Manage folders</string>

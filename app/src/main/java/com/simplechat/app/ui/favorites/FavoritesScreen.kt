@@ -89,6 +89,7 @@ import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.AppTextInputDialog
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
@@ -160,7 +161,9 @@ fun FavoritesScreen(
      * 不清空多选的话，批量操作会作用到屏幕上看不见的条目（§48.10.5）。
      */
     LaunchedEffect(vm.folderFilter, vm.query, groupMode) {
+        // 可见集合变了就退出多选：只清 selectedIds 会留下一条「已选择 0 项」的空操作栏
         if (selectedIds.isNotEmpty()) selectedIds = emptySet()
+        if (selectionMode) selectionMode = false
     }
     BackHandler(enabled = selectionMode) {
         selectionMode = false
@@ -168,6 +171,7 @@ fun FavoritesScreen(
     }
 
     val folderNames = remember(folders) { folders.associate { it.id to it.name } }
+    val unfiledTitle = stringResource(R.string.favorites_uncategorized)
     val membershipsByFavorite = remember(memberships) { memberships.groupBy { it.favoriteId } }
     /*
      * 可见集合 = 搜索/筛选结果 → 排序。排序放在分组之前：分组内部顺序、
@@ -180,7 +184,7 @@ fun FavoritesScreen(
         }
         sortFavorites(filtered, sortMode)
     }
-    val groups = remember(visible, groupMode, folders, folderNames, membershipsByFavorite) {
+    val groups = remember(visible, groupMode, folders, folderNames, membershipsByFavorite, vm.folderFilter) {
         when (groupMode) {
             FavoriteGroupMode.CONVERSATION -> visible
                 .groupBy { it.conversationId }
@@ -193,18 +197,39 @@ fun FavoritesScreen(
                     )
                 }
 
-            FavoriteGroupMode.FOLDER -> folders
-                .filter { folder -> vm.folderFilter == null || folder.id == vm.folderFilter }
-                .map { folder ->
-                    FavoriteGroup(
-                        key = folder.id,
-                        title = folder.name,
-                        items = visible.filter { favorite ->
-                            membershipsByFavorite[favorite.id].orEmpty().any { it.folderId == folder.id }
-                        },
-                        folderId = folder.id,
-                    )
+            FavoriteGroupMode.FOLDER -> {
+                val folderIds = folders.mapTo(HashSet()) { it.id }
+                val groupsInFolders = folders
+                    .filter { folder -> vm.folderFilter == null || folder.id == vm.folderFilter }
+                    .map { folder ->
+                        FavoriteGroup(
+                            key = folder.id,
+                            title = folder.name,
+                            items = visible.filter { favorite ->
+                                membershipsByFavorite[favorite.id].orEmpty().any { it.folderId == folder.id }
+                            },
+                            folderId = folder.id,
+                        )
+                    }
+                /*
+                 * 兜底分组：归属指向已不存在的夹（导入/手改数据库）或根本没有归属的收藏，
+                 * 在"按收藏夹分组"下不能凭空消失 —— 用户只会看到"我的收藏不见了"。
+                 * 它们只在「全部」下出现；选中某个夹时本来就不属于那个夹。
+                 */
+                val unfiled = if (vm.folderFilter == null) {
+                    visible.filter { favorite ->
+                        membershipsByFavorite[favorite.id].orEmpty().none { it.folderId in folderIds }
+                    }
+                } else {
+                    emptyList()
                 }
+                if (unfiled.isEmpty()) groupsInFolders
+                else groupsInFolders + FavoriteGroup(
+                    key = "__unfiled__",
+                    title = unfiledTitle,
+                    items = unfiled,
+                )
+            }
         }
     }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
@@ -622,37 +647,20 @@ private fun FavoriteGroupHeader(
 
 @Composable
 private fun FavoritesEmptyState(searching: Boolean, folderEmpty: Boolean = false) {
-    val colors = LocalChatColors.current
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = Space.Section),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(64.dp).clip(CircleShape).background(colors.fieldBackground),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (searching) AppIcons.Search else if (folderEmpty) AppIcons.FolderStar else AppIcons.Star,
-                contentDescription = null,
-                tint = colors.placeholder,
-                modifier = Modifier.size(26.dp),
-            )
-        }
-        Spacer(Modifier.height(Space.Card))
-        Text(
-            stringResource(
-                when {
-                    searching -> R.string.favorites_no_match
-                    folderEmpty -> R.string.favorites_empty_folder
-                    else -> R.string.favorites_empty
-                },
-            ),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-    }
+    EmptyPlaceholder(
+        icon = when {
+            searching -> AppIcons.Search
+            folderEmpty -> AppIcons.FolderStar
+            else -> AppIcons.Star
+        },
+        text = stringResource(
+            when {
+                searching -> R.string.favorites_no_match
+                folderEmpty -> R.string.favorites_empty_folder
+                else -> R.string.favorites_empty
+            },
+        ),
+    )
 }
 
 /**

@@ -47,6 +47,7 @@ import com.simplechat.app.R
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
 import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -172,21 +173,29 @@ fun ConversationSearchPage(
 
         // ── 结果 ─────────────────────────────────────────
         if (hits.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = when {
-                        query.isBlank() -> stringResource(R.string.search_prompt)
-                        isLoading -> stringResource(R.string.search_loading)
-                        else -> stringResource(R.string.search_no_result)
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.placeholder,
+            if (query.isNotBlank() && !isLoading) {
+                EmptyPlaceholder(
+                    icon = AppIcons.Search,
+                    text = stringResource(R.string.search_no_result),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (query.isBlank()) {
+                            stringResource(R.string.search_prompt)
+                        } else {
+                            stringResource(R.string.search_loading)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.placeholder,
+                    )
+                }
             }
         } else {
             LazyColumn(
