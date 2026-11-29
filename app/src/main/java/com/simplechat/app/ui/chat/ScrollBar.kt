@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -36,9 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -49,8 +52,10 @@ import kotlin.math.roundToInt
  * - 滚动时先出现「细条」（Thin，3dp）；持续滚动 ≥150ms 变粗成「Ready」（6dp），
  *   这时整条 32dp 宽度都是命中带、可以按住拖动；
  * - 拖动中用 `requestScrollToItem` O(1) 定位（绝不 `scrollBy(超大值)`，见
- *   `ScrollToBottom.kt` 里那次 ANR 的说明）；
- * - 拖动时右侧跟一枚胶囊，显示目标消息首行的前 13 个码点。
+ *   `ScrollToBottom.kt` 里那次 ANR 的说明）；只有**目标行变化**才发一次请求，
+ *   同一个行内继续移动不重复定位 —— 这是拖动跟手不"发涩"的关键；
+ * - 拖动时右侧跟一枚胶囊，显示目标消息首行的前 13 个码点；胶囊让开整条命中带，
+ *   按在条上的手不会把它盖住。
  *
  * 状态一律在**绘制期**读：`dragUnit` / `mode` 变化只让这一层重画，
  * 拖动每帧不触发重组。
@@ -63,6 +68,14 @@ import kotlin.math.roundToInt
 internal class ChatScrollBarState {
     var mode: ScrollBarMode by mutableStateOf(ScrollBarMode.HIDDEN)
 
+    /**
+     * 滚动"代次"：每次 `isScrollInProgress` 翻成真时 +1。
+     *
+     * 用来**重启淡出计时**而不必把 Ready 打回 Thin —— 否则每次重新快速滑动，
+     * 滚动条都会先缩成细条再变粗，看起来像闪一下（用户反馈的"再次滑动就消失"）。
+     */
+    var scrollEpoch by mutableIntStateOf(0)
+
     /** 拖动中的目标位置（0..1，相对可用行程）；null = 用布局推导的位置。 */
     var dragUnit: Float? by mutableStateOf(null)
 
@@ -74,31 +87,24 @@ internal class ChatScrollBarState {
     var dragThumbHeight: Float = 0f
     var dragTravel: Float = 0f
 
+    /**
+     * 上一次请求定位到的行。
+     *
+     * 拖动事件是 90–120Hz 的，但"跨到下一行"一秒钟只有几次；
+     * 不判重的话每一帧都会请求一次列表重排，拖动就会发涩。
+     */
+    var dragRow: Int = -1
+
     /** 最近一次布局尺寸（命中测试用；由手势修饰符维护）。 */
     var layoutWidthPx: Float = 0f
     var layoutHeightPx: Float = 0f
-
-    /**
-     * 拖动时的落点请求。
-     *
-     * 不能直接 `requestScrollToItem`：拖动开始时上一段 fling 可能还在跑，
-     * 它会覆盖 pending 的请求。这里用 `collectLatest + scrollToItem` 以同一
-     * 优先级顶掉 fling，并且永远只施加最新的落点（docs/41 §51.5.4）。
-     */
-    val jumpRequests = kotlinx.coroutines.flow.MutableSharedFlow<Int>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
-    )
-
-    fun requestRow(row: Int) {
-        jumpRequests.tryEmit(row)
-    }
 
     val interactive: Boolean get() = mode == ScrollBarMode.READY || mode == ScrollBarMode.DRAGGING
 
     fun endDrag() {
         dragUnit = null
         previewText = null
+        dragRow = -1
         if (mode == ScrollBarMode.DRAGGING) mode = ScrollBarMode.READY
     }
 }
@@ -130,6 +136,14 @@ private const val ScrollBarReadyFadeMs = 900L
 private const val ScrollBarFadeAnimMs = 200L
 
 /**
+ * 胶囊右缘与轨道右缘的距离（px 由调用处换算）。
+ *
+ * 至少让开整条 [ScrollBarHitWidth]（32dp 命中带）+ 两侧各一个 [Space.Gap]：
+ * 手指按在条上时，拇指宽度会把条左侧的区域盖住 —— 胶囊贴着条放，等于一按就看不见。
+ */
+private val ScrollBarCapsuleClearance = ScrollBarHitWidth + Space.Gap * 2f
+
+/**
  * 绘制层：细条 / 粗条 / 拖动中的胶囊。
  *
  * @param state 手势与绘制共用的状态（由调用方 remember）。
@@ -144,38 +158,50 @@ internal fun ChatScrollBar(
     val colors = LocalChatColors.current
     val density = LocalDensity.current
 
-    // 滚动开始：细条 → 持续 150ms 后变成可拖的粗条。
+    /*
+     * 滚动开始：细条 → 持续 150ms 后变成可拖的粗条。
+     *
+     * Ready 之后**不再缩回 Thin**：`scrollEpoch` 自增会让下面的淡出计时重启，
+     * 视觉上保持"一直都粗"；否则每次重新快速滑动都先瘦一下再胖回去，像闪了一下。
+     */
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
             if (!scrolling) return@collectLatest
+            state.scrollEpoch++
             if (state.mode == ScrollBarMode.DRAGGING) return@collectLatest
+            if (state.mode == ScrollBarMode.READY) return@collectLatest
             state.mode = ScrollBarMode.THIN
             delay(ScrollBarReadyDelayMs)
-            if (listState.isScrollInProgress && state.mode != ScrollBarMode.DRAGGING) {
+            if (listState.isScrollInProgress && state.mode == ScrollBarMode.THIN) {
                 state.mode = ScrollBarMode.READY
             }
         }
     }
-    // 拖动落点：collectLatest 只保留最新目标；scrollToItem 会取消仍在跑的 fling。
-    LaunchedEffect(listState) {
-        state.jumpRequests.collectLatest { row ->
-            val total = listState.layoutInfo.totalItemsCount
-            if (row in 0 until total) listState.scrollToItem(row, 0)
-        }
-    }
-    // 停手后淡出：Ready 给 900ms 窗口（够用户抓），Thin 700ms。
-    LaunchedEffect(state.mode) {
+    /*
+     * 停手后才开始淡出：Ready 给 900ms 窗口（够用户抓），Thin 700ms。
+     *
+     * ⚠️ 必须先等 `isScrollInProgress` 变成 false 再计时 —— 惯性滑动可以持续好几秒，
+     * 早先一进入 Ready 就开始倒计时，长 fling 还没停条就淡没了（用户反馈的
+     * "再次快速滑动，滚动条直接消失"）。
+     */
+    LaunchedEffect(state.mode, state.scrollEpoch) {
         val wait = when (state.mode) {
             ScrollBarMode.READY -> ScrollBarReadyFadeMs
             ScrollBarMode.THIN -> ScrollBarThinFadeMs
             else -> null
         } ?: return@LaunchedEffect
-        delay(wait)
-        if (state.mode == ScrollBarMode.READY || state.mode == ScrollBarMode.THIN) {
-            state.mode = ScrollBarMode.FADING
-            delay(ScrollBarFadeAnimMs)
-            if (state.mode == ScrollBarMode.FADING) state.mode = ScrollBarMode.HIDDEN
+        // 还在滚就一直留着；新的滚动会让 scrollEpoch 变化、重启本 effect。
+        if (listState.isScrollInProgress) {
+            snapshotFlow { listState.isScrollInProgress }.first { !it }
         }
+        delay(wait)
+        // 双保险：这期间又滚起来了，交给下一次 effect。
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        val current = state.mode
+        if (current != ScrollBarMode.READY && current != ScrollBarMode.THIN) return@LaunchedEffect
+        state.mode = ScrollBarMode.FADING
+        delay(ScrollBarFadeAnimMs)
+        if (state.mode == ScrollBarMode.FADING) state.mode = ScrollBarMode.HIDDEN
     }
 
     val mode = state.mode
@@ -214,20 +240,34 @@ internal fun ChatScrollBar(
         ) {
             val a = alpha
             if (a <= 0.01f) return@Canvas
-            val geometry = scrollBarGeometry(listState, size.height, minThumbPx)
-            val unit = state.dragUnit ?: geometry.unit
-            val thumbHeight = (if (state.dragUnit != null && state.dragThumbHeight > 0f) {
-                state.dragThumbHeight
-            } else {
-                geometry.thumbHeight
-            })
-            val travel = (size.height - thumbHeight).coerceAtLeast(0f)
-            val top = scrollBarThumbTopForUnit(unit, travel)
             val barWidth = width.toPx()
+            val dragUnit = state.dragUnit
+            if (dragUnit != null) {
+                /*
+                 * 拖动中：几何是按下时冻结的那一份，**不再读 layoutInfo**。
+                 * 列表每跨一行都会让布局信息失效；每帧重算一遍可见项跨度纯属白烧，
+                 * 而且算出来的值本来也不该用（滑块要跟手，不跟布局）。
+                 */
+                val thumbHeight = state.dragThumbHeight.takeIf { it > 0f } ?: minThumbPx
+                val track = state.dragTrack.takeIf { it > 0f } ?: size.height
+                val travel = (track - thumbHeight).coerceAtLeast(0f)
+                drawRoundRect(
+                    color = colors.processText,
+                    topLeft = Offset(
+                        size.width - barWidth - endMarginPx,
+                        scrollBarThumbTopForUnit(dragUnit, travel),
+                    ),
+                    size = Size(barWidth, thumbHeight),
+                    cornerRadius = CornerRadius(barWidth / 2f),
+                    alpha = a,
+                )
+                return@Canvas
+            }
+            val geometry = scrollBarGeometry(listState, size.height, minThumbPx)
             drawRoundRect(
                 color = colors.processText,
-                topLeft = Offset(size.width - barWidth - endMarginPx, top),
-                size = Size(barWidth, thumbHeight),
+                topLeft = Offset(size.width - barWidth - endMarginPx, geometry.thumbTop),
+                size = Size(barWidth, geometry.thumbHeight),
                 cornerRadius = CornerRadius(barWidth / 2f),
                 alpha = a,
             )
@@ -238,7 +278,8 @@ internal fun ChatScrollBar(
                 ScrollBarPreviewCapsule(
                     text = text,
                     state = state,
-                    endMargin = with(density) { ScrollBarEndMargin + 6.dp },
+                    // 让开整条命中带：胶囊的右缘落在滚动条左侧，手指按在条上不会盖住它
+                    endMargin = with(density) { ScrollBarEndMargin + ScrollBarCapsuleClearance },
                 )
             }
         }
@@ -499,6 +540,17 @@ private fun applyScrollBarTarget(
     state.dragUnit = clamped
     val rows = rowsProvider()
     val row = scrollBarRowForUnit(clamped, rows.size)
+    // 同一个行内继续移动：滑块照常跟手，但**不再请求列表重排** ——
+    // 拖动事件 90–120Hz，跨行一秒只有几次，不判重就会每帧要求一次重排。
+    if (row == state.dragRow) return
+    state.dragRow = row
     state.previewText = rows.getOrNull(row)?.let(previewProvider)
-    state.requestRow(row)
+    /*
+     * 定位用 `requestScrollToItem`：它把落点排进**下一次测量**，不挂协程、
+     * 不抢滚动 mutex、也不会取消/重建上一段惯性滑动 —— 比每帧
+     * `scrollToItem`（suspending，新事件会取消旧调用）跟手得多。
+     */
+    if (row in 0 until listState.layoutInfo.totalItemsCount) {
+        listState.requestScrollToItem(row, 0)
+    }
 }

@@ -268,11 +268,16 @@ private fun ExpandAllPill(onClick: () -> Unit) {
     }
 }
 
-/** 展开态：完整内容，高度不限。竖线用 IntrinsicSize 跟随文字高度。 */
+/**
+ * 展开态：完整内容，高度不限；竖线用 IntrinsicSize 跟随文字高度。
+ *
+ * 正文走 [ProcessChunkedText] 而不是单个 `Text`：几万字的思考塞进一个
+ * `Text` 会在约 5 屏之后失去命中测试（下半部分点不动），
+ * 且首帧/展开时要一次性排完所有行。
+ */
 @Composable
 private fun FullContent(reasoning: String) {
     val colors = LocalChatColors.current
-    val (searchDecoration, onTextLayout) = rememberSearchTextDecoration(reasoning)
 
     Row(
         modifier = Modifier
@@ -288,28 +293,22 @@ private fun FullContent(reasoning: String) {
         )
         // 12dp → 13.5dp：线宽减掉的一半补回间距，正文左缘零位移。
         Spacer(Modifier.width(13.5.dp))
-        Text(
-            text = reasoning,
-            style = ProcessTextStyle,
-            color = colors.processText,
-            modifier = Modifier.weight(1f).then(searchDecoration),
-            onTextLayout = onTextLayout,
-        )
+        ProcessChunkedText(reasoning, Modifier.weight(1f))
     }
 }
 
 /**
  * 生成中「全部展开」：全文可见、随流增长。
  *
- * 不直接把整段塞进一个 `Text`：单 `Text` 长文本每帧重排会掉帧，且超过约 5 屏后
- * 命中测试失效。按块切分后只有最后一块随流变化，前面块字符串稳定即跳过重排
- * （docs/42 §52.10.2）。
+ * 不直接把整段塞进一个 `Text`（同 [FullContent] 的理由），且**不做**平滑
+ * 逐字揭示：全展开时没有"尾巴对齐"要稳，`rememberSmoothReveal` 每帧都要
+ * 复制一遍全文（几万字 → 每帧几十 KB），是超长思考掉帧的主要来源之一。
+ * 流式文本本来就按批到达，直接按 [StreamingProcessText] 增量分块渲染即可：
+ * 只有尾巴那一块随时间变化，前面封口的块不重排。
  */
 @Composable
 private fun StreamingFullContent(reasoning: String) {
     val colors = LocalChatColors.current
-    val revealed = rememberSmoothReveal(streaming = true, value = reasoning)
-    val chunks = remember(revealed) { textChunks(revealed) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -323,14 +322,7 @@ private fun StreamingFullContent(reasoning: String) {
                 .background(thinkingRailColor(colors)),
         )
         Spacer(Modifier.width(13.5.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            chunks.forEach { chunk ->
-                Text(text = chunk, style = ProcessTextStyle, color = colors.processText)
-            }
-        }
+        StreamingProcessText(reasoning, Modifier.weight(1f))
     }
 }
 

@@ -247,6 +247,9 @@
     <string name="theme_panel_accent_opacity">Theme color intensity</string>
     <string name="theme_wallpaper_options">Wallpaper options</string>
     <string name="settings_auto_collapse">Auto-collapse thinking</string>
+    <string name="settings_thinking_title">Thinking</string>
+    <string name="settings_thinking_state_expand">Expanded</string>
+    <string name="settings_thinking_state_collapsed">Collapsed</string>
     <string name="settings_thinking_expand">Show thinking</string>
     <string name="settings_thinking_during">While generating</string>
     <string name="settings_thinking_after">After the reply starts</string>
@@ -978,7 +981,7 @@
     <string name="action_share">Share</string>
     <string name="share_select_delete">Select multiple to delete</string>
     <string name="share_delete_title">Move selected messages to the Recycle Bin?</string>
-    <string name="share_delete_warning">Move all versions of the %1$d selected messages to the Recycle Bin? Other messages and branches will stay in the conversation.</string>
+    <string name="share_delete_warning">Move all versions of the %1$d selected messages (together with their replies) to the Recycle Bin? Other messages and branches will stay in the conversation.</string>
     <string name="share_delete_confirm">Move to Recycle Bin</string>
     <string name="share_delete_done">Moved %1$d messages to the Recycle Bin</string>
     <string name="share_group_select">Select this exchange</string>
@@ -1009,7 +1012,6 @@
     <string name="share_image_wallpaper_missing">Wallpaper unavailable; using a solid background</string>
     <string name="share_image_hide_branding">Hide SimpleChat name</string>
     <string name="favorites_title">Favorites</string>
-    <string name="favorites_settings_hint">Messages, notes and images saved across conversations</string>
     <string name="favorites_add">Add to favorites</string>
     <string name="favorites_added">Added to favorites</string>
     <string name="favorites_removed">Removed from favorites</string>
@@ -1023,8 +1025,6 @@
     <string name="favorites_open_original">Open original message</string>
     <string name="favorites_included">Included</string>
     <string name="favorites_not_included">Not included</string>
-    <string name="favorites_selected_count">%1$d selected</string>
-    <string name="favorites_select_mode">Select</string>
     <string name="favorites_batch_delete_body">Remove these %1$d favorites? Their saved copies and image records will be deleted.</string>
     <string name="favorites_done">Done</string>
     <string name="favorites_choose_short">Folders</string>
@@ -1042,7 +1042,6 @@
     <string name="favorites_search_hint">Search favorites…</string>
     <string name="favorites_manage">Manage folders</string>
     <string name="favorites_new_folder">New folder</string>
-    <string name="favorites_count">%1$d items</string>
     <plurals name="favorites_folder_items">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
@@ -1052,7 +1051,6 @@
     <string name="favorites_delete_body">The saved copy will be deleted permanently.</string>
     <string name="favorites_delete_folder">Delete folder</string>
     <string name="favorites_delete_folder_body">Its favorites move to the default folder; the favorites themselves are kept.</string>
-    <string name="favorites_more">More</string>
     <string name="favorites_edit_note">Edit note</string>
     <string name="favorites_note_hint">Add a note to this favorite</string>
     <string name="onboarding_welcome">Welcome to SimpleChat!</string>

@@ -1,27 +1,54 @@
 package com.simplechat.app.ui.favorites
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.text.BasicTextField
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -48,20 +75,48 @@ import com.simplechat.app.ui.chat.rememberAttachmentImage
 import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
+import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.AppTextInputDialog
 import com.simplechat.app.ui.common.CapsuleButton
-import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.SelectionAction
+import com.simplechat.app.ui.common.SelectionActionBar
+import com.simplechat.app.ui.common.SelectionCheckIcon
+import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.common.rememberPressPosition
 import com.simplechat.app.ui.theme.LocalChatColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * 收藏页（docs/37 §48.10，本轮打磨见 docs/46）。
+ *
+ * 这一页的组织方式：
+ * ```
+ * [←] 收藏                              [分组]
+ * [🔍 搜索收藏内容…]
+ * [全部] [默认收藏夹] [我] …
+ * ▾ 会话 / 收藏夹标题                    N 条
+ *   我 · 11-27  那句话是这么写的…       ┌────┐
+ *   备注 …                              │ 图 │
+ *                                       └────┘
+ * ```
+ *
+ * 三条交互约定（与抽屉会话列表统一）：
+ * - **点按** = 打开原消息；**长按** = 跟手菜单（选择收藏夹 / 编辑备注 / 多选 / 取消收藏）；
+ * - 条目上**没有**三点、没有装饰星标 —— 行内只放内容本身；
+ * - 多选态 = 行首勾选圈 + 计数标签 + 图标文字底栏，与抽屉同一套零件（`ui/common/Selection.kt`）。
+ *
+ * 收藏夹的**选择**与**管理**是同一个底部面板（[FavoriteFoldersSheet]）：
+ * 标题行右侧「＋」新建，行**长按**弹出重命名 / 删除。管理入口在顶栏的收藏夹图标，
+ * 打开时同一面板换成「列表 + 长按管理」的形态，不再单独做一个对话框。
+ */
 @Composable
 fun FavoritesScreen(
     vm: FavoritesViewModel,
@@ -75,15 +130,13 @@ fun FavoritesScreen(
     val memberships by vm.memberships.collectAsStateWithLifecycle()
     val groupMode by vm.groupMode.collectAsStateWithLifecycle()
     val defaultName = stringResource(R.string.favorites_default)
-    var manageOpen by remember { mutableStateOf(false) }
-    var folderTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
+    var sheetRequest by remember { mutableStateOf<FolderSheetRequest?>(null) }
     var noteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
     var viewer by remember { mutableStateOf<Pair<List<Attachment>, Attachment>?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchDeleteOpen by remember { mutableStateOf(false) }
-    var batchFolderOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.ensureDefault(defaultName) }
     /*
@@ -131,7 +184,6 @@ fun FavoritesScreen(
                 }
         }
     }
-    // 会话标题为空时在 UI 层回退到「未命名会话」，避免把本地化字符串塞进数据层。
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
 
     Column(
@@ -154,53 +206,41 @@ fun FavoritesScreen(
                 iconSize = 20.dp,
             )
             Text(
-                if (selectionMode) {
-                    stringResource(R.string.favorites_selected_count, selectedIds.size)
-                } else {
-                    stringResource(R.string.favorites_title)
-                },
+                stringResource(R.string.favorites_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
             )
-            if (selectionMode) {
+            /*
+             * 多选态下顶栏不再放任何动作：进多选只能从长按菜单来，
+             * 退出靠返回 / 底栏「取消」——与抽屉一致。
+             */
+            if (!selectionMode) {
                 IconCircleButton(
-                    AppIcons.Close,
-                    stringResource(R.string.action_cancel),
-                    onClick = { selectionMode = false; selectedIds = emptySet() },
-                    size = 40.dp,
-                    iconSize = 19.dp,
-                )
-            } else {
-                IconCircleButton(
-                    AppIcons.ListChecks,
-                    stringResource(R.string.favorites_select_mode),
-                    onClick = { selectionMode = true },
-                    size = 40.dp,
-                    iconSize = 19.dp,
-                )
-                val nextMode = if (groupMode == FavoriteGroupMode.CONVERSATION) {
-                    FavoriteGroupMode.FOLDER
-                } else {
-                    FavoriteGroupMode.CONVERSATION
-                }
-                IconCircleButton(
-                    if (groupMode == FavoriteGroupMode.CONVERSATION) AppIcons.FolderStar else AppIcons.MessageSquare,
-                    stringResource(
-                        if (nextMode == FavoriteGroupMode.FOLDER) {
+                    icon = AppIcons.Sort,
+                    contentDescription = stringResource(
+                        if (groupMode == FavoriteGroupMode.CONVERSATION) {
                             R.string.favorites_group_by_folder
                         } else {
                             R.string.favorites_group_by_conversation
                         },
                     ),
-                    onClick = { vm.setGroupMode(nextMode) },
+                    onClick = {
+                        vm.setGroupMode(
+                            if (groupMode == FavoriteGroupMode.CONVERSATION) {
+                                FavoriteGroupMode.FOLDER
+                            } else {
+                                FavoriteGroupMode.CONVERSATION
+                            },
+                        )
+                    },
                     size = 40.dp,
                     iconSize = 19.dp,
                 )
                 IconCircleButton(
-                    AppIcons.FolderStar,
-                    stringResource(R.string.favorites_manage),
-                    onClick = { manageOpen = true },
+                    icon = AppIcons.FolderStar,
+                    contentDescription = stringResource(R.string.favorites_manage),
+                    onClick = { sheetRequest = FolderSheetRequest.Manage },
                     size = 40.dp,
                     iconSize = 19.dp,
                 )
@@ -233,6 +273,13 @@ fun FavoritesScreen(
             }
         }
 
+        if (selectionMode) {
+            SelectionCountLabel(
+                count = selectedIds.size,
+                modifier = Modifier.padding(start = Space.Screen, bottom = Space.Gap),
+            )
+        }
+
         Box(Modifier.weight(1f)) {
             if (favorites.isEmpty() && vm.query.isBlank()) {
                 FavoritesEmptyState(searching = false)
@@ -241,7 +288,7 @@ fun FavoritesScreen(
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = if (selectionMode) 80.dp else 24.dp),
+                    contentPadding = PaddingValues(bottom = if (selectionMode) 96.dp else 24.dp),
                 ) {
                     groups.forEach { group ->
                         val expanded = collapsed["${groupMode.id}:${group.key}"] ?: true
@@ -272,12 +319,12 @@ fun FavoritesScreen(
                                             onOpen(favorite)
                                         }
                                     },
-                                    onLongClick = {
+                                    onChooseFolders = { sheetRequest = FolderSheetRequest.Single(favorite) },
+                                    onEditNote = { noteTarget = favorite },
+                                    onEnterSelection = {
                                         selectionMode = true
                                         selectedIds = selectedIds + favorite.id
                                     },
-                                    onManageFolders = { folderTarget = favorite },
-                                    onEditNote = { noteTarget = favorite },
                                     onDelete = { deleteTarget = favorite },
                                     onOpenImages = { images, initial -> viewer = images to initial },
                                 )
@@ -287,45 +334,63 @@ fun FavoritesScreen(
                 }
             }
             if (selectionMode) {
-                FavoriteSelectionBar(
-                    onDelete = { batchDeleteOpen = true },
-                    onChooseFolders = { batchFolderOpen = true },
-                    onCancel = { selectionMode = false; selectedIds = emptySet() },
-                    enabled = selectedIds.isNotEmpty(),
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                Column(Modifier.align(Alignment.BottomCenter)) {
+                    HorizontalDivider(color = colors.divider)
+                    SelectionActionBar(
+                        modifier = Modifier.background(colors.card),
+                        actions = listOf(
+                            SelectionAction(
+                                label = stringResource(R.string.favorites_choose_short),
+                                icon = AppIcons.FolderStar,
+                                onClick = { sheetRequest = FolderSheetRequest.Batch },
+                                enabled = selectedIds.isNotEmpty(),
+                            ),
+                            SelectionAction(
+                                label = stringResource(R.string.favorites_remove_short),
+                                icon = AppIcons.Trash,
+                                onClick = { batchDeleteOpen = true },
+                                enabled = selectedIds.isNotEmpty(),
+                                destructive = true,
+                            ),
+                            SelectionAction(
+                                label = stringResource(R.string.action_cancel),
+                                icon = AppIcons.Close,
+                                onClick = { selectionMode = false; selectedIds = emptySet() },
+                            ),
+                        ),
+                    )
+                }
             }
         }
     }
 
-    if (manageOpen) {
-        FavoriteFoldersDialog(
+    sheetRequest?.let { request ->
+        FavoriteFoldersSheet(
             folders = folders,
             counts = memberships.groupingBy { it.folderId }.eachCount(),
-            onDismiss = { manageOpen = false },
+            manageOnly = request is FolderSheetRequest.Manage,
+            selected = (request as? FolderSheetRequest.Single)?.let { vm.folderIdsOf(it.favorite.id) }.orEmpty(),
+            confirmText = if (request is FolderSheetRequest.Batch) {
+                stringResource(R.string.favorites_done)
+            } else {
+                stringResource(R.string.action_save)
+            },
+            onDismiss = { sheetRequest = null },
+            onApply = { ids ->
+                when (request) {
+                    is FolderSheetRequest.Single -> vm.setFolders(request.favorite.id, ids)
+                    FolderSheetRequest.Batch -> {
+                        vm.addFoldersToFavorites(selectedIds, ids)
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    }
+                    FolderSheetRequest.Manage -> Unit
+                }
+                sheetRequest = null
+            },
             onCreate = { name, done -> vm.createFolder(name, done) },
             onRename = { id, name, done -> vm.renameFolder(id, name, done) },
             onDelete = vm::deleteFolder,
-        )
-    }
-    folderTarget?.let { favorite ->
-        FavoriteFolderSheet(
-            folders = folders,
-            selected = vm.folderIdsOf(favorite.id),
-            counts = memberships.groupingBy { it.folderId }.eachCount(),
-            onDismiss = { folderTarget = null },
-            onApply = { ids ->
-                vm.setFolders(favorite.id, ids)
-                folderTarget = null
-            },
-            onCreateFolder = {
-                folderTarget = null
-                manageOpen = true
-            },
-            onManageFolders = {
-                folderTarget = null
-                manageOpen = true
-            },
         )
     }
     noteTarget?.let { favorite ->
@@ -362,24 +427,21 @@ fun FavoritesScreen(
             },
         )
     }
-    if (batchFolderOpen) {
-        FavoriteFolderSheet(
-            folders = folders,
-            selected = emptyList(),
-            counts = memberships.groupingBy { it.folderId }.eachCount(),
-            confirmText = stringResource(R.string.favorites_done),
-            onDismiss = { batchFolderOpen = false },
-            onApply = { ids ->
-                vm.addFoldersToFavorites(selectedIds, ids)
-                batchFolderOpen = false
-                selectionMode = false
-                selectedIds = emptySet()
-            },
-        )
-    }
     viewer?.let { (images, initial) ->
         AttachmentViewerDialog(images = images, initial = initial, onDismiss = { viewer = null })
     }
+}
+
+/** 底部收藏夹面板这次要干什么。 */
+private sealed interface FolderSheetRequest {
+    /** 从顶栏进入：只管理（重命名 / 删除 / 新建），行点按弹出菜单。 */
+    data object Manage : FolderSheetRequest
+
+    /** 为单条收藏选择归属。 */
+    data class Single(val favorite: FavoriteEntity) : FolderSheetRequest
+
+    /** 批量把选中的收藏加入收藏夹（只加不减）。 */
+    data object Batch : FolderSheetRequest
 }
 
 private data class FavoriteGroup(
@@ -532,6 +594,16 @@ private fun FavoriteSearchField(query: String, onQueryChange: (String) -> Unit) 
     }
 }
 
+/**
+ * 收藏条目。
+ *
+ * 行内**只有内容**：第 1 行角色 · 日期（+ 所在收藏夹），第 2 行摘要，第 3 行备注，
+ * 右侧在有图时才是 64dp 缩略图。纯文本收藏不画占位方块、不画装饰星标 ——
+ * 那一格没有信息，只是在提醒"这里本来可以有张图"。
+ *
+ * 操作全部收进长按菜单（跟手弹出，与抽屉会话行同一套）：
+ * 选择收藏夹 / 编辑备注 / 多选 / 取消收藏。
+ */
 @Composable
 private fun FavoriteRow(
     favorite: FavoriteEntity,
@@ -540,17 +612,20 @@ private fun FavoriteRow(
     selectionMode: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onManageFolders: () -> Unit,
+    onChooseFolders: () -> Unit,
     onEditNote: () -> Unit,
+    onEnterSelection: () -> Unit,
     onDelete: () -> Unit,
     onOpenImages: (List<Attachment>, Attachment) -> Unit,
 ) {
     val colors = LocalChatColors.current
     val density = LocalDensity.current
-    var menu by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    val (pressPosition, pressListener) = rememberPressPosition()
     val images = remember(favorite.attachments) { Attachments.decode(favorite.attachments) }
-    val cover = remember(favorite.coverImage, images) { images.firstOrNull() ?: Attachments.decode(favorite.coverImage).firstOrNull() }
+    val cover = remember(favorite.coverImage, images) {
+        images.firstOrNull() ?: Attachments.decode(favorite.coverImage).firstOrNull()
+    }
     val targetPx = with(density) { 64.dp.roundToPx() }
     val bitmap = cover?.let { rememberAttachmentImage(it, targetPx) }
     val date = remember(favorite.messageCreatedAt) {
@@ -577,35 +652,67 @@ private fun FavoriteRow(
         names.isNotEmpty() -> String.format(attachmentNote, names.joinToString("，"))
         else -> emptyNote
     }
+    // 有图才留 64dp 的格子；纯文本收藏不画空方块（那一格没有信息）。
+    val showThumbnail = cover != null || favorite.imageCount > 0
 
-    Column(
-        Modifier.fillMaxWidth()
-            .background(if (selected) colors.capsuleSelected else Color.Transparent),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(pressListener),
     ) {
-        Row(
-            Modifier.fillMaxWidth()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(if (selected) colors.fieldBackground else Color.Transparent)
                 .combinedClickable(
                     role = Role.Button,
                     onClickLabel = stringResource(R.string.favorites_open_original),
                     onClick = onClick,
-                    onLongClick = onLongClick,
+                    onLongClick = {
+                        // 多选态下长按＝切换勾选；否则弹出跟手菜单（不再直接进多选）
+                        if (selectionMode) onClick() else menuOpen = true
+                    },
                 )
                 .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(Space.Inline),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${if (favorite.role == "user") roleMe else roleAi} · $date",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.placeholder,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (trailing.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                // 多行内容 + 缩略图：整行垂直居中，多选圈才对得上文字块的中心
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.Inline),
+            ) {
+                if (selectionMode) {
+                    SelectionCheckIcon(selected = selected)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            trailing,
+                            "${if (favorite.role == "user") roleMe else roleAi} · $date",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.placeholder,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (trailing.isNotEmpty()) {
+                            Text(
+                                trailing,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.placeholder,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.processText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    favorite.note?.takeIf { it.isNotBlank() }?.let { note ->
+                        Text(
+                            note,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.placeholder,
                             maxLines = 1,
@@ -613,81 +720,47 @@ private fun FavoriteRow(
                         )
                     }
                 }
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.processText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                favorite.note?.takeIf { it.isNotBlank() }?.let { note ->
-                    Text(
-                        note,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.placeholder,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Box(
-                Modifier.size(64.dp).then(
-                    if (cover != null) {
-                        Modifier
-                            .clip(SoftShape)
-                            .background(colors.fieldBackground)
-                            .semantics { contentDescription = thumbnailLabel.orEmpty() }
-                            .clickable(role = Role.Button, enabled = !selectionMode) {
-                                onOpenImages(images.ifEmpty { listOf(cover) }, cover)
-                            }
-                    } else {
-                        // 纯文本收藏：这一格只是占位，不挂 clickable —— 否则点下去没反应。
-                        Modifier.clip(SoftShape).background(colors.fieldBackground)
-                    },
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (bitmap != null) {
-                    Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                } else {
-                    Icon(AppIcons.Star, null, tint = colors.placeholder, modifier = Modifier.size(22.dp))
-                }
-                if (favorite.imageCount > 1) {
+                if (showThumbnail) {
                     Box(
-                        Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(colors.scrim)
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        Modifier.size(64.dp).then(
+                            if (cover != null) {
+                                Modifier
+                                    .clip(SoftShape)
+                                    .background(colors.fieldBackground)
+                                    .semantics { contentDescription = thumbnailLabel.orEmpty() }
+                                    .clickable(role = Role.Button, enabled = !selectionMode) {
+                                        onOpenImages(images.ifEmpty { listOf(cover) }, cover)
+                                    }
+                            } else {
+                                // 有登记但原件缺失：留格子 + 图片符号，表示"这里本来有图"。
+                                Modifier.clip(SoftShape).background(colors.fieldBackground)
+                            },
+                        ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            "+${favorite.imageCount - 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
-                    }
-                }
-            }
-            Box {
-                if (!selectionMode) {
-                    IconCircleButton(
-                        AppIcons.More,
-                        stringResource(R.string.favorites_more),
-                        onClick = { menu = true },
-                        size = 30.dp,
-                        iconSize = 18.dp,
-                    )
-                }
-                AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    AppMenuItem(stringResource(R.string.favorites_manage), AppIcons.FolderStar) {
-                        menu = false
-                        onManageFolders()
-                    }
-                    AppMenuItem(stringResource(R.string.favorites_edit_note), AppIcons.Edit) {
-                        menu = false
-                        onEditNote()
-                    }
-                    AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
-                        menu = false
-                        onDelete()
+                        if (bitmap != null) {
+                            Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Icon(
+                                AppIcons.Image,
+                                contentDescription = null,
+                                tint = colors.placeholder,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        if (favorite.imageCount > 1) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                                    .clip(RoundedCornerShape(6.dp)).background(colors.scrim)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    "+${favorite.imageCount - 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -696,226 +769,183 @@ private fun FavoriteRow(
             Modifier.padding(start = Space.Screen, end = Space.Screen),
             color = colors.divider,
         )
-    }
-}
 
-@Composable
-private fun FavoriteSelectionBar(
-    onDelete: () -> Unit,
-    onChooseFolders: () -> Unit,
-    onCancel: () -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier.fillMaxWidth().background(colors.card)
-            .heightIn(min = Space.Row).padding(horizontal = Space.Gap, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(
-            onClick = onChooseFolders,
-            enabled = enabled,
-            modifier = Modifier.weight(1f).heightIn(min = Space.Row),
+        // 长按菜单：与抽屉会话行、对话页同一个 AppMenu（同宽、同行高、同内边距）
+        AppMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            touchPoint = pressPosition(),
         ) {
-            Icon(AppIcons.FolderStar, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.favorites_choose_short), maxLines = 1)
-        }
-        TextButton(
-            onClick = onDelete,
-            enabled = enabled,
-            modifier = Modifier.weight(1f).heightIn(min = Space.Row),
-        ) {
-            Icon(AppIcons.Trash, null, Modifier.size(18.dp), tint = colors.danger)
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.favorites_remove_short), color = colors.danger, maxLines = 1)
-        }
-        TextButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = Space.Row)) {
-            Text(stringResource(R.string.action_cancel), maxLines = 1)
-        }
-    }
-}
-
-@Composable
-internal fun FavoriteFolderSheet(
-    folders: List<FavoriteFolderEntity>,
-    selected: List<String>,
-    onDismiss: () -> Unit,
-    onApply: (List<String>) -> Unit,
-    counts: Map<String, Int> = emptyMap(),
-    onCreateFolder: (() -> Unit)? = null,
-    onManageFolders: (() -> Unit)? = null,
-    confirmText: String = stringResource(R.string.action_save),
-) {
-    val colors = LocalChatColors.current
-    var checked by remember(selected) { mutableStateOf(selected.toSet()) }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(colors.card)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        stringResource(R.string.favorites_choose),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconCircleButton(
-                        AppIcons.Close,
-                        stringResource(R.string.action_close),
-                        onDismiss,
-                        size = 30.dp,
-                        iconSize = 15.dp,
-                    )
-                }
-                Column(
-                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                ) {
-                    folders.forEach { folder ->
-                        val isChecked = folder.id in checked
-                        val stateLabel = stringResource(
-                            if (isChecked) R.string.favorites_included else R.string.favorites_not_included,
-                        )
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clip(SoftShape)
-                                .background(if (isChecked) colors.capsuleSelected else Color.Transparent)
-                                .clickable(role = Role.Checkbox) {
-                                    checked = if (isChecked) checked - folder.id else checked + folder.id
-                                }
-                                .semantics { stateDescription = stateLabel }
-                                .heightIn(min = Space.Row)
-                                .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = isChecked, onCheckedChange = null)
-                            Text(
-                                folder.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                pluralStringResource(
-                                    R.plurals.favorites_folder_items,
-                                    counts[folder.id] ?: 0,
-                                    counts[folder.id] ?: 0,
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.placeholder,
-                            )
-                        }
-                    }
-                }
-                if (onCreateFolder != null || onManageFolders != null) {
-                    HorizontalDivider(color = colors.divider)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (onCreateFolder != null) {
-                            TextButton(onClick = onCreateFolder) {
-                                Icon(AppIcons.PlusCircle, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.favorites_new_folder))
-                            }
-                        }
-                        if (onManageFolders != null) {
-                            TextButton(onClick = onManageFolders) {
-                                Icon(AppIcons.FolderStar, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.favorites_manage))
-                            }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-                    Button(
-                        onClick = { onApply(checked.toList()) },
-                        shape = PillShape,
-                        modifier = Modifier.heightIn(min = Space.Row),
-                    ) { Text(confirmText) }
-                }
+            AppMenuItem(stringResource(R.string.favorites_choose), AppIcons.FolderStar) {
+                menuOpen = false
+                onChooseFolders()
+            }
+            AppMenuItem(stringResource(R.string.favorites_edit_note), AppIcons.Edit) {
+                menuOpen = false
+                onEditNote()
+            }
+            AppMenuItem(stringResource(R.string.hist_multi_select), AppIcons.ListChecks) {
+                menuOpen = false
+                onEnterSelection()
+            }
+            AppMenuDivider()
+            AppMenuItem(stringResource(R.string.favorites_remove), AppIcons.Trash, destructive = true) {
+                menuOpen = false
+                onDelete()
             }
         }
     }
 }
 
+/**
+ * 收藏夹底部面板：选择归属与管理**共用一个实现**（docs/46 §46.4）。
+ *
+ * 网格：面板左右内容从 `Space.Screen` 起；行块再内缩 `Space.Gap`、行内再留 `Space.Gap`，
+ * 因此行首图标左缘 = 16dp、行块水波纹不顶到面板边缘；行高 `Space.Row`、
+ * 图标 `Space.Icon`、图标与文字 `Space.IconGap` —— 和抽屉、设置页同一把尺子。
+ * 勾选态用 `CircleCheck` / `Circle`（不再是 Material 的 48dp `Checkbox`，
+ * 它会把文字挤到 48dp 之外，整列对不上）。
+ */
 @Composable
-private fun FavoriteFoldersDialog(
+internal fun FavoriteFoldersSheet(
     folders: List<FavoriteFolderEntity>,
     counts: Map<String, Int>,
+    selected: List<String>,
+    confirmText: String,
     onDismiss: () -> Unit,
-    onCreate: (String, (Boolean) -> Unit) -> Unit,
-    onRename: (String, String, (Boolean) -> Unit) -> Unit,
-    onDelete: (String) -> Unit,
+    onApply: (List<String>) -> Unit,
+    /** true = 只管理（重命名 / 删除 / 新建），行点按弹出管理菜单。 */
+    manageOnly: Boolean = false,
+    onCreate: ((String, (Boolean) -> Unit) -> Unit)? = null,
+    onRename: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
+    onDelete: ((String) -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
+    var checked by remember(selected) { mutableStateOf(selected.toSet()) }
     var creating by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<FavoriteFolderEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<FavoriteFolderEntity?>(null) }
     var error by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.fillMaxWidth().clip(ContainerShape).background(colors.card)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.favorites_manage),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                IconCircleButton(AppIcons.PlusCircle, stringResource(R.string.favorites_new_folder), onClick = {
-                    creating = true
-                })
-            }
-            if (error) Text(
-                stringResource(R.string.favorites_folder_error),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.danger,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            // 遮罩：点一下关面板（卡片自己吞掉点击）
+            Box(
+                Modifier.fillMaxSize()
+                    .background(colors.scrim)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
             )
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                folders.forEach { folder ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(folder.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                pluralStringResource(
-                                    R.plurals.favorites_folder_items,
-                                    counts[folder.id] ?: 0,
-                                    counts[folder.id] ?: 0,
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.placeholder,
-                            )
-                        }
-                        TextButton(onClick = { renameTarget = folder }) { Text(stringResource(R.string.action_rename)) }
-                        if (folder.id != com.simplechat.app.data.FavoriteFolders.DefaultId) {
-                            TextButton(onClick = { deleteTarget = folder }) {
-                                Text(stringResource(R.string.action_delete), color = colors.danger)
-                            }
-                        }
+            Column(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = maxHeight)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(colors.card)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .navigationBarsPadding()
+                    .padding(top = Space.Gap, bottom = Space.Gap),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = Space.Row)
+                        .padding(start = Space.Screen, end = Space.Gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(if (manageOnly) R.string.favorites_manage else R.string.favorites_choose),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onCreate != null) {
+                        IconCircleButton(
+                            AppIcons.PlusCircle,
+                            stringResource(R.string.favorites_new_folder),
+                            onClick = { creating = true },
+                            size = 30.dp,
+                            iconSize = 16.dp,
+                        )
+                    }
+                    IconCircleButton(
+                        AppIcons.Close,
+                        stringResource(R.string.action_close),
+                        onDismiss,
+                        size = 30.dp,
+                        iconSize = 16.dp,
+                    )
+                }
+                if (error) {
+                    Text(
+                        stringResource(R.string.favorites_folder_error),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.danger,
+                        modifier = Modifier.padding(horizontal = Space.Screen, vertical = 4.dp),
+                    )
+                }
+                Column(
+                    Modifier.fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    folders.forEach { folder ->
+                        FolderSheetRow(
+                            folder = folder,
+                            count = counts[folder.id] ?: 0,
+                            manageOnly = manageOnly,
+                            checked = folder.id in checked,
+                            onClick = {
+                                if (manageOnly) return@FolderSheetRow
+                                checked = if (folder.id in checked) checked - folder.id else checked + folder.id
+                            },
+                            onRename = onRename?.let { { renameTarget = folder } },
+                            onDelete = onDelete?.let { { deleteTarget = folder } },
+                        )
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+                HorizontalDivider(
+                    Modifier.padding(horizontal = Space.Screen),
+                    color = colors.divider,
+                )
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = Space.Screen, vertical = Space.Gap),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.Gap),
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    if (!manageOnly) {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.heightIn(min = Space.Row),
+                        ) { Text(stringResource(R.string.action_cancel)) }
+                        Button(
+                            onClick = { onApply(checked.toList()) },
+                            shape = PillShape,
+                            modifier = Modifier.heightIn(min = Space.Row),
+                        ) { Text(confirmText) }
+                    } else {
+                        TextButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.heightIn(min = Space.Row),
+                        ) { Text(stringResource(R.string.favorites_done)) }
+                    }
+                }
             }
         }
     }
 
-    if (creating) {
+    if (creating && onCreate != null) {
         AppTextInputDialog(
             title = stringResource(R.string.favorites_new_folder),
             initial = "",
@@ -923,22 +953,124 @@ private fun FavoriteFoldersDialog(
             onConfirm = { name -> onCreate(name) { ok -> error = !ok; if (ok) creating = false } },
         )
     }
-    renameTarget?.let { folder ->
+    renameTarget?.let { folder -> onRename?.let { rename ->
         AppTextInputDialog(
             title = stringResource(R.string.action_rename),
             initial = folder.name,
             onDismiss = { renameTarget = null },
-            onConfirm = { name -> onRename(folder.id, name) { ok -> error = !ok; if (ok) renameTarget = null } },
+            onConfirm = { name -> rename(folder.id, name) { ok -> error = !ok; if (ok) renameTarget = null } },
         )
-    }
-    deleteTarget?.let { folder ->
+    } }
+    deleteTarget?.let { folder -> onDelete?.let { delete ->
         AppConfirmDialog(
             title = stringResource(R.string.favorites_delete_folder),
             message = stringResource(R.string.favorites_delete_folder_body),
             confirmText = stringResource(R.string.action_delete),
             destructive = true,
             onDismiss = { deleteTarget = null },
-            onConfirm = { onDelete(folder.id); deleteTarget = null },
+            onConfirm = { delete(folder.id); deleteTarget = null },
         )
+    } }
+}
+
+/**
+ * 面板里的一行收藏夹。
+ *
+ * - 选择模式：点按切换归属；管理模式下点按直接弹出管理菜单（长按同样弹出）。
+ * - 长按菜单跟手，含「重命名」「删除」；默认收藏夹不可删除 —— 危险操作前才画分隔线，
+ *   结构不随数据变化（§15.5）。
+ */
+@Composable
+private fun FolderSheetRow(
+    folder: FavoriteFolderEntity,
+    count: Int,
+    manageOnly: Boolean,
+    checked: Boolean,
+    onClick: () -> Unit,
+    onRename: (() -> Unit)?,
+    onDelete: (() -> Unit)?,
+) {
+    val colors = LocalChatColors.current
+    var menuOpen by remember { mutableStateOf(false) }
+    val (pressPosition, pressListener) = rememberPressPosition()
+    val stateLabel = stringResource(
+        if (checked) R.string.favorites_included else R.string.favorites_not_included,
+    )
+    val isDefault = folder.id == com.simplechat.app.data.FavoriteFolders.DefaultId
+    // 没有管理回调（对话页里"收藏到收藏夹"面板）时，这一行不弹菜单。
+    val manageable = onRename != null || onDelete != null
+
+    Box(Modifier.fillMaxWidth().then(pressListener)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = Space.Gap)
+                .clip(SoftShape)
+                .background(if (!manageOnly && checked) colors.capsuleSelected else Color.Transparent)
+                .combinedClickable(
+                    role = if (manageOnly) Role.Button else Role.Checkbox,
+                    onClickLabel = if (manageOnly) {
+                        stringResource(R.string.favorites_manage)
+                    } else {
+                        stringResource(R.string.favorites_choose)
+                    },
+                    onClick = {
+                        if (manageOnly) menuOpen = true else onClick()
+                    },
+                    onLongClick = if (manageable) ({ menuOpen = true }) else null,
+                )
+                .semantics { if (!manageOnly) stateDescription = stateLabel }
+                .heightIn(min = Space.Row)
+                .padding(horizontal = Space.Gap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
+        ) {
+            if (manageOnly) {
+                Icon(
+                    AppIcons.FolderStar,
+                    contentDescription = null,
+                    tint = colors.placeholder,
+                    modifier = Modifier.size(Space.Icon),
+                )
+            } else {
+                SelectionCheckIcon(selected = checked)
+            }
+            Text(
+                folder.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                pluralStringResource(R.plurals.favorites_folder_items, count, count),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.placeholder,
+                maxLines = 1,
+            )
+        }
+        if (manageable) {
+            AppMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                touchPoint = pressPosition(),
+            ) {
+                onRename?.let { rename ->
+                    AppMenuItem(stringResource(R.string.action_rename), AppIcons.Edit) {
+                        menuOpen = false
+                        rename()
+                    }
+                }
+                onDelete?.let { delete ->
+                    if (!isDefault) {
+                        AppMenuDivider()
+                        AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
+                            menuOpen = false
+                            delete()
+                        }
+                    }
+                }
+            }
+        }
     }
 }

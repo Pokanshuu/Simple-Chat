@@ -121,7 +121,7 @@ import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import android.widget.Toast
 import com.simplechat.app.ui.common.surfaceShadow
-import com.simplechat.app.ui.favorites.FavoriteFolderSheet
+import com.simplechat.app.ui.favorites.FavoriteFoldersSheet
 import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.ui.common.IconCircleButton
@@ -2115,18 +2115,30 @@ fun ChatScreen(
     }
 
     pendingDeleteGroups?.takeIf { canDeleteMessages }?.let { selectedGroups ->
+        /*
+         * 多选删除的勾选粒度是**单条消息**，但真正删除时要按"轮"展开：
+         * 只删用户消息会留下一条没有提问的 AI 回复（实测 bug：删除后那条回复
+         * 还挂在时间线上，后续消息的角色交替也乱了）。展开规则见
+         * [deletionMessageIds]，纯函数有单测。
+         */
+        val selectedIds = remember(selectedGroups) {
+            selectedGroups.flatMap { group -> group.messages.map { it.id } }.toSet()
+        }
+        val deletionIds = remember(selectedIds, visibleShareMessages) {
+            deletionMessageIds(visibleShareMessages, selectedIds)
+        }
         AppConfirmDialog(
             title = stringResource(R.string.share_delete_title),
-            message = stringResource(R.string.share_delete_warning, selectedGroups.size),
+            message = stringResource(R.string.share_delete_warning, deletionIds.size),
             confirmText = stringResource(R.string.share_delete_confirm),
             destructive = true,
             onDismiss = { pendingDeleteGroups = null },
             onConfirm = {
-                val messageIds = selectedGroups.flatMap { it.messages }.map { it.id }.distinct()
+                val messageIds = deletionIds.toList()
                 pendingDeleteGroups = null
                 shareSelection.close()
                 deleteSelectionMode = false
-                vm.deleteSelectedVersions(messageIds, selectedGroups.size) {
+                vm.deleteSelectedVersions(messageIds, messageIds.size) {
                     selectedGroups.firstOrNull()?.messages?.firstOrNull()?.let { anchorOnPathChange(it, null, messageIds.toSet()) }
                 }
             },
@@ -2137,10 +2149,11 @@ fun ChatScreen(
         val selectedFolders = favoriteMemberships
             .filter { it.favoriteId == favoriteId }
             .map { it.folderId }
-        FavoriteFolderSheet(
+        FavoriteFoldersSheet(
             folders = favoriteFolders,
-            selected = selectedFolders,
             counts = favoriteMemberships.groupingBy { it.folderId }.eachCount(),
+            selected = selectedFolders,
+            confirmText = stringResource(R.string.action_save),
             onDismiss = { favoriteSheetMessage = null },
             onApply = { folderIds ->
                 vm.setFavoriteFolders(message.id, folderIds)

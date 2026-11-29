@@ -139,6 +139,7 @@ import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
 import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.AppSwitch
+import com.simplechat.app.ui.common.CloudSyncEnabled
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
@@ -182,6 +183,8 @@ private enum class SettingsPage(private val parentName: String?) {
     APPEARANCE("ROOT"),
     /** 对话行为：思考折叠、搜索范围等开关。 */
     CHAT("ROOT"),
+    /** 思考过程：总开关 + 生成中 / 生成结束两阶段策略（对话行为 → 二级，docs/42）。 */
+    THINKING("CHAT"),
     SEARCH_SETTINGS("CHAT"),
     LOADING_WORDS("CHAT"),
     /** 朗读音色（系统 TTS）。 */
@@ -277,12 +280,11 @@ fun SettingsScreen(
     startAtImageApi: Boolean = false,
     startAtApiProfiles: Boolean = false,
     onMessagesRestored: (String) -> Unit = {},
-    onOpenFavorites: () -> Unit = {},
 ) {
     val context = LocalContext.current
     SettingsScreen(
         onBack, modifier, (context.applicationContext as App).container.settingsStore,
-        startAtImageApi, startAtApiProfiles, onMessagesRestored, onOpenFavorites,
+        startAtImageApi, startAtApiProfiles, onMessagesRestored,
     )
 }
 
@@ -294,7 +296,6 @@ internal fun SettingsScreen(
     startAtImageApi: Boolean = false,
     startAtApiProfiles: Boolean = false,
     onMessagesRestored: (String) -> Unit = {},
-    onOpenFavorites: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val context = LocalContext.current
@@ -741,6 +742,7 @@ internal fun SettingsScreen(
                 SettingsPage.MEMORY -> stringResource(R.string.settings_group_memory)
                 SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance)
                 SettingsPage.CHAT -> stringResource(R.string.settings_chat_behavior)
+                SettingsPage.THINKING -> stringResource(R.string.settings_thinking_title)
                 SettingsPage.SEARCH_SETTINGS -> stringResource(R.string.settings_search_options)
                 SettingsPage.LOADING_WORDS -> stringResource(R.string.settings_loading_words)
                 SettingsPage.VOICE -> stringResource(R.string.settings_read_aloud)
@@ -823,17 +825,22 @@ internal fun SettingsScreen(
 
                         SettingsPage.CHAT -> ChatBehaviorPage(
                             stored = stored,
-                            onSetThinkingDisplay = { display ->
-                                scope.launch { store.setThinkingDisplay(display) }
-                            },
                             onToggleTimeAwareness = { enabled ->
                                 scope.launch { store.setTimeAwareness(enabled) }
                             },
+                            onOpenThinking = { page = SettingsPage.THINKING },
                             onOpenSearch = { page = SettingsPage.SEARCH_SETTINGS },
                             onToggleHoldToTalk = {
                                 scope.launch { store.setHoldToTalk(it) }
                             },
                             onOpenLoadingWords = { page = SettingsPage.LOADING_WORDS },
+                        )
+
+                        SettingsPage.THINKING -> ThinkingPage(
+                            stored = stored,
+                            onSetThinkingDisplay = { display ->
+                                scope.launch { store.setThinkingDisplay(display) }
+                            },
                         )
 
                         SettingsPage.SEARCH_SETTINGS -> SearchSettingsPage(
@@ -881,7 +888,6 @@ internal fun SettingsScreen(
                             onImportDeepSeekShare = { dialog = SettingsDialog.DeepSeekShareLink },
                             onDeleteAll = { dialog = SettingsDialog.DeleteAll },
                             onOpenTrash = { page = SettingsPage.TRASH },
-                            onOpenFavorites = onOpenFavorites,
                             onOpenSync = { page = SettingsPage.SYNC },
                         )
 
@@ -1749,22 +1755,24 @@ private fun AppearancePage(
 @Composable
 private fun ChatBehaviorPage(
     stored: StoredSettings,
-    onSetThinkingDisplay: (ThinkingDisplaySettings) -> Unit,
     onToggleTimeAwareness: (Boolean) -> Unit,
+    onOpenThinking: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleHoldToTalk: (Boolean) -> Unit,
     onOpenLoadingWords: () -> Unit,
 ) {
-    val thinking = stored.thinkingDisplay
-
     SettingsSectionLabel(stringResource(R.string.settings_group_display))
 
     SettingsCard {
-        SettingsSwitchRow(
+        SettingsNavRow(
             icon = AppIcons.Sparkles,
-            label = stringResource(R.string.settings_thinking_expand),
-            checked = thinking.expand,
-            onCheckedChange = { onSetThinkingDisplay(thinking.copy(expand = it)) },
+            label = stringResource(R.string.settings_thinking_title),
+            value = if (stored.thinkingDisplay.expand) {
+                stringResource(R.string.settings_thinking_state_expand)
+            } else {
+                stringResource(R.string.settings_thinking_state_collapsed)
+            },
+            onClick = onOpenThinking,
         )
         RowDivider()
         SettingsSwitchRow(
@@ -1783,10 +1791,44 @@ private fun ChatBehaviorPage(
         )
     }
 
-    /*
-     * 子选项只在总开关打开时出现（不是置灰）：关闭时这一页只有一行，与旧版观感一致；
-     * 打开后两阶段策略各自独立，结构本身说明白了"生成中"和"生成结束"两段。
-     */
+    SettingsSectionLabel(stringResource(R.string.settings_group_time))
+    SettingsCard {
+        SettingsSwitchRow(
+            icon = AppIcons.Clock,
+            label = stringResource(R.string.settings_time_awareness),
+            checked = stored.timeAwareness,
+            onCheckedChange = onToggleTimeAwareness,
+        )
+    }
+
+    SettingsSectionLabel(stringResource(R.string.settings_group_search))
+    SettingsCard {
+        SettingsNavRow(AppIcons.Search, stringResource(R.string.settings_search_options), null, onOpenSearch)
+    }
+}
+
+/**
+ * 二级：思考过程（docs/42 §52.4.1，本轮改为独立二级页，见 docs/46 §46.7）。
+ *
+ * 结构是"总开关 → 打开后才出现的两阶段策略"：
+ * 关着的时候这一页只有一行，和旧版观感一致；打开后「生成中」与「生成结束」
+ * 各自一张卡片，结构本身说明白了这是两段。
+ */
+@Composable
+private fun ThinkingPage(
+    stored: StoredSettings,
+    onSetThinkingDisplay: (ThinkingDisplaySettings) -> Unit,
+) {
+    val thinking = stored.thinkingDisplay
+
+    SettingsCard {
+        SettingsSwitchRow(
+            label = stringResource(R.string.settings_thinking_expand),
+            checked = thinking.expand,
+            onCheckedChange = { onSetThinkingDisplay(thinking.copy(expand = it)) },
+        )
+    }
+
     if (thinking.expand) {
         SettingsSectionLabel(stringResource(R.string.settings_thinking_during))
         SettingsCard {
@@ -1821,21 +1863,6 @@ private fun ChatBehaviorPage(
                 onClick = { onSetThinkingDisplay(thinking.copy(after = ThinkingAfter.COLLAPSE)) },
             )
         }
-    }
-
-    SettingsSectionLabel(stringResource(R.string.settings_group_time))
-    SettingsCard {
-        SettingsSwitchRow(
-            icon = AppIcons.Clock,
-            label = stringResource(R.string.settings_time_awareness),
-            checked = stored.timeAwareness,
-            onCheckedChange = onToggleTimeAwareness,
-        )
-    }
-
-    SettingsSectionLabel(stringResource(R.string.settings_group_search))
-    SettingsCard {
-        SettingsNavRow(AppIcons.Search, stringResource(R.string.settings_search_options), null, onOpenSearch)
     }
 }
 
@@ -2279,7 +2306,6 @@ private fun DataPage(
     onImportDeepSeekShare: () -> Unit,
     onDeleteAll: () -> Unit,
     onOpenTrash: () -> Unit,
-    onOpenFavorites: () -> Unit,
     onOpenSync: () -> Unit,
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_group_backup))
@@ -2326,24 +2352,21 @@ private fun DataPage(
         )
     }
 
-    SettingsSectionLabel(stringResource(R.string.favorites_title))
-    SettingsCard {
-        SettingsActionRow(
-            label = stringResource(R.string.favorites_title),
-            hint = stringResource(R.string.favorites_settings_hint),
-            onClick = onOpenFavorites,
-            icon = AppIcons.Star,
-        )
-    }
-
-    SettingsSectionLabel(stringResource(R.string.settings_group_sync))
-    SettingsCard {
-        SettingsNavRow(
-            icon = AppIcons.Globe,
-            label = stringResource(R.string.settings_group_sync),
-            value = null,
-            onClick = onOpenSync,
-        )
+    /*
+     * 云同步（docs/40）：MVP 还没达到可发布标准（无后台自动、无收藏/设置同步、
+     * 未做真实双机联调），beta 系列先把入口藏起来，下一个大版本继续打磨。
+     * 开关见 `FeatureFlags.CloudSyncEnabled`；代码与设置页保留，不拆。
+     */
+    if (CloudSyncEnabled) {
+        SettingsSectionLabel(stringResource(R.string.settings_group_sync))
+        SettingsCard {
+            SettingsNavRow(
+                icon = AppIcons.Globe,
+                label = stringResource(R.string.settings_group_sync),
+                value = null,
+                onClick = onOpenSync,
+            )
+        }
     }
 
     /*

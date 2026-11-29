@@ -217,43 +217,28 @@ private fun ThinkingStep(
         LargeMessageBody(step.text, null)
         return
     }
-    val (searchDecoration, onTextLayout) = rememberSearchTextDecoration(step.text)
     Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         ThinkingGutter(
             modifier = Modifier.width(ThinkingGutterWidth).fillMaxHeight(),
         )
         Spacer(Modifier.width(ThinkingGutterGap))
-        Text(
-            text = step.text,
-            style = ProcessTextStyle,
-            color = colors.processText,
-            modifier = Modifier.weight(1f).then(searchDecoration),
-            onTextLayout = onTextLayout,
-        )
+        // 长思考按块渲染（与 OpenAI 通道同一个组件）：单个 Text 超 5 屏会点不动
+        ProcessChunkedText(step.text, Modifier.weight(1f))
     }
 }
 
 /**
  * 生成中「全部展开」的思考段（扩展通道）。
  *
- * 与 OpenAI 通道同样的分段策略：只有最后一块随流变化，前面块一旦稳定就跳过重排。
+ * 与 OpenAI 通道同样的分段策略：增量分块 + 只有尾巴随流变化；
+ * 不做逐帧平滑揭示（全展开时那等于每帧复制一遍全文）。
  */
 @Composable
 private fun StreamingThinkingFull(text: String) {
-    val colors = LocalChatColors.current
-    val revealed = rememberSmoothReveal(streaming = true, value = text)
-    val chunks = remember(revealed) { textChunks(revealed) }
     Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         ThinkingGutter(Modifier.width(ThinkingGutterWidth).fillMaxHeight())
         Spacer(Modifier.width(ThinkingGutterGap))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-            chunks.forEach { chunk ->
-                Text(text = chunk, style = ProcessTextStyle, color = colors.processText)
-            }
-        }
+        StreamingProcessText(text, Modifier.weight(1f))
     }
 }
 

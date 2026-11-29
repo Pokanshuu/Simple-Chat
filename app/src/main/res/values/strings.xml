@@ -249,6 +249,9 @@
     <string name="theme_panel_accent_opacity">主题色浓度</string>
     <string name="theme_wallpaper_options">壁纸选项</string>
     <string name="settings_auto_collapse">自动折叠思考内容</string>
+    <string name="settings_thinking_title">思考过程</string>
+    <string name="settings_thinking_state_expand">展开</string>
+    <string name="settings_thinking_state_collapsed">折叠</string>
     <string name="settings_thinking_expand">展开思考过程</string>
     <string name="settings_thinking_during">生成中</string>
     <string name="settings_thinking_after">生成结束</string>
@@ -988,7 +991,7 @@
     <string name="action_share">分享</string>
     <string name="share_select_delete">多选并删除</string>
     <string name="share_delete_title">将所选消息移入回收站？</string>
-    <string name="share_delete_warning">将所选 %1$d 条消息的所有版本移入回收站。其他消息和分支会留在原会话。</string>
+    <string name="share_delete_warning">将所选 %1$d 条消息（连同对应的 AI 回复）的所有版本移入回收站。其他消息和分支会留在原会话。</string>
     <string name="share_delete_confirm">移入回收站</string>
     <string name="share_delete_done">已将 %1$d 条消息移入回收站</string>
     <string name="share_group_select">选择这一组问答</string>
@@ -1019,7 +1022,6 @@
     <string name="share_image_wallpaper_missing">壁纸文件不可用，将使用纯色背景</string>
     <string name="share_image_hide_branding">隐藏 SimpleChat 名称</string>
     <string name="favorites_title">收藏</string>
-    <string name="favorites_settings_hint">跨会话保存的消息、备注与图片</string>
     <string name="favorites_add">收藏</string>
     <string name="favorites_added">已收藏</string>
     <string name="favorites_removed">已取消收藏</string>
@@ -1033,8 +1035,6 @@
     <string name="favorites_open_original">打开原消息</string>
     <string name="favorites_included">已加入</string>
     <string name="favorites_not_included">未加入</string>
-    <string name="favorites_selected_count">%1$d 条已选</string>
-    <string name="favorites_select_mode">多选</string>
     <string name="favorites_batch_delete_body">确定取消收藏这 %1$d 条吗？副本与图片登记会一起删除。</string>
     <string name="favorites_done">完成</string>
     <string name="favorites_choose_short">收藏夹</string>
@@ -1052,7 +1052,6 @@
     <string name="favorites_search_hint">搜索收藏内容…</string>
     <string name="favorites_manage">管理收藏夹</string>
     <string name="favorites_new_folder">新建收藏夹</string>
-    <string name="favorites_count">%1$d 条</string>
     <plurals name="favorites_folder_items">
         <item quantity="one">%1$d 条</item>
         <item quantity="other">%1$d 条</item>
@@ -1062,7 +1061,6 @@
     <string name="favorites_delete_body">收藏的正文快照会被删除，无法恢复。</string>
     <string name="favorites_delete_folder">删除收藏夹</string>
     <string name="favorites_delete_folder_body">其中的收藏会移到默认收藏夹，收藏本身不会删除。</string>
-    <string name="favorites_more">更多</string>
     <string name="favorites_edit_note">编辑备注</string>
     <string name="favorites_note_hint">给这条收藏加一句说明</string>
     <string name="onboarding_welcome">欢迎使用 SimpleChat！</string>

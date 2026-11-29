@@ -54,6 +54,10 @@ import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.SelectionAction
+import com.simplechat.app.ui.common.SelectionActionBar
+import com.simplechat.app.ui.common.SelectionCheckIcon
+import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.rememberPressPosition
@@ -81,7 +85,7 @@ private val DrawerTextInset = Space.Screen + Space.Inline
  * 今天
  *   会话 B …
  * ─────────────────
- * [ ⚙ 设置 ]                 ← 总设置入口固定在底部
+ * [ ⚙ 设置 ]  ┆  [ ★ 收藏 ]  ← 底部两个总入口：先设置、后收藏
  * ```
  */
 @Composable
@@ -193,26 +197,42 @@ fun HistoryDrawerContent(
 
         if (selectionMode) {
             SelectionActionBar(
-                count = selectedIds.size,
-                onPin = { onPinSelected(true) },
-                onDelete = onDeleteSelected,
-                onCancel = onExitSelection,
+                actions = listOf(
+                    SelectionAction(
+                        label = stringResource(R.string.action_pin),
+                        icon = AppIcons.Pin,
+                        onClick = { onPinSelected(true) },
+                        enabled = selectedIds.isNotEmpty(),
+                    ),
+                    SelectionAction(
+                        label = stringResource(R.string.action_delete),
+                        icon = AppIcons.Trash,
+                        onClick = onDeleteSelected,
+                        enabled = selectedIds.isNotEmpty(),
+                        destructive = true,
+                    ),
+                    SelectionAction(
+                        label = stringResource(R.string.action_cancel),
+                        icon = AppIcons.Close,
+                        onClick = onExitSelection,
+                    ),
+                ),
             )
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 DrawerFooterAction(
-                    icon = AppIcons.Star,
-                    label = stringResource(R.string.favorites_title),
-                    onClick = onOpenFavorites,
+                    icon = AppIcons.Settings,
+                    label = stringResource(R.string.settings_title),
+                    onClick = onOpenSettings,
                     modifier = Modifier.weight(1f),
                 )
                 Box(
                     Modifier.width(1.dp).height(Space.Icon).background(colors.divider),
                 )
                 DrawerFooterAction(
-                    icon = AppIcons.Settings,
-                    label = stringResource(R.string.settings_title),
-                    onClick = onOpenSettings,
+                    icon = AppIcons.Star,
+                    label = stringResource(R.string.favorites_title),
+                    onClick = onOpenFavorites,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -256,83 +276,6 @@ private fun DrawerFooterAction(
     }
 }
 
-/** 多选模式下的底部操作栏。 */
-@Composable
-private fun SelectionActionBar(
-    count: Int,
-    onPin: () -> Unit,
-    onDelete: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-    val enabled = count > 0
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BarAction(
-            label = stringResource(R.string.action_pin),
-            icon = AppIcons.Pin,
-            enabled = enabled,
-            onClick = onPin,
-            modifier = Modifier.weight(1f),
-        )
-        BarAction(
-            label = stringResource(R.string.action_delete),
-            icon = AppIcons.Trash,
-            enabled = enabled,
-            tint = colors.danger,
-            onClick = onDelete,
-            modifier = Modifier.weight(1f),
-        )
-        BarAction(
-            label = stringResource(R.string.action_cancel),
-            icon = AppIcons.Close,
-            enabled = true,
-            onClick = onCancel,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun BarAction(
-    label: String,
-    icon: ImageVector,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    tint: androidx.compose.ui.graphics.Color? = null,
-) {
-    val colors = LocalChatColors.current
-    val color = when {
-        !enabled -> colors.placeholder
-        tint != null -> tint
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Column(
-        modifier = modifier
-            .clip(PillShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(19.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = color,
-        )
-    }
-}
 
 // ══════════════════════════════════════════════════════════
 //  子组件
@@ -368,18 +311,13 @@ private fun SearchBox(onClick: () -> Unit) {
 
 @Composable
 private fun SelectionHeader(count: Int) {
-    val colors = LocalChatColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.hist_selected_count, count),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        SelectionCountLabel(count = count)
     }
 }
 
@@ -502,12 +440,7 @@ internal fun ConversationRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (selectionMode) {
-                Icon(
-                    imageVector = if (selected) AppIcons.CircleCheck else AppIcons.Circle,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.primary else colors.placeholder,
-                    modifier = Modifier.size(Space.Icon),
-                )
+                SelectionCheckIcon(selected = selected)
             }
             Column(modifier = Modifier.weight(1f).padding(vertical = if (searchDate != null) 10.dp else 0.dp)) {
                 if (searchDate != null) {

@@ -22,6 +22,33 @@ fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> {
     return groups.map { MessageShareGroup(it.first().id, it.toList()) }
 }
 
+/**
+ * 多选删除时，把选中的消息展开成**真正要删的 id 集合**。
+ *
+ * 规则的由来（实测 bug）：多选删除是**按单条消息**勾选的，只删用户消息会留下
+ * 一条没有提问的 AI 回复 —— 它在时间线上还占着位置，而且之后发消息的"上一条"
+ * 会变成它，角色交替直接错乱。所以：
+ *
+ * - 选中的是**用户消息** → 连同它这一轮的所有 AI 回复一起删（整组 `messageShareGroups`）；
+ * - 选中的是 **AI 回复**（没选它的提问）→ 只删这条回复本身，
+ *   用户可以只清掉一条不满意的回答，再用「重新生成」要一条新的；
+ * - 同一组里两条都选了 → 自然去重。
+ *
+ * 纯函数，有单测（`MessageDeletionTest`）。
+ */
+internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<String>): Set<String> {
+    if (selectedIds.isEmpty()) return emptySet()
+    val out = LinkedHashSet<String>()
+    messageShareGroups(messages).forEach { group ->
+        val selected = group.messages.filter { it.id in selectedIds }
+        if (selected.isEmpty()) return@forEach
+        // 只要选了提问，就按"整轮问答"删；否则只删被选中的那几条回复。
+        val expanded = if (selected.any { it.role == MessageRole.USER }) group.messages else selected
+        expanded.forEach { out += it.id }
+    }
+    return out
+}
+
 @Stable
 class MessageShareSelection {
     var active by mutableStateOf(false)
