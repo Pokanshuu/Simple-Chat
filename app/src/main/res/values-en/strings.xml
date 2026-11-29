@@ -988,6 +988,7 @@
     <string name="share_select_all">Select all</string>
     <string name="share_exit">Exit selection</string>
     <string name="share_selected_count">%1$d exchanges selected</string>
+    <string name="share_selected_count_messages">%1$d messages selected</string>
     <string name="share_image">Create images</string>
     <string name="share_markdown">Export MD</string>
     <string name="share_copy_text">Copy text</string>

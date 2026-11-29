@@ -7,7 +7,7 @@
 
 ## 文件地图
 
-当前正式版见 [v1.2.5 发布说明](../release-notes/RELEASE_NOTES_v1.2.5.md)，前一正式版见 [v1.2.4 发布说明](../release-notes/RELEASE_NOTES_v1.2.4.md)；当前预发布为 [v1.2.6-beta.6](../release-notes/RELEASE_NOTES_v1.2.6-beta.6.md)。
+当前正式版见 [v1.2.5 发布说明](../release-notes/RELEASE_NOTES_v1.2.5.md)，前一正式版见 [v1.2.4 发布说明](../release-notes/RELEASE_NOTES_v1.2.4.md)；当前预发布为 [v1.2.6-beta.7](../release-notes/RELEASE_NOTES_v1.2.6-beta.7.md)。
 
 欢迎引导及思考强度见[使用说明](25-首次启动引导与思考强度.md)。
 
@@ -80,6 +80,7 @@ v1.2.2 正式版的变更、验证与发布记录见 [v1.2.2 正式版发布记�
 - [beta.7 界面打磨设计与施工（2026-11-29）](46-beta7界面打磨设计与施工-2026-11-29.md)：入口顺序、收藏页 / 收藏夹面板、多选统一、滚动条、思考二级页与超长思考渲染、云同步入口隐藏、多选删除整轮。
 - [beta.6 施工审查与验收（2026-11-29）](45-beta6施工审查与验收-2026-11-29.md)：设计规范逐项自检、审查后修复、验收证据与保留偏差。
 - [收藏夹与分享截图验收（2026-11-27）](39-收藏夹与分享截图验收-2026-11-27.md)
+- [v1.2.6-beta.7 预发布说明](../release-notes/RELEASE_NOTES_v1.2.6-beta.7.md)
 - [v1.2.6-beta.6 预发布说明](../release-notes/RELEASE_NOTES_v1.2.6-beta.6.md)
 - [v1.2.6-beta.5 预发布说明](../release-notes/RELEASE_NOTES_v1.2.6-beta.5.md)
 - [v1.2.6-beta.4 预发布说明](../release-notes/RELEASE_NOTES_v1.2.6-beta.4.md)
