@@ -573,6 +573,7 @@
     <string name="sync_err_network">网络错误，请检查连接</string>
     <string name="sync_err_https_required">同步地址必须使用 HTTPS（本机调试地址除外）</string>
     <string name="sync_err_generic">同步时发生未知错误</string>
+    <string name="sync_err_parse">无法解析云盘返回的数据（这个地址可能不是可用的 WebDAV 服务）</string>
     <string name="settings_group_sync">云同步</string>
     <string name="sync_group_account">账号</string>
     <string name="sync_group_status">同步</string>

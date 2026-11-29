@@ -69,10 +69,19 @@ internal fun parseDavMultistatus(xml: String, basePath: String): List<DavEntry> 
 private fun parseDocument(xml: String): Document = try {
     val factory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
-        // 远端返回的 WebDAV XML 不需要 DTD/外部实体；禁掉顺带挡 XXE。
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        setFeature("http://xml.org/sax/features/external-general-entities", false)
-        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        /*
+         * 远端返回的 WebDAV XML 不需要 DTD/外部实体；禁掉顺带挡 XXE。
+         *
+         * ⚠️ 每个 feature 必须**单独** runCatching：Android 的 DocumentBuilderFactory
+         * 实现（org.apache.harmony.xml）没有实现这些 JAXP feature，setFeature 会直接
+         * 抛 `ParserConfigurationException`。一个 try 包住全部的话，解析器在第一行就
+         * 挂了 —— 而 `parseDocument` 是每次 PROPFIND 的必经之路，结果是同步在任何
+         * Android 设备上都以"未知错误"整体失败。
+         */
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+        runCatching { isExpandEntityReferences = false }
     }
     factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
 } catch (error: Exception) {

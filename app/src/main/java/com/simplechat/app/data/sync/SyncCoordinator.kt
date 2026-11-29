@@ -8,6 +8,7 @@ import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.data.ImportMode
 import com.simplechat.app.data.SettingsStore
+import com.simplechat.app.net.DavParseException
 import com.simplechat.app.net.WebDavClient
 import com.simplechat.app.net.WebDavException
 import com.simplechat.app.net.WebDavFailure
@@ -446,6 +447,12 @@ class SyncCoordinator(
 /** 同步异常 → 可翻译文案（网络层不碰资源，由这里统一映射）。 */
 internal fun Throwable.toAppText(): AppText {
     if (this is AppTextException) return text
+    /*
+     * 解析失败单独一条：服务器返回的 XML 认不出来（不是 WebDAV、返回了 HTML 错误页，
+     * 或者被代理插了一脚）。落进下面的 generic 就只剩"未知错误"—— 作者排查时完全
+     * 看不出是协议层而不是网络层出的问题（这次 XML feature 的 P0 就是这么被藏住的）。
+     */
+    if (this is DavParseException) return AppText.of(R.string.sync_err_parse)
     if (this is WebDavException) {
         return AppText.of(
             when (failure) {
