@@ -240,6 +240,22 @@ object AppIcons {
         }
     }
 
+    /** 筛选 / 排序（Lucide: filter）—— 收藏页顶栏。 */
+    val Filter: ImageVector by lazy {
+        vector("Filter") {
+            stroke {
+                moveTo(22f, 3f)
+                horizontalLineTo(2f)
+                lineTo(10f, 12.46f)
+                verticalLineTo(19f)
+                lineToRelative(4f, 2f)
+                verticalLineToRelative(-8.54f)
+                lineTo(22f, 3f)
+                close()
+            }
+        }
+    }
+
     /** 收藏（Lucide: bookmark） */
     val Bookmark: ImageVector by lazy {
         vector("Bookmark") {

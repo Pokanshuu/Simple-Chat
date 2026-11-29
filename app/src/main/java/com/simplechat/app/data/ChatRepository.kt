@@ -1145,37 +1145,27 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
      * - 存在且**没被改过**（`createdAt == updatedAt`）→ 用代码里的最新文案覆盖
      * - 存在但**被改过** → 原样不动（用户的手笔优先）
      * - 已下线的旧内置预设（[retiredPresetIds]）且没被改过 → 删掉
+     * - **用户明确删除过**（[removedIds]，来自设置里的墓碑）→ **不插入**
      *
-     * 于是开发期"改文案"是顺手的：改代码 → 下次启动自动生效，**不用清应用数据**；
-     * 而用户在界面上改过的预设不会被覆盖。
+     * 最后一条是"系统预设删不掉"的修复：以前删掉之后，下次启动对账发现"库里没有"，
+     * 就当成缺了再插回来。现在删除会把 id 记进设置，对账时跳过它。
+     * 于是开发期"改文案"仍然顺手：改代码 → 下次启动自动生效，**不用清应用数据**；
+     * 而用户在界面上改过、或明确删掉的预设都不会被动。
      *
      * ⚠️ `createdAt` 必须由 [upsertPreset] 保留 —— 它是这里唯一的"改过没"判据。
      */
-    suspend fun reconcileBuiltInPresets() {
+    suspend fun reconcileBuiltInPresets(removedIds: Set<String> = emptySet()) {
         val now = System.currentTimeMillis()
         val existing = presets.getAll().associateBy { it.id }
-
-        builtInPresets().forEachIndexed { index, preset ->
-            val row = existing[preset.id]
-            // 用户改过就跳过（updatedAt 被界面那条路径推后了）
-            if (row != null && row.updatedAt > row.createdAt) return@forEachIndexed
-            presets.upsert(
-                PresetEntity(
-                    id = preset.id,
-                    name = preset.name,
-                    content = preset.content,
-                    sortOrder = index,
-                    createdAt = row?.createdAt ?: now,
-                    updatedAt = now,
-                ),
-            )
-        }
-
-        // 上一代的内置预设：没被改过就清掉，免得列表里留着一批用不上的条目
-        retiredPresetIds.forEach { id ->
-            val row = existing[id] ?: return@forEach
-            if (row.updatedAt == row.createdAt) presets.delete(id)
-        }
+        val plan = planBuiltInPresetReconcile(
+            builtIns = builtInPresets(),
+            existing = existing,
+            retiredIds = retiredPresetIds,
+            removedIds = removedIds,
+            now = now,
+        )
+        plan.upserts.forEach { presets.upsert(it) }
+        plan.deletes.forEach { presets.delete(it) }
     }
 
     suspend fun upsertPreset(preset: Preset, order: Int) {
@@ -2479,6 +2469,47 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
 }
 
 
+
+/** 内置预设对账要写什么、删什么。 */
+internal data class BuiltInPresetReconcilePlan(
+    val upserts: List<PresetEntity>,
+    val deletes: List<String>,
+)
+
+/**
+ * [ChatRepository.reconcileBuiltInPresets] 的纯逻辑（便于单测）。
+ *
+ * - 内置预设：**用户删过**（[removedIds]）→ 跳过；**改过**（updatedAt > createdAt）→ 跳过；
+ *   其余按代码里的最新文案覆盖 / 插入。
+ * - 已下线的旧内置：没被改过就删掉。
+ */
+internal fun planBuiltInPresetReconcile(
+    builtIns: List<Preset>,
+    existing: Map<String, PresetEntity>,
+    retiredIds: List<String>,
+    removedIds: Set<String>,
+    now: Long,
+): BuiltInPresetReconcilePlan {
+    val upserts = builtIns.mapIndexedNotNull { index, preset ->
+        if (preset.id in removedIds) return@mapIndexedNotNull null
+        val row = existing[preset.id]
+        // 用户改过就跳过（updatedAt 被界面那条路径推后了）
+        if (row != null && row.updatedAt > row.createdAt) return@mapIndexedNotNull null
+        PresetEntity(
+            id = preset.id,
+            name = preset.name,
+            content = preset.content,
+            sortOrder = index,
+            createdAt = row?.createdAt ?: now,
+            updatedAt = now,
+        )
+    }
+    val deletes = retiredIds.filter { id ->
+        val row = existing[id] ?: return@filter false
+        row.updatedAt == row.createdAt
+    }
+    return BuiltInPresetReconcilePlan(upserts = upserts, deletes = deletes)
+}
 
 /** 供 DAO 之外使用：把实体列表转成 UI 模型。 */
 fun List<MessageEntity>.toUiMessages(): List<UiMessage> = map { it.toUi() }

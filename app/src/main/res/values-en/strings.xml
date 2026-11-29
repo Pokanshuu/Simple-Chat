@@ -250,6 +250,7 @@
     <string name="settings_thinking_title">Thinking</string>
     <string name="settings_thinking_state_expand">Expanded</string>
     <string name="settings_thinking_state_collapsed">Collapsed</string>
+    <string name="settings_thinking_state_hidden">Hidden</string>
     <string name="settings_thinking_expand">Show thinking</string>
     <string name="settings_thinking_during">While generating</string>
     <string name="settings_thinking_after">After the reply starts</string>
@@ -1020,6 +1021,13 @@
     <string name="favorites_choose">Choose folders</string>
     <string name="favorites_group_by_folder">Group by folder</string>
     <string name="favorites_group_by_conversation">Group by conversation</string>
+    <string name="favorites_filter">Filter</string>
+    <string name="favorites_sort_newest">Newest favorited first</string>
+    <string name="favorites_sort_oldest">Oldest favorited first</string>
+    <string name="favorites_sort_message_newest">Message time: newest</string>
+    <string name="favorites_sort_message_oldest">Message time: oldest</string>
+    <string name="favorites_group_conversation">Group by conversation</string>
+    <string name="favorites_group_folder">Group by folder</string>
     <string name="favorites_other_folders">Also in %1$d folders</string>
     <string name="favorites_image_preview">(Image)</string>
     <string name="favorites_attachment_unsaved">(Attachment: %1$s, not saved)</string>

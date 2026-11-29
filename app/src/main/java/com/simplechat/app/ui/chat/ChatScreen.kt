@@ -240,6 +240,8 @@ fun ChatScreen(
      */
     var editingMessage by remember { mutableStateOf<UiMessage?>(null) }
     var aiEditTarget by remember { mutableStateOf<UiMessage?>(null) }
+    /** 再次点"编辑"同一条消息时的提示：输入栏轻轻上跳一下再落回（见下面的 Animatable）。 */
+    var composerNudge by remember { mutableStateOf(0) }
     var inputBeforeEdit by remember { mutableStateOf("") }
 
     /** 待发送附件（图片 / 纯文本文件）。 */
@@ -1219,6 +1221,8 @@ fun ChatScreen(
                 onOpenDrawer()
             },
             onNewChat = {
+                // 轻触觉反馈：这是"开一段新的"的动作，给一下确认感
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 dismissInput()
                 onNewConversation()
                 panel = InputPanelState.NONE
@@ -1372,6 +1376,18 @@ fun ChatScreen(
                                         // 附件跟着进输入栏 —— 改错别字不该顺手把图丢了
                                         pending = message.attachments
                                         panel = InputPanelState.NONE
+                                        /*
+                                         * 进入编辑先收键盘：被改的那条消息在列表里，
+                                         * 键盘弹着一半屏，用户既看不清原文也不好对照。
+                                         * 要打字时点一下输入框，键盘自己回来。
+                                         */
+                                        dismissInput()
+                                    } else {
+                                        /*
+                                         * 再点一次同一条的"编辑"：输入栏快速上跳一下再落回 ——
+                                         * 已经在改这条了，别让用户以为点了没反应。
+                                         */
+                                        composerNudge++
                                     }
                                 }
                             },
@@ -1496,6 +1512,20 @@ fun ChatScreen(
             MessageShareTools(shareSelection, emptyList(), snapshot.title, excerpt = snapshot,
                 onCloseExcerpt = { excerpt = null })
         }
+        /*
+         * 再次点同一条消息的"编辑"时，输入栏轻跳一下再落回。
+         *
+         * 不用 animateFloatAsState 来回切两个布尔：那需要两个状态、两帧才到位；
+         * 这里就是一次"上 6dp → 回 0"的往返，用 Animatable 顺序播放，点得再快也只是一次完整动作。
+         */
+        val composerNudgeOffset = remember { Animatable(0f) }
+        LaunchedEffect(composerNudge) {
+            if (composerNudge == 0) return@LaunchedEffect
+            composerNudgeOffset.snapTo(0f)
+            composerNudgeOffset.animateTo(1f, tween(90, easing = MotionEasing))
+            composerNudgeOffset.animateTo(0f, tween(170, easing = MotionEasing))
+        }
+
         val composer: @Composable () -> Unit = {
             if (shareSelection.active && deleteSelectionMode) {
                 MessageDeleteBottomBar(shareSelection.selectedIds.size, onCancel = {
@@ -1509,6 +1539,8 @@ fun ChatScreen(
             } else Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // 只有"已经在这条的编辑里"再点一下时才有位移，平时一直是 0
+                    .offset { IntOffset(0, -(6.dp * composerNudgeOffset.value).roundToPx()) }
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
@@ -1664,6 +1696,9 @@ fun ChatScreen(
                         speechError = it
                     })
                     if (started) {
+                        // 录音真正开始时给一下轻触觉：按住说话没有其它即时反馈，
+                        // 这一下是"已经开录"的确认（与新建对话同一档强度）。
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         voiceTapMode = tapMode
                         dismissInput()
                         panel = InputPanelState.NONE

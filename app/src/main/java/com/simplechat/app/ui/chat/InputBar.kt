@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -209,20 +208,15 @@ internal fun InputBar(
     )
 
     /*
-     * 进入编辑态时自动聚焦并**拉起输入法**。
+     * 进入编辑态**不拉起输入法**（docs/47）。
      *
-     * 只调 requestFocus() 是不够的 —— 它只给焦点，系统输入法不会自己出来，
-     * 表现为「点了消息、光标在闪、但键盘没弹」。必须显式 show()，
-     * 且要等一帧让焦点真正落到输入框上，否则 show() 会被忽略。
+     * 以前这里会 requestFocus() + keyboard.show()：点一下"编辑"，键盘立刻占掉半屏，
+     * 正在对照的那条消息被挤得看不见。现在的规则是"先看清、再动手" ——
+     * 输入栏显示「修改输入」和原文，用户点一下输入框（[focusOnTap]）键盘才出来。
+     *
+     * 也不要只 requestFocus() 而不 show()：焦点落到文本框本身就可能让 IME 自己弹出来，
+     * 不同 ROM 行为不一致。这里干脆什么都不做，把主动权交给用户的那一下点击。
      */
-    LaunchedEffect(editingLabel) {
-        if (editingLabel == null) return@LaunchedEffect
-        runCatching {
-            focusRequester.requestFocus()
-            withFrameNanos { }
-            keyboard?.show()
-        }
-    }
 
     GlassForeground(InterfaceControl.INPUT, background) {
         val colors = LocalChatColors.current

@@ -252,7 +252,8 @@
     <string name="settings_thinking_title">思考过程</string>
     <string name="settings_thinking_state_expand">展开</string>
     <string name="settings_thinking_state_collapsed">折叠</string>
-    <string name="settings_thinking_expand">展开思考过程</string>
+    <string name="settings_thinking_state_hidden">隐藏</string>
+    <string name="settings_thinking_expand">显示思考过程</string>
     <string name="settings_thinking_during">生成中</string>
     <string name="settings_thinking_after">生成结束</string>
     <string name="settings_thinking_during_full">全部展开</string>
@@ -1030,6 +1031,13 @@
     <string name="favorites_choose">选择收藏夹</string>
     <string name="favorites_group_by_folder">切换为按收藏夹分组</string>
     <string name="favorites_group_by_conversation">切换为按会话分组</string>
+    <string name="favorites_filter">筛选</string>
+    <string name="favorites_sort_newest">最新收藏在前</string>
+    <string name="favorites_sort_oldest">最早收藏在前</string>
+    <string name="favorites_sort_message_newest">消息时间：新在前</string>
+    <string name="favorites_sort_message_oldest">消息时间：旧在前</string>
+    <string name="favorites_group_conversation">按会话分组</string>
+    <string name="favorites_group_folder">按收藏夹分组</string>
     <string name="favorites_other_folders">另在 %1$d 个夹</string>
     <string name="favorites_image_preview">（图片）</string>
     <string name="favorites_attachment_unsaved">（附件：%1$s，未保存）</string>

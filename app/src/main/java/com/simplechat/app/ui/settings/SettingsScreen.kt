@@ -1476,7 +1476,11 @@ internal fun SettingsScreen(
             onConfirm = {
                 val id = activeDialog.preset.id
                 dialog = null
-                scope.launch { repository.deletePreset(id) }
+                scope.launch {
+                    repository.deletePreset(id)
+                    // 记一张墓碑：内置预设下次启动对账时不再插回来（docs/47）。
+                    store.markPresetRemoved(id)
+                }
             },
         )
 
@@ -1767,10 +1771,12 @@ private fun ChatBehaviorPage(
         SettingsNavRow(
             icon = AppIcons.Sparkles,
             label = stringResource(R.string.settings_thinking_title),
-            value = if (stored.thinkingDisplay.expand) {
-                stringResource(R.string.settings_thinking_state_expand)
-            } else {
-                stringResource(R.string.settings_thinking_state_collapsed)
+            value = when {
+                // 总开关 = 是否显示思考正文：关着就是「隐藏」（docs/47）
+                !stored.thinkingDisplay.expand -> stringResource(R.string.settings_thinking_state_hidden)
+                stored.thinkingDisplay.effectiveAfter() == ThinkingAfter.EXPAND ->
+                    stringResource(R.string.settings_thinking_state_expand)
+                else -> stringResource(R.string.settings_thinking_state_collapsed)
             },
             onClick = onOpenThinking,
         )

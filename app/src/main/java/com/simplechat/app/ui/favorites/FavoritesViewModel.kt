@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.data.FavoriteGroupMode
+import com.simplechat.app.data.FavoriteSort
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
@@ -35,6 +36,10 @@ class FavoritesViewModel(
     val groupMode: StateFlow<FavoriteGroupMode> = settingsStore.flow
         .map { FavoriteGroupMode.fromId(it.favoritesGroupModeId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavoriteGroupMode.CONVERSATION)
+
+    val sortMode: StateFlow<FavoriteSort> = settingsStore.flow
+        .map { FavoriteSort.fromId(it.favoritesSortId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavoriteSort.NEWEST)
 
     var query by mutableStateOf("")
         private set
@@ -68,6 +73,10 @@ class FavoritesViewModel(
 
     fun setGroupMode(mode: FavoriteGroupMode) {
         viewModelScope.launch { settingsStore.setFavoritesGroupMode(mode.id) }
+    }
+
+    fun setSortMode(sort: FavoriteSort) {
+        viewModelScope.launch { settingsStore.setFavoritesSort(sort.id) }
     }
 
     fun createFolder(name: String, onResult: (Boolean) -> Unit) {

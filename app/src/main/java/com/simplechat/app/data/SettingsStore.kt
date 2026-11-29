@@ -235,6 +235,10 @@ data class StoredSettings(
     val shareImage: ShareImageSettings = ShareImageSettings(),
     /** 收藏页分组：CONVERSATION / FOLDER。 */
     val favoritesGroupModeId: String = "CONVERSATION",
+    /** 收藏页排序：NEWEST / OLDEST / MESSAGE_NEWEST / MESSAGE_OLDEST（docs/47）。 */
+    val favoritesSortId: String = "NEWEST",
+    /** 用户删掉过的内置预设 id；启动对账时跳过它们（否则"系统预设删不掉"）。 */
+    val removedPresetIds: Set<String> = emptySet(),
     /** 聊天背景壁纸：`filesDir/wallpaper/` 下的文件名；null = 不使用。 */
     val wallpaperPath: String? = null,
     /** 壁纸叠在背景色上的不透明度（0..1）。太实会盖住气泡对比度，默认偏淡。 */
@@ -425,6 +429,13 @@ class SettingsStore(
             } ?: ShareImageSettings(),
             favoritesGroupModeId = prefs[Keys.FAVORITES_GROUP_MODE]
                 ?: StoredSettings().favoritesGroupModeId,
+            favoritesSortId = prefs[Keys.FAVORITES_SORT]
+                ?: StoredSettings().favoritesSortId,
+            removedPresetIds = prefs[Keys.REMOVED_PRESET_IDS]
+                ?.split(',')
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                .orEmpty(),
             wallpaperPath = prefs[Keys.WALLPAPER],
             wallpaperOpacity = prefs[Keys.WALLPAPER_OPACITY] ?: StoredSettings().wallpaperOpacity,
             acrylicEnabled = prefs[Keys.ACRYLIC_ENABLED] ?: false,
@@ -593,6 +604,26 @@ class SettingsStore(
 
     suspend fun setFavoritesGroupMode(modeId: String) {
         preferences.edit { it[Keys.FAVORITES_GROUP_MODE] = modeId }
+    }
+
+    suspend fun setFavoritesSort(sortId: String) {
+        preferences.edit { it[Keys.FAVORITES_SORT] = sortId }
+    }
+
+    /**
+     * 记住"用户删掉了哪个内置预设"，否则每次启动的对账会把它当成"缺了"再插回来。
+     *
+     * 只存 id（内置预设 id 是代码里的短标识，不含分隔符）；用逗号拼起来，
+     * 数量级永远是个位数，不值得为它开一张表或走 JSON。
+     */
+    suspend fun markPresetRemoved(presetId: String) {
+        preferences.edit { prefs ->
+            val current = prefs[Keys.REMOVED_PRESET_IDS]
+                ?.split(',')
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            prefs[Keys.REMOVED_PRESET_IDS] = (current + presetId).distinct().joinToString(",")
+        }
     }
 
     suspend fun setFollowSystemFont(follow: Boolean) {
@@ -1215,6 +1246,12 @@ class SettingsStore(
 
         /** 收藏页分组方式。 */
         val FAVORITES_GROUP_MODE = stringPreferencesKey("favorites_group_mode")
+
+        /** 收藏页排序方式（docs/47）。 */
+        val FAVORITES_SORT = stringPreferencesKey("favorites_sort")
+
+        /** 用户删掉过的内置预设 id（逗号分隔）；对账时跳过，避免"删了又回来"。 */
+        val REMOVED_PRESET_IDS = stringPreferencesKey("removed_preset_ids")
 
         /** 壁纸文件名（filesDir/wallpaper 下）；空 = 不使用。 */
         val WALLPAPER = stringPreferencesKey("wallpaper")

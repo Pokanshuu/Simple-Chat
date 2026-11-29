@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.favorites
 
 import androidx.activity.compose.BackHandler
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,10 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,6 +75,8 @@ import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.Attachments
 import com.simplechat.app.data.FavoriteContent
 import com.simplechat.app.data.FavoriteGroupMode
+import com.simplechat.app.data.FavoriteSort
+import com.simplechat.app.data.sortFavorites
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.ui.chat.AttachmentViewerDialog
@@ -125,18 +134,23 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
+    val context = LocalContext.current
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val memberships by vm.memberships.collectAsStateWithLifecycle()
     val groupMode by vm.groupMode.collectAsStateWithLifecycle()
+    val sortMode by vm.sortMode.collectAsStateWithLifecycle()
     val defaultName = stringResource(R.string.favorites_default)
     var sheetRequest by remember { mutableStateOf<FolderSheetRequest?>(null) }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    var creatingFolder by remember { mutableStateOf(false) }
     var noteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
     var viewer by remember { mutableStateOf<Pair<List<Attachment>, Attachment>?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchDeleteOpen by remember { mutableStateOf(false) }
+    val chipListState = rememberLazyListState()
 
     LaunchedEffect(Unit) { vm.ensureDefault(defaultName) }
     /*
@@ -153,9 +167,16 @@ fun FavoritesScreen(
 
     val folderNames = remember(folders) { folders.associate { it.id to it.name } }
     val membershipsByFavorite = remember(memberships) { memberships.groupBy { it.favoriteId } }
-    val visible = (vm.results ?: favorites).filter { favorite ->
+    /*
+     * 可见集合 = 搜索/筛选结果 → 排序。排序放在分组之前：分组内部顺序、
+     * 以及「按会话分组」时的组顺序都由它决定（docs/47）。
+     */
+    val visible = remember(favorites, vm.results, vm.folderFilter, membershipsByFavorite, sortMode) {
         val filter = vm.folderFilter
-        filter == null || membershipsByFavorite[favorite.id].orEmpty().any { it.folderId == filter }
+        val filtered = (vm.results ?: favorites).filter { favorite ->
+            filter == null || membershipsByFavorite[favorite.id].orEmpty().any { it.folderId == filter }
+        }
+        sortFavorites(filtered, sortMode)
     }
     val groups = remember(visible, groupMode, folders, folderNames, membershipsByFavorite) {
         when (groupMode) {
@@ -190,60 +211,93 @@ fun FavoritesScreen(
         modifier.fillMaxSize().background(colors.pageBackground)
             .statusBarsPadding().navigationBarsPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconCircleButton(
-                AppIcons.ChevronLeft,
-                stringResource(R.string.action_back),
-                if (selectionMode) {
-                    { selectionMode = false; selectedIds = emptySet() }
-                } else {
-                    onBack
-                },
-                size = 40.dp,
-                iconSize = 20.dp,
-            )
-            Text(
-                stringResource(R.string.favorites_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-            )
-            /*
-             * 多选态下顶栏不再放任何动作：进多选只能从长按菜单来，
-             * 退出靠返回 / 底栏「取消」——与抽屉一致。
-             */
-            if (!selectionMode) {
-                IconCircleButton(
-                    icon = AppIcons.Sort,
-                    contentDescription = stringResource(
-                        if (groupMode == FavoriteGroupMode.CONVERSATION) {
-                            R.string.favorites_group_by_folder
+        /*
+         * 顶栏与设置页同一套骨架：返回在左、标题居中、动作在右（docs/47）。
+         *
+         * 原来的两个图标都搬走了：
+         * - 排序方式 + 分类方式 → 右侧「筛选」菜单；
+         * - 新建收藏夹 / 管理收藏夹 → 收藏夹胶囊行右端。
+         */
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = Space.Screen)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(colors.fieldBackground)
+                    .clickable {
+                        if (selectionMode) {
+                            selectionMode = false
+                            selectedIds = emptySet()
                         } else {
-                            R.string.favorites_group_by_conversation
-                        },
-                    ),
-                    onClick = {
-                        vm.setGroupMode(
-                            if (groupMode == FavoriteGroupMode.CONVERSATION) {
-                                FavoriteGroupMode.FOLDER
-                            } else {
-                                FavoriteGroupMode.CONVERSATION
-                            },
-                        )
+                            onBack()
+                        }
                     },
-                    size = 40.dp,
-                    iconSize = 19.dp,
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AppIcons.ChevronLeft,
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(16.dp),
                 )
-                IconCircleButton(
-                    icon = AppIcons.FolderStar,
-                    contentDescription = stringResource(R.string.favorites_manage),
-                    onClick = { sheetRequest = FolderSheetRequest.Manage },
-                    size = 40.dp,
-                    iconSize = 19.dp,
-                )
+            }
+            Text(
+                text = stringResource(R.string.favorites_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            // 多选态下顶栏不放动作：进入多选只能从长按菜单来，退出靠返回 / 底栏「取消」。
+            if (!selectionMode) {
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = Space.Screen)) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(colors.fieldBackground)
+                            .clickable { filterMenuOpen = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Filter,
+                            contentDescription = stringResource(R.string.favorites_filter),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    AppMenu(expanded = filterMenuOpen, onDismissRequest = { filterMenuOpen = false }) {
+                        AppMenuItem(
+                            label = stringResource(R.string.favorites_sort_newest),
+                            selected = sortMode == FavoriteSort.NEWEST,
+                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.NEWEST) }
+                        AppMenuItem(
+                            label = stringResource(R.string.favorites_sort_oldest),
+                            selected = sortMode == FavoriteSort.OLDEST,
+                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.OLDEST) }
+                        AppMenuItem(
+                            label = stringResource(R.string.favorites_sort_message_newest),
+                            selected = sortMode == FavoriteSort.MESSAGE_NEWEST,
+                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.MESSAGE_NEWEST) }
+                        AppMenuItem(
+                            label = stringResource(R.string.favorites_sort_message_oldest),
+                            selected = sortMode == FavoriteSort.MESSAGE_OLDEST,
+                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.MESSAGE_OLDEST) }
+                        // 红线把"怎么排"和"怎么分组"分开，结构不随数据变化（§15.5）
+                        AppMenuDivider()
+                        AppMenuItem(
+                            label = stringResource(R.string.favorites_group_conversation),
+                            icon = AppIcons.MessageSquare,
+                            selected = groupMode == FavoriteGroupMode.CONVERSATION,
+                        ) { filterMenuOpen = false; vm.setGroupMode(FavoriteGroupMode.CONVERSATION) }
+                        AppMenuItem(
+                            label = stringResource(R.string.favorites_group_folder),
+                            icon = AppIcons.FolderStar,
+                            selected = groupMode == FavoriteGroupMode.FOLDER,
+                        ) { filterMenuOpen = false; vm.setGroupMode(FavoriteGroupMode.FOLDER) }
+                    }
+                }
             }
         }
 
@@ -252,25 +306,72 @@ fun FavoritesScreen(
             onQueryChange = vm::updateQuery,
         )
 
-        LazyRow(
+        /*
+         * 收藏夹筛选行：左半边是可横滑的胶囊（夹多了就滑），右端固定两个动作 ——
+         * 新建 / 管理收藏夹。横滑区右缘画一条向页面底色过渡的渐隐：
+         * 既提示"后面还有夹"，又让胶囊不会硬切在按钮旁边。
+         */
+        Row(
             Modifier.fillMaxWidth()
                 .padding(start = Space.Screen, end = Space.Screen, bottom = Space.Gap),
-            horizontalArrangement = Arrangement.spacedBy(Space.Gap),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            item {
-                CapsuleButton(
-                    text = stringResource(R.string.favorites_all),
-                    onClick = { vm.selectFolder(null) },
-                    selected = vm.folderFilter == null,
-                )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .drawWithContent {
+                        drawContent()
+                        // 还能往右滑才画：到底之后不再挡最后一个胶囊。
+                        if (chipListState.canScrollForward) {
+                            val fadeWidth = 32.dp.toPx()
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, colors.pageBackground),
+                                    startX = size.width - fadeWidth,
+                                    endX = size.width,
+                                ),
+                                topLeft = Offset(size.width - fadeWidth, 0f),
+                                size = Size(fadeWidth, size.height),
+                            )
+                        }
+                    },
+            ) {
+                LazyRow(
+                    state = chipListState,
+                    horizontalArrangement = Arrangement.spacedBy(Space.Gap),
+                ) {
+                    item {
+                        CapsuleButton(
+                            text = stringResource(R.string.favorites_all),
+                            onClick = { vm.selectFolder(null) },
+                            selected = vm.folderFilter == null,
+                        )
+                    }
+                    items(folders, key = { it.id }) { folder ->
+                        CapsuleButton(
+                            text = folder.name,
+                            onClick = { vm.selectFolder(folder.id) },
+                            selected = vm.folderFilter == folder.id,
+                        )
+                    }
+                }
             }
-            items(folders, key = { it.id }) { folder ->
-                CapsuleButton(
-                    text = folder.name,
-                    onClick = { vm.selectFolder(folder.id) },
-                    selected = vm.folderFilter == folder.id,
-                )
-            }
+            IconCircleButton(
+                icon = AppIcons.FolderPlus,
+                contentDescription = stringResource(R.string.favorites_new_folder),
+                onClick = { creatingFolder = true },
+                modifier = Modifier.padding(start = Space.Gap),
+                size = 32.dp,
+                iconSize = 16.dp,
+            )
+            IconCircleButton(
+                icon = AppIcons.FolderStar,
+                contentDescription = stringResource(R.string.favorites_manage),
+                onClick = { sheetRequest = FolderSheetRequest.Manage },
+                modifier = Modifier.padding(start = Space.Gap),
+                size = 32.dp,
+                iconSize = 16.dp,
+            )
         }
 
         if (selectionMode) {
@@ -424,6 +525,23 @@ fun FavoritesScreen(
                 batchDeleteOpen = false
                 selectionMode = false
                 selectedIds = emptySet()
+            },
+        )
+    }
+    if (creatingFolder) {
+        AppTextInputDialog(
+            title = stringResource(R.string.favorites_new_folder),
+            initial = "",
+            onDismiss = { creatingFolder = false },
+            onConfirm = { name ->
+                vm.createFolder(name) { ok ->
+                    /*
+                     * 成功就关窗；失败（重名 / 非法 / 超过上限）留在窗口里让用户改 ——
+                     * 用 Toast 给原因，不改输入框里的内容，重输一次也就几秒。
+                     */
+                    if (ok) creatingFolder = false
+                    else Toast.makeText(context, R.string.favorites_folder_error, Toast.LENGTH_SHORT).show()
+                }
             },
         )
     }

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -179,9 +180,12 @@ class HistoryViewModel(
         }
     }
 
-    /** 首次启动播种内置预设。 */
+    /** 首次启动播种内置预设；用户删过的不再插回来（docs/47）。 */
     fun seedPresets() {
-        viewModelScope.launch { repository.reconcileBuiltInPresets() }
+        viewModelScope.launch {
+            val removed = settingsStore?.flow?.first()?.removedPresetIds.orEmpty()
+            repository.reconcileBuiltInPresets(removedIds = removed)
+        }
     }
 
     companion object {

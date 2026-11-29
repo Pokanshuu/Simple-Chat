@@ -25,9 +25,10 @@ enum class ThinkingAfter {
 /**
  * 「思考过程」的展开策略。**只影响展示，不参与请求构造。**
  *
- * 结构与语义（docs/42 §52.4）：
- * - [expand] 是总开关：关闭时生成中只显示尾巴、结束后自动收起 —— 与旧版行为逐帧一致；
- * - 打开后 [during] / [after] 两个阶段策略各自独立；
+ * 结构与语义（docs/42 §52.4、docs/47）：
+ * - [expand] 是总开关，语义是**显示思考正文**：
+ *   - 关闭 = 生成中不显示正文（只留「正在思考」状态标题）、生成后自动收起；
+ *   - 打开后才按 [during] / [after] 两阶段策略展示正文；
  * - 旧键 `auto_collapse_thinking` 只用于迁移（见 [fromLegacyAutoCollapse]），
  *   写入时仍镜像回去，方便用户降级到旧版本。
  *
@@ -40,6 +41,14 @@ data class ThinkingDisplaySettings(
     val during: ThinkingDuring = ThinkingDuring.FULL,
     val after: ThinkingAfter = ThinkingAfter.EXPAND,
 ) {
+    /**
+     * 是否显示思考**正文**。
+     *
+     * 关闭时生成中一个字的正文都不显示（只有标题行），而不是"只显示最后几行" ——
+     * 开关既然叫「显示思考过程」，关掉还漏出几行正文就是自相矛盾（docs/47）。
+     */
+    val showsContent: Boolean get() = expand
+
     /** 实际生效的生成中策略：总开关关闭时一律只看尾巴。 */
     fun effectiveDuring(): ThinkingDuring = if (expand) during else ThinkingDuring.PARTIAL
 
