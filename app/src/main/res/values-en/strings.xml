@@ -388,7 +388,8 @@
     <string name="about_check_update">Check for updates</string>
     <string name="about_current_version">Current v%1$s</string>
     <string name="update_new_title">New version %1$s</string>
-    <string name="update_up_to_date">Up to date</string>
+    <string name="update_up_to_date_version">You are on the latest version (%1$s)</string>
+    <string name="update_checking">Checking for updates…</string>
     <string name="update_failed">Check failed</string>
     <string name="update_open">Open download</string>
     <string name="update_notes">Release notes</string>
@@ -403,8 +404,7 @@
     <string name="update_download_failed">Download failed: %1$s</string>
     <string name="update_install_permission">System settings opened. Allow this app to install unknown apps, then try again.</string>
     <string name="update_install_failed">Could not launch the system installer.</string>
-    <string name="update_clear_cached">Clear downloaded package</string>
-    <string name="update_cache_empty">No downloaded package</string>
+    <string name="update_clear_cached_size">Clear downloaded package (%1$s)</string>
     <string name="update_cache_cleared">Freed %1$s</string>
     <string name="about_package">Package</string>
     <string name="about_project">Project</string>

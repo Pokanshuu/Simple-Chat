@@ -2890,21 +2890,49 @@ private fun AboutPage(
      * - updateMessage = 一行结果提示（已是最新 / 检查失败 / 下载失败 / 需要授权）。
      */
     var updateRelease by remember { mutableStateOf<UpdateChecker.ReleaseInfo?>(null) }
+    /*
+     * 「检查更新」面板：点检查先开它，再在面板里出结果（检查中 / 已是最新 / 失败）。
+     * 有新版本时切到 [UpdateAvailableDialog]（下载源 / 更新说明都在那边）。
+     */
+    var updateCheck by remember { mutableStateOf<UpdateCheckState?>(null) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     /*
-     * 已下载安装包的大小：决定「清理」那行是否可点。
+     * 已下载安装包的大小：决定更新面板里的「清理」入口是否出现。
      * 下载完成 / 清理之后要重新算 —— 用户下过又装了，这里不该还显示 4.8 MB。
      */
     var cachedBytes by remember { mutableStateOf(UpdateDownloader.downloadedBytes(context)) }
-    val cachedBytesText = remember(cachedBytes) {
-        if (cachedBytes > 0L) formatSize(cachedBytes) else null
-    }
 
-    val upToDateText = stringResource(R.string.update_up_to_date)
     val installPermissionText = stringResource(R.string.update_install_permission)
     val installFailedText = stringResource(R.string.update_install_failed)
+
+    /** 清理已下载的安装包（两个更新面板共用同一个入口，docs/47 §47.9）。 */
+    fun clearCachedPackage() {
+        val freed = UpdateDownloader.clear(context)
+        cachedBytes = 0L
+        updateMessage = context.getString(R.string.update_cache_cleared, formatSize(freed))
+    }
+
+    /** 发起一次检查：面板先亮"检查中"，再按结果切换形态。 */
+    fun beginUpdateCheck() {
+        if (checking) return
+        checking = true
+        updateMessage = null
+        updateCheck = UpdateCheckState.Checking
+        scope.launch {
+            when (val result = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
+                is UpdateChecker.Result.Newer -> {
+                    updateCheck = null
+                    updateRelease = result.release
+                }
+                UpdateChecker.Result.UpToDate -> updateCheck = UpdateCheckState.UpToDate
+                is UpdateChecker.Result.Failed ->
+                    updateCheck = UpdateCheckState.Failed(result.reason)
+            }
+            checking = false
+        }
+    }
 
     /**
      * 下载并安装。
@@ -2954,45 +2982,8 @@ private fun AboutPage(
         SettingsActionRow(
             label = stringResource(R.string.about_check_update),
             hint = stringResource(R.string.about_current_version, BuildConfig.VERSION_NAME),
-            onClick = {
-                if (checking) return@SettingsActionRow
-                checking = true
-                updateMessage = null
-                scope.launch {
-                    updateMessage = when (val result = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
-                        is UpdateChecker.Result.Newer -> {
-                            updateRelease = result.release
-                            null
-                        }
-                        UpdateChecker.Result.UpToDate -> upToDateText
-                        is UpdateChecker.Result.Failed ->
-                            context.getString(R.string.update_failed) + "：" + result.reason
-                    }
-                    checking = false
-                }
-            },
+            onClick = { beginUpdateCheck() },
             enabled = !checking,
-        )
-        RowDivider()
-        /*
-         * 清理已下载的安装包。
-         *
-         * 装完之后那个 APK 还躺在 cache 里（系统安装器要读它，所以我们不主动删）——
-         * 一个 5 MB 的包留着没什么意义，但也不该悄悄删掉用户"下载好了待装"的文件。
-         * 所以做成显式一行：有就显示大小、点了才清。
-         */
-        SettingsActionRow(
-            label = stringResource(R.string.update_clear_cached),
-            hint = cachedBytesText ?: stringResource(R.string.update_cache_empty),
-            enabled = cachedBytes > 0L,
-            onClick = {
-                val freed = UpdateDownloader.clear(context)
-                cachedBytes = 0L
-                updateMessage = context.getString(
-                    R.string.update_cache_cleared,
-                    formatSize(freed),
-                )
-            },
         )
     }
 
@@ -3080,6 +3071,19 @@ private fun AboutPage(
                 updateRelease = null
                 openInBrowser(context, release.pageUrl)
             },
+            cachedBytes = cachedBytes,
+            onClearCache = { clearCachedPackage() },
+        )
+    }
+
+    updateCheck?.let { state ->
+        UpdateCheckDialog(
+            state = state,
+            currentVersion = BuildConfig.VERSION_NAME,
+            cachedBytes = cachedBytes,
+            onClearCache = { clearCachedPackage() },
+            onRetry = { beginUpdateCheck() },
+            onDismiss = { if (state != UpdateCheckState.Checking) updateCheck = null },
         )
     }
 

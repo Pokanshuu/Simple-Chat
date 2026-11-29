@@ -50,6 +50,9 @@ internal fun UpdateAvailableDialog(
     onDownload: (UpdateChecker.Mirror) -> Unit,
     /** 发布页：没有 APK 资产时的兜底出口。 */
     onOpenPage: () -> Unit = {},
+    /** 已下载安装包的大小；> 0 时在面板里给一个清理入口（docs/47 §47.9）。 */
+    cachedBytes: Long = 0L,
+    onClearCache: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     var mirror by remember { mutableStateOf(UpdateChecker.Mirror.GITHUB) }
@@ -159,6 +162,14 @@ internal fun UpdateAvailableDialog(
             }
 
             Spacer(Modifier.size(16.dp))
+            if (cachedBytes > 0L) {
+                // 清理入口放在"检查更新"面板里，不再占关于页一行（docs/47 §47.9）
+                TextAction(
+                    text = stringResource(R.string.update_clear_cached_size, formatSize(cachedBytes)),
+                    onClick = onClearCache,
+                )
+                Spacer(Modifier.size(8.dp))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -178,6 +189,96 @@ internal fun UpdateAvailableDialog(
                         onClick = onOpenPage,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 「检查更新」面板的状态：检查中 / 已是最新 / 检查失败（有新版本时走 [UpdateAvailableDialog]）。 */
+internal sealed interface UpdateCheckState {
+    data object Checking : UpdateCheckState
+    data object UpToDate : UpdateCheckState
+    data class Failed(val reason: String) : UpdateCheckState
+}
+
+/**
+ * 「检查更新」面板（docs/47 §47.9）。
+ *
+ * 点「检查更新」先开这个面板，再在面板里出结果：
+ * - 检查中给进度条；已是最新 / 检查失败都留在面板里（以前是一行内联文字，
+ *   用户点完还得往下找才能确认到底检没检查）；
+ * - 面板底部承担「清理已下载安装包」—— 这个动作从关于页那一行搬进来：
+ *   它属于更新流程，不该在关于页常驻一行（没有包的时候还占一行「没有已下载的安装包」）。
+ */
+@Composable
+internal fun UpdateCheckDialog(
+    state: UpdateCheckState,
+    currentVersion: String,
+    cachedBytes: Long,
+    onClearCache: () -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalChatColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 440.dp)
+                .clip(ContainerShape)
+                .background(colors.card)
+                .padding(20.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.about_check_update),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.size(12.dp))
+            when (state) {
+                UpdateCheckState.Checking -> {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.update_checking),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.placeholder,
+                    )
+                }
+
+                UpdateCheckState.UpToDate -> Text(
+                    text = stringResource(R.string.update_up_to_date_version, currentVersion),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.processText,
+                )
+
+                is UpdateCheckState.Failed -> Text(
+                    text = stringResource(R.string.update_failed) + "：" + state.reason,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.danger,
+                )
+            }
+            if (cachedBytes > 0L && state != UpdateCheckState.Checking) {
+                Spacer(Modifier.size(16.dp))
+                TextAction(
+                    text = stringResource(R.string.update_clear_cached_size, formatSize(cachedBytes)),
+                    onClick = onClearCache,
+                )
+            }
+            Spacer(Modifier.size(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                if (state is UpdateCheckState.Failed) {
+                    TextAction(stringResource(R.string.action_retry), onClick = onRetry)
+                    Spacer(Modifier.size(8.dp))
+                }
+                TextAction(
+                    text = stringResource(R.string.action_close),
+                    primary = true,
+                    onClick = onDismiss,
+                )
             }
         }
     }
