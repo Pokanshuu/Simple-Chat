@@ -1418,6 +1418,24 @@ fun ChatScreen(
                             },
                         )
                     }
+                    /*
+                     * 展开的思考块滚出屏幕顶部后，「已思考」标题吸附在消息区顶上 ——
+                     * 往下读正文时想收起思考，不必一路滚回去找标题（docs/47 §47.8）。
+                     */
+                    StickyThinkingHeader(
+                        listState = listState,
+                        rows = messageRows,
+                        policy = vm.thinkingDisplay,
+                        overrides = vm.thinkingOverrides,
+                        onCollapse = { message ->
+                            vm.setThinkingExpanded(message.id, false)
+                            detached = true
+                        },
+                        enabled = !shareSelection.active && !textSelection.isActive && !messageIndex.isOpen,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 16.dp, top = 6.dp),
+                    )
                 }
 
                 /*

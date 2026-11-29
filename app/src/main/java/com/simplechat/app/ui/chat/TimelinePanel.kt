@@ -78,8 +78,6 @@ fun TimelinePanel(
     duringFull: Boolean = false,
     /** 生成中只显示尾巴时，溢出是否显示「展开全部」胶囊。 */
     allowExpandAll: Boolean = false,
-    /** 是否显示思考正文：总开关关闭时，生成中一个字都不显示（docs/47）。 */
-    showStreamingContent: Boolean = true,
     /** 标题是否可点：分享多选 / 选择文本态下整块不可交互（docs/42 §52.11）。 */
     toggleEnabled: Boolean = true,
     onExpandAll: () -> Unit = {},
@@ -120,7 +118,6 @@ fun TimelinePanel(
                             step = step,
                             duringFull = duringFull,
                             allowExpandAll = allowExpandAll,
-                            showStreamingContent = showStreamingContent,
                             onExpandAll = onExpandAll,
                         )
                         is TimelineStep.Preamble -> AnimatedContent(
@@ -205,14 +202,10 @@ private fun ThinkingStep(
     step: TimelineStep.Thinking,
     duringFull: Boolean = false,
     allowExpandAll: Boolean = false,
-    showStreamingContent: Boolean = true,
     onExpandAll: () -> Unit = {},
 ) {
     if (step.active && !duringFull) {
-        // 总开关关闭 = 不显示思考正文；标题行走廊里照旧显示「正在思考」。
-        if (showStreamingContent) {
-            TailContent(step.text, gutter = true, allowExpandAll = allowExpandAll, onExpandAll = onExpandAll)
-        }
+        TailContent(step.text, gutter = true, allowExpandAll = allowExpandAll, onExpandAll = onExpandAll)
         return
     }
     if (step.active && duringFull) {

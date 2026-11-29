@@ -252,7 +252,6 @@
     <string name="settings_thinking_title">思考过程</string>
     <string name="settings_thinking_state_expand">展开</string>
     <string name="settings_thinking_state_collapsed">折叠</string>
-    <string name="settings_thinking_state_hidden">隐藏</string>
     <string name="settings_thinking_expand">显示思考过程</string>
     <string name="settings_thinking_during">生成中</string>
     <string name="settings_thinking_after">生成结束</string>

@@ -1772,8 +1772,10 @@ private fun ChatBehaviorPage(
             icon = AppIcons.Sparkles,
             label = stringResource(R.string.settings_thinking_title),
             value = when {
-                // 总开关 = 是否显示思考正文：关着就是「隐藏」（docs/47）
-                !stored.thinkingDisplay.expand -> stringResource(R.string.settings_thinking_state_hidden)
+                /*
+                 * 关闭 = 生成中只显示尾巴、生成结束折叠；打开后才有「进一步设置」。
+                 * 入口值只说"默认折叠还是展开"，不把"尾巴"这种中间态写进来。
+                 */
                 stored.thinkingDisplay.effectiveAfter() == ThinkingAfter.EXPAND ->
                     stringResource(R.string.settings_thinking_state_expand)
                 else -> stringResource(R.string.settings_thinking_state_collapsed)

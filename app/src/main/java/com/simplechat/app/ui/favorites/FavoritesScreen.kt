@@ -2,6 +2,7 @@ package com.simplechat.app.ui.favorites
 
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,6 +127,7 @@ import java.util.Locale
  * 标题行右侧「＋」新建，行**长按**弹出重命名 / 删除。管理入口在顶栏的收藏夹图标，
  * 打开时同一面板换成「列表 + 长按管理」的形态，不再单独做一个对话框。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavoritesScreen(
     vm: FavoritesViewModel,
@@ -393,7 +395,11 @@ fun FavoritesScreen(
                 ) {
                     groups.forEach { group ->
                         val expanded = collapsed["${groupMode.id}:${group.key}"] ?: true
-                        item(key = "header-${groupMode.id}-${group.key}") {
+                        /*
+                         * 组头**吸附**在列表顶部：长的分组滑到一半时仍能看见组名与折叠箭头，
+                         * 也随时能把这一组收起来（与对话里吸附的「已思考」同一条规则，docs/47 §47.8）。
+                         */
+                        stickyHeader(key = "header-${groupMode.id}-${group.key}") {
                             FavoriteGroupHeader(
                                 title = group.title.ifBlank { stringResource(R.string.favorites_untitled) },
                                 count = group.items.size,
@@ -582,6 +588,7 @@ private fun FavoriteGroupHeader(
     )
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .background(colors.pageBackground)
             .semantics {
                 heading()
                 stateDescription = stateLabel

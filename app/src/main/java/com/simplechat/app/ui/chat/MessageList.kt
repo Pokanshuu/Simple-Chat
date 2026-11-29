@@ -1123,7 +1123,6 @@ fun AssistantBlock(
                         toggleEnabled = interactive,
                         onExpandAll = { onSetThinkingExpanded(message.id, true) },
                         duringFull = thinkingDisplay.effectiveDuring() == ThinkingDuring.FULL,
-                        showStreamingContent = thinkingDisplay.showsContent,
                         onOpenSources = { sourceSheet = it },
                     )
                     Spacer(Modifier.size(MessageGap))
@@ -1142,7 +1141,6 @@ fun AssistantBlock(
                             expanded = reasoningExpanded,
                             allowExpandAll = thinkingExpandAll,
                             toggleEnabled = interactive,
-                            showStreamingContent = thinkingDisplay.showsContent,
                             onExpandAll = { onSetThinkingExpanded(message.id, true) },
                             // 点开后先停跟底，避免展开的内容把标题推到屏幕外。
                             onToggleExpand = {

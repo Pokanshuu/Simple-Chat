@@ -92,8 +92,6 @@ fun ProcessPanel(
     allowExpandAll: Boolean = false,
     /** 标题是否可点：分享多选 / 选择文本态下整块不可交互（docs/42 §52.11）。 */
     toggleEnabled: Boolean = true,
-    /** 是否显示思考正文：总开关关闭时，生成中一个字都不显示（docs/47）。 */
-    showStreamingContent: Boolean = true,
     /** 用户点了「展开全部」—— 写入手动覆盖，本轮不再自动折叠。 */
     onExpandAll: () -> Unit = {},
 ) {
@@ -128,8 +126,7 @@ fun ProcessPanel(
         when {
             // 设置里选了「生成中全部展开」：全文可见、随流增长（分段渲染，见 StreamingFullContent）
             reasoningStreaming && expanded -> StreamingFullContent(reasoning)
-            // 总开关关闭：生成中不显示正文，只留标题行的「正在思考」状态（docs/47）
-            reasoningStreaming && !showStreamingContent -> Unit
+            // 总开关关闭 / 选了「显示部分」：只显示尾巴（最后约 4 行）
             reasoningStreaming -> TailContent(
                 reasoning,
                 allowExpandAll = allowExpandAll,

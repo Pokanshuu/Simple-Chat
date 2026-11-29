@@ -250,7 +250,6 @@
     <string name="settings_thinking_title">Thinking</string>
     <string name="settings_thinking_state_expand">Expanded</string>
     <string name="settings_thinking_state_collapsed">Collapsed</string>
-    <string name="settings_thinking_state_hidden">Hidden</string>
     <string name="settings_thinking_expand">Show thinking</string>
     <string name="settings_thinking_during">While generating</string>
     <string name="settings_thinking_after">After the reply starts</string>

@@ -141,19 +141,4 @@ class ThinkingDisplaySettingsTest {
         assertTrue(decoded.expand)
         assertEquals(ThinkingDuring.PARTIAL, decoded.during)
     }
-
-    // ── 是否显示正文（docs/47）────────────────────────────
-
-    @Test
-    fun `总开关就是是否显示思考正文的开关`() {
-        assertFalse(ThinkingDisplaySettings(expand = false).showsContent)
-        assertTrue(ThinkingDisplaySettings(expand = true).showsContent)
-    }
-
-    @Test
-    fun `旧键关闭自动折叠的迁移仍然显示正文`() {
-        // 旧版"不自动折叠"= 用户想看思考内容；迁移后不能变成隐藏
-        assertTrue(ThinkingDisplaySettings.fromLegacyAutoCollapse(false).showsContent)
-        assertFalse(ThinkingDisplaySettings.fromLegacyAutoCollapse(true).showsContent)
-    }
 }
