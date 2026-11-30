@@ -91,6 +91,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -764,6 +765,16 @@ fun ChatScreen(
     // Keep the row indices and the messages they index in the same immutable snapshot.
     val renderedMessages = vm.messages.toList()
     val messageRows = messageListEntries(renderedMessages, shareSelection.active)
+    /** 第一条可见消息的 id（吸附遮罩只认这一条；随滚动换行时更新）。 */
+    val firstVisibleMessageId by remember(messageRows, listState) {
+        androidx.compose.runtime.derivedStateOf {
+            messageRows.getOrNull(listState.firstVisibleItemIndex)?.message?.id
+        }
+    }
+    /** 第一条可见消息的思考面板窗口坐标（MessageList 上报，docs/47 §47.8）。 */
+    val thinkingPanelBounds = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    /** 消息区（列表视口）顶边窗口坐标。 */
+    var messageAreaTopPx by remember { mutableStateOf(0f) }
     // 可拖拽滚动条 + 跟随胶囊（docs/41）：状态在绘制期读，拖动时不逐帧重组。
     val scrollBarState = remember { ChatScrollBarState() }
     val scrollBarPreviewLabels = remember { ScrollBarPreviewLabels() }
@@ -1271,6 +1282,8 @@ fun ChatScreen(
                         .graphicsLayer { alpha = dissolve.value }
                         // 点消息区空白处收键盘；不消费事件，气泡照常可点
                         .dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive })
+                        // 吸附遮罩要知道「消息区顶边」在哪：面板窗口坐标减它 = 滚过去的距离
+                        .onGloballyPositioned { messageAreaTopPx = it.boundsInWindow().top }
                 ) {
                     if (renderedMessages.isEmpty()) {
                         // 空态也要避开输入栏，否则"一起创作吧"会压在输入框上
@@ -1323,6 +1336,9 @@ fun ChatScreen(
                             searchPlacementReset = searchPlacementReset,
                             onDismissSearch = vm::dismissSearch,
                             listState = listState,
+                            onThinkingPanelBounds = { message, rect ->
+                                thinkingPanelBounds[message.id] = rect
+                            },
                             /*
                              * 展开 / 收起**任何**折叠块（思考面板、超长用户气泡）时，
                              * 立刻停止自动跟底。
@@ -1433,8 +1449,10 @@ fun ChatScreen(
                      * 往下读正文时想收起思考，不必一路滚回去找标题（docs/47 §47.8）。
                      */
                     StickyThinkingHeader(
-                        listState = listState,
                         rows = messageRows,
+                        thinkingBounds = thinkingPanelBounds,
+                        viewportTop = messageAreaTopPx,
+                        firstVisibleMessageId = firstVisibleMessageId,
                         policy = vm.thinkingDisplay,
                         overrides = vm.thinkingOverrides,
                         onCollapse = { message ->
@@ -2232,6 +2250,8 @@ fun ChatScreen(
                 vm.setFavoriteFolders(message.id, folderIds)
                 favoriteSheetMessage = null
             },
+            // 与收藏页同一个面板：标题行右侧「新建收藏夹」，失败（重名/空/上限）由面板内提示
+            onCreate = { name, done -> vm.createFavoriteFolder(name, done) },
         )
     }
 }

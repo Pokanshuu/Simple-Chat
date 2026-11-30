@@ -215,18 +215,18 @@ fun HistoryDrawerContent(
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 DrawerFooterAction(
-                    icon = AppIcons.Settings,
-                    label = stringResource(R.string.settings_title),
-                    onClick = onOpenSettings,
+                    icon = AppIcons.Star,
+                    label = stringResource(R.string.favorites_title),
+                    onClick = onOpenFavorites,
                     modifier = Modifier.weight(1f),
                 )
                 Box(
                     Modifier.width(1.dp).height(Space.Icon).background(colors.divider),
                 )
                 DrawerFooterAction(
-                    icon = AppIcons.Star,
-                    label = stringResource(R.string.favorites_title),
-                    onClick = onOpenFavorites,
+                    icon = AppIcons.Settings,
+                    label = stringResource(R.string.settings_title),
+                    onClick = onOpenSettings,
                     modifier = Modifier.weight(1f),
                 )
             }

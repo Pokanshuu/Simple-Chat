@@ -12,6 +12,7 @@ import com.simplechat.app.ui.common.rememberPressWindowPosition
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.geometry.Rect
 import com.simplechat.app.ui.markdown.LocalSearchViewport
 import com.simplechat.app.ui.markdown.SearchViewport
@@ -150,6 +151,13 @@ fun MessageList(
      */
     compactionBoundaryId: String? = null,
     listState: LazyListState = rememberLazyListState(),
+    /**
+     * 上报「当前第一条可见消息」里思考面板的窗口坐标。
+     *
+     * 顶部吸附遮罩靠它判断"思考内容滑到哪了"（docs/47 §47.8）：只上报第一条可见消息，
+     * 别的条目滚过去不算 —— 否则正文都读完了胶囊还挂着。
+     */
+    onThinkingPanelBounds: ((UiMessage, Rect) -> Unit)? = null,
     /**
      * 列表内边距。
      *
@@ -310,6 +318,14 @@ fun MessageList(
             contentType = { if (it.footer) "actions" else it.message.role },
         ) { entry ->
             val message = entry.message
+            val reportThinkingBounds: ((Rect) -> Unit)? = onThinkingPanelBounds?.let { report ->
+                { rect ->
+                    val firstId = rows.getOrNull(listState.firstVisibleItemIndex)?.message?.id
+                    if (message.id == firstId) {
+                        report(message, rect)
+                    }
+                }
+            }
             val topGap = if (entry.footer) MessageGap else if (entry.messageIndex > 0) 18.dp else 0.dp
             // 边界只画一次：有操作栏时画在 footer 下面，没有时画在消息本体下面。
             val showCompactionBoundary = compactionBoundaryId != null &&
@@ -348,6 +364,7 @@ fun MessageList(
             CompositionLocalProvider(LocalShareExcerpt provides onShareExcerpt?.let { share -> { text -> share(message, text) } }) {
             MessageRow(
                 message = message,
+                onThinkingPanelBounds = reportThinkingBounds,
                 loadingLabel = if (message.streaming) loadingLabelFor(message.id) else null,
                 loadingWordsUseThemeColor = message.streaming && loadingWordsUseThemeColor,
                 search = searchTarget?.takeIf { it.messageId == message.id },
@@ -499,6 +516,7 @@ private fun MessageRow(
     onChooseModel: (() -> Unit)?,
     onRetryWithoutAttachmentsAndTools: (() -> Unit)?,
     onFoldToggle: () -> Unit,
+    onThinkingPanelBounds: ((Rect) -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     /*
@@ -664,6 +682,7 @@ private fun MessageRow(
             MessageRole.ASSISTANT -> {
                 val assistantContent: @Composable () -> Unit = { AssistantBlock(
                 message = message,
+                onThinkingPanelBounds = onThinkingPanelBounds,
                 loadingLabel = loadingLabel,
                 loadingWordsUseThemeColor = loadingWordsUseThemeColor,
                 interactive = actionable && !selectionActive,
@@ -1007,6 +1026,7 @@ fun AssistantBlock(
     thinkingOverrides: Map<String, Boolean> = emptyMap(),
     /** 写回某条消息的手动展开状态；见 `MessageList` 的同名参数。 */
     onSetThinkingExpanded: (String, Boolean) -> Unit = { _, _ -> },
+    onThinkingPanelBounds: ((Rect) -> Unit)? = null,
     loadingLabel: String? = null,
     loadingWordsUseThemeColor: Boolean = true,
     reasoningSearchRequest: Long? = null,
@@ -1044,6 +1064,27 @@ fun AssistantBlock(
      * 两条路并存而不是二选一替换：老会话还得能看，而 OpenAI 通道本来就产不出
      * 搜索块 —— 强行统一只会让老消息丢内容。
      */
+    // 思考面板的窗口坐标；由 MessageList 只对第一条可见消息上报（顶部吸附遮罩用）
+    val thinkingBoundsModifier = if (onThinkingPanelBounds != null) {
+        Modifier.onGloballyPositioned { coords ->
+            /*
+             * 不能用 boundsInWindow()：它会被父级裁剪 —— 思考面板比视口高时，
+             * 拿到的 top 会一直卡在视口顶（永远"没滚出去"），bottom 卡在视口底
+             * （永远"还有内容"）。用未裁剪的 positionInWindow + size 才是面板真实范围。
+             */
+            val top = coords.positionInWindow().y
+            onThinkingPanelBounds(
+                androidx.compose.ui.geometry.Rect(
+                    left = 0f,
+                    top = top,
+                    right = 1f,
+                    bottom = top + coords.size.height,
+                ),
+            )
+        }
+    } else {
+        Modifier
+    }
     val timeline = remember(message.timeline, message.streaming) {
         if (message.timeline.isEmpty()) {
             null
@@ -1115,6 +1156,7 @@ fun AssistantBlock(
             if (timeline != null) {
                 if (timeline.hasSteps) {
                     TimelinePanel(
+                        modifier = thinkingBoundsModifier,
                         view = timeline,
                         hasGeneratedImage = message.imageGeneration && message.status == MessageStatus.DONE &&
                             message.attachments.any { it.isImage },
@@ -1140,6 +1182,7 @@ fun AssistantBlock(
                 ) {
                     Column {
                         ProcessPanel(
+                        modifier = thinkingBoundsModifier,
                             reasoning = message.reasoning.orEmpty(),
                             reasoningStreaming = message.reasoningStreaming,
                             reasoningSeconds = message.reasoningSeconds,

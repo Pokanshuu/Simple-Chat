@@ -168,6 +168,15 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * 在「选择收藏夹」面板里新建收藏夹（与收藏页同一个面板、同一个按钮，docs/47 §47.20）。
+     *
+     * 面板自己通过 `observeFavoriteFolders` 刷新，不需要回调里手动重拉列表。
+     */
+    fun createFavoriteFolder(name: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch { onResult(repository.createFavoriteFolder(name) != null) }
+    }
+
     val messages = mutableStateListOf<UiMessage>()
     internal val imageDrafts = mutableMapOf<String, String>()
 
