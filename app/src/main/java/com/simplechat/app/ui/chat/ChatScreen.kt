@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -775,6 +776,8 @@ fun ChatScreen(
     val thinkingPanelBounds = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
     /** 消息区（列表视口）顶边窗口坐标。 */
     var messageAreaTopPx by remember { mutableStateOf(0f) }
+    /** 思考吸附条要求列表顶部裁掉的高度（px）；壁纸/底色从裁切口透出来，而不是盖遮罩。 */
+    var stickyClipPx by remember { mutableStateOf(0f) }
     // 可拖拽滚动条 + 跟随胶囊（docs/41）：状态在绘制期读，拖动时不逐帧重组。
     val scrollBarState = remember { ChatScrollBarState() }
     val scrollBarPreviewLabels = remember { ScrollBarPreviewLabels() }
@@ -1357,7 +1360,18 @@ fun ChatScreen(
                              * "我在等新字"的场合才对。
                              */
                             onFoldToggle = { detached = true },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                // 思考吸附条出现时只裁掉列表顶部这段（壁纸/页面底色透出来），
+                                // 绝不铺实色/渐变遮罩（docs/47 §47.8）
+                                .drawWithContent {
+                                    val inset = stickyClipPx
+                                    if (inset > 0f) {
+                                        clipRect(top = inset) { this@drawWithContent.drawContent() }
+                                    } else {
+                                        drawContent()
+                                    }
+                                },
                             contentPadding = messagePadding,
                             onCopy = { message -> copyToClipboard(context, message.content) },
                             onRegenerate = { message ->
@@ -1459,10 +1473,9 @@ fun ChatScreen(
                             vm.setThinkingExpanded(message.id, false)
                             detached = true
                         },
+                        onClipInsetChange = { stickyClipPx = it },
                         enabled = !shareSelection.active && !textSelection.isActive && !messageIndex.isOpen,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = 16.dp, top = 6.dp),
+                        modifier = Modifier.align(Alignment.TopStart),
                     )
                 }
 
