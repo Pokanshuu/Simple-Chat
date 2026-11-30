@@ -1513,6 +1513,8 @@ fun ChatScreen(
                     state = scrollBarState,
                     listState = listState,
                     modifier = Modifier.align(Alignment.CenterEnd),
+                    // 轨道/胶囊到输入栏上沿为止，避免被输入栏和其他浮层盖住
+                    bottomInsetPx = inputAreaHeight.value,
                 )
 
                 /*

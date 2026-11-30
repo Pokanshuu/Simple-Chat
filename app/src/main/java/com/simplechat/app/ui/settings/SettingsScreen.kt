@@ -1808,15 +1808,14 @@ private fun ChatBehaviorPage(
             checked = stored.timeAwareness,
             onCheckedChange = onToggleTimeAwareness,
         )
-        RowDivider(inset = Space.Screen)
-        // 说明放在开关下面，用次级灰小字：一行讲清楚"注入了什么、关掉是什么行为"
-        Text(
-            text = stringResource(R.string.settings_time_awareness_hint),
-            style = MaterialTheme.typography.labelSmall,
-            color = LocalChatColors.current.placeholder,
-            modifier = Modifier.padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        )
     }
+    // 说明文字跟设置页其它说明同一个位置：卡片外、左对齐缩进 4dp 的次级灰小字
+    Text(
+        text = stringResource(R.string.settings_time_awareness_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = LocalChatColors.current.placeholder,
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
+    )
 
     SettingsSectionLabel(stringResource(R.string.settings_group_search))
     SettingsCard {

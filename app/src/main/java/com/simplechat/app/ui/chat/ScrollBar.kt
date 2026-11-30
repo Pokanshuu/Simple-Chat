@@ -115,6 +115,9 @@ internal class ChatScrollBarState {
     var layoutWidthPx: Float = 0f
     var layoutHeightPx: Float = 0f
 
+    /** 底部浮层（输入栏等）占掉的高度：滑块与胶囊要停在这条线以上，否则会被盖住。 */
+    var bottomInsetPx: Int = 0
+
     val interactive: Boolean get() = mode == ScrollBarMode.READY || mode == ScrollBarMode.DRAGGING
 
     fun endDrag() {
@@ -169,7 +172,10 @@ internal fun ChatScrollBar(
     state: ChatScrollBarState,
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    /** 输入栏等浮层占用的底部高度（px）：轨道与胶囊不能进到这块区域，否则会被盖住。 */
+    bottomInsetPx: Int = 0,
 ) {
+    state.bottomInsetPx = bottomInsetPx
     val colors = LocalChatColors.current
     val density = LocalDensity.current
 
@@ -277,9 +283,10 @@ internal fun ChatScrollBar(
                 )
                 return@Canvas
             }
+            val effectiveTrack = (size.height - state.bottomInsetPx).coerceAtLeast(1f)
             val geometry = scrollBarGeometry(
                 listState = listState,
-                track = size.height,
+                track = effectiveTrack,
                 minThumb = minThumbPx,
                 spanSmoother = { raw -> state.smoothedSpan(raw) },
             )
@@ -331,7 +338,7 @@ private fun ScrollBarPreviewCapsule(
             .padding(end = endMargin)
             .widthIn(max = 200.dp)
             .graphicsLayer {
-                val track = state.layoutHeightPx
+                val track = (state.layoutHeightPx - state.bottomInsetPx).coerceAtLeast(1f)
                 val thumbHeight = state.dragThumbHeight.takeIf { it > 0f } ?: 48.dp.toPx()
                 val travel = (track - thumbHeight).coerceAtLeast(0f)
                 val unit = state.dragUnit ?: 0f
@@ -487,7 +494,11 @@ internal fun Modifier.scrollBarDrag(
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (state.layoutHeightPx <= 0f) return@awaitEachGesture
-            val geometry = scrollBarGeometry(listState, state.layoutHeightPx, minThumbPx)
+            val geometry = scrollBarGeometry(
+                listState = listState,
+                track = (state.layoutHeightPx - state.bottomInsetPx).coerceAtLeast(1f),
+                minThumb = minThumbPx,
+            )
             val hit = scrollBarHitTest(
                 x = down.position.x,
                 y = down.position.y,

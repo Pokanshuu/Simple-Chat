@@ -259,7 +259,7 @@
     <string name="settings_thinking_after_collapse">Collapse</string>
     <string name="settings_group_time">Time</string>
     <string name="settings_time_awareness">Time awareness</string>
-    <string name="settings_time_awareness_hint">Adds the local date, weekday, time and time zone, plus the gap since the last message, to the end of each request. Turning it off keeps requests identical to older versions.</string>
+    <string name="settings_time_awareness_hint">Adds the local date, weekday, time and time zone, plus the gap since the last message, to the end of each request.</string>
     <string name="settings_hold_to_talk">Hold input to talk</string>
     <string name="settings_search_inactive_branches">Search inactive branches</string>
     <string name="generation_channel">Generation progress</string>

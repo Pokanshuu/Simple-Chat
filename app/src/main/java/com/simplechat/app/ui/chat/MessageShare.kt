@@ -16,7 +16,20 @@ data class MessageShareGroup(val id: String, val messages: List<UiMessage>) {
 fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> {
     val groups = mutableListOf<MutableList<UiMessage>>()
     messages.forEach { message ->
-        if (message.role == MessageRole.USER || groups.isEmpty()) groups += mutableListOf<UiMessage>()
+        /*
+         * 分组 = 一条提问 + 它后面**一条**回复；连续两条助手消息必须拆开。
+         *
+         * 助手消息只会在"提问还在"时紧跟提问；一旦中间的用户消息被删除/隐藏，
+         * 剩下的两条助手回复在可见列表里就会挨在一起。以前按"直到下一条用户消息"
+         * 归组，会把它们塞进同一组：分享时点一条，两条 AI 回复一起被勾选
+         * （用户反馈的 bug）。现在规则改成：
+         * - 用户消息永远开新组；
+         * - 助手消息只有在上一组最后一条是**用户消息**时才并进去，否则它是孤儿，自己一组。
+         */
+        val appendToPrevious = groups.isNotEmpty() &&
+            message.role != MessageRole.USER &&
+            groups.last().last().role == MessageRole.USER
+        if (!appendToPrevious) groups += mutableListOf<UiMessage>()
         groups.last() += message
     }
     return groups.map { MessageShareGroup(it.first().id, it.toList()) }

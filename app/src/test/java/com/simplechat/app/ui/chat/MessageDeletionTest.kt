@@ -32,10 +32,11 @@ class MessageDeletionTest {
     }
 
     @Test
-    fun `extra assistant messages in the same exchange are removed with the prompt`() {
-        // 一轮里可能有多条 AI 消息（工具结果 / 图片 + 文字），它们都属于同一组
+    fun `consecutive assistant replies are treated as separate exchanges`() {
+        // 原始数据里同一轮可能有多条 AI 消息；但可见列表里"两条助手消息相邻"更常见的来源是
+        // 中间的提问被删掉了（分享 bug 的根因）。现在孤儿回复各自成组：
         val messages = listOf(user("u1"), reply("a1"), reply("a1b"), user("u2"), reply("a2"))
-        assertEquals(setOf("u1", "a1", "a1b"), deletionMessageIds(messages, setOf("u1")))
+        assertEquals(setOf("u1", "a1"), deletionMessageIds(messages, setOf("u1")))
         assertEquals(setOf("a1b"), deletionMessageIds(messages, setOf("a1b")))
     }
 

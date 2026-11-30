@@ -18,15 +18,16 @@ class MessageShareTest {
 
     @Test fun `exchange includes its question and consecutive answers in current branch order`() {
         val groups = messageShareGroups(listOf(answer("orphan"), user("q1"), answer("a1"), answer("continued"), user("q2"), answer("a2")))
-        assertEquals(listOf(listOf("orphan"), listOf("q1", "a1", "continued"), listOf("q2", "a2")), groups.map { it.messages.map { m -> m.id } })
+        assertEquals(listOf(listOf("orphan"), listOf("q1", "a1"), listOf("continued"), listOf("q2", "a2")), groups.map { it.messages.map { m -> m.id } })
         val selection = MessageShareSelection()
         selection.begin("a1", groups)
         assertEquals(setOf("q1"), selection.selectedIds)
         selection.toggle(groups.last())
         selection.toggle(groups.first())
+        selection.toggle(groups[2])
         assertEquals(groups, selection.selected(groups))
         selection.toggle(groups[1])
-        assertEquals(listOf("orphan", "q2"), selection.selected(groups).map { it.id })
+        assertEquals(listOf("orphan", "continued", "q2"), selection.selected(groups).map { it.id })
     }
 
     @Test fun `select all excludes incomplete exchanges and stale selections are removed`() {
@@ -131,6 +132,16 @@ class MessageShareTest {
         val chunks = boundedShareChunks(source, 100)
         assertEquals(source, chunks.joinToString(""))
         assertTrue(chunks.all { it.length <= 100 && !it.last().isHighSurrogate() && !it.first().isLowSurrogate() })
+    }
+
+    @Test fun `deleted prompt does not glue the two neighbouring answers into one share group`() {
+        // 可见列表里 u1 的提问还在、u2 已被删除，a1/a2 变成相邻的两条助手消息。
+        val groups = messageShareGroups(listOf(user("u1"), answer("a1"), answer("a2")))
+        assertEquals(listOf(listOf("u1", "a1"), listOf("a2")), groups.map { it.messages.map { m -> m.id } })
+        val selection = MessageShareSelection()
+        selection.begin("a2", groups)
+        assertEquals(setOf("a2"), selection.selectedIds)
+        assertEquals(listOf("a2"), selection.selected(groups).flatMap { group -> group.messages.map { it.id } })
     }
 
     @Test fun selectedExcerptsKeepInlineAndDisplayMathRenderable() {
