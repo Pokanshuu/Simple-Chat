@@ -1247,8 +1247,9 @@ fun ChatScreen(
                 onOpenDrawer()
             },
             onNewChat = {
-                // 轻触觉反馈：这是"开一段新的"的动作，给一下确认感
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                // 触觉反馈：这是"开一段新的"的动作，给一下**沉一点**的确认感
+                // （LongPress 档比 TEXT_HANDLE_MOVE 细刻度重一档，震动更闷）
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 dismissInput()
                 onNewConversation()
                 panel = InputPanelState.NONE
@@ -1765,9 +1766,9 @@ fun ChatScreen(
                         speechError = it
                     })
                     if (started) {
-                        // 录音真正开始时给一下轻触觉：按住说话没有其它即时反馈，
-                        // 这一下是"已经开录"的确认（与新建对话同一档强度）。
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        // 录音真正开始时给一下**沉一点**的触觉：按住说话没有其它即时反馈，
+                        // 这一下是"已经开录"的确认（与新建对话同一档：LongPress，比细刻度闷）。
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         voiceTapMode = tapMode
                         dismissInput()
                         panel = InputPanelState.NONE
@@ -2095,6 +2096,8 @@ fun ChatScreen(
                         // 拖到底且没有搜索定位时恢复跟底（与 DragInteraction.Stop 同一语义）。
                         if (listState.isAtBottom() && vm.searchTarget == null) resumeFollowing()
                     },
+                    // 拖动跨过一条消息 → 一次清脆刻度震动（TextHandleMove = 滑块吸附同档）
+                    onDetent = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                     enabled = !shareSelection.active && !textSelection.isActive && !messageIndex.isOpen,
                 )
                 .then(if (shareSelection.active) Modifier else Modifier.messageIndexDrag(messageIndex)),

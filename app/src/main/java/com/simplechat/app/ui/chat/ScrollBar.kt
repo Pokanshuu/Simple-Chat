@@ -471,6 +471,8 @@ internal fun Modifier.scrollBarDrag(
     previewProvider: (MessageListEntry) -> String,
     onDetach: () -> Unit,
     onResume: () -> Unit,
+    /** 拖动跨过一条消息时的刻度反馈（清脆小震动）。 */
+    onDetent: () -> Unit = {},
     enabled: Boolean = true,
 ): Modifier = this
     .onSizeChanged {
@@ -513,7 +515,14 @@ internal fun Modifier.scrollBarDrag(
                         // 点轨道跳转：消费 UP，避免同时点到底下的消息。
                         change.consume()
                         val unit = ((down.position.y - anchor) / geometry.travel.coerceAtLeast(1f))
-                        applyScrollBarTarget(state, listState, unit, rowsProvider, previewProvider)
+                        applyScrollBarTarget(
+                            state = state,
+                            listState = listState,
+                            unit = unit,
+                            rowsProvider = rowsProvider,
+                            previewProvider = previewProvider,
+                            onDetent = onDetent,
+                        )
                     }
                     break
                 }
@@ -542,6 +551,7 @@ internal fun Modifier.scrollBarDrag(
                         unit = scrollBarDampedUnit(raw),
                         rowsProvider = rowsProvider,
                         previewProvider = previewProvider,
+                        onDetent = onDetent,
                     )
                 }
             }
@@ -557,6 +567,7 @@ private fun applyScrollBarTarget(
     unit: Float,
     rowsProvider: () -> List<MessageListEntry>,
     previewProvider: (MessageListEntry) -> String,
+    onDetent: () -> Unit = {},
 ) {
     val clamped = unit.coerceIn(0f, 1f)
     state.dragUnit = clamped
@@ -567,6 +578,8 @@ private fun applyScrollBarTarget(
     if (row == state.dragRow) return
     state.dragRow = row
     state.previewText = rows.getOrNull(row)?.let(previewProvider)
+    // 跨过一条消息：给一次"刻度"式的清脆小震动（与滑块吸附同一档）。
+    onDetent()
     /*
      * 定位用 `requestScrollToItem`：它把落点排进**下一次测量**，不挂协程、
      * 不抢滚动 mutex、也不会取消/重建上一段惯性滑动 —— 比每帧
