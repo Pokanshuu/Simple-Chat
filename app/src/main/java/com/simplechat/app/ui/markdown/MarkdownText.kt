@@ -140,6 +140,33 @@ fun MarkdownText(
 }
 
 /**
+ * 流式中途的正文渲染：整篇归一化只算一次，每帧只裁可见前缀。
+ *
+ * 与 [MarkdownText] 的区别只在**代价**：那边每帧把"已显示的前缀"整篇重归一化，
+ * 这边把同一套规则逐行算一次（见 [StreamingMarkdownDocument]），每帧只重算正在显示的那一行。
+ * 定稿后仍走 [MarkdownText]，所以静止状态逐字节不变。
+ *
+ * 只给长正文用（见 [StreamingMarkdownMinChars]）：短消息本来就不贵，没必要多一条路径。
+ */
+@Composable
+internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifier = Modifier) {
+    val document = remember(content) { StreamingMarkdownDocument.of(content) }
+    val visible = remember(document, limit) { document.visible(limit) }
+    MarkdownTextBlocks(
+        source = visible,
+        streaming = true,
+        modifier = modifier,
+        blockGap = MarkdownBlockColumnGap,
+    ) { blockText, isTail ->
+        val block = remember(document, blockText) { document.inline.forBlock(blockText) }
+        MarkdownBlockView(math = block, isTail = isTail)
+    }
+}
+
+/** 低于这个长度不值得走流式增量路径：一次整篇归一化本来就在亚毫秒级。 */
+internal const val StreamingMarkdownMinChars = 2_000
+
+/**
  * 已解析的 Markdown 状态缓存。
  *
  * ### 为什么必须有它

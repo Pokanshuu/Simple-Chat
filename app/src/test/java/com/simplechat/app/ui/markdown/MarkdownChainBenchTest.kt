@@ -74,6 +74,18 @@ class MarkdownChainBenchTest {
         rows += Row("displayMathSegments(旧/帧)", timeMs(5, 15) { displayMathSegments(text) })
         rows += Row("revealSegments(新/帧)", timeMs(5, 15) { revealSegments(fullSegments, text.length - 1) })
         rows += Row("normalizeDoc(仍/帧)", timeMs(5, 15) { normalizedMarkdownDocument(text) })
+        // 后一半：整篇归一化只做一次（每 token），每帧只裁可见前缀
+        val streamDoc = StreamingMarkdownDocument.of(text) { "图片" }
+        rows += Row("streamDoc.of(每 token)", timeMs(3, 7) { StreamingMarkdownDocument.of(text) { "图片" } })
+        rows += Row("streamDoc.visible(每帧)", timeMs(5, 15) { streamDoc.visible(text.length / 2) })
+        // normalizeDoc 拆开：看这 6 ms 里谁占大头
+        val inlineDoc = inlineMathDocument(text)
+        rows += Row(" ├ inlineMathDocument", timeMs(5, 15) { inlineMathDocument(text) })
+        rows += Row(" ├ normalizeHtml", timeMs(5, 15) { normalizeHtml(inlineDoc.markdown, imageAlt) })
+        val htmlDone = normalizeHtml(inlineDoc.markdown, imageAlt)
+        rows += Row(" ├ normalizeSoftBreaks", timeMs(5, 15) { normalizeSoftBreaks(htmlDone) })
+        val softDone = normalizeSoftBreaks(htmlDone)
+        rows += Row(" └ splitMarkdownBlocks", timeMs(5, 15) { splitMarkdownBlocks(softDone) })
         rows += Row("GFMFlavourDescriptor()", timeMs(5, 15) { org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor() })
         rows += Row("parse (shared flavour)", timeMs(5, 15) {
             org.intellij.markdown.parser.MarkdownParser(flavour).buildMarkdownTreeFromString(text)

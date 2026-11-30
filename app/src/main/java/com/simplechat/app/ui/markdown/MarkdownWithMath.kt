@@ -58,11 +58,16 @@ fun MarkdownWithMath(
     val segments = remember(content) { displayMathSegments(content) }
     val visible = remember(segments, revealed.length) { revealSegments(segments, revealed.length) }
     if (visible.none { it is ContentSegment.Formula }) {
-        MarkdownText(
-            content = revealed,
-            modifier = modifier,
-            streaming = streaming,
-        )
+        // 长正文的流式中途走逐行增量路径：整篇归一化只做一次，每帧只裁可见前缀。
+        if (streaming && content.length >= StreamingMarkdownMinChars) {
+            StreamingMarkdownText(content = content, limit = revealed.length, modifier = modifier)
+        } else {
+            MarkdownText(
+                content = revealed,
+                modifier = modifier,
+                streaming = streaming,
+            )
+        }
         return
     }
 
