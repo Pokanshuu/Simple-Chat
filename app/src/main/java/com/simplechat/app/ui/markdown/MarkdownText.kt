@@ -151,13 +151,16 @@ fun MarkdownText(
 @Composable
 internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifier = Modifier) {
     val document = remember(content) { StreamingMarkdownDocument.of(content) }
-    val visible = remember(document, limit) { document.visible(limit) }
+    // 每帧只算"可见到归一化文本的哪个下标"，然后按块裁一刀 —— 不再复制整篇前缀、不再重切块。
+    val offset = remember(document, limit) { document.visibleOffset(limit) }
+    val blocks = remember(document, offset) { document.blocksUpTo(offset) }
     MarkdownTextBlocks(
-        source = visible,
+        blocks = blocks,
         streaming = true,
         modifier = modifier,
         blockGap = MarkdownBlockColumnGap,
     ) { blockText, isTail ->
+        // 已定稿块的 blockText 是同一份字符串实例 → 这里的 remember 命中，不会每帧重建文档
         val block = remember(document, blockText) { document.inline.forBlock(blockText) }
         MarkdownBlockView(math = block, isTail = isTail)
     }

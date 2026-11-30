@@ -45,13 +45,44 @@ internal class StreamingMarkdownDocument private constructor(
      * 单行规则（公式占位 → 引用内联 → 强调修补 → 标签折算）—— 一行几十个字符，量级可以忽略。
      */
     fun visible(limit: Int): String {
-        if (limit <= 0) return ""
-        if (limit >= content.length) return text
+        val (head, partial) = visibleParts(limit)
+        return head + partial
+    }
+
+    /**
+     * 可见部分的**归一化偏移**（[text] 里的下标）。
+     *
+     * 渲染层只需要这个下标：拿它去裁 [blocks] 即可，不必每帧把整篇前缀复制一遍
+     * （24 k 字符的回复每帧复制 24 k，光这一项就够吃满一帧的分配预算）。
+     */
+    fun visibleOffset(limit: Int): Int {
+        if (limit <= 0) return 0
+        if (limit >= content.length) return text.length
         val line = lineIndexAt(limit)
         val mapped = lineMappedStart[line].coerceIn(0, text.length)
-        val head = text.substring(0, mapped)
-        val partial = content.substring(lineOriginalStart[line], limit)
-        return head + normalizePartialLine(line, partial)
+        return mapped + normalizePartialLine(line, content.substring(lineOriginalStart[line], limit)).length
+    }
+
+    /** 只保留 [offset] 之前的块；跨越 offset 的那一块按 offset 截断。 */
+    fun blocksUpTo(offset: Int): List<MarkdownBlock> {
+        if (offset <= 0) return emptyList()
+        if (offset >= text.length) return blocks
+        val out = ArrayList<MarkdownBlock>(blocks.size)
+        for (block in blocks) {
+            if (block.start >= offset) break
+            val end = block.start + block.text.length
+            out += if (end <= offset) block else MarkdownBlock(block.start, block.text.substring(0, offset - block.start))
+        }
+        return out
+    }
+
+    /** 已提交的行 + 落在行内的可见前缀。 */
+    private fun visibleParts(limit: Int): Pair<String, String> {
+        if (limit <= 0) return "" to ""
+        if (limit >= content.length) return text to ""
+        val line = lineIndexAt(limit)
+        val mapped = lineMappedStart[line].coerceIn(0, text.length)
+        return text.substring(0, mapped) to normalizePartialLine(line, content.substring(lineOriginalStart[line], limit))
     }
 
     /** 单行的可见前缀：规则与构建时那一行一致，只是只处理前 [partial] 个字符。 */
