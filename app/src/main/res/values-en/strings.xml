@@ -76,6 +76,7 @@
     <string name="error_network_timeout">Connection timed out. Try again shortly</string>
     <string name="error_network_interrupted">The connection was interrupted (server or network hiccup). Please retry</string>
     <string name="error_network_insecure">Secure connection failed. Check your network or certificates</string>
+    <string name="error_network_cleartext">The system blocked a plain HTTP connection. Use an HTTPS address instead</string>
     <string name="error_context_budget">The estimated input (%1$s tokens) plus the reply allowance (%2$s tokens) exceeds the listed context window (%3$s tokens). Tap the context usage ring by the input box to compact and retry, or shorten the latest message or lower the reply limit.</string>
     <string name="error_large_request_interrupted">%1$s. This conversation request is large and may also exceed the provider’s context or request size limit. Tap the context usage ring by the input box to compact and retry.</string>
     <string name="error_server_busy">The service is busy or temporarily failing. Try again shortly</string>

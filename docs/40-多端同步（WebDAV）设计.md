@@ -384,7 +384,7 @@
 | 方案 | HTTP Basic，仅 HTTPS | 覆盖坚果云/Nextcloud/群晖/AList 的通用做法；Digest 在 OkHttp 里没有内置实现，需手写 challenge 流程 |
 | 账号 | 用户名 + **应用专用密码** | 开启两步验证（2FA）后，Nextcloud/群晖/坚果云通常要求应用密码；向导里明确提示「不要填网页登录密码，去后台生成应用密码」 |
 | 编码 | `Credentials.basic(user, password)`（OkHttp 用 UTF-8 拼串再 Base64） | 建议使用 ASCII 密码；部分服务器按 ISO-8859-1 解码，中文密码可能失败，错误文案提示改用应用密码 |
-| `http://` | **拒绝**，直接提示只支持 HTTPS | Android `targetSdk 37` 默认禁明文；聊天正文不应走明文 |
+| `http://` | **拒绝**，直接提示只支持 HTTPS | 聊天正文不应走明文。平台层已为自建聊天端点放行明文（[51](51-自定义端点明文HTTP放行-2026-11-30.md)），同步这条链路改由应用自己的 `isSecureEndpoint` 强制 HTTPS |
 | 自签证书 | 不支持 | 需在系统安装 CA 或用受信证书；不引入「忽略证书」开关，避免用户被中间人 |
 | 证书固定 | 不做 | 用户自备服务器，固定证书无法覆盖众多种类；TLS 依赖系统信任链即可 |
 | URL 内嵌账号 | 禁止 | `https://user:pass@host/` 会把密码写进日志/崩溃栈；输入框只收纯 URL |

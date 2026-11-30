@@ -78,6 +78,7 @@
     <string name="error_network_timeout">连接超时，请稍后重试</string>
     <string name="error_network_interrupted">连接被中断（服务端或网络波动），请重试</string>
     <string name="error_network_insecure">安全连接失败，请检查网络环境或证书</string>
+    <string name="error_network_cleartext">系统拦截了明文 HTTP 连接，请改用 HTTPS 地址</string>
     <string name="error_context_budget">本次输入估算约 %1$s tokens，加上预留回复 %2$s tokens，已超过当前模型标注的 %3$s tokens 上下文窗口。请点输入栏的上下文占用圆环，压缩后重试；也可缩短最新消息或降低回复上限。</string>
     <string name="error_large_request_interrupted">%1$s。本次对话请求较大，也可能触及服务商的上下文或请求大小限制。请点输入栏的上下文占用圆环，压缩后重试。</string>
     <string name="error_server_busy">服务端繁忙或临时故障，请稍后重试</string>

@@ -41,9 +41,27 @@ internal fun networkFailureRes(error: Throwable): Int = when (error) {
     // OkHttp 对"读超时 / 连接被对端关掉"统一抛 InterruptedIOException
     is InterruptedIOException -> R.string.error_network_timeout
     is SSLException -> R.string.error_network_insecure
-    // 包括 `stream was reset: INTERNAL_ERROR`：HTTP/2 流被服务端/中间层重置
-    is IOException -> R.string.error_network_interrupted
+    /*
+     * 明文被系统拦下（issue #17）：`CLEARTEXT communication to <host> not permitted
+     * by network security policy`。这类失败**一个字节都没发出去**，与"网络抖动"
+     * 完全不是一回事；重试多少次都一样，所以必须说清是地址的 scheme 问题。
+     *
+     * 清单里已通过 `network_security_config` 放行（端点由用户自填，见该文件注释）；
+     * 这里留着是为了设备策略再次收紧时不再把用户指去"重试"。
+     */
+    is IOException -> if (isCleartextRefusal(error.message)) {
+        R.string.error_network_cleartext
+    } else {
+        // 包括 `stream was reset: INTERNAL_ERROR`：HTTP/2 流被服务端/中间层重置
+        R.string.error_network_interrupted
+    }
     else -> R.string.error_network
+}
+
+/** OkHttp 的明文拒绝文案：`CLEARTEXT communication ... not permitted ...`。 */
+internal fun isCleartextRefusal(message: String?): Boolean {
+    val text = message?.lowercase() ?: return false
+    return "cleartext" in text && "not permitted" in text
 }
 
 /** 常见的 HTTP 状态码给一句人话；没覆盖到返回 null（交给服务端文案 / 兜底句）。 */

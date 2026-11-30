@@ -23,6 +23,11 @@
 | OpenCode Go | `https://opencode.ai/zen/go/v1` | `deepseek-v4-flash` | 按模型 | 按模型 |
 | 自定义 | 用户填 | 用户填 | 手勾 | 手勾 |
 
+自定义端点允许 `http://`（本机网关、Ollama、局域网兼容服务）。Android 9+ 默认禁明文，
+应用通过 `res/xml/network_security_config.xml` 放行，理由与取舍见
+[51-自定义端点明文HTTP放行](51-自定义端点明文HTTP放行-2026-11-30.md)。官方服务商的默认地址
+仍是 HTTPS；WebDAV 同步在代码里仍只接受 HTTPS。
+
 **已实测确认**（2026-09）：
 
 - DeepSeek `GET /models` 只返回 **`deepseek-flash`** 与 **`deepseek-v4-pro`** 两个模型，
