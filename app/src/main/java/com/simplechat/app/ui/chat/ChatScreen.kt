@@ -1322,10 +1322,10 @@ fun ChatScreen(
                                 textSelection.dismiss()
                                 dismissInput()
                                 val quote = UiMessage(message.id, message.role, selectedText)
-                                val footnote = buildList {
-                                    add(Res.get(R.string.share_excerpt_date, java.time.LocalDate.now().toString()))
-                                    if (message.role == MessageRole.ASSISTANT) add(Res.get(R.string.share_excerpt_ai))
-                                }
+                                // 摘录脚注只留日期：AI 生成提示对"我自己摘出来的一段话"没有意义
+                                val footnote = listOf(
+                                    Res.get(R.string.share_excerpt_date, java.time.LocalDate.now().toString()),
+                                )
                                 excerpt = MessageShareDocument(
                                     Res.get(R.string.share_excerpt),
                                     listOf(MessageShareGroup(quote.id, listOf(quote))),
