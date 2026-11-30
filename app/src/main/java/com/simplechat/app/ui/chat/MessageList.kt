@@ -262,6 +262,12 @@ fun MessageList(
     }
 
     var viewport by remember { mutableStateOf(Rect.Zero) }
+    /*
+     * 只有**带搜索词**的定位才加"上下空出半屏、把命中内容摆中间"的搜索留白。
+     * 收藏页跳转是 searchTarget(messageId, query = "")：它只需要把消息滚到可见位置，
+     * 不该像搜索那样把整页撑出一大块空白（用户反馈的"从收藏跳过来上下多出空白"）。
+     */
+    val inlineSearch = searchTarget?.takeIf { it.query.isNotBlank() }
     val visibleBounds = if (searchTarget != null) {
         Rect(viewport.left, viewport.top, viewport.right,
             (viewport.bottom - searchBottomObstructionPx()).coerceAtLeast(viewport.top))
@@ -272,7 +278,7 @@ fun MessageList(
     // Allow first/last hits to reach the upper center. Keep room after fading until a new message/branch arrives.
     var searchSpacePx by remember(messages.lastOrNull()?.id, searchPlacementReset) { mutableStateOf(0f) }
     androidx.compose.runtime.SideEffect {
-        if (searchTarget != null) searchSpacePx = visibleBounds.height
+        if (inlineSearch != null) searchSpacePx = visibleBounds.height
     }
     val searchSpace = with(LocalDensity.current) { searchSpacePx.toDp() }
     val searchContentPadding = remember(contentPadding, searchSpace) {
