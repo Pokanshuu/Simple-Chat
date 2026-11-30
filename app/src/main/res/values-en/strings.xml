@@ -571,6 +571,7 @@
     <string name="sync_err_network">Network error, check your connection</string>
     <string name="sync_err_https_required">The sync server must use HTTPS (local debug addresses excepted)</string>
     <string name="sync_err_generic">Unknown error while syncing</string>
+    <string name="sync_err_parse">Could not parse the server response (this address may not be a WebDAV service)</string>
     <string name="settings_group_sync">Cloud sync</string>
     <string name="sync_group_account">Account</string>
     <string name="sync_group_status">Sync</string>
