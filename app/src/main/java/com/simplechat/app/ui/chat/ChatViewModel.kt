@@ -160,6 +160,11 @@ class ChatViewModel(
         }
     }
 
+    /** 收藏跳转前的可达性检查（原消息/会话还在才跳，否则让 UI 提示"已删除"）。 */
+    fun canJumpToFavorite(conversationId: String, messageId: String?, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(repository.canJumpToFavorite(conversationId, messageId)) }
+    }
+
     fun setFavoriteFolders(messageId: String, folderIds: List<String>) {
         viewModelScope.launch {
             val existing = repository.favoriteForMessage(messageId)

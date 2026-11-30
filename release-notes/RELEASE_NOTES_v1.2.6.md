@@ -43,6 +43,7 @@
 - 备份导出合并为一个入口：JSON（单文件、图片内联）或 ZIP（另附 Markdown 文稿），两者是同一份备份的两种打包方式。
 - 系统预设删除持久化（墓碑 id）：删除内置预设后重启不再复活。
 - 列表空态统一为灰图标 + 灰小字；侧边栏底部两格为「★ 收藏 ┆ ⚙ 设置」。
+- Toast 与通知栏小图标使用 Simple Cat 标识。
 - 更新面板整理：「检查更新」先弹面板（检查中 / 已是最新 / 失败重试），「清理已下载安装包」移入面板。
 - 时间感知开关下方补充说明文字，写明注入了什么。
 
@@ -53,6 +54,7 @@
 - 修复版本比较（预发布后缀）、0 字节文件导出、滚动条滑块抖动。
 - 修复收藏数据一致性：删除消息 / 删除全部历史对话不误删收藏图片，批量加夹不丢归属，搜索结果不刷新，JSON 与 ZIP 导入恢复收藏。
 - 修复分享分组（删除提问后相邻 AI 回复被同一勾选框选中）、分享摘录脚注、拖动预览胶囊被浮层盖住。
+- 修复收藏跳转：原消息已删除时留在收藏页提示「原消息已删除」，不再跳到会话或新对话。
 - 修复从收藏页跳转后上下多出空白、单对话壁纸设置后无法调节、长按说话时输入栏高度轻微缩短。
 - 工具调用失败可继续回答，附件读取去重，降低重复读取开销。
 
@@ -62,7 +64,6 @@
 - 设置类（思考策略、时间感知、收藏排序 / 分组、主题 / 壁纸 / 字体、API 配置、云同步凭据）不随备份。
 - 预设删除墓碑不随备份：换机导入后，之前删掉的内置预设会重新出现。
 - 触觉反馈强度取决于机型马达；模拟器没有马达，需真机感受。
-- 收藏跳转到已删除消息 / 会话时只打开会话或新对话，不做额外提示（当前设计）。
 
 ## 贡献者
 
@@ -75,8 +76,8 @@
 
 下载签名 APK 即可覆盖安装同签名的旧版。升级前建议先导出一份 SimpleChat 原生备份。
 
-- [SimpleChat-1.2.6-release.apk](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk)（5.0 MB）
-- SHA-256 `ea1220bcb863f54302e5b5f0c66608812185cd78842a050c47b17ea1e8820475`。[下载校验文件](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk.sha256)
+- [SimpleChat-1.2.6-release.apk](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk)（5.0 MB，5,257,981 字节）
+- SHA-256 `f3762488ffb395c5b23339c565d6dc5082db5df31f1683f50bd21268ae1a8b8b`。[下载校验文件](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk.sha256)
 
 ## 验证
 

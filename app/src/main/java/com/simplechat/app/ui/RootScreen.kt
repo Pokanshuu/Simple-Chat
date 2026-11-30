@@ -76,6 +76,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -158,6 +159,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
         return
     }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val chatViewModel: ChatViewModel = chat ?: viewModel(
         factory = ChatViewModel.factory(
@@ -573,8 +575,19 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                             vm = favoritesViewModel,
                             onBack = { route = Route.CHAT },
                             onOpen = { favorite ->
-                                route = Route.CHAT
-                                chatViewModel.openConversation(favorite.conversationId, favorite.messageId)
+                                // 原消息被删（或会话没了）时只提示，不要跳到一个陌生的新对话
+                                chatViewModel.canJumpToFavorite(favorite.conversationId, favorite.messageId) { reachable ->
+                                    if (reachable) {
+                                        route = Route.CHAT
+                                        chatViewModel.openConversation(favorite.conversationId, favorite.messageId)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            R.string.favorites_message_deleted,
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
                             },
                         )
 

@@ -281,6 +281,20 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
 
     suspend fun favoriteForMessage(messageId: String): FavoriteEntity? = favorites.byMessage(messageId)
 
+    /**
+     * 收藏跳转前检查：原消息还在不在（会话没进回收站、消息没进回收站/没被彻底删）。
+     *
+     * 收藏是快照（正文/图片都存了副本），跳转只是"回原处"。原处没了就不该硬跳 ——
+     * 陌生会话里凭空多出一个新对话，比一句"原消息已删除"更让人困惑。
+     */
+    suspend fun canJumpToFavorite(conversationId: String, messageId: String?): Boolean {
+        if (messageId.isNullOrBlank()) return false
+        val conversation = conversations.findById(conversationId) ?: return false
+        if (conversation.deletedAt != null) return false
+        val message = messages.findById(messageId) ?: return false
+        return message.trashedAt == null && !message.isDeletedNode
+    }
+
     suspend fun favoriteFolderIds(favoriteId: String): List<String> =
         favoriteMemberships.ofFavorite(favoriteId).map { it.folderId }
 

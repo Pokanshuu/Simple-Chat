@@ -1115,6 +1115,7 @@
     <string name="stats_usage_daily_value">%1$s · %2$s tokens</string>
     <string name="share_excerpt">分享摘录</string>
     <string name="share_excerpt_date">摘录于 %1$s</string>
+    <string name="favorites_message_deleted">原消息已删除</string>
     <string name="settings_memory_hint">开启后，会从其他对话检索相关片段，并随当前问题发送给当前模型。</string>
     <string name="settings_memory_status_closed">关闭</string>
     <string name="settings_memory_status_basic">跨对话记忆</string>

@@ -1105,6 +1105,7 @@
     <string name="stats_usage_daily_value">%1$s · %2$s tokens</string>
     <string name="share_excerpt">Share excerpt</string>
     <string name="share_excerpt_date">Excerpted on %1$s</string>
+    <string name="favorites_message_deleted">Original message deleted</string>
     <string name="settings_memory_hint">When enabled, relevant excerpts are retrieved from other chats and sent to the current model with your prompt.</string>
     <string name="settings_memory_status_closed">Off</string>
     <string name="settings_memory_status_basic">Cross-chat memory</string>
