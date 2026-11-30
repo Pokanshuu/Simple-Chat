@@ -1537,8 +1537,15 @@ fun ChatScreen(
         }
 
         excerpt?.let { snapshot ->
-            MessageShareTools(shareSelection, emptyList(), snapshot.title, excerpt = snapshot,
-                onCloseExcerpt = { excerpt = null })
+            /*
+             * 分享图片要带**当前会话**的壁纸（单对话壁纸优先于全局壁纸），
+             * 与聊天页同一个取值：`conversationWallpaper ?: LocalWallpaper`。
+             * MessageShareTools 内部读 LocalWallpaper，这里在调用点做一次覆盖即可。
+             */
+            androidx.compose.runtime.CompositionLocalProvider(LocalWallpaper provides wallpaper) {
+                MessageShareTools(shareSelection, emptyList(), snapshot.title, excerpt = snapshot,
+                    onCloseExcerpt = { excerpt = null })
+            }
         }
         /*
          * 再次点同一条消息的"编辑"时，输入栏轻跳一下再落回。
@@ -1562,8 +1569,11 @@ fun ChatScreen(
                 },
                     onDelete = { pendingDeleteGroups = shareSelection.selected(shareGroups) })
             } else if (shareSelection.active) {
-                MessageShareTools(shareSelection, shareGroups, vm.conversationTitle(),
-                    modifier = Modifier.fillMaxWidth())
+                // 同 excerpt：分享图片按当前会话壁纸渲染（docs/47 §47.18）
+                androidx.compose.runtime.CompositionLocalProvider(LocalWallpaper provides wallpaper) {
+                    MessageShareTools(shareSelection, shareGroups, vm.conversationTitle(),
+                        modifier = Modifier.fillMaxWidth())
+                }
             } else Column(
                 modifier = Modifier
                     .fillMaxWidth()
