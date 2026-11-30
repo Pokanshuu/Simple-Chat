@@ -179,7 +179,7 @@ internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifi
         blockGap = MarkdownBlockColumnGap,
     ) { blockText, isTail ->
         // 已定稿块的 blockText 是同一份字符串实例 → 这里的 remember 命中，不会每帧重建文档
-        val block = remember(document, blockText) { document.inline.forBlock(blockText) }
+        val block = remember(blockText) { document.inline.forBlock(blockText) }
         MarkdownBlockView(math = block, isTail = isTail)
     }
 }
@@ -889,5 +889,6 @@ private fun copyToClipboard(context: Context, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText("code", text))
 }
+
 
 
