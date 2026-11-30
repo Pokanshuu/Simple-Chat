@@ -51,3 +51,6 @@ ICON.png
 .dsh-acl-recovery/
 __pycache__/
 *.pyc
+
+# fast-anything 的临时状态与采样
+.fast/

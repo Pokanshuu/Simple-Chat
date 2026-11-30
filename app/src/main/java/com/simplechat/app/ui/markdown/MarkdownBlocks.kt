@@ -39,7 +39,29 @@ internal fun MarkdownTextBlocks(
 ) {
     // 切块是 O(n) 纯计算；source 没变就不重算。
     val blocks = remember(source) { splitMarkdownBlocks(source) }
+    MarkdownTextBlocks(
+        blocks = blocks,
+        streaming = streaming,
+        modifier = modifier,
+        blockGap = blockGap,
+        renderBlock = renderBlock,
+    )
+}
 
+/**
+ * 同上，但由调用方给**已经切好的块**。
+ *
+ * 流式路径用它：块表按整篇算一次、每帧只按可见下标裁一刀（见 [StreamingMarkdownDocument.blocksUpTo]），
+ * 免得每帧把整篇前缀复制一遍再切一遍 —— 那样每帧的分配量随消息长度线性增长。
+ */
+@Composable
+internal fun MarkdownTextBlocks(
+    blocks: List<MarkdownBlock>,
+    streaming: Boolean,
+    modifier: Modifier = Modifier,
+    blockGap: Dp = 12.dp,
+    renderBlock: @Composable (text: String, isTail: Boolean) -> Unit,
+) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(blockGap),

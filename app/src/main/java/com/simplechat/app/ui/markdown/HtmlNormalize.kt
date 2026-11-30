@@ -91,6 +91,40 @@ internal fun resolveReferenceLinks(markdown: String): String {
 /** `[id]: url "标题"`（标题可有可无，引号 / 单引号 / 圆括号三种写法）。 */
 private val REF_DEF = Regex("""^\s*\[([^\]]+)\]:\s*(\S+?)\s*(?:"([^"]*)"|'([^']*)'|\(([^)]*)\))?\s*$""")
 
+/** 这一行是不是引用式链接的定义行（定义行最终会被删掉，不参与显示）。 */
+internal fun isReferenceDefinition(line: String): Boolean = REF_DEF.matches(line)
+
+/**
+ * 增量收集引用定义，并把 `[文字][id]` 就地内联。
+ *
+ * [resolveReferenceLinks] 是全量两遍扫描（先收全部定义、再改写每一行）。流式渲染要逐行推进，
+ * 就需要把这两步拆开：定义先收着，行来一行改写一行 —— 规则与全量版逐条对应
+ * （见 `StreamingMarkdown`，两者的等价性由 `StreamingMarkdownTest` 逐前缀校验）。
+ *
+ * ⚠️ 与全量版一致：**围栏代码块里的定义行也会被收集**（原实现就没有跳过），
+ * 但改写时跳过围栏内部 —— 这里的 [rewrite] 只处理单行，围栏判定由调用方负责。
+ */
+internal class ReferenceDefinitions {
+    private val defs = LinkedHashMap<String, String>()      // id -> url
+    private val titles = HashMap<String, String>()          // id -> 标题（仅用于空文字）
+
+    val isEmpty: Boolean get() = defs.isEmpty()
+
+    /** 收集一行里的定义；返回 true 表示这行是定义行。 */
+    fun collect(line: String): Boolean {
+        val m = REF_DEF.find(line) ?: return false
+        defs[m.groupValues[1].lowercase()] = m.groupValues[2]
+        val title = m.groupValues[3].ifEmpty { m.groupValues[4] }.ifEmpty { m.groupValues[5] }
+        if (title.isNotEmpty()) titles[m.groupValues[1].lowercase()] = title
+        return true
+    }
+
+    /** 把一行里的 `[文字][id]` 内联；没有定义时原样返回（与全量版提前返回等价）。 */
+    fun rewrite(line: String): String = if (defs.isEmpty()) line else transformOutsideCode(line) { s ->
+        REF_USE.replace(s) { m -> refUseToInline(m, defs, titles) }
+    }
+}
+
 /** `![alt][id]` / `[text][id]` / `[text][]`（折叠式）—— 空 id 取文字当 id。 */
 private val REF_USE = Regex("""(!?)\[([^\]]*)\]\[([^\]]*)\]""")
 
@@ -106,7 +140,7 @@ private fun refUseToInline(m: MatchResult, defs: Map<String, String>, titles: Ma
 // ── 围栏与行内代码：跳过 ─────────────────────────────────────
 
 /** 非代码区交给 [transformOutsideCode]，围栏整行原样过。 */
-private fun transformOutsideFences(markdown: String, imageAlt: () -> String): String {
+internal fun transformOutsideFences(markdown: String, imageAlt: () -> String): String {
     val out = ArrayList<String>(markdown.lines().size)
     var fenceMarker: String? = null
     for (line in markdown.lines()) {

@@ -73,6 +73,19 @@ class NetworkErrorsTest {
     }
 
     @Test
+    fun `明文被系统拦下时说清是地址 scheme 的问题`() {
+        // issue #17：OkHttp 在建连前抛 UnknownServiceException（IOException 子类），
+        // 原来会被归到"连接被中断"，用户只会一直点重试。
+        val blocked = java.net.UnknownServiceException(
+            "CLEARTEXT communication to 127.0.0.1 not permitted by network security policy",
+        )
+        assertEquals(R.string.error_network_cleartext, networkFailureRes(blocked))
+        assertTrue(isCleartextRefusal(blocked.message))
+        assertFalse(isCleartextRefusal("stream was reset: INTERNAL_ERROR"))
+        assertFalse(isCleartextRefusal(null))
+    }
+
+    @Test
     fun `其它异常走通用文案`() {
         assertEquals(R.string.error_network, networkFailureRes(IllegalStateException("boom")))
     }

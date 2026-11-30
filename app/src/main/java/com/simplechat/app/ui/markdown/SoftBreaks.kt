@@ -63,21 +63,26 @@ internal fun normalizeSoftBreaks(markdown: String): String {
         if (fenceMarker != null) continue
 
         val next = lines.getOrNull(index + 1) ?: continue
-
-        val keep = line.isBlank() ||                                   // 3
-            next.isBlank() ||                                          // 3
-            endsWithHardBreak(line) ||                                 // 4
-            endsWithContinuation(line) && !startsNewBlock(next) ||      // 6
-            isTableRow(line) ||                                        // 2
-            isQuoteLine(line) && isQuoteLine(next) ||                  // 7
-            line.firstOrNull()?.isWhitespace() == true ||              // 5
-            next.firstOrNull()?.isWhitespace() == true                 // 5
-        if (keep) continue
-
-        out += ""
+        if (needsSoftBreak(line, next)) out += ""
     }
     return out.joinToString("\n")
 }
+
+/**
+ * [line] 与下一行 [next] 之间要不要补一个空行（即把软换行当分段）。
+ *
+ * 抽出来是为了让流式渲染可以**逐行**判断：整篇判断与逐行判断的规则必须一模一样，
+ * 否则流式与定稿后的分段会不同（见 `StreamingMarkdown`）。
+ */
+internal fun needsSoftBreak(line: String, next: String): Boolean =
+    !(line.isBlank() ||                                   // 3
+        next.isBlank() ||                                 // 3
+        endsWithHardBreak(line) ||                        // 4
+        endsWithContinuation(line) && !startsNewBlock(next) ||  // 6
+        isTableRow(line) ||                               // 2
+        isQuoteLine(line) && isQuoteLine(next) ||         // 7
+        line.firstOrNull()?.isWhitespace() == true ||     // 5
+        next.firstOrNull()?.isWhitespace() == true)       // 5
 
 /** 围栏记号：``` 或 ~~~。与 `HtmlNormalize.kt` 共用。 */
 internal fun fenceMarkerOf(trimmed: String): String? = when {

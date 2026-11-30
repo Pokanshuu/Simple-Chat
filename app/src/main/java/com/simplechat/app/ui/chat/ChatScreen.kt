@@ -1515,6 +1515,8 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.CenterEnd),
                     // 轨道/胶囊到输入栏上沿为止，避免被输入栏和其他浮层盖住
                     bottomInsetPx = inputAreaHeight.value,
+                    // 换会话时丢掉上一条会话的条目高度样本（滚动条长度估计用）
+                    contentKey = vm.currentConversationId,
                 )
 
                 /*
@@ -2094,6 +2096,7 @@ fun ChatScreen(
                     rowsProvider = { messageRows },
                     previewProvider = { entry -> scrollBarPreview(entry.message, scrollBarPreviewLabels) },
                     onDetach = { detached = true },
+                    scope = scope,
                     onResume = {
                         // 拖到底且没有搜索定位时恢复跟底（与 DragInteraction.Stop 同一语义）。
                         if (listState.isAtBottom() && vm.searchTarget == null) resumeFollowing()

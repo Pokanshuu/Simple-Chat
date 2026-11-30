@@ -60,6 +60,58 @@ internal fun displayMathSegments(source: String): List<ContentSegment> {
     }
 }
 
+/** 一段内容在原文里占多少个 UTF-16 字符（[ContentSegment.Formula.source] 含定界符）。 */
+internal val ContentSegment.sourceLength: Int
+    get() = when (this) {
+        is ContentSegment.Text -> text.length
+        is ContentSegment.Formula -> source.length
+    }
+
+/** 原文里对应的那一段文字：公式取含定界符的原文，而不是 TeX 本体。 */
+internal val ContentSegment.visibleSource: String
+    get() = when (this) {
+        is ContentSegment.Text -> text
+        is ContentSegment.Formula -> source
+    }
+
+/**
+ * 把 [displayMathSegments] 的结果按"可见前缀"截断。
+ *
+ * ### 为什么可以只切、不必每帧重算
+ *
+ * `displayMathSegments` **保持长度**：各段的 [sourceLength] 依次相加等于原文长度
+ * （`Formula.source` 带定界符，见 [splitMath]）。所以"可见前 k 个字符"落在第几段、
+ * 段内切到第几字，都能直接算出来。
+ *
+ * 而重算的代价很高：`splitMath` 为了排除代码块里的 `$`，会跑一遍完整的 GFM 解析
+ * （见 `mathExcludedRanges`）。流式时 reveal 每帧推进几十个字符，整篇重解析是纯浪费 ——
+ * 之前的实现正是每帧都把整篇切了一遍。
+ *
+ * ### 截断的段一律降级成 [ContentSegment.Text]
+ *
+ * 半个 `$$a+b` 还没闭合，本来就不该渲染成公式 —— 这与"对前缀重新切分"得到的结论一致
+ * （见 `RevealSegmentsTest` 的逐前缀校验）。
+ *
+ * @param limit 本帧可见的字符数；调用方保证它是原文的前缀长度。
+ */
+internal fun revealSegments(segments: List<ContentSegment>, limit: Int): List<ContentSegment> {
+    if (limit <= 0) return emptyList()
+    if (segments.sumOf { it.sourceLength } <= limit) return segments
+    val out = ArrayList<ContentSegment>(segments.size)
+    var shown = 0
+    for (segment in segments) {
+        if (shown >= limit) break
+        val length = segment.sourceLength
+        if (shown + length <= limit) {
+            out += segment
+        } else {
+            out += ContentSegment.Text(segment.visibleSource.substring(0, limit - shown))
+        }
+        shown += length
+    }
+    return out
+}
+
 /** Replace only closed inline math with AST-safe tokens, preserving surrounding Markdown containers. */
 internal fun inlineMathDocument(source: String): InlineMathDocument {
     val segments = splitMath(source)

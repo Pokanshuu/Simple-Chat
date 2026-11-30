@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    明文 HTTP 放行（GitHub issue #17）。
+
+    「自定义服务商」可以填任意 OpenAI 兼容端点，而这类端点经常只有 http：
+    同机网关（127.0.0.1:7863）、Ollama（localhost:11434）、局域网里的
+    one-api / new-api / vLLM / LM Studio 等。
+
+    Android 9+ 默认禁止明文流量，OkHttp 在**建连之前**就按
+    `NetworkSecurityPolicy` 抛 `UnknownServiceException: CLEARTEXT communication
+    ... not permitted by network security policy`，一个包都发不出去；而该异常是
+    `IOException` 的子类，会被 `net/NetworkErrors.kt` 当成"连接被中断"。
+
+    端点主机由用户随手填写，无法在编译期枚举（`<domain>` 只认固定主机名，
+    不认任意内网 IP / 端口），所以只能在 `base-config` 上整体放行。
+    HTTPS 仍是各官方服务商的默认地址；WebDAV 同步在代码里仍只接受 HTTPS
+    （本机调试地址除外，见 `data/sync/SyncCoordinator.kt` 的 `isSecureEndpoint`）。
+
+    这里只放开"明文"这一项：系统信任链、是否信任用户安装的 CA 等其余策略
+    保持平台默认，不跟着放宽。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

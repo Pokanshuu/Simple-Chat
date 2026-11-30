@@ -48,13 +48,26 @@ fun MarkdownWithMath(
 ) {
     // 一个回复共用同一条显示进度。公式闭合或插入新段落时继续沿用这条进度。
     val revealed = rememberSmoothReveal(streaming = streaming, value = content, markdownLinks = true)
-    val segments = remember(revealed) { displayMathSegments(revealed) }
-    if (segments.none { it is ContentSegment.Formula }) {
-        MarkdownText(
-            content = revealed,
-            modifier = modifier,
-            streaming = streaming,
-        )
+    /*
+     * 切分只在 **content 变化时**做一次，reveal 每帧只把结果按可见长度截断。
+     *
+     * `displayMathSegments` 内部要跑一遍完整的 GFM 解析（为了跳过代码块里的 `$`），
+     * 长回复上是毫秒级；而 reveal 每帧只推进几十个字符。原先 `remember(revealed)`
+     * 让这遍解析跟着帧率跑，等于每帧重解析整篇。现在每来一个 token 才切一次。
+     */
+    val segments = remember(content) { displayMathSegments(content) }
+    val visible = remember(segments, revealed.length) { revealSegments(segments, revealed.length) }
+    if (visible.none { it is ContentSegment.Formula }) {
+        // 长正文的流式中途走逐行增量路径：整篇归一化只做一次，每帧只裁可见前缀。
+        if (streaming && content.length >= StreamingMarkdownMinChars) {
+            StreamingMarkdownText(content = content, limit = revealed.length, modifier = modifier)
+        } else {
+            MarkdownText(
+                content = revealed,
+                modifier = modifier,
+                streaming = streaming,
+            )
+        }
         return
     }
 
@@ -77,11 +90,11 @@ fun MarkdownWithMath(
     }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        segments.forEachIndexed { index, segment ->
+        visible.forEachIndexed { index, segment ->
             when (segment) {
                 is ContentSegment.Text -> MarkdownText(
                     content = segment.text,
-                    streaming = streaming && index == segments.lastIndex,
+                    streaming = streaming && index == visible.lastIndex,
                 )
 
                 is ContentSegment.Formula -> CompatibleFormula(segment, LatexConfig(fontSize = fontSize, theme = latexTheme))

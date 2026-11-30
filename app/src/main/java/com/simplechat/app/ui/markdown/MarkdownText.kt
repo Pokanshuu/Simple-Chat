@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -138,6 +141,51 @@ fun MarkdownText(
         MarkdownBlockView(math = block, isTail = isTail)
     }
 }
+
+/**
+ * 流式中途的正文渲染：整篇归一化只算一次，每帧只裁可见前缀。
+ *
+ * 与 [MarkdownText] 的区别只在**代价**：那边每帧把"已显示的前缀"整篇重归一化，
+ * 这边把同一套规则逐行算一次（见 [StreamingMarkdownDocument]），每帧只重算正在显示的那一行。
+ * 定稿后仍走 [MarkdownText]，所以静止状态逐字节不变。
+ *
+ * 只给长正文用（见 [StreamingMarkdownMinChars]）：短消息本来就不贵，没必要多一条路径。
+ */
+@Composable
+internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifier = Modifier) {
+    /*
+     * 方案 A：解析全部挪到后台，主线程只做"用上一份解析结果 + 裁一刀"。
+     *
+     * produceState 换 key 时**保留旧值**直到新值算出 —— 这就是双缓冲：
+     * 流式期间主线程永远不解析，新结果没到时继续画上一份（落后几十毫秒，肉眼不可见）。
+     */
+    val documentState = produceState<StreamingMarkdownDocument?>(initialValue = null, key1 = content) {
+        value = withContext(Dispatchers.Default) { StreamingMarkdownDocument.of(content) }
+    }
+    val document = documentState.value
+    if (document == null) {
+        // 第一份还没算出来：先按纯文本画出来，别让正文空着
+        MarkdownText(content = content.take(limit), modifier = modifier, streaming = true)
+        return
+    }
+    // 可见长度不能超过这份文档的原文长度（超出的部分还没解析）
+    val effective = minOf(limit, document.contentLength)
+    val offset = remember(document, effective) { document.visibleOffset(effective) }
+    val blocks = remember(document, offset) { document.blocksUpTo(offset) }
+    MarkdownTextBlocks(
+        blocks = blocks,
+        streaming = true,
+        modifier = modifier,
+        blockGap = MarkdownBlockColumnGap,
+    ) { blockText, isTail ->
+        // 已定稿块的 blockText 是同一份字符串实例 → 这里的 remember 命中，不会每帧重建文档
+        val block = remember(blockText) { document.inline.forBlock(blockText) }
+        MarkdownBlockView(math = block, isTail = isTail)
+    }
+}
+
+/** 低于这个长度不值得走流式增量路径：一次整篇归一化本来就在亚毫秒级。 */
+internal const val StreamingMarkdownMinChars = 2_000
 
 /**
  * 已解析的 Markdown 状态缓存。
@@ -841,4 +889,6 @@ private fun copyToClipboard(context: Context, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText("code", text))
 }
+
+
 

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,9 +43,11 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -98,20 +102,43 @@ internal class ChatScrollBarState {
     var dragRow: Int = -1
 
     /**
-     * 平滑后的可见跨度（item 单位）。
+     * 滑块长度用的「可见比例」（0..1），**滚动期间冻结**。
      *
-     * 可见跨度在条目进出视口时会**跳变**（长消息 873px / 短消息 275px 交替），
-     * 直接拿去算滑块高度和位置，滑块就会一卡一卡地抖。这里做低通平滑，
-     * 让高度/位置连续变化；只在绘制期读写，不触发重组。
+     * 以前是「可见条目跨度 / 总条目数」逐帧算、再 10% 低通：条目高度差异很大
+     * （长回复一条占满屏、短消息三条才占满）时，跨度会 ±1 条地跳，长度就跟着
+     * 一缩一伸（用户反馈的"滚起来反复变短"）。现在比例优先来自
+     * [contentEstimator] 估的「内容总像素高」——条目进出视口不会改变它——
+     * 并且**一次滚动里长度完全不动**，停下或内容真的变长时才平滑跟上。
+     * 只在绘制期读写，不触发重组。
+     *
+     * 位置另用连续像素进度映射，不能套这个长度冻结逻辑，否则消息交界处会看起来跳。
      */
-    private var smoothSpan: Float? = null
+    private var displayedFraction: Float? = null
 
-    fun smoothedSpan(raw: Float): Float {
-        val prev = smoothSpan
-        val next = if (prev == null || !prev.isFinite()) raw else prev + (raw - prev) * 0.10f
-        smoothSpan = next
+    /** 已测量条目的平均高度估计（滑块长度用；换会话时清空）。 */
+    val contentEstimator = ScrollBarContentEstimator()
+
+    /** 绘制期推进：滚动中冻结，停手 / 内容在长时向真实比例靠拢。 */
+    fun lengthFraction(rawFraction: Float, scrolling: Boolean, contentGrowing: Boolean): Float {
+        val next = scrollBarSteppedFraction(displayedFraction, rawFraction, scrolling, contentGrowing)
+        displayedFraction = next
         return next
     }
+
+    /** 命中测试只读：拿绘制期定下来的那一份，不推进平滑。 */
+    fun lockedFraction(rawFraction: Float): Float =
+        displayedFraction ?: rawFraction.coerceIn(0f, 1f)
+
+    val positionTracker = ScrollBarPositionTracker()
+
+    fun lockedPosition(rawPosition: Float): Float = positionTracker.positionFraction ?: rawPosition.coerceIn(0f, 1f)
+
+    fun resetContentEstimates() {
+        contentEstimator.reset()
+        positionTracker.reset()
+        displayedFraction = null
+    }
+
 
     /** 最近一次布局尺寸（命中测试用；由手势修饰符维护）。 */
     var layoutWidthPx: Float = 0f
@@ -155,6 +182,16 @@ private const val ScrollBarThinFadeMs = 700L
 private const val ScrollBarReadyFadeMs = 900L
 private const val ScrollBarFadeAnimMs = 200L
 
+/** 停手 / 内容变化后，滑块长度向真实比例靠拢的速度（每帧约 5 帧到位）。 */
+private const val ScrollBarFractionFollow = 0.2f
+
+
+/** 比例≈1 说明内容还不到一屏，这个值没有意义，不参与冻结。 */
+private const val ScrollBarFullFraction = 0.995f
+
+/** 最多记住多少条已测量高度；超了清空重来，不为一条滚动条一直攒内存。 */
+private const val ScrollBarExtentSamples = 4096
+
 /**
  * 胶囊右缘与轨道右缘的距离（px 由调用处换算）。
  *
@@ -176,8 +213,11 @@ internal fun ChatScrollBar(
     modifier: Modifier = Modifier,
     /** 输入栏等浮层占用的底部高度（px）：轨道与胶囊不能进到这块区域，否则会被盖住。 */
     bottomInsetPx: Int = 0,
+    /** 换会话 / 清空列表时变化：丢弃上一段内容的长度估计，避免索引复用导致长度错乱。 */
+    contentKey: Any? = null,
 ) {
     state.bottomInsetPx = bottomInsetPx
+    LaunchedEffect(contentKey) { state.resetContentEstimates() }
     val colors = LocalChatColors.current
     val density = LocalDensity.current
 
@@ -279,11 +319,20 @@ internal fun ChatScrollBar(
                 return@Canvas
             }
             val effectiveTrack = (size.height - state.bottomInsetPx).coerceAtLeast(1f)
+            val isScrollInProgress = listState.isScrollInProgress
             val geometry = scrollBarGeometry(
                 listState = listState,
                 track = effectiveTrack,
                 minThumb = minThumbPx,
-                spanSmoother = { raw -> state.smoothedSpan(raw) },
+                estimator = state.contentEstimator,
+                positionTracker = state.positionTracker,
+                fractionProvider = { raw, growing ->
+                    state.lengthFraction(
+                        rawFraction = raw,
+                        scrolling = isScrollInProgress,
+                        contentGrowing = growing,
+                    )
+                },
             )
             drawRoundRect(
                 color = colors.processText,
@@ -366,6 +415,144 @@ internal fun scrollBarRowForUnit(unit: Float, totalRows: Int): Int =
     if (totalRows <= 0) 0 else (unit.coerceIn(0f, 1f) * (totalRows - 1)).roundToInt().coerceIn(0, totalRows - 1)
 
 /**
+ * 滑块长度比例：轨道高 / 可用内容高（内容高扣掉输入栏那段底部内边距）。
+ *
+ * 长内容 → 比例极小（超长上下文里会到 0.1% 以下），几何那边还会夹最小长度。
+ */
+internal fun scrollBarLengthFraction(track: Float, contentHeight: Float, afterContentPadding: Int): Float =
+    (track / (contentHeight - afterContentPadding).coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+/**
+ * 滑块长度比例的逐帧推进（纯函数，绘制期用）。
+ *
+ * - **滚动中且内容没变** → 原样返回：一次滚动里长度完全不动，这是"均匀"的关键；
+ * - 内容在长（流式正文逐帧变高）/ 已经停手 → 每帧向真实比例挪 20%，约 5 帧归位。
+ * - 比例已经到 1（内容还不到一屏）不冻结：这个值没有意义，别把滑块锁成满轨。
+ */
+internal fun scrollBarSteppedFraction(
+    previous: Float?,
+    rawFraction: Float,
+    scrolling: Boolean,
+    contentGrowing: Boolean,
+): Float {
+    val raw = rawFraction.coerceIn(0f, 1f)
+    return when {
+        previous == null || !previous.isFinite() -> raw
+        previous >= ScrollBarFullFraction -> raw
+        scrolling && !contentGrowing -> previous
+        else -> (previous + (raw - previous) * ScrollBarFractionFollow).coerceIn(0f, 1f)
+    }
+}
+
+/** Normalize continuous content progress to the full 0..1 scrollbar range. */
+internal fun scrollBarVisualPosition(
+    start: Float,
+    visibleSpan: Float,
+    total: Int,
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+): Float {
+    if (total <= 0 || !canScrollBackward) return 0f
+    if (!canScrollForward) return 1f
+    return (start / (total - visibleSpan).coerceAtLeast(1f)).coerceIn(0f, 1f)
+}
+
+internal fun scrollBarContentProgressPx(
+    startItem: Float,
+    itemExtentPx: Float,
+    contentHeightPx: Float,
+    leadingPaddingPx: Float,
+    viewportStartPx: Float,
+    firstVisibleOffsetPx: Float,
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+): Float {
+    if (!canScrollBackward) return 0f
+    if (!canScrollForward) return contentHeightPx.coerceAtLeast(0f)
+    if (itemExtentPx <= 0f || contentHeightPx <= 0f) return 0f
+    val leadingItemOffset = (viewportStartPx - firstVisibleOffsetPx).coerceAtLeast(0f)
+    val withinFirstItem = (leadingItemOffset - leadingPaddingPx).coerceAtLeast(0f)
+    val progress = startItem * itemExtentPx + withinFirstItem
+    return progress.coerceIn(0f, contentHeightPx)
+}
+
+internal fun scrollBarContentPosition(progressPx: Float, contentHeightPx: Float): Float =
+    if (contentHeightPx <= 0f) 0f else (progressPx / contentHeightPx).coerceIn(0f, 1f)
+
+/**
+ * Accumulates actual scroll displacement from a shared visible item. Adjacent message rows
+ * have no shared height assumption: while at least one row remains visible across layouts,
+ * its pixel offset gives the exact scroll delta, including at boundaries between differently
+ * sized messages. Only the initial position needs a coarse proportional estimate.
+ */
+internal class ScrollBarPositionTracker {
+    private var previousOffsets = emptyMap<Int, Int>()
+    private var progressPx = 0f
+    private var contentHeightPx = 0f
+    private var initialized = false
+    private var previousScrollRangePx = 0f
+
+    val positionFraction: Float?
+        get() = if (!initialized || previousScrollRangePx <= 0f) null else progressPx / previousScrollRangePx
+
+    fun reset() {
+        previousOffsets = emptyMap()
+        progressPx = 0f
+        contentHeightPx = 0f
+        initialized = false
+        previousScrollRangePx = 0f
+    }
+
+    fun update(
+        items: List<LazyListItemInfo>,
+        estimatedProgressPx: Float,
+        contentHeightPx: Float,
+        scrollRangePx: Float,
+        canScrollBackward: Boolean,
+        canScrollForward: Boolean,
+    ): Float {
+        if (items.isEmpty() || contentHeightPx <= 0f) return 0f
+        if (initialized && this.contentHeightPx > 0f && this.contentHeightPx != contentHeightPx) {
+            progressPx = if (previousScrollRangePx > 0f) {
+                progressPx / previousScrollRangePx * scrollRangePx
+            } else {
+                estimatedProgressPx
+            }
+        }
+        this.contentHeightPx = contentHeightPx
+        previousScrollRangePx = scrollRangePx
+        val offsets = items.associate { it.index to it.offset }
+        when {
+            !canScrollBackward -> {
+                progressPx = 0f
+                initialized = true
+            }
+            !canScrollForward -> {
+                progressPx = scrollRangePx
+                initialized = true
+            }
+            !initialized -> {
+                progressPx = estimatedProgressPx.coerceIn(0f, scrollRangePx)
+                initialized = true
+            }
+            else -> {
+                val sharedIndex = offsets.keys.firstOrNull { it in previousOffsets }
+                if (sharedIndex != null) {
+                    progressPx += (previousOffsets.getValue(sharedIndex) - offsets.getValue(sharedIndex))
+                } else {
+                    // A fling may skip every formerly visible row in one layout. Fall back
+                    // to the estimate only for that exceptional case, then resume exact deltas.
+                    progressPx = estimatedProgressPx.coerceIn(0f, scrollRangePx)
+                }
+                progressPx = progressPx.coerceIn(0f, scrollRangePx)
+            }
+        }
+        previousOffsets = offsets
+        return (progressPx / scrollRangePx).coerceIn(0f, 1f)
+    }
+}
+
+/**
  * 滑动越过两端时的橡皮筋：越界越多、实际位移越小；终点最多到 `overshoot` 的 40%。
  * 松手后由下一帧的布局位置自然复位。
  */
@@ -380,7 +567,10 @@ internal fun scrollBarGeometry(
     listState: LazyListState,
     track: Float,
     minThumb: Float,
-    spanSmoother: ((Float) -> Float)? = null,
+    estimator: ScrollBarContentEstimator? = null,
+    positionTracker: ScrollBarPositionTracker? = null,
+    fractionProvider: ((raw: Float, contentGrowing: Boolean) -> Float)? = null,
+    updateEstimator: Boolean = true,
 ): ScrollBarGeometry {
     val fullThumb = scrollBarThumbHeight(track, 1f, minThumb)
     val empty = ScrollBarGeometry(0f, 0f, fullThumb, 0f, track)
@@ -416,12 +606,76 @@ internal fun scrollBarGeometry(
         total.toFloat()
     }
     val rawSpan = (end - start).coerceAtLeast(0f)
-    // 可见跨度做低通平滑再算几何：条目进出视口时 rawSpan 会跳变，直接用会抖。
-    val span = spanSmoother?.invoke(rawSpan) ?: rawSpan
-    val fraction = (span / total).coerceIn(0f, 1f)
+    /*
+     * 长度比例优先用「轨道高 / 估计内容高」：它与滚动位置无关，长/短消息进出视口
+     * 都不会让它跳（那条按条目跨度算的旧路只当作估计还没建起来时的兜底）。
+     */
+    val estimatedContentHeight = if (updateEstimator) estimator?.contentHeight(info) else estimator?.estimatedContentHeight(total, info)
+    val rawFraction = if (estimatedContentHeight != null) {
+        scrollBarLengthFraction(track, estimatedContentHeight, info.afterContentPadding)
+    } else {
+        (rawSpan / total).coerceIn(0f, 1f)
+    }
+    val fraction = (fractionProvider?.invoke(rawFraction, estimator?.contentGrowing == true) ?: rawFraction)
+        .coerceIn(0f, 1f)
     val thumbHeight = scrollBarThumbHeight(track, fraction, minThumb)
     val travel = (track - thumbHeight).coerceAtLeast(0f)
-    val top = scrollBarThumbTop(start, span, total, travel)
+    /*
+     * Position must describe total content progress, not only the current visible item.
+     * Convert measured item spans to pixels using the de-duplicated extent average. That
+     * keeps mixed-height message boundaries from acting as large scrollbar tick marks.
+     */
+    val contentHeight = estimatedContentHeight ?: track / rawFraction.coerceAtLeast(0.0001f)
+    val avgItem = estimator?.averageExtentPx ?: 0f
+    val rawPosition = when {
+        !back -> 0f
+        !forward -> 1f
+        avgItem > 0f && estimator?.isReadyForContinuousProgress == true -> {
+            val progress = scrollBarContentProgressPx(
+                startItem = start,
+                itemExtentPx = avgItem,
+                contentHeightPx = contentHeight,
+                leadingPaddingPx = info.beforeContentPadding.toFloat(),
+                viewportStartPx = info.viewportStartOffset.toFloat(),
+                firstVisibleOffsetPx = first.offset.toFloat(),
+                canScrollBackward = back,
+                canScrollForward = forward,
+            )
+            scrollBarContentPosition(progress, contentHeight)
+        }
+        else -> scrollBarVisualPosition(start, rawSpan, total, back, forward)
+    }
+    val scrollRange = (contentHeight - info.viewportSize.height).coerceAtLeast(1f)
+    val estimatedProgress = rawPosition * scrollRange
+    val estimatedProgressPx = when {
+        !back -> 0f
+        !forward -> scrollRange
+        else -> {
+            val avgItem = estimator?.averageExtentPx ?: 0f
+            if (avgItem > 0f && estimator?.isReadyForContinuousProgress == true) {
+                scrollBarContentProgressPx(
+                    startItem = start,
+                    itemExtentPx = avgItem,
+                    contentHeightPx = scrollRange,
+                    leadingPaddingPx = info.beforeContentPadding.toFloat(),
+                    viewportStartPx = info.viewportStartOffset.toFloat(),
+                    firstVisibleOffsetPx = first.offset.toFloat(),
+                    canScrollBackward = back,
+                    canScrollForward = forward,
+                )
+            } else estimatedProgress
+        }
+    }
+    val trackedPosition = positionTracker?.update(
+        items = visible,
+        estimatedProgressPx = estimatedProgressPx,
+        contentHeightPx = contentHeight,
+        scrollRangePx = scrollRange,
+        canScrollBackward = back,
+        canScrollForward = forward,
+    ) ?: rawPosition
+    val position = trackedPosition.coerceIn(0f, 1f)
+    val top = scrollBarThumbTopForUnit(position, travel)
     return ScrollBarGeometry(
         unit = scrollBarUnitForThumbTop(top, travel),
         thumbTop = top,
@@ -429,6 +683,81 @@ internal fun scrollBarGeometry(
         travel = travel,
         track = track,
     )
+}
+
+/**
+ * 已测量条目的平均高度（px，含条目间距）；一条都没量到时返回 0。
+ *
+ * 用**去重后的真平均**（同一条只算一次）而不是时序 EMA：流式正文那条变长时，
+ * 只按它 1/N 的权重修正总和，不会把"这一条有多高"误当成"平均一条有多高"。
+ */
+internal fun scrollBarMeasuredExtent(extentSum: Long, measuredCount: Int, spacing: Float): Float =
+    if (measuredCount <= 0) 0f else extentSum.toFloat() / measuredCount + spacing
+
+/**
+ * 估计「内容总像素高」，用来算滑块长度（= 轨道高 / 内容高）。
+ *
+ * `LazyListState` 不暴露总高度，只能自己攒：记下每条被量到过的高度，取平均再乘条数。
+ * 于是这个估计**与滚动位置无关** —— 条目进出视口不会改变它，只有新条目第一次
+ * 被量到、或流式正文真的变长（同一条高度变了）时才小幅变化。
+ * 只在绘制期调用，不触发重组。
+ */
+internal class ScrollBarContentEstimator {
+    private val extents = HashMap<Int, Int>()
+    private var extentSum = 0L
+    private var averageExtentCache = 0f
+
+    /** 最近一次采样里有没有"量过的条目高度变了"（流式正文在长）。 */
+    var contentGrowing = false
+        private set
+
+    val averageExtentPx: Float
+        get() = averageExtentCache
+
+    val sampleCount: Int
+        get() = extents.size
+
+    val isReadyForContinuousProgress: Boolean
+        get() = extents.size >= 4
+
+    fun reset() {
+        extents.clear()
+        extentSum = 0L
+        averageExtentCache = 0f
+        contentGrowing = false
+    }
+
+    fun estimatedContentHeight(totalItems: Int, info: LazyListLayoutInfo): Float? {
+        val average = scrollBarMeasuredExtent(extentSum, extents.size, info.mainAxisItemSpacing.toFloat())
+        if (average <= 0f) return null
+        return average * totalItems + info.beforeContentPadding + info.afterContentPadding
+    }
+
+    /** 内容总高（px，含条目间距与上下内边距）；还没量到任何条目时返回 null。 */
+    fun contentHeight(info: LazyListLayoutInfo): Float? {
+        contentGrowing = false
+        val visible = info.visibleItemsInfo
+        if (visible.isEmpty() || info.totalItemsCount <= 0) return null
+        for (item in visible) {
+            val previous = extents.put(item.index, item.size)
+            when {
+                previous == null -> extentSum += item.size
+                previous != item.size -> {
+                    contentGrowing = true
+                    extentSum += item.size - previous
+                }
+            }
+        }
+        if (extents.size > ScrollBarExtentSamples) {
+            extents.clear()
+            extentSum = 0L
+            return null
+        }
+        val average = scrollBarMeasuredExtent(extentSum, extents.size, info.mainAxisItemSpacing.toFloat())
+        if (average <= 0f) return null
+        averageExtentCache = average - info.mainAxisItemSpacing
+        return average * info.totalItemsCount + info.beforeContentPadding + info.afterContentPadding
+    }
 }
 
 /**
@@ -473,6 +802,8 @@ internal fun Modifier.scrollBarDrag(
     previewProvider: (MessageListEntry) -> String,
     onDetach: () -> Unit,
     onResume: () -> Unit,
+    /** 拖到最末一行时用来触发"贴底"（`scrollToItem` 是挂起函数，手势作用域不能直接调）。 */
+    scope: CoroutineScope,
     /** 拖动跨过一条消息时的刻度反馈（清脆小震动）。 */
     onDetent: () -> Unit = {},
     /** 在细条上按住变粗时的闷声确认震动。 */
@@ -495,6 +826,11 @@ internal fun Modifier.scrollBarDrag(
                 listState = listState,
                 track = (state.layoutHeightPx - state.bottomInsetPx).coerceAtLeast(1f),
                 minThumb = minThumbPx,
+                estimator = state.contentEstimator,
+                // 命中只读已采集估值，不更新采样表 / 位置 tracker。
+                positionTracker = null,
+                fractionProvider = { raw, _ -> state.lockedFraction(raw) },
+                updateEstimator = false,
             )
             val hit = scrollBarHitTest(
                 x = down.position.x,
@@ -548,6 +884,7 @@ internal fun Modifier.scrollBarDrag(
                             unit = unit,
                             rowsProvider = rowsProvider,
                             previewProvider = previewProvider,
+                            scope = scope,
                             onDetent = onDetent,
                         )
                     }
@@ -578,6 +915,7 @@ internal fun Modifier.scrollBarDrag(
                         unit = scrollBarDampedUnit(raw),
                         rowsProvider = rowsProvider,
                         previewProvider = previewProvider,
+                        scope = scope,
                         onDetent = onDetent,
                     )
                 }
@@ -594,6 +932,7 @@ private fun applyScrollBarTarget(
     unit: Float,
     rowsProvider: () -> List<MessageListEntry>,
     previewProvider: (MessageListEntry) -> String,
+    scope: CoroutineScope,
     onDetent: () -> Unit = {},
 ) {
     val clamped = unit.coerceIn(0f, 1f)
@@ -607,12 +946,23 @@ private fun applyScrollBarTarget(
     state.previewText = rows.getOrNull(row)?.let(previewProvider)
     // 跨过一条消息：给一次"刻度"式的清脆小震动（与滑块吸附同一档）。
     onDetent()
-    /*
-     * 定位用 `requestScrollToItem`：它把落点排进**下一次测量**，不挂协程、
-     * 不抢滚动 mutex、也不会取消/重建上一段惯性滑动 —— 比每帧
-     * `scrollToItem`（suspending，新事件会取消旧调用）跟手得多。
-     */
-    if (row in 0 until listState.layoutInfo.totalItemsCount) {
-        listState.requestScrollToItem(row, 0)
+    when {
+        /*
+         * 最后一条按「底对齐」落地，而不是顶对齐。
+         *
+         * 顶对齐只是把最后一条摆到视口顶部：它下面还有"读完它"的那一屏，
+         * 拖到端点也永远差一截 —— 用户反馈的"拖不回最底部"就是这么来的。
+         * `scrollToBottom` 本身就是 O(1)：跳到最后一条，再补最后那一点。
+         * 它是挂起函数，而手势作用域（`awaitEachGesture`）不允许直接调用，
+         * 所以丢给外部 scope 跑 —— 拖动本身不等它，滑块继续跟手。
+         */
+        row == rows.lastIndex -> scope.launch { listState.scrollToBottom() }
+        /*
+         * 其余行用 `requestScrollToItem`：它把落点排进**下一次测量**，不挂协程、
+         * 不抢滚动 mutex、也不会取消/重建上一段惯性滑动 —— 比每帧
+         * `scrollToItem`（suspending，新事件会取消旧调用）跟手得多。
+         */
+        row in 0 until listState.layoutInfo.totalItemsCount ->
+            listState.requestScrollToItem(row, 0)
     }
 }

@@ -1,6 +1,6 @@
 # SimpleChat v1.2.6
 
-正式版 · Android 构建号 73 · 2026 年 11 月 30 日
+正式版 · Android 构建号 74 · 2026 年 11 月 30 日（覆盖更新）
 
 这个版本汇总自 [v1.2.5](https://github.com/Pokanshuu/Simple-Chat/releases/tag/v1.2.5) 以来的变更。你可以在对话中收藏消息并分组整理、拖动滚动条快速定位、控制思考过程的展开方式，并在请求中携带时间上下文。本版还加入了应用内更新与 WebDAV 云同步（设置），并修复了多项数据与稳定性问题。
 
@@ -49,6 +49,7 @@
 
 ## 修复
 
+- 修复超长上下文中滚动条长度抖动、消息交界位置跳变与拖动不能贴底；用户真机验收确认体验正常。
 - 修复多选删除只删提问、留下无提问的 AI 回复：删除时连同该轮回答一起移入回收站。
 - 修复 WebDAV XML 解析在 Android 上崩溃（感谢 [@hongkai233](https://github.com/hongkai233)，[PR #15](https://github.com/Pokanshuu/Simple-Chat/pull/15)）。
 - 修复版本比较（预发布后缀）、0 字节文件导出、滚动条滑块抖动。
@@ -76,13 +77,14 @@
 
 下载签名 APK 即可覆盖安装同签名的旧版。升级前建议先导出一份 SimpleChat 原生备份。
 
-- [SimpleChat-1.2.6-release.apk](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk)（5.0 MB，5,257,981 字节）
-- SHA-256 `f3762488ffb395c5b23339c565d6dc5082db5df31f1683f50bd21268ae1a8b8b`。[下载校验文件](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk.sha256)
+- [SimpleChat-1.2.6-release.apk](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk)（5.0 MB，5,275,273 字节）
+- SHA-256 `f1fa32b36f20798534ba6ffb0d902bb20a99af8126df1f726923161982362abe`。[下载校验文件](https://github.com/Pokanshuu/Simple-Chat/releases/download/v1.2.6/SimpleChat-1.2.6-release.apk.sha256)
 
 ## 验证
 
-- 全量 JVM 单测 **1073 项通过、13 项跳过、0 项失败**。
+- 全量 JVM 单测 **1099 项通过、13 项跳过、0 项失败**。
+- 覆盖更新前 tag `v1.2.6` 指向提交 `108ec1fa241b97c3fdfa88dd4675a281aae78ab8`；旧 APK SHA-256 `f3762488ffb395c5b23339c565d6dc5082db5df31f1683f50bd21268ae1a8b8b`。本次 versionCode 递增至 74。
 - R8 混淆与资源压缩后的签名 Release 构建通过；APK Signature Scheme v2 校验通过，证书与 v1.2.5 / beta 系列一致。
-- 设备回归（DeviceRegression，覆盖导入 / 搜索 / 导出 / 压缩 / 发送 / 分支 / 迁移等）在模拟器（Android 14）全量通过；Release APK 覆盖安装并启动正常，版本 1.2.6（构建号 73）。
+- 设备回归（DeviceRegression，覆盖导入 / 搜索 / 导出 / 压缩 / 发送 / 分支 / 迁移等）在模拟器（Android 14）全量通过；Release APK 真机覆盖安装并启动正常，版本 1.2.6（构建号 74）；滚动条长上下文与消息边界手感由用户验收确认。
 
 [查看自 v1.2.5 以来的完整提交](https://github.com/Pokanshuu/Simple-Chat/compare/v1.2.5...v1.2.6)
