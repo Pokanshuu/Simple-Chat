@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -151,8 +152,10 @@ private val ScrollBarThinSlop = 12.dp
 
 private const val ScrollBarReadyDelayMs = 150L
 
-/** 快速翻动的阈值：只有速度过线才把细条变成可拖的粗条。 */
-private const val ScrollBarFastPxPerSec = 1_500f
+/** 连续两帧达到这个速度才算"快速翻动"（避免一次轻微加速就变粗）。 */
+private const val ScrollBarFastSustainPxPerSec = 2_500f
+/** 单帧爆发到这个速度（典型 fling 起速）直接变粗，不用等第二帧。 */
+private const val ScrollBarFastBurstPxPerSec = 6_000f
 /** 回落到这个速度以下，粗条再缩回细条（慢速滚动始终细条）。 */
 private const val ScrollBarSlowPxPerSec = 400f
 private const val ScrollBarThinFadeMs = 700L
@@ -200,6 +203,7 @@ internal fun ChatScrollBar(
             var lastIndex = listState.firstVisibleItemIndex
             var lastOffset = listState.firstVisibleItemScrollOffset
             var lastNanos = System.nanoTime()
+            var fastFrames = 0
             while (listState.isScrollInProgress && state.mode != ScrollBarMode.DRAGGING) {
                 withFrameNanos { }
                 val now = System.nanoTime()
@@ -210,11 +214,15 @@ internal fun ChatScrollBar(
                 val averageItem = averageVisibleItemPx(listState)
                 val delta = abs((index - lastIndex) * averageItem + (offset - lastOffset)).toFloat()
                 val speed = delta / seconds
+                if (speed >= ScrollBarFastSustainPxPerSec) fastFrames++ else fastFrames = 0
                 when {
-                    // 快速翻动：一帧过线就切粗条（fling 起速很快，等两帧可能已经停下来了）
-                    speed >= ScrollBarFastPxPerSec && state.mode != ScrollBarMode.READY ->
+                    // fling 起速（单帧爆发）直接变粗
+                    speed >= ScrollBarFastBurstPxPerSec && state.mode != ScrollBarMode.READY ->
                         state.mode = ScrollBarMode.READY
-                    // 慢下来：宽滞回（1500 → 400），避免在阈值附近来回闪
+                    // 普通快速翻动：连续两帧过 2500px/s 才变粗，轻扫一下不会
+                    fastFrames >= 2 && state.mode != ScrollBarMode.READY ->
+                        state.mode = ScrollBarMode.READY
+                    // 慢下来：宽滞回（2500+ → 400），避免阈值附近来回闪
                     speed < ScrollBarSlowPxPerSec && state.mode == ScrollBarMode.READY ->
                         state.mode = ScrollBarMode.THIN
                 }
@@ -506,6 +514,8 @@ internal fun Modifier.scrollBarDrag(
     onResume: () -> Unit,
     /** 拖动跨过一条消息时的刻度反馈（清脆小震动）。 */
     onDetent: () -> Unit = {},
+    /** 在细条上按住变粗时的闷声确认震动。 */
+    onHold: () -> Unit = {},
     enabled: Boolean = true,
 ): Modifier = this
     .onSizeChanged {
@@ -538,6 +548,21 @@ internal fun Modifier.scrollBarDrag(
             val downTime = down.uptimeMillis
             var claimed = false
             val trackTap = hit == ScrollBarHit.TRACK
+            /*
+             * 细条上**按住**：不用快速翻动也能变粗可拖。
+             * 长按判定放在父节点 Initial 遍里，命中后 consume 掉这一下，
+             * 避免底下的消息行同时弹长按菜单；触发时给一次闷声震动。
+             */
+            if (hit == ScrollBarHit.THUMB && state.mode == ScrollBarMode.THIN) {
+                val held = awaitLongPressOrCancellation(down.id)
+                if (held != null) {
+                    held.consume()
+                    claimed = true
+                    state.mode = ScrollBarMode.DRAGGING
+                    onHold()
+                    onDetach()
+                }
+            }
             // 冻结几何：拖动期间列表在滚，滑块高度会变，不冻的话它会从手指下溜走。
             state.dragTrack = geometry.track
             state.dragThumbHeight = geometry.thumbHeight

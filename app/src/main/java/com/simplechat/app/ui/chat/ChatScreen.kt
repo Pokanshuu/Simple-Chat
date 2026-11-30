@@ -2100,6 +2100,8 @@ fun ChatScreen(
                     },
                     // 拖动跨过一条消息 → 一次清脆刻度震动（TextHandleMove = 滑块吸附同档）
                     onDetent = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                    // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
+                    onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                     enabled = !shareSelection.active && !textSelection.isActive && !messageIndex.isOpen,
                 )
                 .then(if (shareSelection.active) Modifier else Modifier.messageIndexDrag(messageIndex)),
