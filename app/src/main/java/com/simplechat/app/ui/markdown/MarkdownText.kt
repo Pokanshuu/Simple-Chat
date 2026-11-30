@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -150,9 +153,24 @@ fun MarkdownText(
  */
 @Composable
 internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifier = Modifier) {
-    val document = remember(content) { StreamingMarkdownDocument.of(content) }
-    // 每帧只算"可见到归一化文本的哪个下标"，然后按块裁一刀 —— 不再复制整篇前缀、不再重切块。
-    val offset = remember(document, limit) { document.visibleOffset(limit) }
+    /*
+     * 方案 A：解析全部挪到后台，主线程只做"用上一份解析结果 + 裁一刀"。
+     *
+     * produceState 换 key 时**保留旧值**直到新值算出 —— 这就是双缓冲：
+     * 流式期间主线程永远不解析，新结果没到时继续画上一份（落后几十毫秒，肉眼不可见）。
+     */
+    val documentState = produceState<StreamingMarkdownDocument?>(initialValue = null, key1 = content) {
+        value = withContext(Dispatchers.Default) { StreamingMarkdownDocument.of(content) }
+    }
+    val document = documentState.value
+    if (document == null) {
+        // 第一份还没算出来：先按纯文本画出来，别让正文空着
+        MarkdownText(content = content.take(limit), modifier = modifier, streaming = true)
+        return
+    }
+    // 可见长度不能超过这份文档的原文长度（超出的部分还没解析）
+    val effective = minOf(limit, document.contentLength)
+    val offset = remember(document, effective) { document.visibleOffset(effective) }
     val blocks = remember(document, offset) { document.blocksUpTo(offset) }
     MarkdownTextBlocks(
         blocks = blocks,
@@ -871,4 +889,5 @@ private fun copyToClipboard(context: Context, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText("code", text))
 }
+
 

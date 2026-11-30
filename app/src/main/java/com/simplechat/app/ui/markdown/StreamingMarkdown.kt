@@ -44,6 +44,9 @@ internal class StreamingMarkdownDocument private constructor(
      * 行边界之前的整行直接用缓存；落在行中间的那一行，把该行的可见前缀重新走一遍
      * 单行规则（公式占位 → 引用内联 → 强调修补 → 标签折算）—— 一行几十个字符，量级可以忽略。
      */
+    /** 这份文档对应的原文长度：可见长度超过它时，说明还在等下一份文档。 */
+    val contentLength: Int get() = content.length
+
     fun visible(limit: Int): String {
         val (head, partial) = visibleParts(limit)
         return head + partial
