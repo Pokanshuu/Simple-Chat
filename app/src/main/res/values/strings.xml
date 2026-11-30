@@ -261,13 +261,16 @@
     <string name="settings_thinking_after_collapse">自动折叠</string>
     <string name="settings_group_time">时间</string>
     <string name="settings_time_awareness">时间感知</string>
+    <string name="settings_time_awareness_hint">在每轮请求末尾补充本地日期、星期、时刻、时区，以及距上一条消息的时长；关闭后请求与旧版本完全一致。</string>
     <string name="settings_hold_to_talk">长按输入框说话</string>
     <string name="settings_search_inactive_branches">搜索非当前分支</string>
     <string name="generation_channel">生成进度</string>
     <string name="generation_running_title">正在生成回复</string>
     <string name="settings_about_title">关于 SimpleChat</string>
-    <string name="settings_export_all">导出所有数据（JSON 备份）</string>
-    <string name="settings_export_all_summary">单文件完整备份：会话与全部分支、消息、思考、附件（内联）、预设、压缩摘要、收藏夹与收藏（含图片）</string>
+    <string name="settings_export_backup">导出 SimpleChat 备份</string>
+    <string name="settings_export_backup_summary">完整备份：会话与分支、消息、思考、附件、预设、压缩摘要、收藏夹与收藏（含图片）</string>
+    <string name="settings_export_backup_json">JSON 备份（单文件，图片内联）</string>
+    <string name="settings_export_backup_zip">ZIP 备份（另附 Markdown 文稿）</string>
     <string name="deepseek_share_import">从 DeepSeek 分享链接导入</string>
     <string name="deepseek_share_hint">导入分享页当前对话和思考、搜索记录；不包含其他分支，附件原件无法恢复</string>
     <string name="deepseek_share_invalid_link">请输入 DeepSeek 官方分享链接</string>
@@ -980,8 +983,6 @@
     <string name="mermaid_show_diagram">图表</string>
     <string name="mermaid_render_failed">图表渲染失败，以下是原始代码</string>
     <string name="mermaid_loading">图表生成中…</string>
-    <string name="settings_export_archive">导出全部对话（SimpleChat 备份 ZIP）</string>
-    <string name="settings_export_archive_summary">同一份完整备份 + 每个对话的 Markdown 文稿，打包成 ZIP；可直接导入恢复。</string>
     <string name="images_never_remind">不再提醒</string>
     <string name="settings_image_skip_notice">图片跳过提醒</string>
     <string name="search_role_user">用户消息</string>

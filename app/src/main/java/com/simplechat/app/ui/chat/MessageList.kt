@@ -1046,9 +1046,6 @@ fun AssistantBlock(
         reasoningStreaming = message.reasoningStreaming,
         policy = thinkingDisplay,
     )
-    // B/C 档：生成中只显示尾巴时，溢出才给「展开全部」胶囊。
-    val thinkingExpandAll = thinkingDisplay.expand &&
-        thinkingDisplay.effectiveDuring() == ThinkingDuring.PARTIAL
     LaunchedEffect(reasoningSearchRequest) {
         if (reasoningSearchRequest != null) onSetThinkingExpanded(message.id, true)
     }
@@ -1166,9 +1163,7 @@ fun AssistantBlock(
                             onSetThinkingExpanded(message.id, !reasoningExpanded)
                             onFoldToggle()
                         },
-                        allowExpandAll = thinkingExpandAll,
                         toggleEnabled = interactive,
-                        onExpandAll = { onSetThinkingExpanded(message.id, true) },
                         duringFull = thinkingDisplay.effectiveDuring() == ThinkingDuring.FULL,
                         onOpenSources = { sourceSheet = it },
                     )
@@ -1187,9 +1182,7 @@ fun AssistantBlock(
                             reasoningStreaming = message.reasoningStreaming,
                             reasoningSeconds = message.reasoningSeconds,
                             expanded = reasoningExpanded,
-                            allowExpandAll = thinkingExpandAll,
                             toggleEnabled = interactive,
-                            onExpandAll = { onSetThinkingExpanded(message.id, true) },
                             // 点开后先停跟底，避免展开的内容把标题推到屏幕外。
                             onToggleExpand = {
                                 onSetThinkingExpanded(message.id, !reasoningExpanded)

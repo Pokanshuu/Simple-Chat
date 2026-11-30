@@ -88,12 +88,8 @@ fun ProcessPanel(
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 生成中只显示尾巴时，溢出是否显示「展开全部」胶囊（docs/42 组合 B/C）。 */
-    allowExpandAll: Boolean = false,
     /** 标题是否可点：分享多选 / 选择文本态下整块不可交互（docs/42 §52.11）。 */
     toggleEnabled: Boolean = true,
-    /** 用户点了「展开全部」—— 写入手动覆盖，本轮不再自动折叠。 */
-    onExpandAll: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
 
@@ -127,11 +123,7 @@ fun ProcessPanel(
             // 设置里选了「生成中全部展开」：全文可见、随流增长（分段渲染，见 StreamingFullContent）
             reasoningStreaming && expanded -> StreamingFullContent(reasoning)
             // 总开关关闭 / 选了「显示部分」：只显示尾巴（最后约 4 行）
-            reasoningStreaming -> TailContent(
-                reasoning,
-                allowExpandAll = allowExpandAll,
-                onExpandAll = onExpandAll,
-            )
+            reasoningStreaming -> TailContent(reasoning)
             !expanded -> Unit
             reasoning.length > LARGE_MESSAGE_CHARS -> LargeMessageBody(reasoning, null)
             else -> FullContent(reasoning)
@@ -155,9 +147,6 @@ fun ProcessPanel(
 internal fun TailContent(
     reasoning: String,
     gutter: Boolean = false,
-    /** 溢出时是否显示「展开全部」胶囊（仅"打开 + 显示部分"档）。 */
-    allowExpandAll: Boolean = false,
-    onExpandAll: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val density = LocalDensity.current
@@ -234,38 +223,6 @@ internal fun TailContent(
             ThinkingGutter(modifier = Modifier.matchParentSize())
         }
 
-        // B/C 档：只显示尾巴且内容溢出时，给一枚「展开全部」胶囊 —— 流式中唯一的逐条入口。
-        if (allowExpandAll && overflowing) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .minimumInteractiveComponentSize(),
-                contentAlignment = Alignment.BottomEnd,
-            ) {
-                ExpandAllPill(onClick = onExpandAll)
-            }
-        }
-    }
-}
-
-/** 「展开全部」胶囊：视觉 24dp、整块 48dp 触控（docs/42 §52.6.4）。 */
-@Composable
-private fun ExpandAllPill(onClick: () -> Unit) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .clip(PillShape)
-            .background(colors.card.copy(alpha = 0.72f))
-            .clickable(onClick = onClick)
-            .heightIn(min = 24.dp)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.thinking_expand_all),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.processText,
-        )
     }
 }
 

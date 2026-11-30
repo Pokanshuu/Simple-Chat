@@ -1808,6 +1808,14 @@ private fun ChatBehaviorPage(
             checked = stored.timeAwareness,
             onCheckedChange = onToggleTimeAwareness,
         )
+        RowDivider(inset = Space.Screen)
+        // 说明放在开关下面，用次级灰小字：一行讲清楚"注入了什么、关掉是什么行为"
+        Text(
+            text = stringResource(R.string.settings_time_awareness_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalChatColors.current.placeholder,
+            modifier = Modifier.padding(horizontal = Space.Screen, vertical = Space.RowPadY),
+        )
     }
 
     SettingsSectionLabel(stringResource(R.string.settings_group_search))
@@ -2317,22 +2325,44 @@ private fun DataPage(
     onOpenTrash: () -> Unit,
     onOpenSync: () -> Unit,
 ) {
+    var backupMenu by remember { mutableStateOf(false) }
     SettingsSectionLabel(stringResource(R.string.settings_group_backup))
 
     SettingsCard {
-        SettingsActionRow(
-            label = stringResource(R.string.settings_export_all),
-            hint = stringResource(R.string.settings_export_all_summary),
-            onClick = onExport,
-            enabled = !reading && progress == null && exportProgress == null,
-        )
-        RowDivider()
-        SettingsActionRow(
-            label = stringResource(R.string.settings_export_archive),
-            hint = stringResource(R.string.settings_export_archive_summary),
-            onClick = onExportArchive,
-            enabled = !reading && progress == null && exportProgress == null,
-        )
+        /*
+         * 两种格式合并成一个入口：点一下弹菜单再选 JSON / ZIP。
+         * 它们本来就是同一份 SimpleChat 备份的两种打包方式（ZIP 多带 Markdown 文稿），
+         * 平铺成两行只会让用户以为这是两种不同的备份。
+         */
+        Box {
+            SettingsActionRow(
+                label = stringResource(R.string.settings_export_backup),
+                hint = stringResource(R.string.settings_export_backup_summary),
+                onClick = { backupMenu = true },
+                enabled = !reading && progress == null && exportProgress == null,
+            )
+            AppMenu(
+                expanded = backupMenu,
+                onDismissRequest = { backupMenu = false },
+                alignEnd = true,
+                width = 300.dp,
+            ) {
+                AppMenuItem(
+                    label = stringResource(R.string.settings_export_backup_json),
+                    icon = AppIcons.FileText,
+                ) {
+                    backupMenu = false
+                    onExport()
+                }
+                AppMenuItem(
+                    label = stringResource(R.string.settings_export_backup_zip),
+                    icon = AppIcons.Download,
+                ) {
+                    backupMenu = false
+                    onExportArchive()
+                }
+            }
+        }
         RowDivider()
         SettingsActionRow(
             label = stringResource(R.string.settings_export_deepseek),

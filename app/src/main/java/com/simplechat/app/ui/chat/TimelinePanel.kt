@@ -76,11 +76,8 @@ fun TimelinePanel(
     hasGeneratedImage: Boolean = false,
     /** 生成中是否也全文展开思考段（设置里「生成中 → 全部展开」）。 */
     duringFull: Boolean = false,
-    /** 生成中只显示尾巴时，溢出是否显示「展开全部」胶囊。 */
-    allowExpandAll: Boolean = false,
     /** 标题是否可点：分享多选 / 选择文本态下整块不可交互（docs/42 §52.11）。 */
     toggleEnabled: Boolean = true,
-    onExpandAll: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val hasAnswer = view.hasAnswer || hasGeneratedImage
@@ -117,8 +114,6 @@ fun TimelinePanel(
                         is TimelineStep.Thinking -> ThinkingStep(
                             step = step,
                             duringFull = duringFull,
-                            allowExpandAll = allowExpandAll,
-                            onExpandAll = onExpandAll,
                         )
                         is TimelineStep.Preamble -> AnimatedContent(
                             targetState = step.markdown,
@@ -201,11 +196,9 @@ private fun timelineHeader(view: TimelineView, streaming: Boolean, hasAnswer: Bo
 private fun ThinkingStep(
     step: TimelineStep.Thinking,
     duringFull: Boolean = false,
-    allowExpandAll: Boolean = false,
-    onExpandAll: () -> Unit = {},
 ) {
     if (step.active && !duringFull) {
-        TailContent(step.text, gutter = true, allowExpandAll = allowExpandAll, onExpandAll = onExpandAll)
+        TailContent(step.text, gutter = true)
         return
     }
     if (step.active && duringFull) {
