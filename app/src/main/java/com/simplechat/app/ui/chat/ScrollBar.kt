@@ -95,6 +95,22 @@ internal class ChatScrollBarState {
      */
     var dragRow: Int = -1
 
+    /**
+     * 平滑后的可见跨度（item 单位）。
+     *
+     * 可见跨度在条目进出视口时会**跳变**（长消息 873px / 短消息 275px 交替），
+     * 直接拿去算滑块高度和位置，滑块就会一卡一卡地抖。这里做低通平滑，
+     * 让高度/位置连续变化；只在绘制期读写，不触发重组。
+     */
+    private var smoothSpan: Float? = null
+
+    fun smoothedSpan(raw: Float): Float {
+        val prev = smoothSpan
+        val next = if (prev == null || !prev.isFinite()) raw else prev + (raw - prev) * 0.10f
+        smoothSpan = next
+        return next
+    }
+
     /** 最近一次布局尺寸（命中测试用；由手势修饰符维护）。 */
     var layoutWidthPx: Float = 0f
     var layoutHeightPx: Float = 0f
@@ -124,7 +140,6 @@ internal data class ScrollBarGeometry(
 
 private val ScrollBarThinWidth = 3.dp
 private val ScrollBarReadyWidth = 6.dp
-private val ScrollBarMinThumb = 28.dp
 private val ScrollBarReadyMinThumb = 48.dp
 private val ScrollBarHitWidth = 32.dp
 private val ScrollBarEndMargin = 3.dp
@@ -223,13 +238,12 @@ internal fun ChatScrollBar(
         animationSpec = tween(ScrollBarReadyDelayMs.toInt(), easing = MotionEasing),
         label = "scrollBarWidth",
     )
-    val minThumbPx = with(density) {
-        (if (mode == ScrollBarMode.READY || mode == ScrollBarMode.DRAGGING) {
-            ScrollBarReadyMinThumb
-        } else {
-            ScrollBarMinThumb
-        }).toPx()
-    }
+    /*
+     * 最小滑块高度**不随模式变化**：以前 THIN 用 28dp、READY 用 48dp，
+     * 滚动持续 150ms 变粗的那一帧滑块高度会突然从 84px 跳到 144px，
+     * 看起来就是"一卡"。现在两种模式同一个最小高度，只有宽度/透明度在动。
+     */
+    val minThumbPx = with(density) { ScrollBarReadyMinThumb.toPx() }
     val endMarginPx = with(density) { ScrollBarEndMargin.toPx() }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -263,7 +277,12 @@ internal fun ChatScrollBar(
                 )
                 return@Canvas
             }
-            val geometry = scrollBarGeometry(listState, size.height, minThumbPx)
+            val geometry = scrollBarGeometry(
+                listState = listState,
+                track = size.height,
+                minThumb = minThumbPx,
+                spanSmoother = { raw -> state.smoothedSpan(raw) },
+            )
             drawRoundRect(
                 color = colors.processText,
                 topLeft = Offset(size.width - barWidth - endMarginPx, geometry.thumbTop),
@@ -359,6 +378,7 @@ internal fun scrollBarGeometry(
     listState: LazyListState,
     track: Float,
     minThumb: Float,
+    spanSmoother: ((Float) -> Float)? = null,
 ): ScrollBarGeometry {
     val fullThumb = scrollBarThumbHeight(track, 1f, minThumb)
     val empty = ScrollBarGeometry(0f, 0f, fullThumb, 0f, track)
@@ -393,7 +413,9 @@ internal fun scrollBarGeometry(
     } else {
         total.toFloat()
     }
-    val span = (end - start).coerceAtLeast(0f)
+    val rawSpan = (end - start).coerceAtLeast(0f)
+    // 可见跨度做低通平滑再算几何：条目进出视口时 rawSpan 会跳变，直接用会抖。
+    val span = spanSmoother?.invoke(rawSpan) ?: rawSpan
     val fraction = (span / total).coerceIn(0f, 1f)
     val thumbHeight = scrollBarThumbHeight(track, fraction, minThumb)
     val travel = (track - thumbHeight).coerceAtLeast(0f)
@@ -459,7 +481,7 @@ internal fun Modifier.scrollBarDrag(
         if (!enabled) return@pointerInput
         val hitWidthPx = ScrollBarHitWidth.toPx()
         val thinSlopPx = ScrollBarThinSlop.toPx()
-        val minThumbPx = ScrollBarMinThumb.toPx()
+        val minThumbPx = ScrollBarReadyMinThumb.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (state.layoutHeightPx <= 0f) return@awaitEachGesture
