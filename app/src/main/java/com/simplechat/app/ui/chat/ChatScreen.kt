@@ -242,6 +242,8 @@ fun ChatScreen(
     var aiEditTarget by remember { mutableStateOf<UiMessage?>(null) }
     /** 再次点"编辑"同一条消息时的提示：输入栏轻轻上跳一下再落回（见下面的 Animatable）。 */
     var composerNudge by remember { mutableStateOf(0) }
+    /** 编辑结束时请求收一次键盘（cancelEdit 定义在 dismissInput 之前，用计数触发）。 */
+    var hideKeyboardTick by remember { mutableStateOf(0) }
     var inputBeforeEdit by remember { mutableStateOf("") }
 
     /** 待发送附件（图片 / 纯文本文件）。 */
@@ -433,11 +435,12 @@ fun ChatScreen(
         }
     }
 
-    /** 收起「修改输入」并还原编辑前的草稿。 */
+    /** 收起「修改输入」并还原编辑前的草稿；同时请求收键盘（"编辑结束"这个动作的一部分）。 */
     fun cancelEdit() {
         editingMessage = null
         replaceInput(inputBeforeEdit)
         pending = emptyList()
+        hideKeyboardTick++
     }
 
     /*
@@ -1043,6 +1046,15 @@ fun ChatScreen(
         keyboard?.hide()
     }
 
+    // 编辑结束（取消按钮 / 返回键）时收起键盘：cancelEdit 定义在 dismissInput 之前，
+    // 只能通过计数通知到这里（发送提交路径本身会直接调用 dismissInput）。
+    LaunchedEffect(hideKeyboardTick) {
+        if (hideKeyboardTick > 0) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
+    }
+
     fun anchorOnPathChange(message: UiMessage, replacementId: String?, deleting: Set<String> = emptySet(),
                            visibleItems: List<androidx.compose.foundation.lazy.LazyListItemInfo> = listState.layoutInfo.visibleItemsInfo) {
         val targetKey = if (replacementId != null) messageBranchKey(message) else message.id
@@ -1377,11 +1389,9 @@ fun ChatScreen(
                                         pending = message.attachments
                                         panel = InputPanelState.NONE
                                         /*
-                                         * 进入编辑先收键盘：被改的那条消息在列表里，
-                                         * 键盘弹着一半屏，用户既看不清原文也不好对照。
-                                         * 要打字时点一下输入框，键盘自己回来。
+                                         * 进入编辑会自动聚焦并拉起键盘（见 InputBar 的 LaunchedEffect）——
+                                         * 点消息就是为了改字，不再要求"再点一下输入框"。
                                          */
-                                        dismissInput()
                                     } else {
                                         /*
                                          * 再点一次同一条的"编辑"：输入栏快速上跳一下再落回 ——

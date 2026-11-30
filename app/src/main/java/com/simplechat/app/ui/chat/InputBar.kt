@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -218,15 +219,23 @@ internal fun InputBar(
     )
 
     /*
-     * 进入编辑态**不拉起输入法**（docs/47）。
+     * 进入「修改输入」时自动聚焦并**拉起输入法**（docs/47）。
      *
-     * 以前这里会 requestFocus() + keyboard.show()：点一下"编辑"，键盘立刻占掉半屏，
-     * 正在对照的那条消息被挤得看不见。现在的规则是"先看清、再动手" ——
-     * 输入栏显示「修改输入」和原文，用户点一下输入框（[focusOnTap]）键盘才出来。
+     * 用户点消息就是为了改字，先弹键盘、光标落在末尾，少一次点击。
+     * 只调 requestFocus() 不够：它只给焦点，系统输入法不会自己出来；
+     * 必须显式 show()，且等一帧让焦点真正落上去，否则 show() 会被忽略。
      *
-     * 也不要只 requestFocus() 而不 show()：焦点落到文本框本身就可能让 IME 自己弹出来，
-     * 不同 ROM 行为不一致。这里干脆什么都不做，把主动权交给用户的那一下点击。
+     * 编辑**结束**（发送 / 取消 / 返回）时统一收键盘 —— 那才是"编辑消息时收起键盘"的动作，
+     * 由 `ChatScreen.dismissInput()` 完成，不在这里处理。
      */
+    LaunchedEffect(editingLabel) {
+        if (editingLabel == null) return@LaunchedEffect
+        runCatching {
+            focusRequester.requestFocus()
+            withFrameNanos { }
+            keyboard?.show()
+        }
+    }
 
     GlassForeground(InterfaceControl.INPUT, background) {
         val colors = LocalChatColors.current
