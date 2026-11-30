@@ -108,6 +108,9 @@ import com.simplechat.app.data.ImportMode
 import com.simplechat.app.data.import.DeepSeekShare
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.ThinkingAfter
+import com.simplechat.app.data.ThinkingDisplaySettings
+import com.simplechat.app.data.ThinkingDuring
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.Diagnostics
 import com.simplechat.app.data.SettingsStore
@@ -115,6 +118,8 @@ import com.simplechat.app.data.normalizeLoadingWord
 import com.simplechat.app.data.ApiProfile
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.data.copyExportFile
+import com.simplechat.app.data.copyExportFileToDescriptor
+import com.simplechat.app.data.destinationSize
 import com.simplechat.app.data.stageArchive
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ModelCapabilityOverride
@@ -134,6 +139,7 @@ import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
 import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.AppSwitch
+import com.simplechat.app.ui.common.CloudSyncEnabled
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
@@ -177,6 +183,8 @@ private enum class SettingsPage(private val parentName: String?) {
     APPEARANCE("ROOT"),
     /** 对话行为：思考折叠、搜索范围等开关。 */
     CHAT("ROOT"),
+    /** 思考过程：总开关 + 生成中 / 生成结束两阶段策略（对话行为 → 二级，docs/42）。 */
+    THINKING("CHAT"),
     SEARCH_SETTINGS("CHAT"),
     LOADING_WORDS("CHAT"),
     /** 朗读音色（系统 TTS）。 */
@@ -185,6 +193,8 @@ private enum class SettingsPage(private val parentName: String?) {
     VOICE_API("VOICE"),
     /** 回收站（数据管理 → 二级）。 */
     TRASH("DATA"),
+    /** 云同步（数据管理 → 二级，docs/40）。 */
+    SYNC("DATA"),
     /** 用量与余额：账户余额 + 全部会话累计消耗。 */
     USAGE("ROOT"),
     ABOUT("ROOT"),
@@ -270,12 +280,11 @@ fun SettingsScreen(
     startAtImageApi: Boolean = false,
     startAtApiProfiles: Boolean = false,
     onMessagesRestored: (String) -> Unit = {},
-    onOpenFavorites: () -> Unit = {},
 ) {
     val context = LocalContext.current
     SettingsScreen(
         onBack, modifier, (context.applicationContext as App).container.settingsStore,
-        startAtImageApi, startAtApiProfiles, onMessagesRestored, onOpenFavorites,
+        startAtImageApi, startAtApiProfiles, onMessagesRestored,
     )
 }
 
@@ -287,7 +296,6 @@ internal fun SettingsScreen(
     startAtImageApi: Boolean = false,
     startAtApiProfiles: Boolean = false,
     onMessagesRestored: (String) -> Unit = {},
-    onOpenFavorites: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val context = LocalContext.current
@@ -546,10 +554,32 @@ internal fun SettingsScreen(
             try {
                 checkNotNull(staged) { Res.get(R.string.export_failed_short) }
                 withContext(Dispatchers.IO) {
-                    copyExportFile(staged, openDestination = {
-                        context.contentResolver.openOutputStream(uri, "wt")
-                            ?: error(Res.get(R.string.error_write_failed))
-                    }, onProgress = { archiveProgress.value = it })
+                    val resolver = context.contentResolver
+                    val expected = staged.length()
+                    fun destinationOk(): Boolean {
+                        val size = destinationSize(resolver, uri)
+                        // -1 = provider 不支持查询，只能信流写入的字节数。
+                        return size < 0L || size == expected
+                    }
+                    copyExportFile(
+                        staged,
+                        openDestination = {
+                            resolver.openOutputStream(uri, "wt")
+                                ?: error(Res.get(R.string.error_write_failed))
+                        },
+                        onProgress = { archiveProgress.value = it },
+                    )
+                    if (!destinationOk()) {
+                        /*
+                         * 0 字节目标：容器（鸿蒙 / 卓易通）里的 DocumentsProvider 把流内容丢了。
+                         * 换原生 FD 再写一次；仍然对不上就明确报错，别再说"已导出"。
+                         */
+                        copyExportFileToDescriptor(resolver, uri, staged) { archiveProgress.value = it }
+                        if (!destinationOk()) {
+                            DocumentsContract.deleteDocument(resolver, uri)
+                            error(Res.get(R.string.export_verify_failed))
+                        }
+                    }
                 }
                 saved = true
                 dataMessage = Res.get(R.string.export_done)
@@ -712,11 +742,13 @@ internal fun SettingsScreen(
                 SettingsPage.MEMORY -> stringResource(R.string.settings_group_memory)
                 SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance)
                 SettingsPage.CHAT -> stringResource(R.string.settings_chat_behavior)
+                SettingsPage.THINKING -> stringResource(R.string.settings_thinking_title)
                 SettingsPage.SEARCH_SETTINGS -> stringResource(R.string.settings_search_options)
                 SettingsPage.LOADING_WORDS -> stringResource(R.string.settings_loading_words)
                 SettingsPage.VOICE -> stringResource(R.string.settings_read_aloud)
                 SettingsPage.VOICE_API -> stringResource(R.string.tts_third_party_api)
                 SettingsPage.TRASH -> stringResource(R.string.trash_title)
+                SettingsPage.SYNC -> stringResource(R.string.settings_group_sync)
                 SettingsPage.USAGE -> stringResource(
                     if (isOfficialDeepSeekEndpoint(stored.baseUrl)) R.string.settings_usage_title else R.string.settings_usage_only,
                 )
@@ -793,14 +825,22 @@ internal fun SettingsScreen(
 
                         SettingsPage.CHAT -> ChatBehaviorPage(
                             stored = stored,
-                            onToggleAutoCollapse = {
-                                scope.launch { store.setAutoCollapseThinking(it) }
+                            onToggleTimeAwareness = { enabled ->
+                                scope.launch { store.setTimeAwareness(enabled) }
                             },
+                            onOpenThinking = { page = SettingsPage.THINKING },
                             onOpenSearch = { page = SettingsPage.SEARCH_SETTINGS },
                             onToggleHoldToTalk = {
                                 scope.launch { store.setHoldToTalk(it) }
                             },
                             onOpenLoadingWords = { page = SettingsPage.LOADING_WORDS },
+                        )
+
+                        SettingsPage.THINKING -> ThinkingPage(
+                            stored = stored,
+                            onSetThinkingDisplay = { display ->
+                                scope.launch { store.setThinkingDisplay(display) }
+                            },
                         )
 
                         SettingsPage.SEARCH_SETTINGS -> SearchSettingsPage(
@@ -848,7 +888,21 @@ internal fun SettingsScreen(
                             onImportDeepSeekShare = { dialog = SettingsDialog.DeepSeekShareLink },
                             onDeleteAll = { dialog = SettingsDialog.DeleteAll },
                             onOpenTrash = { page = SettingsPage.TRASH },
-                            onOpenFavorites = onOpenFavorites,
+                            onOpenSync = { page = SettingsPage.SYNC },
+                        )
+
+                        SettingsPage.SYNC -> SyncSettingsPage(
+                            stored = stored,
+                            coordinator = container.syncCoordinator,
+                            onSetBaseUrl = { scope.launch { store.setSyncBaseUrl(it) } },
+                            onSetUsername = { scope.launch { store.setSyncUsername(it) } },
+                            onSetPassword = { scope.launch { store.setSyncPassword(it) } },
+                            onSetRootDir = { scope.launch { store.setSyncRootDir(it) } },
+                            onClear = {
+                                scope.launch {
+                                    runCatching { container.syncCoordinator.clearConfig() }
+                                }
+                            },
                         )
 
                         SettingsPage.API_PROFILE -> if (editingProfile != null && editingSettings != null) ApiPage(
@@ -1701,20 +1755,24 @@ private fun AppearancePage(
 @Composable
 private fun ChatBehaviorPage(
     stored: StoredSettings,
-    onToggleAutoCollapse: (Boolean) -> Unit,
+    onToggleTimeAwareness: (Boolean) -> Unit,
+    onOpenThinking: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleHoldToTalk: (Boolean) -> Unit,
     onOpenLoadingWords: () -> Unit,
 ) {
-
     SettingsSectionLabel(stringResource(R.string.settings_group_display))
 
     SettingsCard {
-        SettingsSwitchRow(
-            icon = AppIcons.Collapse,
-            label = stringResource(R.string.settings_auto_collapse),
-            checked = stored.autoCollapseThinking,
-            onCheckedChange = onToggleAutoCollapse,
+        SettingsNavRow(
+            icon = AppIcons.Sparkles,
+            label = stringResource(R.string.settings_thinking_title),
+            value = if (stored.thinkingDisplay.expand) {
+                stringResource(R.string.settings_thinking_state_expand)
+            } else {
+                stringResource(R.string.settings_thinking_state_collapsed)
+            },
+            onClick = onOpenThinking,
         )
         RowDivider()
         SettingsSwitchRow(
@@ -1733,9 +1791,78 @@ private fun ChatBehaviorPage(
         )
     }
 
+    SettingsSectionLabel(stringResource(R.string.settings_group_time))
+    SettingsCard {
+        SettingsSwitchRow(
+            icon = AppIcons.Clock,
+            label = stringResource(R.string.settings_time_awareness),
+            checked = stored.timeAwareness,
+            onCheckedChange = onToggleTimeAwareness,
+        )
+    }
+
     SettingsSectionLabel(stringResource(R.string.settings_group_search))
     SettingsCard {
         SettingsNavRow(AppIcons.Search, stringResource(R.string.settings_search_options), null, onOpenSearch)
+    }
+}
+
+/**
+ * 二级：思考过程（docs/42 §52.4.1，本轮改为独立二级页，见 docs/46 §46.7）。
+ *
+ * 结构是"总开关 → 打开后才出现的两阶段策略"：
+ * 关着的时候这一页只有一行，和旧版观感一致；打开后「生成中」与「生成结束」
+ * 各自一张卡片，结构本身说明白了这是两段。
+ */
+@Composable
+private fun ThinkingPage(
+    stored: StoredSettings,
+    onSetThinkingDisplay: (ThinkingDisplaySettings) -> Unit,
+) {
+    val thinking = stored.thinkingDisplay
+
+    SettingsCard {
+        SettingsSwitchRow(
+            label = stringResource(R.string.settings_thinking_expand),
+            checked = thinking.expand,
+            onCheckedChange = { onSetThinkingDisplay(thinking.copy(expand = it)) },
+        )
+    }
+
+    if (thinking.expand) {
+        SettingsSectionLabel(stringResource(R.string.settings_thinking_during))
+        SettingsCard {
+            SettingsChoiceRow(
+                icon = null,
+                label = stringResource(R.string.settings_thinking_during_full),
+                selected = thinking.during == ThinkingDuring.FULL,
+                onClick = { onSetThinkingDisplay(thinking.copy(during = ThinkingDuring.FULL)) },
+            )
+            RowDivider()
+            SettingsChoiceRow(
+                icon = null,
+                label = stringResource(R.string.settings_thinking_during_partial),
+                selected = thinking.during == ThinkingDuring.PARTIAL,
+                onClick = { onSetThinkingDisplay(thinking.copy(during = ThinkingDuring.PARTIAL)) },
+            )
+        }
+
+        SettingsSectionLabel(stringResource(R.string.settings_thinking_after))
+        SettingsCard {
+            SettingsChoiceRow(
+                icon = null,
+                label = stringResource(R.string.settings_thinking_after_expand),
+                selected = thinking.after == ThinkingAfter.EXPAND,
+                onClick = { onSetThinkingDisplay(thinking.copy(after = ThinkingAfter.EXPAND)) },
+            )
+            RowDivider()
+            SettingsChoiceRow(
+                icon = null,
+                label = stringResource(R.string.settings_thinking_after_collapse),
+                selected = thinking.after == ThinkingAfter.COLLAPSE,
+                onClick = { onSetThinkingDisplay(thinking.copy(after = ThinkingAfter.COLLAPSE)) },
+            )
+        }
     }
 }
 
@@ -2179,7 +2306,7 @@ private fun DataPage(
     onImportDeepSeekShare: () -> Unit,
     onDeleteAll: () -> Unit,
     onOpenTrash: () -> Unit,
-    onOpenFavorites: () -> Unit,
+    onOpenSync: () -> Unit,
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_group_backup))
 
@@ -2225,14 +2352,21 @@ private fun DataPage(
         )
     }
 
-    SettingsSectionLabel(stringResource(R.string.favorites_title))
-    SettingsCard {
-        SettingsActionRow(
-            label = stringResource(R.string.favorites_title),
-            hint = stringResource(R.string.favorites_settings_hint),
-            onClick = onOpenFavorites,
-            icon = AppIcons.Bookmark,
-        )
+    /*
+     * 云同步（docs/40）：MVP 还没达到可发布标准（无后台自动、无收藏/设置同步、
+     * 未做真实双机联调），beta 系列先把入口藏起来，下一个大版本继续打磨。
+     * 开关见 `FeatureFlags.CloudSyncEnabled`；代码与设置页保留，不拆。
+     */
+    if (CloudSyncEnabled) {
+        SettingsSectionLabel(stringResource(R.string.settings_group_sync))
+        SettingsCard {
+            SettingsNavRow(
+                icon = AppIcons.Globe,
+                label = stringResource(R.string.settings_group_sync),
+                value = null,
+                onClick = onOpenSync,
+            )
+        }
     }
 
     /*
@@ -2744,7 +2878,7 @@ private fun AboutPage(
     /*
      * 更新流程的状态机（都是"没有就 null"的三个变量，不值得为它建 sealed class）：
      * - updateRelease 非空 = 「发现新版本」对话框开着；
-     * - downloadProgress 非空 = 正在下载（0..1）；
+     * - downloadProgress 非空 = 正在下载（0..1；负数 = 总量未知，走不确定进度条）；
      * - updateMessage = 一行结果提示（已是最新 / 检查失败 / 下载失败 / 需要授权）。
      */
     var updateRelease by remember { mutableStateOf<UpdateChecker.ReleaseInfo?>(null) }
@@ -2773,11 +2907,12 @@ private fun AboutPage(
     fun startDownload(mirror: UpdateChecker.Mirror) {
         val asset = updateRelease?.asset ?: return
         updateRelease = null
-        downloadProgress = 0f
+        downloadProgress = -1f
         downloadJob = scope.launch {
             try {
                 val file = UpdateDownloader.download(context, asset, mirror) { progress ->
-                    downloadProgress = progress.fraction
+                    // 总量未知时保持 -1（不确定进度条），别让用户盯着 0%。
+                    downloadProgress = if (progress.total > 0L) progress.fraction else -1f
                 }
                 downloadProgress = null
                 cachedBytes = UpdateDownloader.downloadedBytes(context)

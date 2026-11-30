@@ -32,6 +32,8 @@ import com.simplechat.app.data.imageAspectRatios
 import com.simplechat.app.data.imageSizeForRatio
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.ThinkingDisplaySettings
+import com.simplechat.app.data.ThinkingOverrideLimit
 import com.simplechat.app.data.TITLE_MATERIAL_CHARS
 import com.simplechat.app.data.TITLE_MAX_TOKENS
 import com.simplechat.app.data.isAutoTitle
@@ -413,14 +415,93 @@ class ChatViewModel(
         ?.takeIf { it.profileId == stored.activeApiProfileId }?.enabled ?: stored.webSearch
 
     /**
-     * 思考内容是否在**正文开始时自动收起**（全局显示设置）。
+     * 思考过程展示策略（设置页「对话行为」）。
      *
-     * 语义定案见 `TODO.md`：开着 → 正文一出现就收成一行「已深度思考 · N 秒」；
-     * 关掉 → 全文保持展开，想收自己点。**只影响定稿后的初态与自动收起**，
-     * 流式期间的尾巴模式（只看最后几行）与它无关。
+     * 只影响展示：生成中看 [ThinkingDisplaySettings.effectiveDuring]，
+     * 思维链收口后看 [ThinkingDisplaySettings.effectiveAfter]。
      */
-    var autoCollapseThinking by mutableStateOf(true)
+    var thinkingDisplay by mutableStateOf(ThinkingDisplaySettings())
         private set
+
+    /**
+     * 逐条手动展开状态：`messageId -> 是否展开`。
+     *
+     * 纯 UI 瞬态，只活在进程内：滑出屏幕、切换会话、旋转都不丢；
+     * 进程重建后回到全局策略（与流式状态不落库同一哲学，见 docs/42 §52.9）。
+     */
+    var thinkingOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+
+    /** 用户手动展开 / 折叠某条消息的思考面板。 */
+    fun setThinkingExpanded(messageId: String, expanded: Boolean) {
+        if (thinkingOverrides.size >= ThinkingOverrideLimit && messageId !in thinkingOverrides) {
+            // 超出上限时按写入顺序淘汰最旧的一条，防止长会话无限增长。
+            val kept = thinkingOverrides.entries.drop(thinkingOverrides.size - ThinkingOverrideLimit + 1)
+                .associate { it.key to it.value }
+            thinkingOverrides = kept + (messageId to expanded)
+        } else {
+            thinkingOverrides = thinkingOverrides + (messageId to expanded)
+        }
+    }
+
+    /** 丢弃某条消息的手动状态（重试同 id 重来时调用）。 */
+    fun clearThinkingOverride(messageId: String) {
+        if (messageId in thinkingOverrides) thinkingOverrides = thinkingOverrides - messageId
+    }
+
+    /** 时间感知开关：每轮在请求尾部注入当前时间上下文（docs/43）。 */
+    var timeAwareness by mutableStateOf(true)
+        private set
+
+    /**
+     * 本轮的时间事实（docs/43 §53.6.1）。
+     *
+     * 同一轮内的多次模型请求（Agent loop / 重试）复用同一份，避免尾注在轮次之间变化破坏缓存；
+     * 新一轮开始时在 [startStream] 清空。不落库。
+     */
+    private var turnTimeFacts: com.simplechat.app.data.TimeFacts? = null
+
+    /**
+     * 本轮时间注记；开关关闭、没有会话或时间不可信时返回空串。
+     *
+     * [includeDate] / [includeWeekday] 在官方 DeepSeek 通道传 false —— 那一路的
+     * `latest_reminder` 已经带了日期与星期，避免模型看到两个可能不一致的来源。
+     */
+    private suspend fun turnTimeNote(includeDate: Boolean, includeWeekday: Boolean): String {
+        val facts = turnTimeFactsInternal() ?: return ""
+        if (!includeDate && !includeWeekday) {
+            return com.simplechat.app.data.TimeContext.buildNote(facts, includeDate = false, includeWeekday = false)
+        }
+        return com.simplechat.app.data.TimeContext.buildNote(
+            facts,
+            includeDate = includeDate,
+            includeWeekday = includeWeekday,
+        )
+    }
+
+    private suspend fun turnTimeFactsInternal(): com.simplechat.app.data.TimeFacts? {
+        turnTimeFacts?.let { return it }
+        if (!timeAwareness) return null
+        val conversationId = currentConversationId ?: return null
+        val now = System.currentTimeMillis()
+        // 本轮正在处理的 user 消息是最新一条；它的时间由库里的 createdAt 提供。
+        val lastUser = messages.lastOrNull { it.role == MessageRole.USER }
+        val before = lastUser?.createdAt?.takeIf { it > 0L } ?: now
+        val exclude = lastUser?.id.orEmpty()
+        val lastMessageAt = runCatching {
+            repository.lastMessageAtBefore(conversationId, before, exclude)
+        }.getOrNull()
+        val conversationStart = runCatching { repository.conversationCreatedAt(conversationId) }.getOrNull()
+        val facts = com.simplechat.app.data.TimeFacts(
+            nowMillis = now,
+            zone = java.time.ZoneId.systemDefault(),
+            cjk = Res.bool(R.bool.ui_is_cjk),
+            lastMessageAtMillis = lastMessageAt,
+            conversationStartMillis = conversationStart,
+        )
+        turnTimeFacts = facts
+        return facts
+    }
 
     /** 长按输入框开始语音输入（设置页可关）。 */
     var holdToTalk by mutableStateOf(true)
@@ -642,7 +723,8 @@ class ChatViewModel(
                 pendingSwitch.writeId == value.webSearchWriteId)) {
             pendingSearchSwitch = null
         }
-        autoCollapseThinking = value.autoCollapseThinking
+        thinkingDisplay = value.thinkingDisplay
+        timeAwareness = value.timeAwareness
         holdToTalk = value.holdToTalk
         loadingWordsUseThemeColor = value.loadingWordsUseThemeColor
         ttsVoiceName = value.ttsVoiceName
@@ -1826,6 +1908,8 @@ class ChatViewModel(
                  */
                 invalidateCompactionCovering(conversationId, target.id)
                 repository.resetForRetry(target.id, settings.model.id)
+                // 同 id 重来：上一轮的手动展开状态不能继承到新一轮。
+                clearThinkingOverride(target.id)
                 reloadPath(conversationId)
                 startStream(conversationId, target.id, omitAttachmentsAndTools = omitAttachmentsAndTools)
             } finally {
@@ -2373,6 +2457,8 @@ class ChatViewModel(
         omitAttachmentsAndTools: Boolean = false,
     ) {
         if (conversationId != currentConversationId) return
+        // 新一轮：时间上下文重新取一次（同一轮内的 Agent 多次请求复用）。
+        turnTimeFacts = null
         retrySkipNotice = if (omitAttachmentsAndTools && stored.showRetrySkipNotice) Res.get(R.string.retry_skipped_notice) else null
         lastUsage = null
         /*
@@ -2893,6 +2979,8 @@ class ChatViewModel(
                     }
                 } else {
                     val outgoing = buildRequestMessages(systemContext, route, options, textOnly, memoryText, visualFollowUp)
+                    // 时间上下文：本轮只取一次，Agent 的多次请求复用同一份（docs/43 §53.6.1）。
+                    val timeNote = turnTimeNote(includeDate = true, includeWeekday = true)
                     val builtInFlash = route.officialFlash && !textOnly
                     val readLink = builtInFlash && HttpLink.containsMatchIn(latestQuestion)
                     val title = builtInFlash && shouldRequestTitle()
@@ -2913,6 +3001,7 @@ class ChatViewModel(
                         apiKey = route.apiKey,
                         model = options.model,
                         messages = outgoing + history.chat,
+                        turnContextNote = timeNote,
                         independentWeb = offer,
                         independentFetch = history.requestState.webFetchEnabled,
                         independentSearch = history.requestState.clientSearchEnabled,
@@ -3340,6 +3429,14 @@ class ChatViewModel(
         val officialDeepSeek = isOfficialDeepSeekEndpoint(
             route.baseUrl,
         )
+        /*
+         * 时间上下文：官方 DeepSeek 的 `latest_reminder` 已带日期与星期，
+         * 这里只补时刻/时区/相对间隔，避免两个日期来源打架（docs/43 §53.5.2）。
+         */
+        val timeNote = turnTimeNote(
+            includeDate = !officialDeepSeek,
+            includeWeekday = !officialDeepSeek,
+        )
         return buildAnthropicRequest(
             model = options.model.id,
             systemPrompt = system,
@@ -3357,6 +3454,7 @@ class ChatViewModel(
             includeAttachments = !omitAttachmentsAndTools,
             generateImageTool = generateImageTool,
             promptCaching = com.simplechat.app.net.supportsAnthropicPromptCaching(route.baseUrl),
+            turnContextNote = timeNote,
             temperature = options.temperature.toDouble(),
             topP = options.topP.toDouble(),
         ).also { request ->
@@ -3370,12 +3468,26 @@ class ChatViewModel(
      *
      * 每次请求现算 —— "今天几号"必须跟着真实时间走，缓存一次就会在跨日之后说谎。
      */
-    private fun latestReminder(): String = createLatestReminder(
-        now = java.time.LocalDateTime.now(),
-        cjk = Res.bool(R.bool.ui_is_cjk),
-        region = stored.locationRegion,
-        languageLabel = Res.get(R.string.prompt_language_name),
-    )
+    /**
+     * 本轮的时间地点提醒。
+     *
+     * 时间基准与时间上下文**共用同一份** [turnTimeFacts]：同一轮里不能让
+     * "今天几号"和"现在几点"来自两次 `now()` —— 跨分钟/跨天的那一帧会出现
+     * 两个互相矛盾的时间来源。关闭时间感知时退回实时时钟（保持旧行为）。
+     */
+    private suspend fun latestReminder(): String {
+        val millis = turnTimeFactsInternal()?.nowMillis ?: System.currentTimeMillis()
+        val now = java.time.LocalDateTime.ofInstant(
+            java.time.Instant.ofEpochMilli(millis),
+            java.time.ZoneId.systemDefault(),
+        )
+        return createLatestReminder(
+            now = now,
+            cjk = Res.bool(R.bool.ui_is_cjk),
+            region = stored.locationRegion,
+            languageLabel = Res.get(R.string.prompt_language_name),
+        )
+    }
 
     /**
      * 这一轮要不要请服务端顺手起个标题。

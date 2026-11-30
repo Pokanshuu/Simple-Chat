@@ -114,7 +114,8 @@ internal fun MessageDeleteBottomBar(count: Int, onCancel: () -> Unit, onDelete: 
     val colors = LocalChatColors.current
     Column(Modifier.fillMaxWidth().background(colors.card).navigationBarsPadding().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.share_selected_count, count), style = MaterialTheme.typography.titleSmall)
+        // 删除多选勾的是**单条消息**（不是分享那边的"一组问答"），所以这里用"条"。
+        Text(stringResource(R.string.share_selected_count_messages, count), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }

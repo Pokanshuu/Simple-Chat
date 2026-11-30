@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.animation.AnimatedContent
 import com.simplechat.app.ui.markdown.rememberSearchTextDecoration
+import com.simplechat.app.ui.markdown.rememberSmoothReveal
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -73,6 +74,13 @@ fun TimelinePanel(
     onOpenSources: (List<SourceRef>) -> Unit,
     modifier: Modifier = Modifier,
     hasGeneratedImage: Boolean = false,
+    /** 生成中是否也全文展开思考段（设置里「生成中 → 全部展开」）。 */
+    duringFull: Boolean = false,
+    /** 生成中只显示尾巴时，溢出是否显示「展开全部」胶囊。 */
+    allowExpandAll: Boolean = false,
+    /** 标题是否可点：分享多选 / 选择文本态下整块不可交互（docs/42 §52.11）。 */
+    toggleEnabled: Boolean = true,
+    onExpandAll: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val hasAnswer = view.hasAnswer || hasGeneratedImage
@@ -95,7 +103,7 @@ fun TimelinePanel(
             ThinkingHeader(
                 label = header.orEmpty(),
                 expanded = expanded,
-                enabled = !running,
+                enabled = toggleEnabled && !running,
                 onToggle = onToggleExpand,
             )
             Spacer(Modifier.size(8.dp))
@@ -106,7 +114,12 @@ fun TimelinePanel(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 view.steps.forEach { step ->
                     when (step) {
-                        is TimelineStep.Thinking -> ThinkingStep(step)
+                        is TimelineStep.Thinking -> ThinkingStep(
+                            step = step,
+                            duringFull = duringFull,
+                            allowExpandAll = allowExpandAll,
+                            onExpandAll = onExpandAll,
+                        )
                         is TimelineStep.Preamble -> AnimatedContent(
                             targetState = step.markdown,
                             transitionSpec = {
@@ -185,9 +198,18 @@ private fun timelineHeader(view: TimelineView, streaming: Boolean, hasAnswer: Bo
  * 左缘、线宽、线色、圆点位置完全一致，切换时不会跳版。
  */
 @Composable
-private fun ThinkingStep(step: TimelineStep.Thinking) {
-    if (step.active) {
-        TailContent(step.text, gutter = true)
+private fun ThinkingStep(
+    step: TimelineStep.Thinking,
+    duringFull: Boolean = false,
+    allowExpandAll: Boolean = false,
+    onExpandAll: () -> Unit = {},
+) {
+    if (step.active && !duringFull) {
+        TailContent(step.text, gutter = true, allowExpandAll = allowExpandAll, onExpandAll = onExpandAll)
+        return
+    }
+    if (step.active && duringFull) {
+        StreamingThinkingFull(step.text)
         return
     }
     val colors = LocalChatColors.current
@@ -195,19 +217,28 @@ private fun ThinkingStep(step: TimelineStep.Thinking) {
         LargeMessageBody(step.text, null)
         return
     }
-    val (searchDecoration, onTextLayout) = rememberSearchTextDecoration(step.text)
     Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         ThinkingGutter(
             modifier = Modifier.width(ThinkingGutterWidth).fillMaxHeight(),
         )
         Spacer(Modifier.width(ThinkingGutterGap))
-        Text(
-            text = step.text,
-            style = ProcessTextStyle,
-            color = colors.processText,
-            modifier = Modifier.weight(1f).then(searchDecoration),
-            onTextLayout = onTextLayout,
-        )
+        // 长思考按块渲染（与 OpenAI 通道同一个组件）：单个 Text 超 5 屏会点不动
+        ProcessChunkedText(step.text, Modifier.weight(1f))
+    }
+}
+
+/**
+ * 生成中「全部展开」的思考段（扩展通道）。
+ *
+ * 与 OpenAI 通道同样的分段策略：增量分块 + 只有尾巴随流变化；
+ * 不做逐帧平滑揭示（全展开时那等于每帧复制一遍全文）。
+ */
+@Composable
+private fun StreamingThinkingFull(text: String) {
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        ThinkingGutter(Modifier.width(ThinkingGutterWidth).fillMaxHeight())
+        Spacer(Modifier.width(ThinkingGutterGap))
+        StreamingProcessText(text, Modifier.weight(1f))
     }
 }
 

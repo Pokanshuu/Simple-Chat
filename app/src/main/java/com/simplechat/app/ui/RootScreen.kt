@@ -582,7 +582,6 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                             onBack = { route = Route.CHAT }, startAtImageApi = target == Route.IMAGE_SETTINGS,
                             startAtApiProfiles = target == Route.API_SETTINGS,
                             onMessagesRestored = chatViewModel::refreshRestoredMessages,
-                            onOpenFavorites = { route = Route.FAVORITES },
                         )
                     }
                 }

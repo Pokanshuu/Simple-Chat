@@ -104,6 +104,7 @@
     <string name="error_export_attachment_missing">Some original images could not be read. Check the attachments and try again.</string>
     <string name="export_failed">Export failed: %1$s</string>
     <string name="export_failed_short">Export failed</string>
+    <string name="export_verify_failed">The saved file is empty after writing; the system file manager may not support saving here</string>
     <string name="import_read_failed">Could not read the file</string>
     <string name="list_separator">; </string>
     <string name="import_note_separator"> | </string>
@@ -246,6 +247,18 @@
     <string name="theme_panel_accent_opacity">Theme color intensity</string>
     <string name="theme_wallpaper_options">Wallpaper options</string>
     <string name="settings_auto_collapse">Auto-collapse thinking</string>
+    <string name="settings_thinking_title">Thinking</string>
+    <string name="settings_thinking_state_expand">Expanded</string>
+    <string name="settings_thinking_state_collapsed">Collapsed</string>
+    <string name="settings_thinking_expand">Show thinking</string>
+    <string name="settings_thinking_during">While generating</string>
+    <string name="settings_thinking_after">After the reply starts</string>
+    <string name="settings_thinking_during_full">Show all</string>
+    <string name="settings_thinking_during_partial">Show the last few lines</string>
+    <string name="settings_thinking_after_expand">Keep expanded</string>
+    <string name="settings_thinking_after_collapse">Collapse</string>
+    <string name="settings_group_time">Time</string>
+    <string name="settings_time_awareness">Time awareness</string>
     <string name="settings_hold_to_talk">Hold input to talk</string>
     <string name="settings_search_inactive_branches">Search inactive branches</string>
     <string name="generation_channel">Generation progress</string>
@@ -516,6 +529,14 @@
     <string name="msg_index_image">(image)</string>
     <string name="msg_index_file">(file · %1$s)</string>
 
+    <!-- ── Scrollbar drag preview ───────────────────────── -->
+    <string name="scroll_preview_thinking">Thinking…</string>
+    <string name="scroll_preview_streaming">Generating…</string>
+    <string name="scroll_preview_failed">Failed to send</string>
+    <string name="scroll_preview_stopped">Stopped</string>
+    <string name="scroll_preview_image_generating">Generating image…</string>
+    <string name="scroll_preview_deleted_branch">(deleted branch)</string>
+
     <!-- ── Backup: sources & import feedback ────────────── -->
     <string name="backup_source_simplechat">SimpleChat backup</string>
     <string name="backup_source_chatbox">Chatbox backup</string>
@@ -532,6 +553,43 @@
     <string name="err_not_chatbox">Not a Chatbox backup (format=%1$s)</string>
     <string name="err_no_sessions">No importable conversations in this backup</string>
     <string name="err_not_our_backup">Not a backup from this app (format=%1$s)</string>
+    <string name="sync_shard_missing">This conversation no longer exists and cannot be synced</string>
+    <string name="sync_shard_trashed">This conversation is in the trash and is not synced</string>
+    <string name="sync_save_failed">Could not store the sync password securely</string>
+    <string name="sync_not_configured">Fill in the server URL, account and app password first</string>
+    <string name="sync_failed_format">Sync failed: %1$s</string>
+    <string name="sync_err_auth">Wrong account or password, or app passwords are not enabled</string>
+    <string name="sync_err_tls">Could not establish a secure connection</string>
+    <string name="sync_err_quota">The cloud drive is out of space</string>
+    <string name="sync_err_too_large">A conversation exceeds the server file size limit</string>
+    <string name="sync_err_not_dav">This address is not a usable WebDAV service</string>
+    <string name="sync_err_conflict">The remote copy changed on another device, please retry</string>
+    <string name="sync_err_busy">The cloud drive is busy, try again later</string>
+    <string name="sync_err_network">Network error, check your connection</string>
+    <string name="sync_err_https_required">The sync server must use HTTPS (local debug addresses excepted)</string>
+    <string name="sync_err_generic">Unknown error while syncing</string>
+    <string name="sync_err_parse">Could not parse the server response (this address may not be a WebDAV service)</string>
+    <string name="settings_group_sync">Cloud sync</string>
+    <string name="sync_group_account">Account</string>
+    <string name="sync_group_status">Sync</string>
+    <string name="sync_group_danger">Danger zone</string>
+    <string name="sync_server_url">Server URL</string>
+    <string name="sync_username">Account</string>
+    <string name="sync_password">App password</string>
+    <string name="sync_root_dir">Sync folder</string>
+    <string name="sync_not_set">Not set</string>
+    <string name="sync_password_saved">Saved</string>
+    <string name="sync_password_placeholder">Leave empty to keep the current password</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_running">Syncing…</string>
+    <string name="sync_progress">Syncing %1$d%%</string>
+    <string name="sync_last_at">Last sync: %1$s</string>
+    <string name="sync_never">Never synced</string>
+    <string name="sync_result">Pushed %1$d · pulled %2$d · deleted %3$d · conflicts %4$d</string>
+    <string name="sync_partial_failed">%1$d item(s) failed</string>
+    <string name="sync_logout">Sign out of sync</string>
+    <string name="sync_logout_body">Only removes the sync account and local sync state; chats are kept.</string>
+    <string name="sync_logout_confirm">Sign out</string>
     <string name="warn_dropped_images">%1$d image(s) could not be retrieved (missing from the archive)</string>
     <string name="warn_single_branch">Chatbox: only the branch in view was imported (its fork semantics differ, so forks were not expanded)</string>
     <string name="import_image_name">Image %1$d×%2$d</string>
@@ -811,6 +869,7 @@
     <string name="thinking_done">Finished thinking</string>
     <string name="thinking_done_seconds">Thought for %1$d sec</string>
     <string name="thinking_stopped">Stopped</string>
+    <string name="thinking_expand_all">Show all</string>
 
     <!-- Safety refusal -->
 
@@ -923,13 +982,14 @@
     <string name="action_share">Share</string>
     <string name="share_select_delete">Select multiple to delete</string>
     <string name="share_delete_title">Move selected messages to the Recycle Bin?</string>
-    <string name="share_delete_warning">Move all versions of the %1$d selected messages to the Recycle Bin? Other messages and branches will stay in the conversation.</string>
+    <string name="share_delete_warning">Move all versions of the %1$d selected messages (together with their replies) to the Recycle Bin? Other messages and branches will stay in the conversation.</string>
     <string name="share_delete_confirm">Move to Recycle Bin</string>
     <string name="share_delete_done">Moved %1$d messages to the Recycle Bin</string>
     <string name="share_group_select">Select this exchange</string>
     <string name="share_select_all">Select all</string>
     <string name="share_exit">Exit selection</string>
     <string name="share_selected_count">%1$d exchanges selected</string>
+    <string name="share_selected_count_messages">%1$d messages selected</string>
     <string name="share_image">Create images</string>
     <string name="share_markdown">Export MD</string>
     <string name="share_copy_text">Copy text</string>
@@ -954,7 +1014,6 @@
     <string name="share_image_wallpaper_missing">Wallpaper unavailable; using a solid background</string>
     <string name="share_image_hide_branding">Hide SimpleChat name</string>
     <string name="favorites_title">Favorites</string>
-    <string name="favorites_settings_hint">Messages, notes and images saved across conversations</string>
     <string name="favorites_add">Add to favorites</string>
     <string name="favorites_added">Added to favorites</string>
     <string name="favorites_removed">Removed from favorites</string>
@@ -968,8 +1027,6 @@
     <string name="favorites_open_original">Open original message</string>
     <string name="favorites_included">Included</string>
     <string name="favorites_not_included">Not included</string>
-    <string name="favorites_selected_count">%1$d selected</string>
-    <string name="favorites_select_mode">Select</string>
     <string name="favorites_batch_delete_body">Remove these %1$d favorites? Their saved copies and image records will be deleted.</string>
     <string name="favorites_done">Done</string>
     <string name="favorites_choose_short">Folders</string>
@@ -981,15 +1038,12 @@
     <string name="favorites_default">Default</string>
     <string name="favorites_all">All</string>
     <string name="favorites_empty">No favorites yet</string>
-    <string name="favorites_empty_hint">Long-press a message or tap the bookmark in its action row; it will be here across conversations.</string>
     <string name="favorites_no_match">No matching favorites</string>
-    <string name="favorites_no_match_hint">Try another keyword, or switch back to All.</string>
     <string name="favorites_empty_preview">(No text)</string>
     <string name="favorites_untitled">Untitled conversation</string>
     <string name="favorites_search_hint">Search favorites…</string>
     <string name="favorites_manage">Manage folders</string>
     <string name="favorites_new_folder">New folder</string>
-    <string name="favorites_count">%1$d items</string>
     <plurals name="favorites_folder_items">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
@@ -999,7 +1053,6 @@
     <string name="favorites_delete_body">The saved copy will be deleted permanently.</string>
     <string name="favorites_delete_folder">Delete folder</string>
     <string name="favorites_delete_folder_body">Its favorites move to the default folder; the favorites themselves are kept.</string>
-    <string name="favorites_more">More</string>
     <string name="favorites_edit_note">Edit note</string>
     <string name="favorites_note_hint">Add a note to this favorite</string>
     <string name="onboarding_welcome">Welcome to SimpleChat!</string>
