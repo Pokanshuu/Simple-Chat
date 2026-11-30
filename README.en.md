@@ -4,10 +4,10 @@
 
 **[中文](README.md) | English**
 
-[![Version](https://img.shields.io/badge/version-1.2.5-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
+[![Version](https://img.shields.io/badge/version-1.2.6-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-See the [v1.2.5 release notes (Chinese)](release-notes/RELEASE_NOTES_v1.2.5.md) for themes, wallpapers, third-party speech, the Recycle Bin, and chat tools.
+See the [v1.2.6 release notes (Chinese)](release-notes/RELEASE_NOTES_v1.2.6.md) for favorites, the draggable scrollbar, thinking controls, time awareness, in-app updates, and more.
 
 ## Introduction
 
