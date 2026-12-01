@@ -447,16 +447,98 @@ class MessageTreeTest {
         active: Boolean = false,
         variantIndex: Int = 0,
         versionGroup: String? = null,
+        role: String? = null,
     ) = MessageLight(
         id = id,
         parentId = parentId,
         variantIndex = variantIndex,
         active = active,
-        role = if (variantIndex % 2 == 0) "user" else "assistant",
+        role = role ?: if (variantIndex % 2 == 0) "user" else "assistant",
         status = "DONE",
         createdAt = 0,
         versionGroup = versionGroup,
     )
+
+    // ── 多选删除：在**完整树**上求"全部生成版本"（ChatRepository.deleteMessageVersions） ──
+    //
+    // 界面多选只拿得到当前分支的消息，同一个问题的其他生成版本挂在同一父节点下、
+    // 不在可见路径上。删除必须回到树上按 parentId + role 求版本组，否则那些版本
+    // 不会被移入回收站 —— 用户反馈的"同一条回复只删了一个版本"就是这个。
+    // 「选中提问就删整轮」由界面层 `deletionMessageIds` 展开，这里只管版本组。
+
+    @Test
+    fun `deleting one reply version takes every sibling version`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, role = "assistant"),
+            light("a2", parentId = "u1", variantIndex = 2, role = "assistant", active = true),
+            light("a3", parentId = "u1", variantIndex = 3, role = "assistant"),
+        )
+        assertEquals(setOf("a1", "a2", "a3"), MessageTree.deletionIds(tree, setOf("a2")))
+    }
+
+    @Test
+    fun `a blank version group from an old import does not split the version group`() {
+        // 历史导入可能把 versionGroup 写成空串：旧实现拿它当组键，同组会裂成两组。
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, role = "assistant", versionGroup = ""),
+            light("a2", parentId = "u1", variantIndex = 2, role = "assistant", active = true),
+        )
+        assertEquals(setOf("a1", "a2"), MessageTree.deletionIds(tree, setOf("a1")))
+    }
+
+    @Test
+    fun `a version spliced to another parent is still deleted with the group`() {
+        // 删过一轮之后子节点会被重挂到更上层，但版本组仍然指向原来的提问。
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, role = "assistant", versionGroup = "u1", active = true),
+            light("a2", parentId = "u0", variantIndex = 2, role = "assistant", versionGroup = "u1"),
+        )
+        assertEquals(setOf("a1", "a2"), MessageTree.deletionIds(tree, setOf("a1")))
+    }
+
+    @Test
+    fun `deleting a question version never takes a neighbouring reply`() {
+        // 角色必须参与版本组判定：提问的组键是它的父节点（上一轮的回复 id），
+        // 不区分角色就会把上一轮的回复版本一起删掉。
+        val tree = listOf(
+            light("u0", active = true, role = "user"),
+            light("a0", parentId = "u0", variantIndex = 1, role = "assistant", versionGroup = "u0", active = true),
+            light("a0b", parentId = "u0", variantIndex = 2, role = "assistant", versionGroup = "u0"),
+            light("u1", parentId = "a0", variantIndex = 1, role = "user", versionGroup = "a0", active = true),
+            light("u1b", parentId = "a0", variantIndex = 2, role = "user", versionGroup = "a0"),
+            light("a1", parentId = "u1", variantIndex = 1, role = "assistant", versionGroup = "u1", active = true),
+        )
+        assertEquals(setOf("u1", "u1b"), MessageTree.deletionIds(tree, setOf("u1")))
+    }
+
+    @Test
+    fun `deleting a round from the visible list takes the question, its reply and all their versions`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, role = "assistant", versionGroup = "u1", active = true),
+            light("a1b", parentId = "u1", variantIndex = 2, role = "assistant", versionGroup = "u1"),
+            light("u2", parentId = "a1", variantIndex = 1, role = "user", versionGroup = "a1", active = true),
+        )
+        // 界面把该轮的提问与回复一起交过来（deletionMessageIds 的展开结果）。
+        assertEquals(setOf("u1", "a1", "a1b"), MessageTree.deletionIds(tree, setOf("u1", "a1")))
+    }
+
+    @Test
+    fun `deleting a reply alone keeps its question`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, role = "assistant", active = true),
+        )
+        assertEquals(setOf("a1"), MessageTree.deletionIds(tree, setOf("a1")))
+    }
+
+    @Test
+    fun `empty selection deletes nothing`() {
+        assertEquals(emptySet<String>(), MessageTree.deletionIds(emptyList(), emptySet()))
+    }
 
     @Test
     fun `activePathIds 与 activePath 走同一条路径`() {
