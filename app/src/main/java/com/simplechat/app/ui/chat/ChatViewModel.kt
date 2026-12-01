@@ -2186,8 +2186,7 @@ class ChatViewModel(
     /** Delete the selected message version, optionally including its sibling versions. */
     fun deleteMessage(target: UiMessage, onReplacement: (String?) -> Unit = {}) {
         mutateMessageHistory(setOf(target.id), onReplacement = onReplacement) { conversationId ->
-            repository.deleteMessageVersions(conversationId, setOf(target.id))
-            null
+            repository.deleteMessageVersions(conversationId, setOf(target.id)) to null
         }
     }
 
@@ -2203,19 +2202,24 @@ class ChatViewModel(
         }
     }
 
-    fun deleteSelectedVersions(messageIds: List<String>, selectedGroupCount: Int, onReplacement: (String?) -> Unit = {}) {
+    fun deleteSelectedVersions(messageIds: List<String>, onReplacement: (String?) -> Unit = {}) {
         val ids = messageIds.toSet()
-        mutateMessageHistory(ids, Res.get(R.string.share_delete_done, selectedGroupCount), onReplacement) { conversationId ->
-            repository.deleteMessageVersions(conversationId, ids)
-            null
+        // 提示文案用**真实**移入回收站的行数：一条回复可能有多个生成版本，
+        // 勾选数（界面上能看到的那些）不等于真正删掉的行数。
+        mutateMessageHistory(
+            ids,
+            onReplacement = onReplacement,
+            successBanner = { trashed -> Res.get(R.string.share_delete_done, trashed) },
+        ) { conversationId ->
+            repository.deleteMessageVersions(conversationId, ids) to null
         }
     }
 
     private fun mutateMessageHistory(
         ids: Set<String>,
-        success: String? = null,
         onReplacement: (String?) -> Unit = {},
-        delete: suspend (String) -> String?,
+        successBanner: ((Int) -> String)? = null,
+        delete: suspend (String) -> Pair<Int, String?>,
     ) {
         if (isStreaming || switching || ids.isEmpty()) return
         val conversationId = currentConversationId ?: return
@@ -2227,11 +2231,11 @@ class ChatViewModel(
                     !messages.mapTo(HashSet()) { it.id }.containsAll(ids)
                 ) return@launch
                 if (compacting) cancelCompaction()
-                val replacementId = delete(conversationId)
+                val (trashed, replacementId) = delete(conversationId)
                 if (generation != switchGeneration) return@launch
                 // 摘要行可能被 deleteMessageVersions 一并删掉；reloadPath 会按新路径重选。
                 reloadPath(conversationId) { onReplacement(replacementId) }
-                if (generation == switchGeneration && success != null) banner = success
+                if (generation == switchGeneration) successBanner?.invoke(trashed)?.let { banner = it }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {

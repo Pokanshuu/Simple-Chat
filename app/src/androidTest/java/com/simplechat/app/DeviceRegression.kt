@@ -164,7 +164,31 @@ class DeviceRegression : Instrumentation() {
                 check(db.messageDao().findById(question)?.let { it.isDeletedNode && it.content.isEmpty() } == true)
                 check(db.messageDao().findById(reply)?.parentId == question)
             }
-            passed("all-version deletion, restore and purge preserve original branches across reopening")
+
+            /*
+             * 同一条回复的多个生成版本：勾选其中一版，其余版本也必须一起进回收站。
+             *
+             * 这里刻意把 `versionGroup` 写成空串（历史导入会留下这种值）：旧实现按
+             * `versionGroup ?: parentId` 反查组键，空串会让同组裂成两组，于是只删掉
+             * 勾中的那一版 —— 用户反馈的"多选删除后同一条回复还有版本残留"。
+             */
+            val versioned = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "model", title = "Reply versions")
+            val question = repo.addActiveVariant(versioned, MessageEntity.ROOT_PARENT, MessageRole.USER, "Question")
+            val reply1 = repo.addActiveVariant(versioned, question.id, MessageRole.ASSISTANT, "Reply 1")
+            val reply2 = repo.addActiveVariant(versioned, question.id, MessageRole.ASSISTANT, "Reply 2", versionOf = reply1.id)
+            val reply3 = repo.addActiveVariant(versioned, question.id, MessageRole.ASSISTANT, "Reply 3", versionOf = reply2.id)
+            db.openHelper.writableDatabase.execSQL("UPDATE messages SET versionGroup = '' WHERE id = ?", arrayOf(reply1.id))
+            val trashedRows = repo.deleteMessageVersions(versioned, setOf(reply2.id))
+            check(trashedRows == 3) { "Expected all reply versions trashed, got $trashedRows" }
+            check(
+                db.messageDao().getLightFor(versioned)
+                    .filter { it.id in setOf(reply1.id, reply2.id, reply3.id) }
+                    .all { it.trashedAt != null },
+            ) { "Reply versions left behind after multi-select deletion" }
+            check(repo.loadActivePath(versioned).map { it.id } == listOf(question.id)) {
+                "Deleting the whole reply round must fall back to the question alone"
+            }
+            passed("all-version deletion, restore and purge preserve original branches across reopening; every reply version is trashed even with a blank versionGroup")
         } finally {
             db.close()
             targetContext.deleteDatabase(name)

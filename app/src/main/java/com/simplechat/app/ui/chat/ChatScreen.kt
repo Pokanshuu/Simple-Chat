@@ -2252,7 +2252,7 @@ fun ChatScreen(
                 pendingDeleteGroups = null
                 shareSelection.close()
                 deleteSelectionMode = false
-                vm.deleteSelectedVersions(messageIds, messageIds.size) {
+                vm.deleteSelectedVersions(messageIds) {
                     selectedGroups.firstOrNull()?.messages?.firstOrNull()?.let { anchorOnPathChange(it, null, messageIds.toSet()) }
                 }
             },

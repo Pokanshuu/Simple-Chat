@@ -104,7 +104,55 @@ object MessageTree {
         return all.filter { it.id in reachable }
     }
 
-    /** Remove selected message versions and splice their direct surviving continuations into place. */
+    /**
+     * 一条消息的**全部生成版本**（不是"当前可见的那一版"）。
+     *
+     * 「重新生成」「编辑并重发」都是往**同一个父节点**下挂一个新兄弟，所以
+     * `parentId` 相同 + `role` 相同就是同一个版本组 —— 这条关系是树结构本身保证的，
+     * 不依赖 `versionGroup` 列是否被正确写过。
+     *
+     * `versionGroup` 只作为**补充线索**：消息被删过一轮之后，它的子节点会被重挂到
+     * 更上层的父节点，此时同组版本可能散落在两个父节点下。旧实现直接用
+     * `versionGroup ?: parentId` 作组键，一旦这一列是空串（历史导入）或过期的旧父 id，
+     * 同组就会裂成好几组，删除时**只删掉其中一组，其余版本留在原地** ——
+     * 用户看到的就是"同一条回复还有版本没删掉"。
+     */
+    fun versionIds(all: List<MessageLight>, message: MessageLight): Set<String> {
+        val key = message.versionGroup
+        return all.filter { candidate ->
+            candidate.role == message.role && (
+                candidate.parentId == message.parentId ||
+                    (key != null && key.isNotEmpty() && candidate.versionGroup == key)
+                )
+        }.mapTo(LinkedHashSet()) { it.id }
+    }
+
+    /**
+     * 多选删除时**真正要移入回收站**的 id 集合。
+     *
+     * 规则：选中任意消息 → 连同它的**所有生成版本**一起删。界面上的"选中提问就删整轮"
+     * 由 `deletionMessageIds`（`ui/chat/MessageShare.kt`）在可见列表上展开，它会把
+     * 该轮的那条回复一并交给这里；这里只负责**版本组**，不再做整轮展开 ——
+     * 否则删一个提问版本会连带删掉其它提问版本下的回复，把"其他分支留在原会话"
+     * 的承诺破掉。
+     *
+     * 结果**不按可见性过滤**：调用方负责只写可见行（已进回收站的版本再写一次会把
+     * 它并进新的操作批次，撤销时会跟着复活）。
+     */
+    fun deletionIds(all: List<MessageLight>, selectedIds: Set<String>): Set<String> {
+        if (selectedIds.isEmpty()) return emptySet()
+        val out = LinkedHashSet<String>()
+        all.filter { it.id in selectedIds }.forEach { out += versionIds(all, it) }
+        return out
+    }
+
+    /**
+     * Remove selected message versions and splice their direct surviving continuations into place.
+     *
+     * ⚠️ 生产删除**不走这里**（见 [deletionIds]）：本函数是"删除 + 把下游接上来"的
+     * 拼接方案，保留它是因为单测已经把它的行为钉住了；真要接上生产路径前，先把它
+     * 的版本组判定换成 [versionIds]，别再用 `versionGroup ?: parentId` 当组键。
+     */
     fun deletionPlan(
         all: List<MessageLight>,
         selectedIds: Set<String>,

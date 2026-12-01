@@ -965,16 +965,30 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
     /** Remove every selected message version while preserving all downstream branches. */
     fun observeMessageTrash() = messages.observeMessageTrash()
 
-    suspend fun deleteMessageVersions(conversationId: String, messageIds: Set<String>) {
-        if (messageIds.isEmpty()) return
-        db.withTransaction {
+    /**
+     * 把选中的消息连同**它们的全部生成版本**移入回收站。
+     *
+     * 为什么不能只删"传进来的那几个 id"：多选列表里只显示当前分支的那一版回复，
+     * 同一个问题的其他生成版本挂在同一父节点下、**不在可见路径上**，界面根本
+     * 选不到它们。旧实现按 `versionGroup ?: parentId` 反查组键，一旦这一列是空串
+     * （历史导入）或过期（消息被删过一轮后子节点被重挂），同组就裂成几组，
+     * 于是只删掉其中一组 —— 用户看到的就是"同一条回复还有版本残留"。
+     *
+     * 现在改用 [MessageTree.deletionIds]：从**完整树**（含所有分支、所有版本）
+     * 按父节点 + 角色求版本组。界面上的"选中提问就删整轮"仍然由
+     * `deletionMessageIds` 在可见列表上展开，本方法不再重复展开。
+     *
+     * @return 真正移入回收站的行数（提示文案用真实条数，不按界面勾选数猜）。
+     */
+    suspend fun deleteMessageVersions(conversationId: String, messageIds: Set<String>): Int {
+        if (messageIds.isEmpty()) return 0
+        val trashed = db.withTransaction {
             check(conversations.findById(conversationId)?.let { it.deletedAt == null } == true)
             val tree = messages.getLightFor(conversationId)
-            val groups = messageIds.map { id ->
-                checkNotNull(tree.firstOrNull { it.id == id && it.visible }).groupKey
-            }.toSet()
-            val targets = tree.filter { it.visible && it.groupKey in groups }
-            val ids = targets.mapTo(HashSet()) { it.id }
+            val wanted = MessageTree.deletionIds(tree, messageIds)
+            // 已进回收站的版本不重复写：再写一次会把它并进新的操作批次，撤销时跟着复活。
+            val ids = tree.filter { it.id in wanted && it.visible }.mapTo(HashSet()) { it.id }
+            if (ids.isEmpty()) return@withTransaction 0
             val now = System.currentTimeMillis()
             val operation = java.util.UUID.randomUUID().toString()
             compactionDao.getFor(conversationId).filter { summary ->
@@ -982,8 +996,10 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             }.forEach { compactionDao.delete(it.id) }
             ids.toList().chunked(MessageQueryChunk).forEach { messages.setMessageTrash(it, now, operation) }
             repairMessageNavigation(conversationId, tree.map { if (it.id in ids) it.copy(trashedAt = now) else it })
+            ids.size
         }
         deleteCompactionCheckpoint(conversationId)
+        return trashed
     }
 
     suspend fun changeMessageTrash(entries: List<com.simplechat.app.db.TrashedMessage>, restore: Boolean) {
@@ -1034,9 +1050,18 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         val reachable = MessageTree.reachable(tree)
         for ((parent, children) in tree.groupBy { it.parentId }) {
             val active = children.filter { it.active }
-            if (active.size == 1 && active.single().id in reachable) continue
-            val options = children.filter { it.id in reachable }.sortedBy { it.variantIndex }
+            /*
+             * 已被移入回收站的消息**不能继续当活跃路径**。
+             *
+             * 旧检查只问"它在不在 reachable 里"，而 `reachable` 会把"还有可见后代"的
+             * 隐藏祖先也算进来 —— 于是一条刚被删掉、但下面还挂着后续消息的版本会被
+             * 判成"仍然合法"，路径穿过它继续往下走。界面上表现为版本条还在、正文空了，
+             * 看起来就像"这个版本没删掉"。
+             */
+            if (active.size == 1 && active.single().visible && active.single().id in reachable) continue
+            val options = children.filter { it.visible && it.id in reachable }.sortedBy { it.variantIndex }
             if (options.isEmpty()) continue
+            // 优先接管"被删那条的位置"（同下标或更靠后的一版），避免分支突然跳到第一版。
             val oldIndex = active.firstOrNull()?.variantIndex
             val replacement = if (oldIndex == null) options.first()
                 else options.firstOrNull { it.variantIndex >= oldIndex } ?: options.last()
