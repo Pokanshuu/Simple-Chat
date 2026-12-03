@@ -2,6 +2,7 @@ package com.simplechat.app.data
 
 import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -155,6 +156,37 @@ object TimeContext {
         Instant.ofEpochMilli(facts.nowMillis).atZone(facts.zone)
     } catch (_: DateTimeException) {
         null
+    }
+
+    /**
+     * 只含日期的锚点句（时间感知关闭时的兜底）。
+     *
+     * ⚠️ 它和 [buildNote] 一样**只能进入请求尾部**（紧邻最新 user 消息的注记）。
+     * 一旦写进 `system` 或第一条消息，本地零点一换日期，服务端的前缀缓存
+     * 就从第一个 token 开始失配 —— 用户侧看到的是"过了零点所有缓存都要重新命中"。
+     * v1.2.5 曾把这句放在 system 头部，就是这个现象的真实来源。
+     */
+    fun dateInstruction(date: LocalDate): String =
+        "The local date for interpreting relative dates in this turn is $date. " +
+            "Preserve explicit dates from the active conversation."
+
+    /**
+     * 本轮注记：优先用完整时间上下文（[buildNote]），拿不到（时间感知关闭、
+     * 时钟不可信）时退回只含日期的 [dateInstruction]。
+     *
+     * `dateFromReminder` 为真表示日期已由官方 DeepSeek 的 `latest_reminder` 提供，
+     * 此时不再补日期句，避免同一事实出现两种说法。
+     */
+    fun tailNote(
+        facts: TimeFacts?,
+        today: LocalDate,
+        includeDate: Boolean = true,
+        includeWeekday: Boolean = true,
+        dateFromReminder: Boolean = false,
+    ): String {
+        val note = facts?.let { buildNote(it, includeDate = includeDate, includeWeekday = includeWeekday) }.orEmpty()
+        if (note.isNotBlank() || dateFromReminder) return note
+        return dateInstruction(today)
     }
 
     private fun offsetLabel(now: ZonedDateTime): String {

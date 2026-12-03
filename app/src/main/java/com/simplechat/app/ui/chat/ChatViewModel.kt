@@ -476,22 +476,25 @@ class ChatViewModel(
     private var turnTimeFacts: com.simplechat.app.data.TimeFacts? = null
 
     /**
-     * 本轮时间注记；开关关闭、没有会话或时间不可信时返回空串。
+     * 本轮**尾部**注记：时间上下文；拿不到时退回只含日期的锚点句。
      *
-     * [includeDate] / [includeWeekday] 在官方 DeepSeek 通道传 false —— 那一路的
-     * `latest_reminder` 已经带了日期与星期，避免模型看到两个可能不一致的来源。
+     * ⚠️ 这条注记只能贴在最新 user 消息附近（OpenAI 通道是紧邻它的独立 `system`
+     * 消息，Anthropic 通道追加到该 user 内容尾部）。**绝不能进 `system` 或第一条消息**：
+     * 本地零点换日期会让服务端从第一个 token 起就失配，整段历史重新 prefill ——
+     * 1.2.5 / 1.2.6 用户反馈的"过了零点所有缓存重新命中"就是日期被写进了头部。
      */
-    private suspend fun turnTimeNote(includeDate: Boolean, includeWeekday: Boolean): String {
-        val facts = turnTimeFactsInternal() ?: return ""
-        if (!includeDate && !includeWeekday) {
-            return com.simplechat.app.data.TimeContext.buildNote(facts, includeDate = false, includeWeekday = false)
-        }
-        return com.simplechat.app.data.TimeContext.buildNote(
-            facts,
-            includeDate = includeDate,
-            includeWeekday = includeWeekday,
-        )
-    }
+    private suspend fun turnTailNote(
+        today: java.time.LocalDate,
+        includeDate: Boolean = true,
+        includeWeekday: Boolean = true,
+        dateFromReminder: Boolean = false,
+    ): String = com.simplechat.app.data.TimeContext.tailNote(
+        facts = turnTimeFactsInternal(),
+        today = today,
+        includeDate = includeDate,
+        includeWeekday = includeWeekday,
+        dateFromReminder = dateFromReminder,
+    )
 
     private suspend fun turnTimeFactsInternal(): com.simplechat.app.data.TimeFacts? {
         turnTimeFacts?.let { return it }
@@ -2743,15 +2746,17 @@ class ChatViewModel(
             }
 
             suspend fun streamAttempt(textOnly: Boolean) {
-                val systemContext = buildString {
-                    if (searchRoute != AgentSearchRoute.UNAVAILABLE) {
-                        append("The local date for interpreting relative dates in this turn is $turnDate. Preserve explicit dates from the active conversation.")
-                    }
-                    if (discussingImage && previousImage != null && !options.model.supportsVision) {
-                        if (isNotEmpty()) append("\n\n")
-                        append("The user refers to an image generated earlier in this chat. This chat model cannot view the image pixels. Do not claim to have seen the image or deny that the app generated it.")
-                    }
-                }
+                /*
+                 * 头部上下文只允许放**不随时间变化**的内容。
+                 *
+                 * 前缀缓存从第一个 token 开始匹配：这里一旦出现当天日期，本地零点
+                 * 之后每个请求都会从头部失配，整段历史重新 prefill —— 用户看到的就是
+                 * "过了零点所有缓存都要重新命中"（1.2.5 起的真实事故）。
+                 * 日期一律走 [turnTailNote]（尾部注记，docs/43 §53.4.1）。
+                 */
+                val headContext = headContextForGeneratedImage(
+                    discussingImage && previousImage != null && !options.model.supportsVision,
+                )
                 if (nativeGeminiTurn && !textOnly) {
                     generateTurnImage(turnImageRequest(latestQuestion, imageIntent == ImageGenerationIntent.EDIT || attachedImages.isNotEmpty()))
                     return
@@ -2899,7 +2904,8 @@ class ChatViewModel(
                 }
                 if (accumulator != null) {
                     val request = buildAnthropicRequestNow(
-                        prefix, systemContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
+                        prefix, headContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
+                        today = turnDate,
                         generateImageTool = imageToolEnabled && !textOnly,
                         visualFollowUp = visualFollowUp,
                     )
@@ -2996,9 +3002,12 @@ class ChatViewModel(
                         }
                     }
                 } else {
-                    val outgoing = buildRequestMessages(systemContext, route, options, textOnly, memoryText, visualFollowUp)
-                    // 时间上下文：本轮只取一次，Agent 的多次请求复用同一份（docs/43 §53.6.1）。
-                    val timeNote = turnTimeNote(includeDate = true, includeWeekday = true)
+                    val outgoing = buildRequestMessages(headContext, route, options, textOnly, memoryText, visualFollowUp)
+                    /*
+                     * 时间上下文：本轮只取一次，Agent 的多次请求复用同一份（docs/43 §53.6.1）。
+                     * 它只走**尾部**注记 —— 关闭时间感知时退回日期锚点，仍然不进头部。
+                     */
+                    val timeNote = turnTailNote(today = turnDate)
                     val builtInFlash = route.officialFlash && !textOnly
                     val readLink = builtInFlash && HttpLink.containsMatchIn(latestQuestion)
                     val title = builtInFlash && shouldRequestTitle()
@@ -3373,8 +3382,9 @@ class ChatViewModel(
      * 所以压缩摘要只能**拼进系统提示词**，不能像 OpenAI 通道那样再塞一条 system 消息。
      */
     private suspend fun buildAnthropicRequestNow(
-        prefix: UiMessage?, research: String, route: StoredSettings, options: ConversationSettings,
+        prefix: UiMessage?, headContext: String, route: StoredSettings, options: ConversationSettings,
         searchRequested: Boolean, omitAttachmentsAndTools: Boolean, memoryText: String,
+        today: java.time.LocalDate = java.time.LocalDate.now(),
         generateImageTool: Boolean = false,
         visualFollowUp: Attachment? = null,
     ): AnthropicRequest {
@@ -3384,15 +3394,31 @@ class ChatViewModel(
         val modelSwitchContext = previousModel?.let {
             Res.get(R.string.model_switch_context, it, options.model.id)
         }
+        val officialDeepSeek = isOfficialDeepSeekEndpoint(route.baseUrl)
+        /*
+         * 系统提示词只放**不随时间变化**的内容（用户预设、压缩摘要、模型切换说明）。
+         * 日期/时刻一律走尾部注记：写进 `system` 会让服务端在本地零点之后
+         * 从第一个 token 起失配，整段历史重新 prefill（1.2.5 的真实事故）。
+         */
         val system = buildString {
             append(options.composedSystemPrompt(presets))
-            if (research.isNotBlank()) appendLine().appendLine(research)
+            if (headContext.isNotBlank()) appendLine().appendLine(headContext)
             if (modelSwitchContext != null) appendLine().appendLine(modelSwitchContext)
             if (active != null && active.summary.isNotBlank()) {
                 if (isNotEmpty()) appendLine().appendLine()
                 append(Res.get(R.string.prompt_recap_intro))
                 append(active.summary)
             }
+        }
+        /*
+         * 官方 DeepSeek 的日期与星期由 `latest_reminder` 提供（flash 走提醒消息、
+         * 其余模型走尾部注记），这里只补时刻等它没有的内容；其他端点没有提醒，
+         * 由注记自带日期，时间感知关闭时退回日期锚点。
+         */
+        val timeNote = if (officialDeepSeek) {
+            turnTailNote(today = today, includeDate = false, includeWeekday = false, dateFromReminder = true)
+        } else {
+            turnTailNote(today = today)
         }
         val requestTitle = shouldRequestTitle()
 
@@ -3444,17 +3470,12 @@ class ChatViewModel(
          * latest_reminder 角色 / thinking.type=disabled）。自建网关或 Claude 兼容中转
          * 遇到这些会 400，而不是"忽略" —— 见 `buildAnthropicRequest` 的说明。
          */
-        val officialDeepSeek = isOfficialDeepSeekEndpoint(
-            route.baseUrl,
-        )
         /*
          * 时间上下文：官方 DeepSeek 的 `latest_reminder` 已带日期与星期，
          * 这里只补时刻/时区/相对间隔，避免两个日期来源打架（docs/43 §53.5.2）。
+         * 注记位置由 `buildAnthropicRequest` 统一贴到**最新 user 消息**上（尾部），
+         * 与 system 无关。
          */
-        val timeNote = turnTimeNote(
-            includeDate = !officialDeepSeek,
-            includeWeekday = !officialDeepSeek,
-        )
         return buildAnthropicRequest(
             model = options.model.id,
             systemPrompt = system,

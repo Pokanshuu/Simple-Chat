@@ -325,5 +325,23 @@ class AttachmentsCodecTest {
         assertTrue(block.contains("<<<附件结束：n.md>>>"))
         assertTrue(block.contains("内容"))
     }
+
+    /**
+     * 头部上下文**不许有时间**。
+     *
+     * 前缀缓存从第一个 token 开始匹配：头部只要出现当天日期（或时刻、星期），
+     * 本地零点之后每个请求都会让整段历史重新 prefill。1.2.5 / 1.2.6 的用户反馈
+     * "过了零点所有缓存重新命中"就是这条被破坏造成的。
+     */
+    @Test
+    fun `头部上下文不含任何日期或时刻`() {
+        val dateLike = Regex("""\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}""")
+        for (mentionsImage in listOf(false, true)) {
+            val head = headContextForGeneratedImage(mentionsImage)
+            assertTrue("头部上下文不能出现时间：$head", !dateLike.containsMatchIn(head))
+        }
+        assertTrue(headContextForGeneratedImage(true).isNotBlank())
+        assertEquals("", headContextForGeneratedImage(false))
+    }
 }
 

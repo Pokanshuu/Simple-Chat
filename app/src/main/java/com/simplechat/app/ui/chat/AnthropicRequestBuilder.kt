@@ -174,19 +174,26 @@ internal fun buildAnthropicRequest(
         it.role == AnthropicMessageParam.RoleUser
     }
     // A compacted history may start with the current question. Keep its first role standard.
-    if (flashExtensions && reminderAnchor > 0 && reminder != null) {
+    val reminderAsMessage = flashExtensions && reminderAnchor > 0 && reminder != null
+    if (reminder != null && reminderAsMessage) {
         outgoingMessages.add(reminderAnchor, AnthropicMessageParam(
             role = AnthropicMessageParam.RoleReminder,
             content = JsonPrimitive(reminder),
         ))
     }
+    /*
+     * 日期/星期**不进 system**。
+     *
+     * 提醒里带的日期每天都会变，而前缀缓存从第一个 token 开始匹配：写进 system
+     * 就等于每天零点让所有会话的历史前缀整体失效（用户反馈的"过了零点所有缓存
+     * 都要重新命中"）。不能用 `latest_reminder` 角色时（只有一轮问答、续写、
+     * 非 flash 模型），这段元数据改走尾部注记，与时间上下文一起贴在最新 user 上。
+     */
+    val reminderNote = reminder?.takeIf { !reminderAsMessage }
+        ?.let { "Current chat metadata (date, weekday, location, platform, language): $it" }
     val effectiveSystem = buildString {
         val configured = systemPrompt.trim()
         append(if (deepSeekExtensions && configured.isBlank()) DefaultSystemPrompt else configured)
-        if (reminder != null && (reminderAnchor == 0 || !flashExtensions)) {
-            append("\n\nCurrent chat metadata (date, weekday, location, platform, language): ")
-            append(reminder)
-        }
     }
 
     val tools = buildList {
@@ -214,7 +221,9 @@ internal fun buildAnthropicRequest(
         )
     }
     // 时间注记必须在 cache 断点之后追加：每轮变化的文本不能进缓存前缀。
-    val messagesWithTime = withTrailingTurnNote(outgoingMessages, turnContextNote)
+    val tailNote = listOfNotNull(reminderNote, turnContextNote.takeIf { it.isNotBlank() })
+        .joinToString("\n\n")
+    val messagesWithTime = withTrailingTurnNote(outgoingMessages, tailNote)
     return AnthropicRequest(
         model = model,
         system = effectiveToolSystem,

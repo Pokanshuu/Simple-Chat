@@ -47,6 +47,7 @@ class DeviceRegression : Instrumentation() {
     private var streamConcurrencyTests = false
     private var agentSwitchTests = false
     private var memoryTests = false
+    private var promptPrefixTests = false
     override fun onCreate(arguments: Bundle?) {
         realArchive = arguments?.getString("source")
         uiOnly = arguments?.getString("ui") == "true"
@@ -70,6 +71,7 @@ class DeviceRegression : Instrumentation() {
         streamConcurrencyTests = arguments?.getString("streamConcurrency") == "true"
         agentSwitchTests = arguments?.getString("agentSwitches") == "true"
         memoryTests = arguments?.getString("crossChatMemory") == "true"
+        promptPrefixTests = arguments?.getString("promptPrefix") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -83,6 +85,7 @@ class DeviceRegression : Instrumentation() {
                     MessageShareRegression.run(this@DeviceRegression, ::passed, deletionOnly = true)
                 }
                 else if (memoryTests) CrossChatMemoryRegression.run(this@DeviceRegression, ::passed)
+                else if (promptPrefixTests) PromptPrefixRegression.run(this@DeviceRegression, ::passed)
                 else if (streamConcurrencyTests) StreamConcurrencyRegression.run(this@DeviceRegression, ::passed)
                 else if (agentSwitchTests) AgentSwitchRegression.run(this@DeviceRegression, ::passed)
                 else if (historyScrollTests) HistoryScrollRegression.run(this@DeviceRegression, ::passed)

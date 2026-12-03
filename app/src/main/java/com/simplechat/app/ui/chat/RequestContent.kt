@@ -27,6 +27,25 @@ internal fun recentGeneratedImage(path: List<UiMessage>, latestUserId: String, e
 }
 
 /**
+ * 请求**头部**（system / 第一条消息）里允许出现的上下文。
+ *
+ * 只允许放**不随时间变化**的内容：前缀缓存从第一个 token 开始匹配，头部里只要
+ * 有一个每天会变的字符（日期、星期、时刻），本地零点之后**整段历史**都要重新
+ * prefill —— 用户侧看到的就是"过了零点所有缓存都要重新命中"。
+ *
+ * 所以这里只剩"这一轮在讨论一张模型看不见的生成图"这种会话内稳定的说明；
+ * 日期/时刻一律走 `turnTailNote`（紧邻最新 user 的尾部注记）。
+ * v1.2.5 曾把当天日期拼在这里，成为跨零点全量失配的直接原因。
+ */
+internal fun headContextForGeneratedImage(mentionsGeneratedImage: Boolean): String =
+    if (!mentionsGeneratedImage) {
+        ""
+    } else {
+        "The user refers to an image generated earlier in this chat. This chat model cannot " +
+            "view the image pixels. Do not claim to have seen the image or deny that the app generated it."
+    }
+
+/**
  * 组装一条 **user** 消息的 `content`。
  *
  * 三种形态，按"能简单就简单"排：

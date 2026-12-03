@@ -171,4 +171,45 @@ class TimeContextTest {
         assertTrue(note.contains("14:32"))
         assertTrue(note.contains("2026-11-29"))
     }
+
+    // ── 尾部注记：关闭时间感知也必须保留日期，且只走尾部 ──────────
+
+    @Test
+    fun `关闭时间感知时尾部注记退回只含日期的锚点`() {
+        // 1.2.5 / 1.2.6 的跨零点全量失配来自把日期写进 system；关闭开关后
+        // 那条注记仍然存在，所以"关掉时间感知也没用"。现在它只出现在尾部。
+        val note = TimeContext.tailNote(facts = null, today = java.time.LocalDate.parse("2026-12-04"))
+        assertTrue(note.contains("2026-12-04"))
+        assertFalse(note.contains("14:32"))
+    }
+
+    @Test
+    fun `日期由官方提醒提供时尾部不再重复日期锚点`() {
+        assertEquals(
+            "",
+            TimeContext.tailNote(
+                facts = null,
+                today = java.time.LocalDate.parse("2026-12-04"),
+                includeDate = false,
+                includeWeekday = false,
+                dateFromReminder = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `时间感知开启时尾部注记仍是完整时间上下文`() {
+        val note = TimeContext.tailNote(facts = facts(), today = java.time.LocalDate.parse("2026-11-29"))
+        assertTrue(note.contains("2026-11-29"))
+        assertTrue(note.contains("14:32"))
+    }
+
+    @Test
+    fun `跨零点只改变尾部注记的日期部分`() {
+        val first = TimeContext.tailNote(facts = null, today = java.time.LocalDate.parse("2026-12-03"))
+        val second = TimeContext.tailNote(facts = null, today = java.time.LocalDate.parse("2026-12-04"))
+        assertTrue(first.contains("2026-12-03"))
+        assertTrue(second.contains("2026-12-04"))
+        assertEquals(first.replace("2026-12-03", "X"), second.replace("2026-12-04", "X"))
+    }
 }

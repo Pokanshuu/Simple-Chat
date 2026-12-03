@@ -52,10 +52,17 @@ class StreamingRequestTest {
             val messages = wire.getValue("messages").jsonArray
             assertEquals(1, messages.size)
             assertEquals("user", messages.single().jsonObject.getValue("role").jsonPrimitive.content)
-            assertEquals(expected, messages.single().jsonObject.getValue("content").jsonPrimitive.content)
+            /*
+             * 日期（提醒）只能贴在**本轮提问尾部**：它是每天都会变的内容，
+             * 一旦进了 system 或第一条消息，本地零点之后整段历史的前缀缓存
+             * 都会失效（用户反馈的"过了零点所有缓存都要重新命中"）。
+             */
+            val content = messages.single().jsonObject.getValue("content").jsonPrimitive.content
+            assertTrue(content.startsWith(expected))
+            assertTrue(content.contains("2026-11-19,星期四,杭州,App,中文"))
             val system = wire.getValue("system").jsonPrimitive.content
             assertTrue(system.contains(compacted.summary))
-            assertTrue(system.contains("2026-11-19,星期四,杭州,App,中文"))
+            assertFalse(system.contains("2026-11-19"))
         }
     }
 

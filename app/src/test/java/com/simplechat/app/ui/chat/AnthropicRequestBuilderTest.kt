@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.TimeContext
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.anthropic.AnthropicMessageParam
@@ -216,14 +217,18 @@ class AnthropicRequestBuilderTest {
      * 于是提醒后面跟的是 assistant，服务端直接拒。
      */
     @Test
-    fun `只有一轮问答时提醒放入系统提示`() {
+    fun `只有一轮问答时提醒贴在本轮提问尾部`() {
         val request = build(
             listOf(user("问"), assistant("被改过的回答")),
             reminder = "2026-11-14,星期六,杭州,Android,中文",
         )
         val roles = request.messages.map { it.role }
         assertEquals(listOf("user", "assistant"), roles)
-        assertTrue(request.system.contains("2026-11-14,星期六,杭州"))
+        // 日期不进 system：它是每天变化的内容，写进头部会让整段前缀缓存跨零点失效。
+        assertTrue(!request.system.contains("2026-11-14,星期六,杭州"))
+        val question = request.messages.first().content.jsonPrimitive.content
+        assertTrue(question.startsWith("问"))
+        assertTrue(question.contains("2026-11-14,星期六,杭州"))
     }
 
     @Test
@@ -236,7 +241,48 @@ class AnthropicRequestBuilderTest {
         )
         val roles = request.messages.map { it.role }
         assertEquals(listOf("user", "assistant"), roles)
-        assertTrue(request.system.contains("2026-11-14,星期六,杭州"))
+        assertTrue(!request.system.contains("2026-11-14,星期六,杭州"))
+        assertTrue(request.messages.first().content.jsonPrimitive.content.contains("2026-11-14,星期六,杭州"))
+    }
+
+    // ── 前缀缓存：日期只能出现在尾部（跨零点不得让整段历史失效） ──
+
+    /**
+     * 1.2.5 / 1.2.6 用户反馈：过了本地零点，所有会话的缓存命中都归零。
+     *
+     * 根因是当天日期被写进了 `system` 头部（`systemContext`），前缀缓存从第一个
+     * token 开始匹配，日期一变整段历史就要重新 prefill。这条用例把"跨零点只有
+     * 尾部不同"钉死：system 与除最后一条以外的消息必须逐字节一致。
+     */
+    @Test
+    fun `跨零点只改变尾部注记，系统提示词逐字节不变`() {
+        val path = listOf(user("第一问"), assistant("第一答"), user("第二问"))
+        fun requestOn(day: String) = buildAnthropicRequest(
+            model = "deepseek-v4-pro",
+            systemPrompt = "SYS",
+            path = path,
+            searchEnabled = false,
+            thinkingEnabled = false,
+            requestTitle = false,
+            latestReminder = if (day == "2026-12-03") {
+                "2026-12-03,星期三,杭州,App,中文"
+            } else {
+                "2026-12-04,星期四,杭州,App,中文"
+            },
+            turnContextNote = TimeContext.dateInstruction(java.time.LocalDate.parse(day)),
+        )
+
+        val before = requestOn("2026-12-03")
+        val after = requestOn("2026-12-04")
+
+        assertEquals("system 必须逐字节稳定，否则零点后整段前缀缓存失效", before.system, after.system)
+        assertEquals(
+            "除最后一条（贴注记的提问）外，消息历史必须完全一致",
+            before.messages.dropLast(1),
+            after.messages.dropLast(1),
+        )
+        assertTrue(!before.system.contains("2026-12-03"))
+        assertTrue(after.messages.last().content.jsonPrimitive.content.contains("2026-12-04"))
     }
 
     @Test

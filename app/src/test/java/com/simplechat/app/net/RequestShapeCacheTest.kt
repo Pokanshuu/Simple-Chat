@@ -29,6 +29,7 @@ class RequestShapeCacheTest {
     private fun captureOpenAiBody(
         messages: List<OutMessageDto>,
         agentStateInstruction: String,
+        turnContextNote: String = "",
     ): JsonObject = runBlocking {
         val json = ChatApi.defaultJson()
         var body: JsonObject? = null
@@ -47,6 +48,7 @@ class RequestShapeCacheTest {
             messages = messages,
             thinkingEnabled = false,
             agentStateInstruction = agentStateInstruction,
+            turnContextNote = turnContextNote,
         ).toList()
         checkNotNull(body)
     }
@@ -87,6 +89,45 @@ class RequestShapeCacheTest {
         assertEquals(
             "toggling the switch must only change the tail, not the history prefix",
             prefixOf(enabled), prefixOf(disabled),
+        )
+    }
+
+    /**
+     * 1.2.5 / 1.2.6 用户反馈：过了本地零点，所有会话的缓存命中都归零。
+     *
+     * 当天日期曾经作为**第一条 system 消息**发出去（`systemContext`），
+     * 而前缀缓存从第一个 token 开始匹配 —— 日期一变，整段历史重新 prefill。
+     * 现在日期只走尾部注记：历史前缀必须逐字节一致，日期只出现在最新 user 之前。
+     */
+    @Test
+    fun aNewDayOnlyChangesTheTailNote() {
+        val messages = listOf(
+            OutMessageDto("system", kotlinx.serialization.json.JsonPrimitive("SYS")),
+            OutMessageDto("user", kotlinx.serialization.json.JsonPrimitive("q1")),
+            OutMessageDto("assistant", kotlinx.serialization.json.JsonPrimitive("a1")),
+            OutMessageDto("user", kotlinx.serialization.json.JsonPrimitive("q2")),
+        )
+        val before = captureOpenAiBody(
+            messages, "web_search=enabled",
+            turnContextNote = com.simplechat.app.data.TimeContext.dateInstruction(java.time.LocalDate.parse("2026-12-03")),
+        )
+        val after = captureOpenAiBody(
+            messages, "web_search=enabled",
+            turnContextNote = com.simplechat.app.data.TimeContext.dateInstruction(java.time.LocalDate.parse("2026-12-04")),
+        )
+        val wireOf = { body: JsonObject -> body["messages"]!!.jsonArray }
+        // 尾部两条 = 注记 + 最新提问；其余是必须稳定的历史前缀。
+        assertEquals(
+            "a new day must only change the tail note",
+            wireOf(before).dropLast(2).map { it.toString() },
+            wireOf(after).dropLast(2).map { it.toString() },
+        )
+        val tail = wireOf(after)
+        val noteIndex = tail.indexOfFirst { it.jsonObject["content"].toString().contains("2026-12-04") }
+        assertEquals("the date must sit immediately before the latest user turn", tail.size - 2, noteIndex)
+        assertTrue(
+            "the first message must never carry the date",
+            !tail.first().jsonObject["content"].toString().contains("2026-12-0"),
         )
     }
 
