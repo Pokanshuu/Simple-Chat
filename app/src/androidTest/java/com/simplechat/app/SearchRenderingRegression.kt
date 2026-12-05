@@ -43,6 +43,9 @@ internal object SearchRenderingRegression {
             check(repository.searchConversations("reasoning-keyword").first().isEmpty())
             val hit = repository.searchConversations("reasoning-keyword", includeReasoning = true).first().single()
             check(hit.messageId == active.id && hit.reasoningMatch && hit.snippet == "current-reasoning-keyword")
+            repository.favoriteMessage(active.id)
+            val favoritedHit = repository.searchConversations("reasoning-keyword", includeReasoning = true).first().single()
+            check(favoritedHit.messageFavorited) { "Search result did not expose the favorited message badge" }
             val allHits = repository.searchConversations("reasoning-keyword", includeInactiveBranches = true,
                 includeReasoning = true).first()
             check(allHits.mapNotNull { it.messageId }.toSet() == setOf(active.id, hidden.id))

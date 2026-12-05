@@ -221,6 +221,27 @@ data class ContextStats(
     val autoCompactRemainingTokens: Int
         get() = autoCompactRemainingTokens(usedTokens, autoCompactThresholdTokens)
 
+    /**
+     * 圆环进入警告态的比例。
+     *
+     * 自动压缩保留区越大，触发点越靠前，环也越早变色。没有预留时沿用
+     * [ContextWarningRatio] 的固定兜底。
+     */
+    val warningRatio: Float
+        get() = if (windowTokens <= 0 || autoCompactReserveTokens <= 0) {
+            ContextWarningRatio
+        } else {
+            (autoCompactThresholdTokens.toFloat() / windowTokens).coerceIn(0.05f, 0.95f)
+        }
+
+    /** 危险态在警告之后半程进入，保证两档颜色始终有可见区间。 */
+    val dangerRatio: Float
+        get() = if (autoCompactReserveTokens <= 0) {
+            ContextDangerRatio
+        } else {
+            (warningRatio + (1f - warningRatio) * 0.5f).coerceIn(warningRatio, 0.99f)
+        }
+
     /** 已用量之外的可用空间；预留区不算已用，也不等于空闲。 */
     val freeTokens: Int
         get() = (windowTokens - usedTokens - autoCompactReserveTokens - memoryReserveTokens)

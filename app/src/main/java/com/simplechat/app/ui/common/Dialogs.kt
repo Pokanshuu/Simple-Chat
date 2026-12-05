@@ -123,9 +123,11 @@ fun AppConfirmDialog(
     message: String? = null,
     confirmText: String,
     secondaryText: String? = null,
+    tertiaryText: String? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     onSecondary: (() -> Unit)? = null,
+    onTertiary: (() -> Unit)? = null,
     destructive: Boolean = false,
     showCancel: Boolean = true,
 ) {
@@ -185,6 +187,24 @@ fun AppConfirmDialog(
                 ) {
                     Text(
                         text = secondaryText,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.danger,
+                    )
+                }
+            }
+
+            if (tertiaryText != null && onTertiary != null) {
+                Spacer(Modifier.size(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(PillShape)
+                        .clickable(onClick = onTertiary)
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = tertiaryText,
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.danger,
                     )

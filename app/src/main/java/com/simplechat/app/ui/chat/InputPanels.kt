@@ -483,8 +483,8 @@ fun ContextPanelContent(
                         text = "${stats.percent}%",
                         style = MaterialTheme.typography.labelMedium,
                         color = when {
-                            stats.ratio >= ContextDangerRatio -> colors.danger
-                            stats.ratio >= ContextWarningRatio -> colors.warning
+                            stats.ratio >= stats.dangerRatio -> colors.danger
+                            stats.ratio >= stats.warningRatio -> colors.warning
                             else -> MaterialTheme.colorScheme.primary
                         },
                     )

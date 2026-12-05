@@ -228,6 +228,7 @@ fun ConversationSearchPage(
                         searchRole = hit.messageRole,
                         searchDate = hit.messageCreatedAt ?: conversation.updatedAt,
                         searchVariant = if (hit.variantCount > 1) "${(hit.variantIndex ?: 0) + 1}/${hit.variantCount}" else null,
+                        favorited = hit.messageFavorited,
                     )
                 }
                 if (hasMore) item {

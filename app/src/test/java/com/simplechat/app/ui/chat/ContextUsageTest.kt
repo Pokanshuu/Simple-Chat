@@ -69,6 +69,40 @@ class ContextUsageTest {
     }
 
     @Test
+    fun `auto compact slider percentages are thresholds while the default reserves 32k`() {
+        assertEquals(32_000, autoCompactThresholdTokensForSetting(modelWindow = 128_000, settingPercent = 25))
+        assertEquals(64_000, autoCompactThresholdTokensForSetting(modelWindow = 128_000, settingPercent = 50))
+        assertEquals(96_000, autoCompactThresholdTokensForSetting(modelWindow = 128_000, settingPercent = 100))
+        assertEquals(968_000, autoCompactThresholdTokensForSetting(modelWindow = 1_000_000, settingPercent = 100))
+        assertEquals(96_000, autoCompactReserveTokens(modelWindow = 128_000, settingPercent = 25))
+        assertEquals(64_000, autoCompactReserveTokens(modelWindow = 128_000, settingPercent = 50))
+        assertEquals(32_000, autoCompactReserveTokens(modelWindow = 128_000, settingPercent = 100))
+    }
+
+    @Test
+    fun `lower threshold moves warning and danger colors earlier`() {
+        fun stats(reserve: Int) = ContextStats(
+            usedTokens = 0,
+            windowTokens = 128_000,
+            messageCount = 0,
+            totalTokens = 0,
+            compactedTokenSaving = 0,
+            avgTtftMs = null,
+            avgTps = null,
+            totalThinkingSeconds = null,
+            hasCompaction = false,
+            autoCompactReserveTokens = reserve,
+        )
+
+        val economy = stats(96_000)
+        val balanced = stats(64_000)
+        val default = stats(32_000)
+        assertTrue(economy.warningRatio < balanced.warningRatio)
+        assertTrue(balanced.warningRatio < default.warningRatio)
+        assertTrue(economy.dangerRatio < default.dangerRatio)
+    }
+
+    @Test
     fun `tool breakdown counts only signed read-link history that is sent back`() {
         val message = UiMessage(
             id = "assistant",

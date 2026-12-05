@@ -75,7 +75,10 @@ interface ConversationDao {
             CASE WHEN m.id IS NULL THEN 0 ELSE
                 (SELECT count(*) FROM messages sibling WHERE sibling.conversationId = m.conversationId
                  AND sibling.parentId = m.parentId)
-            END AS variantCount
+            END AS variantCount,
+            CASE WHEN m.id IS NOT NULL AND EXISTS(
+                SELECT 1 FROM favorites favorite WHERE favorite.messageId = m.id
+            ) THEN 1 ELSE 0 END AS messageFavorited
         FROM conversations c
         LEFT JOIN messages m ON m.conversationId = c.id AND m.trashedAt IS NULL AND m.isDeletedNode = 0
             AND (instr(lower(m.content), lower(:query)) > 0
@@ -214,6 +217,7 @@ data class ConversationSearchHit(
     val variantIndex: Int? = null,
     val variantCount: Int = 0,
     val reasoningMatch: Boolean = false,
+    val messageFavorited: Boolean = false,
 )
 
 /** Bounded fields for lossless export of messages larger than CursorWindow. */
@@ -577,12 +581,12 @@ interface MessageDao {
 
     @Query("""
         SELECT m.conversationId, c.title, m.trashOperationId AS operationId,
-               COALESCE(m.versionGroup, m.parentId) AS groupKey, max(m.trashedAt) AS deletedAt,
+               m.trashOperationId AS groupKey, max(m.trashedAt) AS deletedAt,
                m.role, substr(m.content, 1, 160) AS preview, count(*) AS versions
         FROM messages m JOIN conversations c ON c.id = m.conversationId
         WHERE m.trashedAt IS NOT NULL AND c.deletedAt IS NULL
-        GROUP BY m.conversationId, m.trashOperationId, COALESCE(m.versionGroup, m.parentId)
-        ORDER BY deletedAt DESC, m.conversationId, groupKey
+        GROUP BY m.conversationId, m.trashOperationId
+        ORDER BY deletedAt DESC, m.conversationId
     """)
     fun observeMessageTrash(): Flow<List<TrashedMessage>>
 

@@ -385,6 +385,7 @@ internal fun ConversationRow(
     searchRole: String? = null,
     searchDate: Long? = null,
     searchVariant: String? = null,
+    favorited: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
@@ -427,7 +428,7 @@ internal fun ConversationRow(
                         if (selectionMode) onClick() else menuOpen = true
                     },
                 )
-                .padding(horizontal = 12.dp)
+                .padding(start = 12.dp, end = if (favorited) 34.dp else 12.dp)
                 // 行高与设置页、菜单共用同一个刻度（`Space.Row`）；带片段时（搜索页）由内容撑高
                 .heightIn(min = Space.Row),
             verticalAlignment = Alignment.CenterVertically,
@@ -472,6 +473,25 @@ internal fun ConversationRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+
+        if (favorited) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = if (searchDate != null) 8.dp else 10.dp, end = 9.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(colors.capsuleSelected),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AppIcons.StarFilled,
+                    contentDescription = stringResource(R.string.favorites_added),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(12.dp),
+                )
             }
         }
 

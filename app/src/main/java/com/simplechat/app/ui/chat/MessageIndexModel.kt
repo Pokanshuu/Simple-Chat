@@ -15,6 +15,7 @@ data class MessageIndexEntry(
     val id: String,
     val index: Int,
     val preview: String,
+    val favorited: Boolean = false,
 )
 
 /**
@@ -34,9 +35,10 @@ class MessageIndexLabels(
 internal suspend fun buildMessageIndexSnapshot(
     messages: List<UiMessage>,
     labels: MessageIndexLabels = MessageIndexLabels(),
+    favoriteIds: Set<String> = emptySet(),
 ): List<MessageIndexEntry> {
     val snapshot = messages.toList()
-    return withContext(Dispatchers.Default) { buildMessageIndexEntries(snapshot, labels) }
+    return withContext(Dispatchers.Default) { buildMessageIndexEntries(snapshot, labels, favoriteIds) }
 }
 
 /**
@@ -49,15 +51,47 @@ internal suspend fun buildMessageIndexSnapshot(
 internal fun buildMessageIndexEntries(
     messages: List<UiMessage>,
     labels: MessageIndexLabels = MessageIndexLabels(),
-): List<MessageIndexEntry> =
-    messages.mapIndexedNotNull { index, message ->
+    favoriteIds: Set<String> = emptySet(),
+): List<MessageIndexEntry> {
+    val favoritedUsers = favoritedUserMessageIds(messages, favoriteIds)
+    return messages.mapIndexedNotNull { index, message ->
         if (message.role != MessageRole.USER) return@mapIndexedNotNull null
         MessageIndexEntry(
             id = message.id,
             index = index,
             preview = messageIndexPreview(message, labels),
+            favorited = message.id in favoritedUsers,
         )
     }
+}
+
+/**
+ * 大纲只列用户消息；一条 AI 回复被收藏时，把角标挂回它所属的用户提问。
+ *
+ * “所属”按当前分支上的最近一条用户消息计算，直到下一条用户消息为止。这样
+ * 收藏第二版回复、或中间夹着工具/思考块时，大纲仍落在正确的章节上。
+ */
+internal fun favoritedUserMessageIds(
+    messages: List<UiMessage>,
+    favoriteIds: Set<String>,
+): Set<String> {
+    if (favoriteIds.isEmpty()) return emptySet()
+    val out = LinkedHashSet<String>()
+    var currentUserId: String? = null
+    for (message in messages) {
+        when (message.role) {
+            MessageRole.USER -> {
+                currentUserId = message.id
+                if (message.id in favoriteIds) out += message.id
+            }
+            MessageRole.ASSISTANT -> {
+                val userId = currentUserId
+                if (userId != null && message.id in favoriteIds) out += userId
+            }
+        }
+    }
+    return out
+}
 
 /**
  * 索引行的预览文本（§34.3）。**只管内容，不管截断** —— 一行收尾交给 UI 的

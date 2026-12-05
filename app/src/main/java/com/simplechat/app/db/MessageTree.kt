@@ -1,6 +1,18 @@
 package com.simplechat.app.db
 
 /**
+ * 单条消息删除的作用域。
+ *
+ * 三种模式都只把消息移入回收站，不重写父链；下游仍存在时仍能沿隐藏桥节点保持
+ * 可达，恢复时原树结构因此可以原样回来。
+ */
+enum class MessageDeletionScope {
+    CURRENT_KEEP_BRANCHES,
+    ALL_VERSIONS,
+    CURRENT_AND_DESCENDANTS,
+}
+
+/**
  * 消息树的纯函数。
  *
  * 刻意不做成递归 SQL：会话规模就几百条，一次读回来在内存里走更简单 ——
@@ -80,6 +92,36 @@ object MessageTree {
     }
 
     /**
+     * 给界面投影用的活跃路径：保留中间隐藏桥节点，但裁掉末尾整段隐藏节点。
+     *
+     * “删除当前版本并保留分支”要求隐藏节点仍能把可见子分支接回根；而“删除当前
+     * 版本和后续分支”删完后，末尾只剩隐藏节点，不应继续显示一串“消息已删除”。
+     * 因此截到最后一个可见节点为止，隐藏桥仍留在路径中间。
+     */
+    fun activePathForProjection(all: List<MessageLight>): List<String> {
+        val byParent = all.groupBy { it.parentId }
+        val path = ArrayList<String>()
+        val visited = HashSet<String>()
+        var parentId: String = MessageEntity.ROOT_PARENT
+        while (true) {
+            val children = byParent[parentId].orEmpty()
+            if (children.isEmpty()) break
+            val current = children.firstOrNull { it.active && it.visible }
+                // A hidden active node stays as a bridge only when it still leads to a visible descendant.
+                ?: children.firstOrNull { it.active && byParent[it.id].orEmpty().isNotEmpty() }
+                // If the active version had no visible continuation, show a surviving sibling branch.
+                ?: children.filter { it.visible }.minWithOrNull(
+                    compareBy<MessageLight> { it.variantIndex }.thenBy { it.id },
+                )
+                ?: break
+            if (!visited.add(current.id)) break
+            path += current.id
+            parentId = current.id
+        }
+        return path
+    }
+
+    /**
      * 同上，但只吃 `parentId` 列表。
      *
      * 给数据库用：数版本号不需要把整条消息（可能带着图片 base64）读出来。
@@ -144,6 +186,31 @@ object MessageTree {
         val out = LinkedHashSet<String>()
         all.filter { it.id in selectedIds }.forEach { out += versionIds(all, it) }
         return out
+    }
+
+    /** 选中节点及其全部后代；用于“删除当前版本和后续分支”。 */
+    fun descendantIds(all: List<MessageLight>, selectedIds: Set<String>): Set<String> {
+        if (selectedIds.isEmpty()) return emptySet()
+        val children = all.groupBy { it.parentId }
+        val out = LinkedHashSet<String>()
+        val pending = ArrayDeque(all.filter { it.id in selectedIds })
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (!out.add(node.id)) continue
+            children[node.id].orEmpty().forEach(pending::addLast)
+        }
+        return out
+    }
+
+    fun deletionIds(
+        all: List<MessageLight>,
+        selectedIds: Set<String>,
+        scope: MessageDeletionScope,
+    ): Set<String> = when (scope) {
+        MessageDeletionScope.CURRENT_KEEP_BRANCHES ->
+            all.asSequence().filter { it.id in selectedIds }.mapTo(LinkedHashSet()) { it.id }
+        MessageDeletionScope.ALL_VERSIONS -> deletionIds(all, selectedIds)
+        MessageDeletionScope.CURRENT_AND_DESCENDANTS -> descendantIds(all, selectedIds)
     }
 
     /**

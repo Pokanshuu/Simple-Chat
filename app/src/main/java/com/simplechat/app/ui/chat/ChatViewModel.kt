@@ -45,6 +45,7 @@ import com.simplechat.app.data.titleSystemPrompt
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.DraftEntity
+import com.simplechat.app.db.MessageDeletionScope
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.DEEPSEEK_FLASH
 import com.simplechat.app.net.ImageGenerationApi
@@ -633,6 +634,7 @@ class ChatViewModel(
                     presets = presets,
                     compaction = compaction,
                     toolHistoryModelId = toolHistoryModelId(),
+                    autoCompactThresholdPercent = stored.autoCompactThresholdPercent,
                 )
             }
                 .collectLatest { input ->
@@ -661,6 +663,7 @@ class ChatViewModel(
             presets = presets,
             compaction = compaction,
             toolHistoryModelId = toolHistoryModelId(),
+            autoCompactThresholdPercent = stored.autoCompactThresholdPercent,
         )
         val stats = withContext(Dispatchers.Default) {
             computeContextStats(input, emptyMap()).first
@@ -672,7 +675,13 @@ class ChatViewModel(
         if (!autoCompactArmed || compacting || switching) return false
         if (currentConversationId != conversationId || generation != switchGeneration) return false
         if (!stored.hasKey && providerKind != ProviderKind.OPENCODE_GO) return false
-        if (!hasCompactableHistory(input.messages, validCompaction(input.messages, input.compaction), stats.windowTokens)) {
+        if (!hasCompactableHistory(
+                input.messages,
+                validCompaction(input.messages, input.compaction),
+                stats.windowTokens,
+                input.autoCompactThresholdPercent,
+            )
+        ) {
             return false
         }
         autoCompactArmed = false
@@ -1541,7 +1550,11 @@ class ChatViewModel(
         try {
             val result = withContext(Dispatchers.Default) {
                 val candidates = compactionCandidates(sourceMessages, existing)
-                val recentBudget = compactionRecentTokenBudget(model.contextWindow, requestWindow)
+                val recentBudget = compactionRecentTokenBudget(
+                    model.contextWindow,
+                    requestWindow,
+                    stored.autoCompactThresholdPercent,
+                )
                 val cutIndex = compactionCutIndex(candidates, recentBudget)
                 if (cutIndex <= 0) throw com.simplechat.app.data.AppTextException(
                     if (existing != null) R.string.compact_no_new_history else R.string.compact_too_few,
@@ -1811,7 +1824,11 @@ class ChatViewModel(
         avgTps = null,
         totalThinkingSeconds = null,
         hasCompaction = validCompaction(messages, compaction) != null,
-        autoCompactReserveTokens = compactionRecentTokenBudget(settings.model.contextWindow, null),
+        autoCompactReserveTokens = compactionRecentTokenBudget(
+            settings.model.contextWindow,
+            null,
+            stored.autoCompactThresholdPercent,
+        ),
     )
 
     /**
@@ -1828,6 +1845,7 @@ class ChatViewModel(
         val presets: List<Preset>,
         val compaction: CompactionEntity?,
         val toolHistoryModelId: String?,
+        val autoCompactThresholdPercent: Int,
     )
 
     private data class MessageWeight(val text: String, val weight: Long)
@@ -1895,7 +1913,11 @@ class ChatViewModel(
             usageCompletionTokens = usageMessages.sumOf { it.tokensOut ?: 0 },
             usageCacheHitTokens = usageMessages.sumOf { it.cacheHitTokens ?: 0 },
             breakdown = breakdown,
-            autoCompactReserveTokens = compactionRecentTokenBudget(settings.model.contextWindow, null),
+            autoCompactReserveTokens = compactionRecentTokenBudget(
+                settings.model.contextWindow,
+                null,
+                input.autoCompactThresholdPercent,
+            ),
             unknownAttachmentCount = attachmentSummary.unknownCount,
         ) to weights
     }
@@ -2186,10 +2208,14 @@ class ChatViewModel(
 
     suspend fun clearDraft(key: String) = repository.clearDraft(key)
 
-    /** Delete the selected message version, optionally including its sibling versions. */
-    fun deleteMessage(target: UiMessage, onReplacement: (String?) -> Unit = {}) {
+    /** Delete one message using the chosen tree scope; default keeps downstream branches. */
+    fun deleteMessage(
+        target: UiMessage,
+        scope: MessageDeletionScope = MessageDeletionScope.CURRENT_KEEP_BRANCHES,
+        onReplacement: (String?) -> Unit = {},
+    ) {
         mutateMessageHistory(setOf(target.id), onReplacement = onReplacement) { conversationId ->
-            repository.deleteMessageVersions(conversationId, setOf(target.id)) to null
+            repository.deleteMessages(conversationId, setOf(target.id), scope) to null
         }
     }
 

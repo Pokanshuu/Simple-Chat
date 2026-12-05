@@ -78,6 +78,12 @@ internal fun readStoredLanguageSync(context: Context): AppLanguage = runCatching
 internal const val MaxPanelAccentOpacity = 1f
 internal const val MaxWallpaperBlur = 160f
 
+/** 自动压缩阈值滑块：25% / 50% 为命名档，100 是“默认保留 32k”的哨兵值。 */
+const val MinAutoCompactThresholdPercent = 25
+const val BalancedAutoCompactThresholdPercent = 50
+const val DefaultAutoCompactThresholdSentinel = 100
+const val MaxAutoCompactReserveTokens = 32_000
+
 /**
  * 界面底色不透明度的默认值：1 = 实色。
  *
@@ -185,6 +191,13 @@ data class StoredSettings(
     val thinkingDisplay: ThinkingDisplaySettings = ThinkingDisplaySettings(),
     /** 时间感知：每轮在请求尾部注入当前时间上下文（docs/43）。 */
     val timeAwareness: Boolean = true,
+    /**
+     * 自动压缩触发阈值（占模型窗口的百分比）。
+     *
+     * 25 = 经济，50 = 平衡；100 不是“窗口用满”，而是“按默认保留 32k 反推阈值”
+     * 的哨兵值。阈值越低，保留空间越大，圆环越早变色并触发压缩。
+     */
+    val autoCompactThresholdPercent: Int = DefaultAutoCompactThresholdSentinel,
     /** 云同步：是否已启用（保存配置即启用）。 */
     val syncEnabled: Boolean = false,
     /** WebDAV 服务器地址，如 `https://dav.jianguoyun.com/dav/`。 */
@@ -401,6 +414,11 @@ class SettingsStore(
             autoCollapseThinking = thinkingDisplay.effectiveAfter() == ThinkingAfter.COLLAPSE,
             thinkingDisplay = thinkingDisplay,
             timeAwareness = prefs[Keys.TIME_AWARENESS] ?: StoredSettings().timeAwareness,
+            autoCompactThresholdPercent = (prefs[Keys.AUTO_COMPACT_THRESHOLD_PERCENT]
+                ?: StoredSettings().autoCompactThresholdPercent).coerceIn(
+                MinAutoCompactThresholdPercent,
+                DefaultAutoCompactThresholdSentinel,
+            ),
             syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
             syncBaseUrl = prefs[Keys.SYNC_BASE_URL].orEmpty(),
             syncUsername = prefs[Keys.SYNC_USERNAME].orEmpty(),
@@ -676,6 +694,16 @@ class SettingsStore(
     /** 时间感知开关（docs/43 §53.13）。 */
     suspend fun setTimeAwareness(enabled: Boolean) {
         preferences.edit { it[Keys.TIME_AWARENESS] = enabled }
+    }
+
+    /** 自动压缩阈值：25 / 50 / 默认 32k 是三个阻尼点，中间值允许用户自定义。 */
+    suspend fun setAutoCompactThresholdPercent(percent: Int) {
+        preferences.edit {
+            it[Keys.AUTO_COMPACT_THRESHOLD_PERCENT] = percent.coerceIn(
+                MinAutoCompactThresholdPercent,
+                DefaultAutoCompactThresholdSentinel,
+            )
+        }
     }
 
     // ── 云同步配置（docs/40 §50.8.5）──────────────────────
@@ -1198,6 +1226,9 @@ class SettingsStore(
 
         /** 时间感知：每轮请求尾部注入当前时间上下文。 */
         val TIME_AWARENESS = booleanPreferencesKey("time_awareness")
+
+        /** 自动压缩阈值百分比；100 表示默认保留 32k 的哨兵档。 */
+        val AUTO_COMPACT_THRESHOLD_PERCENT = intPreferencesKey("auto_compact_threshold_percent")
 
         // ── 云同步（docs/40）────────────────────────────────
         val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")

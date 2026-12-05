@@ -634,14 +634,14 @@ private fun ContextMeterPill(
 ) {
     val colors = LocalChatColors.current
     val accent = when {
-        stats.ratio >= ContextDangerRatio -> colors.danger
-        stats.ratio >= ContextWarningRatio -> colors.warning
+        stats.ratio >= stats.dangerRatio -> colors.danger
+        stats.ratio >= stats.warningRatio -> colors.warning
         else -> MaterialTheme.colorScheme.primary
     }
     val content = when {
         expanded -> MaterialTheme.colorScheme.primary
         // 接近阈值 / 逼近上限：数字跟着变色。这个信号只留在环上太容易被忽略
-        stats.ratio >= ContextWarningRatio -> accent
+        stats.ratio >= stats.warningRatio -> accent
         // 常规态也画**黑**（原来是灰的），与旁边几个按钮统一
         else -> MaterialTheme.colorScheme.onSurface
     }

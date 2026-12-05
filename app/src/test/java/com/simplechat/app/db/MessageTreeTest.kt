@@ -536,6 +536,85 @@ class MessageTreeTest {
     }
 
     @Test
+    fun `current-version deletion leaves sibling versions and descendants available`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, active = true, role = "assistant"),
+            light("a1b", parentId = "u1", variantIndex = 2, role = "assistant"),
+            light("u2", parentId = "a1", active = true, role = "user"),
+            light("a2", parentId = "u2", active = true, role = "assistant"),
+        )
+        assertEquals(
+            setOf("a1"),
+            MessageTree.deletionIds(tree, setOf("a1"), MessageDeletionScope.CURRENT_KEEP_BRANCHES),
+        )
+    }
+
+    @Test
+    fun `all-version deletion takes sibling versions but not downstream branches`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, active = true, role = "assistant"),
+            light("a1b", parentId = "u1", variantIndex = 2, role = "assistant"),
+            light("u2", parentId = "a1", active = true, role = "user"),
+            light("a2", parentId = "u2", active = true, role = "assistant"),
+        )
+        assertEquals(
+            setOf("a1", "a1b"),
+            MessageTree.deletionIds(tree, setOf("a1"), MessageDeletionScope.ALL_VERSIONS),
+        )
+    }
+
+    @Test
+    fun `current-and-following deletion takes the selected subtree without sibling branches`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, active = true, role = "assistant"),
+            light("a1b", parentId = "u1", variantIndex = 2, role = "assistant"),
+            light("u2", parentId = "a1", active = true, role = "user"),
+            light("a2", parentId = "u2", active = true, role = "assistant"),
+            light("u3", parentId = "a2", active = true, role = "user"),
+        )
+        assertEquals(
+            setOf("a1", "u2", "a2", "u3"),
+            MessageTree.deletionIds(tree, setOf("a1"), MessageDeletionScope.CURRENT_AND_DESCENDANTS),
+        )
+    }
+
+    @Test
+    fun `projection keeps a hidden bridge but trims a deleted tail`() {
+        val bridge = listOf(
+            light("u1", active = true),
+            light("a1", parentId = "u1", active = true).copy(trashedAt = 1, trashOperationId = "op"),
+            light("u2", parentId = "a1", active = true),
+        )
+        assertEquals(
+            listOf("u1", "a1", "u2"),
+            MessageTree.activePathForProjection(MessageTree.navigable(bridge)),
+        )
+
+        val tail = bridge.dropLast(1)
+        assertEquals(
+            listOf("u1"),
+            MessageTree.activePathForProjection(MessageTree.navigable(tail)),
+        )
+    }
+
+    @Test
+    fun `projection falls back to a surviving sibling when the active version has no continuation`() {
+        val tree = listOf(
+            light("u1", active = true, role = "user"),
+            light("a1", parentId = "u1", variantIndex = 1, active = true, role = "assistant")
+                .copy(trashedAt = 1, trashOperationId = "op"),
+            light("a1b", parentId = "u1", variantIndex = 2, role = "assistant"),
+        )
+        assertEquals(
+            listOf("u1", "a1b"),
+            MessageTree.activePathForProjection(MessageTree.navigable(tree)),
+        )
+    }
+
+    @Test
     fun `empty selection deletes nothing`() {
         assertEquals(emptySet<String>(), MessageTree.deletionIds(emptyList(), emptySet()))
     }

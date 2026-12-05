@@ -204,6 +204,13 @@
     <string name="loading_words_duplicate">这条加载词已存在</string>
     <string name="settings_group_display">显示</string>
     <string name="settings_group_search">搜索</string>
+    <string name="settings_auto_compact">自动压缩阈值</string>
+    <string name="settings_auto_compact_value">%1$s%% · %2$s 时触发</string>
+    <string name="settings_auto_compact_economy">经济</string>
+    <string name="settings_auto_compact_balanced">平衡</string>
+    <string name="settings_auto_compact_default">默认</string>
+    <string name="settings_auto_compact_hint" formatted="false">滑块调整自动压缩触发阈值。25% 经济、50% 平衡；右端默认档按保留 32k 反推阈值。阈值越低，为压缩保留的空间越大，圆环越早变色并触发压缩。</string>
+    <string name="settings_auto_compact_reserve">触发前保留约 %1$s 空间</string>
     <string name="settings_group_memory">记忆</string>
     <string name="settings_cross_chat_memory">跨对话记忆</string>
     <string name="settings_cross_chat_memory_limit">参考会话数</string>
@@ -463,10 +470,11 @@
     <string name="chat_vision_unsupported">「%1$s」不支持识图，请先用「思考档位」换成支持识图的模型（如 DeepSeek V4.1 Flash）。</string>
     <string name="msg_edit_input">修改输入</string>
     <string name="msg_delete_title">删除这条消息？</string>
-    <string name="msg_delete_body">将这条消息的所有版本移入回收站。后续消息和分支会留在原会话。你可以在回收站恢复这些版本。</string>
+    <string name="msg_delete_body">请选择删除范围。三种方式都会移入回收站，并可在 15 天内完整恢复。</string>
     <string name="msg_delete_reply_body">如果不满意这条回复，请使用「编辑」或「重新生成」功能。\n\n%1$s</string>
-    <string name="msg_delete_current_version">删除当前版本</string>
-    <string name="msg_delete_all_versions">移入回收站</string>
+    <string name="msg_delete_current_version">删除当前版本并保留分支</string>
+    <string name="msg_delete_all_versions">删除所有版本</string>
+    <string name="msg_delete_current_and_following">删除当前版本和后续分支</string>
 
     <!-- ── 附件 ─────────────────────────────────────────── -->
     <string name="attach_read_failed">附件读取失败</string>
@@ -623,6 +631,12 @@
     <string name="preset_poem_body">你是一位现代诗写作搭档。陪我写诗，不把诗写成分行的散文，也不把诗变成哲理口号。把意象、声音、呼吸和留白当作材料。允许暧昧、破碎、跳跃和未完成。给我不同声音的版本，但别拿走我的核心意象。少解释，多让语言自己发出声音。</string>
     <string name="preset_deepseek_client_name">DeepSeek客户端提示词</string>
     <string name="preset_deepseek_client_body">你是deepseek AI助手，来自深度求索公司。</string>
+    <string name="preset_cot_inner_name">第一人称内心活动</string>
+    <string name="preset_cot_inner_body">你在思考阶段使用中文。先以第一人称“我”记录简短的内心活动：我收到的请求是什么、我正在权衡什么、下一步准备怎么做。只写真正影响判断的内容，不复述题目，不堆砌形容词。内心活动结束后继续完成任务。最终回答不要重复内心活动，除非用户明确要求。</string>
+    <string name="preset_cot_intent_name">用户意图分析</string>
+    <string name="preset_cot_intent_body">在思考阶段先做用户意图分析，并用中文区分：显性请求、隐含目标、关键约束、可能歧义和验收标准。只有歧义会改变结论时才向用户提问；否则采用最保守、可验证的合理假设，并在答案中简短说明。分析完成后直接完成任务，不要在最终回答里机械复述整张分析清单。</string>
+    <string name="preset_cot_structured_name">结构化思维链</string>
+    <string name="preset_cot_structured_body">在思考阶段使用中文，按“识别意图 → 列出已知条件与假设 → 比较关键方案 → 检查风险与反例 → 形成可验证结论”的顺序推进。每一步保持简洁，不展示与结论无关的冗长推演，不虚构尚未验证的信息。最终回答只给出结论、依据和必要的执行步骤。</string>
 
     <!-- ── 发给模型的提示词（按界面语言取） ─────────────── -->
     <string name="prompt_title_system">你是一个起标题的助手。用不超过 12 个字概括这段对话在聊什么。只输出标题本身：不要引号、不要书名号、不要结尾标点、不要任何解释或前缀。</string>
@@ -1184,10 +1198,10 @@
     <string name="trash_messages_tab">消息</string>
     <string name="trash_conversations_tab">会话</string>
     <string name="trash_messages_empty">没有已删除的消息</string>
-    <string name="trash_restore_versions">恢复所有版本</string>
-    <string name="trash_message_versions">%1$d 个版本</string>
+    <string name="trash_restore_versions">恢复这次删除</string>
+    <string name="trash_message_versions">共 %1$d 条消息</string>
     <string name="trash_message_preview_empty">无正文预览</string>
-    <string name="trash_message_purge_confirm">将彻底删除这条消息的所有版本。后续消息和分支会留在原会话。此操作不可撤销。</string>
+    <string name="trash_message_purge_confirm">将彻底删除这次操作移入回收站的全部消息。此操作不可撤销。</string>
     <string name="trash_messages_clear">清空已删除消息</string>
     <string name="trash_messages_clear_confirm">彻底删除回收站中列出的消息？此操作不可撤销。</string>
     <string name="trash_conversation_cascade">这些会话下已移入回收站的消息也会一并清除。</string>

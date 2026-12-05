@@ -116,6 +116,7 @@ import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentImport
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
+import com.simplechat.app.db.MessageDeletionScope
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.ui.common.ReadAloudEnabled
 import com.simplechat.app.ui.common.SoftShape
@@ -741,8 +742,9 @@ fun ChatScreen(
         initialValue = emptyList<MessageIndexEntry>(),
         vm.currentConversationId,
         vm.messages.size,
+        favoriteIds,
     ) {
-        value = buildMessageIndexSnapshot(vm.messages)
+        value = buildMessageIndexSnapshot(vm.messages, favoriteIds = favoriteIds)
     }
 
     val density = LocalDensity.current
@@ -2218,12 +2220,28 @@ fun ChatScreen(
             } else {
                 stringResource(R.string.msg_delete_body)
             },
-            confirmText = stringResource(R.string.msg_delete_all_versions),
+            confirmText = stringResource(R.string.msg_delete_current_version),
+            secondaryText = stringResource(R.string.msg_delete_all_versions),
+            tertiaryText = stringResource(R.string.msg_delete_current_and_following),
             destructive = true,
             onDismiss = { deleteTarget = null },
             onConfirm = {
                 deleteTarget = null
-                vm.deleteMessage(target) { anchorOnPathChange(target, it, setOf(target.id)) }
+                vm.deleteMessage(target, MessageDeletionScope.CURRENT_KEEP_BRANCHES) {
+                    anchorOnPathChange(target, it, setOf(target.id))
+                }
+            },
+            onSecondary = {
+                deleteTarget = null
+                vm.deleteMessage(target, MessageDeletionScope.ALL_VERSIONS) {
+                    anchorOnPathChange(target, it, setOf(target.id))
+                }
+            },
+            onTertiary = {
+                deleteTarget = null
+                vm.deleteMessage(target, MessageDeletionScope.CURRENT_AND_DESCENDANTS) {
+                    anchorOnPathChange(target, it, setOf(target.id))
+                }
             },
         )
     }

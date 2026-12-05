@@ -119,6 +119,31 @@ class MessageIndexModelTest {
     }
 
     @Test
+    fun `favorited assistant marks its user chapter while other chapters stay unmarked`() {
+        val messages = listOf(
+            user("u1", "第一问"),
+            assistant("a1", "第一答"),
+            user("u2", "第二问"),
+            assistant("a2", "第二答"),
+        )
+
+        val entries = buildMessageIndexEntries(messages, favoriteIds = setOf("a2"))
+
+        assertEquals(listOf("u1", "u2"), entries.map { it.id })
+        assertEquals(listOf(false, true), entries.map { it.favorited })
+    }
+
+    @Test
+    fun `a favorited user message marks its own chapter`() {
+        val entries = buildMessageIndexEntries(
+            listOf(user("u1", "第一问"), assistant("a1"), user("u2", "第二问")),
+            favoriteIds = setOf("u2"),
+        )
+
+        assertEquals(listOf(false, true), entries.map { it.favorited })
+    }
+
+    @Test
     fun `background index keeps a stable snapshot while sending appends and updates messages`() = runBlocking {
         val messages = mutableStateListOf(user("u1"), assistant("a1", "Before"))
         val reading = CountDownLatch(1)

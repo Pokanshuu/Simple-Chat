@@ -22,6 +22,7 @@ import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.db.FavoriteMediaEntity
 import com.simplechat.app.db.FavoriteMembershipEntity
 import com.simplechat.app.db.MessageEntity
+import com.simplechat.app.db.MessageDeletionScope
 import com.simplechat.app.db.MessageTree
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.data.import.DeepSeekHistory
@@ -655,7 +656,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         load: suspend (List<String>) -> List<MessageEntity>,
     ): List<UiMessage> {
         val navigable = MessageTree.navigable(light)
-        val pathIds = MessageTree.activePathIds(navigable)
+        val pathIds = MessageTree.activePathForProjection(navigable)
         if (pathIds.isEmpty()) return emptyList()
         val skeleton = navigable.associateBy { it.id }
         val siblings = navigable.groupBy { it.parentId }.mapValues { (_, group) -> group.sortedBy { it.variantIndex }.map { it.id } }
@@ -723,7 +724,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
      * 只读骨架：每次追加消息都会调用它，而它要的只是"最后一条是谁"。
      */
     suspend fun tailId(conversationId: String): String =
-        MessageTree.activePathIds(MessageTree.navigable(messages.getLightFor(conversationId))).lastOrNull()
+        MessageTree.activePathForProjection(MessageTree.navigable(messages.getLightFor(conversationId))).lastOrNull()
             ?: MessageEntity.ROOT_PARENT
 
     /**
@@ -980,12 +981,26 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
      *
      * @return 真正移入回收站的行数（提示文案用真实条数，不按界面勾选数猜）。
      */
-    suspend fun deleteMessageVersions(conversationId: String, messageIds: Set<String>): Int {
+    suspend fun deleteMessageVersions(conversationId: String, messageIds: Set<String>): Int =
+        deleteMessages(conversationId, messageIds, MessageDeletionScope.ALL_VERSIONS)
+
+    /**
+     * 按指定作用域把消息移入回收站。
+     *
+     * 这里刻意**不修改 parentId / active**：删除只是可见性变化，隐藏桥仍能让
+     * “保留分支”的下游可达；恢复时清掉 trash 标记即可逐字节回到原树。路径末尾
+     * 的整段隐藏节点由 `MessageTree.activePathForProjection` 裁掉。
+     */
+    suspend fun deleteMessages(
+        conversationId: String,
+        messageIds: Set<String>,
+        scope: MessageDeletionScope,
+    ): Int {
         if (messageIds.isEmpty()) return 0
         val trashed = db.withTransaction {
             check(conversations.findById(conversationId)?.let { it.deletedAt == null } == true)
             val tree = messages.getLightFor(conversationId)
-            val wanted = MessageTree.deletionIds(tree, messageIds)
+            val wanted = MessageTree.deletionIds(tree, messageIds, scope)
             // 已进回收站的版本不重复写：再写一次会把它并进新的操作批次，撤销时跟着复活。
             val ids = tree.filter { it.id in wanted && it.visible }.mapTo(HashSet()) { it.id }
             if (ids.isEmpty()) return@withTransaction 0
@@ -995,7 +1010,6 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 MessageTree.ancestry(tree, summary.throughMessageId).any { it.id in ids }
             }.forEach { compactionDao.delete(it.id) }
             ids.toList().chunked(MessageQueryChunk).forEach { messages.setMessageTrash(it, now, operation) }
-            repairMessageNavigation(conversationId, tree.map { if (it.id in ids) it.copy(trashedAt = now) else it })
             ids.size
         }
         deleteCompactionCheckpoint(conversationId)
@@ -1007,9 +1021,10 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             val released = HashSet<String>()
             entries.groupBy { it.conversationId }.forEach { (conversationId, selected) ->
                 if (conversations.findById(conversationId)?.let { it.deletedAt == null } != true) return@forEach
-                val keys = selected.map { it.operationId to it.groupKey }.toSet()
+                // 一次删除操作是一个整体：恢复/彻底删除都必须覆盖同 operationId 的全部行。
+                val operationIds = selected.mapTo(HashSet()) { it.operationId }
                 val tree = messages.getLightFor(conversationId)
-                val ids = tree.filter { it.trashedAt != null && (it.trashOperationId to it.groupKey) in keys }
+                val ids = tree.filter { it.trashedAt != null && it.trashOperationId in operationIds }
                     .mapTo(HashSet()) { it.id }
                 if (ids.isEmpty()) return@forEach
                 if (restore) {
@@ -1029,7 +1044,9 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 val keep = MessageTree.reachable(updated, includeTrash = true)
                 updated.filter { it.isDeletedNode && it.id !in keep }.map { it.id }
                     .chunked(MessageQueryChunk).forEach { messages.deleteByIds(it) }
-                repairMessageNavigation(conversationId, updated.filter { !it.isDeletedNode || it.id in keep })
+                if (!restore) {
+                    repairMessageNavigation(conversationId, updated.filter { !it.isDeletedNode || it.id in keep })
+                }
             }
             released
         }
@@ -2494,6 +2511,21 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 id = "deepseek-client-prompt",
                 name = Res.get(R.string.preset_deepseek_client_name),
                 content = Res.get(R.string.preset_deepseek_client_body),
+            ),
+            Preset(
+                id = "cot-first-person",
+                name = Res.get(R.string.preset_cot_inner_name),
+                content = Res.get(R.string.preset_cot_inner_body),
+            ),
+            Preset(
+                id = "cot-user-intent",
+                name = Res.get(R.string.preset_cot_intent_name),
+                content = Res.get(R.string.preset_cot_intent_body),
+            ),
+            Preset(
+                id = "cot-structured",
+                name = Res.get(R.string.preset_cot_structured_name),
+                content = Res.get(R.string.preset_cot_structured_body),
             ),
         )
 

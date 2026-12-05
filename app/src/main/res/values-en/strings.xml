@@ -202,6 +202,13 @@
     <string name="loading_words_duplicate">This phrase already exists</string>
     <string name="settings_group_display">Display</string>
     <string name="settings_group_search">Search</string>
+    <string name="settings_auto_compact">Auto-compaction threshold</string>
+    <string name="settings_auto_compact_value">Triggers at %1$s%% · %2$s</string>
+    <string name="settings_auto_compact_economy">Economy</string>
+    <string name="settings_auto_compact_balanced">Balanced</string>
+    <string name="settings_auto_compact_default">Default</string>
+    <string name="settings_auto_compact_hint" formatted="false">Controls the auto-compaction trigger as a percentage of the context window. Economy is 25%, Balanced is 50%, and the rightmost default derives its threshold from a 32k reserve. A lower threshold reserves more room, changes the warning ring earlier, and compacts sooner.</string>
+    <string name="settings_auto_compact_reserve">About %1$s remains reserved before triggering</string>
     <string name="settings_group_memory">Memory</string>
     <string name="settings_cross_chat_memory">Cross-chat memory</string>
     <string name="settings_cross_chat_memory_limit">Sessions to recall</string>
@@ -458,10 +465,11 @@
     <string name="chat_vision_unsupported">“%1$s” cannot read images. Switch to a vision-capable model in the thinking menu first (e.g. DeepSeek V4.1 Flash).</string>
     <string name="msg_edit_input">Edit input</string>
     <string name="msg_delete_title">Delete this message?</string>
-    <string name="msg_delete_body">Move all versions of this message to the Recycle Bin? Later messages and branches will stay in the conversation.</string>
+    <string name="msg_delete_body">Choose what to delete. All three options move messages to the Recycle Bin and can be restored for 15 days.</string>
     <string name="msg_delete_reply_body">If you’re unhappy with this reply, use Edit or Regenerate.\n\n%1$s</string>
-    <string name="msg_delete_current_version">Delete current version</string>
-    <string name="msg_delete_all_versions">Move to Recycle Bin</string>
+    <string name="msg_delete_current_version">Delete current version and keep branches</string>
+    <string name="msg_delete_all_versions">Delete all versions</string>
+    <string name="msg_delete_current_and_following">Delete current version and following branches</string>
 
     <!-- ── Attachments ──────────────────────────────────── -->
     <string name="attach_read_failed">Could not read the attachment</string>
@@ -618,6 +626,12 @@
     <string name="preset_poem_body">You are a contemporary poetry writing partner. Write poems with me; do not turn poems into line-broken prose, and do not turn them into philosophical slogans. Treat image, sound, breath and white space as materials. Ambiguity, fracture, leaps and incompletion are allowed. Give me versions in different voices, but do not take away my core images. Explain less; let the language speak for itself.</string>
     <string name="preset_deepseek_client_name">DeepSeek client prompt</string>
     <string name="preset_deepseek_client_body">你是deepseek AI助手，来自深度求索公司。</string>
+    <string name="preset_cot_inner_name">First-person inner monologue</string>
+    <string name="preset_cot_inner_body">你在思考阶段使用中文。先以第一人称“我”记录简短的内心活动：我收到的请求是什么、我正在权衡什么、下一步准备怎么做。只写真正影响判断的内容，不复述题目，不堆砌形容词。内心活动结束后继续完成任务。最终回答不要重复内心活动，除非用户明确要求。</string>
+    <string name="preset_cot_intent_name">User intent analysis</string>
+    <string name="preset_cot_intent_body">在思考阶段先做用户意图分析，并用中文区分：显性请求、隐含目标、关键约束、可能歧义和验收标准。只有歧义会改变结论时才向用户提问；否则采用最保守、可验证的合理假设，并在答案中简短说明。分析完成后直接完成任务，不要在最终回答里机械复述整张分析清单。</string>
+    <string name="preset_cot_structured_name">Structured reasoning</string>
+    <string name="preset_cot_structured_body">在思考阶段使用中文，按“识别意图 → 列出已知条件与假设 → 比较关键方案 → 检查风险与反例 → 形成可验证结论”的顺序推进。每一步保持简洁，不展示与结论无关的冗长推演，不虚构尚未验证的信息。最终回答只给出结论、依据和必要的执行步骤。</string>
 
     <!-- ── Prompts sent to the model ─────────────────────── -->
     <string name="prompt_title_system">You name conversations. Summarise what this conversation is about in at most 5 words. Output the title only: no quotes, no book-title marks, no trailing punctuation, no explanation or prefix.</string>
@@ -1173,10 +1187,10 @@
     <string name="trash_messages_tab">Messages</string>
     <string name="trash_conversations_tab">Conversations</string>
     <string name="trash_messages_empty">No deleted messages</string>
-    <string name="trash_restore_versions">Restore all versions</string>
-    <string name="trash_message_versions">%1$d versions</string>
+    <string name="trash_restore_versions">Restore this deletion</string>
+    <string name="trash_message_versions">%1$d messages</string>
     <string name="trash_message_preview_empty">No text preview</string>
-    <string name="trash_message_purge_confirm">Permanently delete all versions of this message? Later messages and branches will stay in the conversation. This cannot be undone.</string>
+    <string name="trash_message_purge_confirm">Permanently delete every message moved by this deletion? This cannot be undone.</string>
     <string name="trash_messages_clear">Empty deleted messages</string>
     <string name="trash_messages_clear_confirm">Permanently delete the listed messages from the Recycle Bin? This cannot be undone.</string>
     <string name="trash_conversation_cascade">Deleted messages belonging to these conversations will also be removed.</string>

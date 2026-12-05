@@ -116,6 +116,9 @@ import com.simplechat.app.data.Diagnostics
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.normalizeLoadingWord
 import com.simplechat.app.data.ApiProfile
+import com.simplechat.app.data.BalancedAutoCompactThresholdPercent
+import com.simplechat.app.data.DefaultAutoCompactThresholdSentinel
+import com.simplechat.app.data.MinAutoCompactThresholdPercent
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.data.copyExportFile
 import com.simplechat.app.data.copyExportFileToDescriptor
@@ -136,6 +139,10 @@ import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.SpeechVoice
+import com.simplechat.app.ui.chat.autoCompactDefaultThresholdPercent
+import com.simplechat.app.ui.chat.autoCompactThresholdPercent
+import com.simplechat.app.ui.chat.autoCompactThresholdTokensForSetting
+import com.simplechat.app.ui.chat.autoCompactThresholdTokensForPercent
 import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
 import com.simplechat.app.ui.common.AppSlider
@@ -155,6 +162,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -184,6 +192,8 @@ private enum class SettingsPage(private val parentName: String?) {
     APPEARANCE("ROOT"),
     /** 对话行为：思考折叠、搜索范围等开关。 */
     CHAT("ROOT"),
+    /** 自动压缩阈值（对话行为 → 二级）。 */
+    AUTO_COMPACT("CHAT"),
     /** 思考过程：总开关 + 生成中 / 生成结束两阶段策略（对话行为 → 二级，docs/42）。 */
     THINKING("CHAT"),
     SEARCH_SETTINGS("CHAT"),
@@ -743,6 +753,7 @@ internal fun SettingsScreen(
                 SettingsPage.MEMORY -> stringResource(R.string.settings_group_memory)
                 SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance)
                 SettingsPage.CHAT -> stringResource(R.string.settings_chat_behavior)
+                SettingsPage.AUTO_COMPACT -> stringResource(R.string.settings_auto_compact)
                 SettingsPage.THINKING -> stringResource(R.string.settings_thinking_title)
                 SettingsPage.SEARCH_SETTINGS -> stringResource(R.string.settings_search_options)
                 SettingsPage.LOADING_WORDS -> stringResource(R.string.settings_loading_words)
@@ -830,11 +841,20 @@ internal fun SettingsScreen(
                                 scope.launch { store.setTimeAwareness(enabled) }
                             },
                             onOpenThinking = { page = SettingsPage.THINKING },
+                            onOpenAutoCompact = { page = SettingsPage.AUTO_COMPACT },
                             onOpenSearch = { page = SettingsPage.SEARCH_SETTINGS },
                             onToggleHoldToTalk = {
                                 scope.launch { store.setHoldToTalk(it) }
                             },
                             onOpenLoadingWords = { page = SettingsPage.LOADING_WORDS },
+                        )
+
+                        SettingsPage.AUTO_COMPACT -> AutoCompactPage(
+                            thresholdPercent = stored.autoCompactThresholdPercent,
+                            modelWindow = autoCompactModelWindow(stored),
+                            onSetPercent = { percent ->
+                                scope.launch { store.setAutoCompactThresholdPercent(percent) }
+                            },
                         )
 
                         SettingsPage.THINKING -> ThinkingPage(
@@ -1762,6 +1782,7 @@ private fun ChatBehaviorPage(
     stored: StoredSettings,
     onToggleTimeAwareness: (Boolean) -> Unit,
     onOpenThinking: () -> Unit,
+    onOpenAutoCompact: () -> Unit,
     onOpenSearch: () -> Unit,
     onToggleHoldToTalk: (Boolean) -> Unit,
     onOpenLoadingWords: () -> Unit,
@@ -1782,6 +1803,13 @@ private fun ChatBehaviorPage(
                 else -> stringResource(R.string.settings_thinking_state_collapsed)
             },
             onClick = onOpenThinking,
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Collapse,
+            label = stringResource(R.string.settings_auto_compact),
+            value = autoCompactThresholdSummary(stored),
+            onClick = onOpenAutoCompact,
         )
         RowDivider()
         SettingsSwitchRow(
@@ -1821,6 +1849,132 @@ private fun ChatBehaviorPage(
     SettingsCard {
         SettingsNavRow(AppIcons.Search, stringResource(R.string.settings_search_options), null, onOpenSearch)
     }
+}
+
+private fun autoCompactModelWindow(stored: StoredSettings): Int {
+    val provider = runCatching { ProviderKind.valueOf(stored.providerId) }
+        .getOrDefault(ProviderKind.DEEPSEEK)
+    return ModelCatalog.find(
+        kind = provider,
+        modelId = stored.modelId,
+        contextWindows = stored.modelContextWindows,
+        metadata = stored.modelMetadata,
+        overrides = stored.modelOverrides,
+    ).contextWindow
+}
+
+@Composable
+private fun autoCompactThresholdSummary(stored: StoredSettings): String {
+    val modelWindow = autoCompactModelWindow(stored)
+    val percent = autoCompactThresholdPercent(
+        modelWindow,
+        stored.autoCompactThresholdPercent,
+    )
+    val tokens = autoCompactThresholdTokensForSetting(modelWindow, stored.autoCompactThresholdPercent)
+    return stringResource(
+        R.string.settings_auto_compact_value,
+        formatAutoCompactPercent(percent),
+        TokenEstimate.format(tokens),
+    )
+}
+
+private fun formatAutoCompactPercent(percent: Float): String =
+    if (kotlin.math.abs(percent - percent.roundToInt()) < 0.05f) percent.roundToInt().toString()
+    else String.format(Locale.US, "%.1f", percent)
+
+/**
+ * 自动压缩阈值。
+ *
+ * 滑块控制“已用上下文达到窗口多少百分比时自动压缩”。25% / 50% 是经济与平衡
+ * 两个阻尼点，右端默认档按保留 32k 反推。拖动时只改本地预览，松手才写 DataStore。
+ */
+@Composable
+private fun AutoCompactPage(
+    thresholdPercent: Int,
+    modelWindow: Int,
+    onSetPercent: (Int) -> Unit,
+) {
+    val defaultPercent = autoCompactDefaultThresholdPercent(modelWindow)
+    val minimumPercent = MinAutoCompactThresholdPercent.toFloat().coerceAtMost(defaultPercent)
+    val actualPercent = autoCompactThresholdPercent(modelWindow, thresholdPercent)
+    var draft by remember(thresholdPercent, modelWindow) { mutableStateOf(actualPercent) }
+    val shownPercent = draft.coerceIn(minimumPercent, defaultPercent)
+    val thresholdTokens = autoCompactThresholdTokensForPercent(modelWindow, shownPercent)
+    val reserveTokens = (modelWindow - thresholdTokens).coerceAtLeast(0)
+    val colors = LocalChatColors.current
+    val hasBalancedStop = defaultPercent > BalancedAutoCompactThresholdPercent.toFloat()
+    val stops = buildList {
+        add(minimumPercent)
+        if (hasBalancedStop) add(BalancedAutoCompactThresholdPercent.toFloat())
+        add(defaultPercent)
+    }.distinct()
+    val stopLabels = stops.map { stop ->
+        when (stop) {
+            minimumPercent -> stringResource(R.string.settings_auto_compact_economy)
+            defaultPercent -> stringResource(R.string.settings_auto_compact_default)
+            else -> stringResource(R.string.settings_auto_compact_balanced)
+        }
+    }
+    val stopPositions = stops.map { stop ->
+        if (defaultPercent == minimumPercent) 0f
+        else (stop - minimumPercent) / (defaultPercent - minimumPercent)
+    }
+
+    SettingsCard {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.Screen, vertical = Space.Gap)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.settings_auto_compact),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(
+                        R.string.settings_auto_compact_value,
+                        formatAutoCompactPercent(shownPercent),
+                        TokenEstimate.format(thresholdTokens),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.size(12.dp))
+            AppSlider(
+                value = draft,
+                onValueChange = { draft = it },
+                valueRange = minimumPercent..defaultPercent,
+                detents = stops,
+                tickLabels = stopLabels,
+                tickPositions = stopPositions,
+                selectedTick = stops.indexOfFirst { kotlin.math.abs(it - shownPercent) < 0.05f },
+                onValueChangeFinished = {
+                    onSetPercent(
+                        if (kotlin.math.abs(shownPercent - defaultPercent) < 0.05f) {
+                            DefaultAutoCompactThresholdSentinel
+                        } else {
+                            shownPercent.roundToInt()
+                        },
+                    )
+                },
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = stringResource(
+                    R.string.settings_auto_compact_reserve,
+                    TokenEstimate.format(reserveTokens),
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.placeholder,
+            )
+        }
+    }
+
+    Text(
+        text = stringResource(R.string.settings_auto_compact_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.placeholder,
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
+    )
 }
 
 /**

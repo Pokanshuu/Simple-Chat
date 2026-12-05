@@ -191,7 +191,61 @@ class DeviceRegression : Instrumentation() {
             check(repo.loadActivePath(versioned).map { it.id } == listOf(question.id)) {
                 "Deleting the whole reply round must fall back to the question alone"
             }
-            passed("all-version deletion, restore and purge preserve original branches across reopening; every reply version is trashed even with a blank versionGroup")
+
+            /*
+             * 三种单条删除作用域都必须可逆：只删当前版、删所有版本、删当前版及后续分支。
+             * 删除过程中不改 parentId / active，恢复时同 operationId 的行整批清标记，
+             * 原树和当前路径都应逐项回来。
+             */
+            val scoped = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "model", title = "Scoped deletion")
+            val scopedQuestion = repo.addActiveVariant(scoped, MessageEntity.ROOT_PARENT, MessageRole.USER, "Question")
+            val scopedReply = repo.addActiveVariant(scoped, scopedQuestion.id, MessageRole.ASSISTANT, "Reply")
+            val scopedAlternate = repo.addActiveVariant(scoped, scopedQuestion.id, MessageRole.ASSISTANT, "Alternate reply")
+            repo.activateVariantAt(scoped, scopedQuestion.id, 0)
+            val scopedUser = repo.appendUserMessage(scoped, "Follow-up")
+            val scopedAnswer = repo.addActiveVariant(scoped, scopedUser.id, MessageRole.ASSISTANT, "Final answer")
+            val originalIds = listOf(scopedQuestion.id, scopedReply.id, scopedAlternate.id, scopedUser.id, scopedAnswer.id)
+            val originalParents = db.messageDao().getLightFor(scoped).associate { it.id to it.parentId }
+            val originalPath = repo.loadActivePath(scoped).map { it.id }
+
+            suspend fun restoreScoped(operationId: String) {
+                val entry = repo.observeMessageTrash().first()
+                    .single { it.conversationId == scoped && it.operationId == operationId }
+                repo.changeMessageTrash(listOf(entry), restore = true)
+                check(repo.loadActivePath(scoped).map { it.id } == originalPath) {
+                    "Restoring ${entry.versions} rows did not restore the active path"
+                }
+                check(db.messageDao().getLightFor(scoped).filter { it.id in originalIds }.all { it.trashedAt == null })
+                check(db.messageDao().getLightFor(scoped).associate { it.id to it.parentId } == originalParents) {
+                    "Deletion restore rewrote the tree"
+                }
+            }
+
+            repo.deleteMessages(scoped, setOf(scopedReply.id), MessageDeletionScope.CURRENT_KEEP_BRANCHES)
+            val currentOperation = repo.observeMessageTrash().first().single { it.conversationId == scoped }.operationId
+            check(repo.loadActivePath(scoped).filterNot { it.deletedNavigation }.map { it.id } ==
+                listOf(scopedQuestion.id, scopedUser.id, scopedAnswer.id)) {
+                "Current-version deletion lost its downstream branch"
+            }
+            restoreScoped(currentOperation)
+
+            repo.deleteMessages(scoped, setOf(scopedReply.id), MessageDeletionScope.ALL_VERSIONS)
+            val allVersionOperation = repo.observeMessageTrash().first().single { it.conversationId == scoped }.operationId
+            check(repo.loadActivePath(scoped).filterNot { it.deletedNavigation }.map { it.id } ==
+                listOf(scopedQuestion.id, scopedUser.id, scopedAnswer.id)) {
+                "All-version deletion lost the active downstream branch"
+            }
+            restoreScoped(allVersionOperation)
+
+            repo.deleteMessages(scoped, setOf(scopedReply.id), MessageDeletionScope.CURRENT_AND_DESCENDANTS)
+            val chainOperation = repo.observeMessageTrash().first().single { it.conversationId == scoped }.operationId
+            val chainEntry = repo.observeMessageTrash().first().single { it.operationId == chainOperation }
+            check(chainEntry.versions == 4) { "Current-and-following deletion should trash 4 rows, got ${chainEntry.versions}" }
+            check(repo.loadActivePath(scoped).map { it.id } == listOf(scopedQuestion.id)) {
+                "Deleting the current chain must leave only the preceding visible message"
+            }
+            restoreScoped(chainOperation)
+            passed("all three message deletion scopes restore the exact tree and active path, including downstream branches and one operation-level recycle entry")
         } finally {
             db.close()
             targetContext.deleteDatabase(name)
