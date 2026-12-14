@@ -18,6 +18,7 @@ import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -43,6 +44,7 @@ data class SearchPage(
     val hits: List<ConversationSearchHit> = emptyList(),
     val hasMore: Boolean = false,
     val isLoading: Boolean = false,
+    val failed: Boolean = false,
 )
 
 class HistoryViewModel(
@@ -106,14 +108,27 @@ class HistoryViewModel(
         val limit = searchLimit
         searchJob = viewModelScope.launch {
             if (!keepHits) delay(SearchDebounceMs)
-            repository.searchConversations(keyword, limit + 1, includeInactive, includeReasoning).collect { hits ->
-                // A cancelled query may still finish its database read.
-                currentCoroutineContext().ensureActive()
-                _searchPage.value = SearchPage(
-                    query = value,
-                    hits = hits.take(limit),
-                    hasMore = hits.size > limit,
-                )
+            try {
+                repository.searchConversations(keyword, limit + 1, includeInactive, includeReasoning).collect { hits ->
+                    // A cancelled query may still finish its database read.
+                    currentCoroutineContext().ensureActive()
+                    _searchPage.value = SearchPage(
+                        query = value,
+                        hits = hits.take(limit),
+                        hasMore = hits.size > limit,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                // 查询失败不能把页面永远留在「加载中」。
+                android.util.Log.w("SimpleChat/Search", "conversation search failed", error)
+                val current = _searchPage.value
+                _searchPage.value = if (keepHits && current.hits.isNotEmpty()) {
+                    current.copy(isLoading = false, failed = true)
+                } else {
+                    SearchPage(query = value, failed = true)
+                }
             }
         }
     }

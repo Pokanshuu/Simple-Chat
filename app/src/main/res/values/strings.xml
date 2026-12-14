@@ -858,6 +858,7 @@
     <string name="search_hint">搜索对话内容…</string>
     <string name="search_prompt">输入关键词，搜索标题和正文</string>
     <string name="search_no_result">没有匹配的对话或消息</string>
+    <string name="search_history_failed">搜索失败，请重试</string>
 
     <!-- ═══════════════════════════════════════════════════════
          扩展通道（Anthropic 兼容协议，对齐官方 Chat Demo）

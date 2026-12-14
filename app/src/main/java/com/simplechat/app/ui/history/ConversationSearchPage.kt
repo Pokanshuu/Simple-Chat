@@ -75,6 +75,7 @@ fun ConversationSearchPage(
     selectedResultKey: String? = null,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
+    failed: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     val focusRequester = remember { FocusRequester() }
@@ -173,7 +174,20 @@ fun ConversationSearchPage(
 
         // ── 结果 ─────────────────────────────────────────
         if (hits.isEmpty()) {
-            if (query.isNotBlank() && !isLoading) {
+            if (query.isNotBlank() && failed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_history_failed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.placeholder,
+                    )
+                }
+            } else if (query.isNotBlank() && !isLoading) {
                 EmptyPlaceholder(
                     icon = AppIcons.Search,
                     text = stringResource(R.string.search_no_result),
