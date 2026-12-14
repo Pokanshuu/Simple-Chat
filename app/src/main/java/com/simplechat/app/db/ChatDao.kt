@@ -56,7 +56,17 @@ interface ConversationDao {
     @Query("UPDATE conversations SET memoryEnabled = :enabled WHERE id = :id")
     suspend fun setMemoryEnabled(id: String, enabled: Boolean)
 
-    /** One bounded preview per matching message; title-only hits remain visible. */
+    /**
+     * One bounded preview per matching message; title-only hits remain visible.
+     *
+     * 先在子查询里只按命中条件排序取前 [limit] 条（只带会话/消息 id），再回表算
+     * snippet、版本数、收藏标记。否则 ORDER BY 的临时排序会把**每一条命中**的
+     * substr/lower 和三个相关子查询都算一遍 —— 几千个会话、几十万条消息时，
+     * "我的" 这种高频词会让搜索停在"加载中"许久。
+     *
+     * 匹配改用 LIKE ... ESCAPE（SQLite 默认对 ASCII 大小写不敏感），不再对
+     * 每条消息做 lower(content) 拷贝；特殊字符由仓库层转义后传入 [pattern]。
+     */
     @Query(
         """
         SELECT c.*,
@@ -79,20 +89,30 @@ interface ConversationDao {
             CASE WHEN m.id IS NOT NULL AND EXISTS(
                 SELECT 1 FROM favorites favorite WHERE favorite.messageId = m.id
             ) THEN 1 ELSE 0 END AS messageFavorited
-        FROM conversations c
-        LEFT JOIN messages m ON m.conversationId = c.id AND m.trashedAt IS NULL AND m.isDeletedNode = 0
-            AND (instr(lower(m.content), lower(:query)) > 0
-                 OR (:includeReasoning AND instr(lower(m.reasoning), lower(:query)) > 0))
-            AND (:includeInactiveBranches OR m.active = 1)
-        WHERE c.deletedAt IS NULL AND length(:query) > 0 AND (m.id IS NOT NULL OR instr(lower(c.title), lower(:query)) > 0)
+        FROM (
+            SELECT c.id AS matchedConversationId, m.id AS matchedMessageId
+            FROM conversations c
+            LEFT JOIN messages m ON m.conversationId = c.id AND m.trashedAt IS NULL AND m.isDeletedNode = 0
+                AND (m.content LIKE :pattern ESCAPE '!'
+                     OR (:includeReasoning AND m.reasoning LIKE :pattern ESCAPE '!'))
+                AND (:includeInactiveBranches OR m.active = 1)
+            WHERE c.deletedAt IS NULL AND length(:query) > 0
+                AND (m.id IS NOT NULL OR c.title LIKE :pattern ESCAPE '!')
+            ORDER BY c.pinned DESC,
+                     CASE WHEN c.pinned THEN c.pinnedAt ELSE c.updatedAt END DESC,
+                     c.id ASC, m.createdAt DESC, m.id ASC
+            LIMIT :limit
+        ) top
+        JOIN conversations c ON c.id = top.matchedConversationId
+        LEFT JOIN messages m ON m.id = top.matchedMessageId
         ORDER BY c.pinned DESC,
                  CASE WHEN c.pinned THEN c.pinnedAt ELSE c.updatedAt END DESC,
                  c.id ASC, m.createdAt DESC, m.id ASC
-        LIMIT :limit
         """,
     )
     fun search(
         query: String,
+        pattern: String,
         includeInactiveBranches: Boolean = false,
         limit: Int = Int.MAX_VALUE,
         includeReasoning: Boolean = false,

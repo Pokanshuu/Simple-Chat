@@ -266,6 +266,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                 ConversationSearchPage(
                     hits = displayedPage.hits,
                     isLoading = displayedPage.isLoading,
+                    failed = displayedPage.failed,
                     hasMore = displayedPage.hasMore,
                     onLoadMore = historyViewModel::loadMoreSearchResults,
                     listState = searchListState,
