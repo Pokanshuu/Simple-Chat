@@ -268,6 +268,8 @@
     <string name="settings_group_time">Time</string>
     <string name="settings_time_awareness">Time awareness</string>
     <string name="settings_time_awareness_hint">Adds the local date, weekday, time and time zone, plus the gap since the last message, to the end of each request.</string>
+    <string name="settings_ban_english_thinking">Ban English thinking</string>
+    <string name="settings_ban_english_thinking_hint">When on, the system prompt forbids the model from reasoning in English; code identifiers, error messages and math symbols are unaffected.</string>
     <string name="settings_hold_to_talk">Hold input to talk</string>
     <string name="settings_search_inactive_branches">Search inactive branches</string>
     <string name="generation_channel">Generation progress</string>

@@ -191,6 +191,8 @@ data class StoredSettings(
     val thinkingDisplay: ThinkingDisplaySettings = ThinkingDisplaySettings(),
     /** 时间感知：每轮在请求尾部注入当前时间上下文（docs/43）。 */
     val timeAwareness: Boolean = true,
+    /** 禁止英文内部思考：开启后在系统提示词末尾追加硬性禁令。 */
+    val banEnglishThinking: Boolean = false,
     /**
      * 自动压缩触发阈值（占模型窗口的百分比）。
      *
@@ -414,6 +416,7 @@ class SettingsStore(
             autoCollapseThinking = thinkingDisplay.effectiveAfter() == ThinkingAfter.COLLAPSE,
             thinkingDisplay = thinkingDisplay,
             timeAwareness = prefs[Keys.TIME_AWARENESS] ?: StoredSettings().timeAwareness,
+            banEnglishThinking = prefs[Keys.BAN_ENGLISH_THINKING] ?: StoredSettings().banEnglishThinking,
             autoCompactThresholdPercent = (prefs[Keys.AUTO_COMPACT_THRESHOLD_PERCENT]
                 ?: StoredSettings().autoCompactThresholdPercent).coerceIn(
                 MinAutoCompactThresholdPercent,
@@ -694,6 +697,11 @@ class SettingsStore(
     /** 时间感知开关（docs/43 §53.13）。 */
     suspend fun setTimeAwareness(enabled: Boolean) {
         preferences.edit { it[Keys.TIME_AWARENESS] = enabled }
+    }
+
+    /** 禁止英文思考开关。 */
+    suspend fun setBanEnglishThinking(enabled: Boolean) {
+        preferences.edit { it[Keys.BAN_ENGLISH_THINKING] = enabled }
     }
 
     /** 自动压缩阈值：25 / 50 / 默认 32k 是三个阻尼点，中间值允许用户自定义。 */
@@ -1226,6 +1234,9 @@ class SettingsStore(
 
         /** 时间感知：每轮请求尾部注入当前时间上下文。 */
         val TIME_AWARENESS = booleanPreferencesKey("time_awareness")
+
+        /** 禁止英文内部思考：开启后在系统提示词末尾追加硬性禁令。 */
+        val BAN_ENGLISH_THINKING = booleanPreferencesKey("ban_english_thinking")
 
         /** 自动压缩阈值百分比；100 表示默认保留 32k 的哨兵档。 */
         val AUTO_COMPACT_THRESHOLD_PERCENT = intPreferencesKey("auto_compact_threshold_percent")
