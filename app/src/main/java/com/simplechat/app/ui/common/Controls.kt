@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -75,7 +76,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.layout.positionInWindow
 import kotlin.math.roundToInt
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.layout.Layout
 import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -86,6 +92,7 @@ import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.CompositionLocalProvider
 
 // ══════════════════════════════════════════════════════════
 //  布局刻度
@@ -941,7 +948,7 @@ fun AppMenu(
         if (expanded) {
             mounted = true
             /*
-             * ⚠️ 等两帧再起动画。`Popup` 是**新建一个窗口**，从 `mounted = true`
+             * ⚠️ 等两帧再起动画。菜单从 `mounted = true`
              * 到它真正上屏要一两帧；不等的话 140ms 的动画已经跑掉一截，
              * 看起来就"没有从手指处放大"这一步，只剩淡入。
              */
@@ -956,48 +963,142 @@ fun AppMenu(
 
     if (!mounted) return
 
+    val host = LocalAppMenuHost.current
+    if (host != null) {
+        val entry = remember { AppMenuEntry() }
+        entry.dismiss = onDismissRequest
+        entry.positionProvider = positionProvider
+
+        /*
+         * 锚点 = 调用处父布局（触发控件所在的那一行/卡片）的窗口坐标。
+         * 与 Compose Popup 内部完全相同的做法：放一个零尺寸节点监听父布局。
+         */
+        Layout(
+            content = {},
+            modifier = Modifier.onGloballyPositioned { child ->
+                val parent = child.parentLayoutCoordinates ?: return@onGloballyPositioned
+                entry.parentCoordinates = parent
+                entry.anchor = parent.anchorBoundsInWindow()
+            },
+        ) { _, _ -> layout(0, 0) {} }
+
+        // 软键盘等会移动窗口而不再触发 onGloballyPositioned；和 Popup 一样逐帧再看一眼。
+        LaunchedEffect(entry) {
+            while (true) {
+                withFrameNanos { }
+                val coordinates = entry.parentCoordinates ?: continue
+                if (coordinates.isAttached) {
+                    val next = coordinates.anchorBoundsInWindow()
+                    if (next != entry.anchor) entry.anchor = next
+                }
+            }
+        }
+
+        val renderer: @Composable () -> Unit = {
+            val cardInteraction = remember { MutableInteractionSource() }
+            // 卡片范围内自己吃掉点击，避免点在菜单空白处触发外层遮罩关闭。
+            Box(
+                modifier = Modifier.clickable(
+                    interactionSource = cardInteraction,
+                    indication = null,
+                    onClick = {},
+                ),
+            ) {
+                AppMenuSurface(
+                    modifier = modifier,
+                    width = width,
+                    bleedPx = bleedPx,
+                    touchPoint = touchPoint,
+                    aboveAnchor = aboveAnchor,
+                    progress = { progress.value },
+                    content = content,
+                )
+            }
+        }
+        SideEffect { entry.renderer = renderer }
+        DisposableEffect(host) {
+            host.add(entry)
+            onDispose { host.remove(entry) }
+        }
+        return
+    }
+
+    // 没有浮层宿主（预览等）时保留原 Popup 实现。
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
-        GlassForeground(InterfaceControl.MENU) {
-            val colors = LocalChatColors.current
-            val surface = floatingPanelSurface(InterfaceControl.MENU)
-            // 所有弹出菜单共用一档，和输入栏同宽而柔的投影；面积差异交给面积系数。
-            val shadow = AppTheme.tokens.shadow.panel
-            Column(
-                modifier = modifier
-                    // 淡入时 graphicsLayer 会按自身尺寸合成，所以阴影留白也要包含在该图层内。
-                    .graphicsLayer {
-                        val scale = 0.6f + 0.4f * progress.value
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = progress.value
+        AppMenuSurface(
+            modifier = modifier,
+            width = width,
+            bleedPx = bleedPx,
+            touchPoint = touchPoint,
+            aboveAnchor = aboveAnchor,
+            progress = { progress.value },
+            content = content,
+        )
+    }
+}
 
-                        // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
-                        val insetX = bleedPx / size.width.coerceAtLeast(1f)
-                        val insetY = bleedPx / size.height.coerceAtLeast(1f)
-                        transformOrigin = TransformOrigin(
-                            if (touchPoint != null) 0.5f else 1f - insetX,
-                            if (aboveAnchor[0]) 1f - insetY else insetY,
-                        )
-                    }
-                    .padding(MenuShadowBleed)
-                    .width(width)
-                    .surfaceShadow(
-                        shape = MenuShape,
-                        spec = shadow,
-                        opacity = surface.alpha,
+/** 父布局在窗口坐标系里的完整矩形（与 Popup 的 anchorBounds 语义一致）。 */
+private fun LayoutCoordinates.anchorBoundsInWindow(): IntRect {
+    val position = positionInWindow()
+    val left = position.x.roundToInt()
+    val top = position.y.roundToInt()
+    return IntRect(left, top, left + size.width, top + size.height)
+}
+
+/**
+ * 菜单卡片本体（窗口内浮层与 Popup 回退共用）：只负责画玻璃底、阴影、圆角、淡入缩放。
+ */
+@Composable
+private fun AppMenuSurface(
+    modifier: Modifier,
+    width: Dp,
+    bleedPx: Int,
+    touchPoint: IntOffset?,
+    aboveAnchor: BooleanArray,
+    progress: () -> Float,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GlassForeground(InterfaceControl.MENU) {
+        val colors = LocalChatColors.current
+        val surface = floatingPanelSurface(InterfaceControl.MENU)
+        // 所有弹出菜单共用一档，和输入栏同宽而柔的投影；面积差异交给面积系数。
+        val shadow = AppTheme.tokens.shadow.panel
+        Column(
+            modifier = modifier
+                // 淡入时 graphicsLayer 会按自身尺寸合成，所以阴影留白也要包含在该图层内。
+                .graphicsLayer {
+                    val value = progress()
+                    val scale = 0.6f + 0.4f * value
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = value
+
+                    // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
+                    val insetX = bleedPx / size.width.coerceAtLeast(1f)
+                    val insetY = bleedPx / size.height.coerceAtLeast(1f)
+                    transformOrigin = TransformOrigin(
+                        if (touchPoint != null) 0.5f else 1f - insetX,
+                        if (aboveAnchor[0]) 1f - insetY else insetY,
                     )
-                    .clip(MenuShape)
-                    .menuGlassBackground(colors.menuBackground)
-                    .border(1.dp, colors.outline, MenuShape)
-                    // 总上下内边距只有 4dp，之前是 6 + Material 的 8
-                    .padding(vertical = 4.dp),
-                content = content,
-            )
-        }
+                }
+                .padding(MenuShadowBleed)
+                .width(width)
+                .surfaceShadow(
+                    shape = MenuShape,
+                    spec = shadow,
+                    opacity = surface.alpha,
+                )
+                .clip(MenuShape)
+                .menuGlassBackground(colors.menuBackground)
+                .border(1.dp, colors.outline, MenuShape)
+                // 总上下内边距只有 4dp，之前是 6 + Material 的 8
+                .padding(vertical = 4.dp),
+            content = content,
+        )
     }
 }
 
@@ -1078,5 +1179,4 @@ fun AppMenuCheck(selected: Boolean) {
         )
     }
 }
-
 

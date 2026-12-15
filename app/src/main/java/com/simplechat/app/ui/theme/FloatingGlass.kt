@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.simplechat.app.ui.common.AppMenuOverlayHost
+import com.simplechat.app.ui.common.LocalAppMenuHost
+import com.simplechat.app.ui.common.RenderOverlay
 import kotlin.math.ceil
 
 /** 亚克力强度 0..1；最小值仍有一层柔化及混色。 */
@@ -249,8 +252,17 @@ internal fun MenuBackdropHost(content: @Composable () -> Unit) {
                 backdrop.ready = true
             }
         }
-    CompositionLocalProvider(LocalMenuBackdrop provides backdrop) {
-        Box(Modifier.fillMaxSize().then(capture)) { content() }
+    val overlayHost = remember { AppMenuOverlayHost() }
+    CompositionLocalProvider(
+        LocalMenuBackdrop provides backdrop,
+        LocalAppMenuHost provides overlayHost,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // 只把页面内容录进菜单的背景源。菜单浮层是兄弟节点，和页面同窗口、同一帧，
+            // 但不在采样内容里；它直接复用上面录好的实时背景源。
+            Box(Modifier.fillMaxSize().then(capture)) { content() }
+            overlayHost.RenderOverlay()
+        }
     }
 }
 
