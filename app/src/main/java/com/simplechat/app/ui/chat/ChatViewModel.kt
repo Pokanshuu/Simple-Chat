@@ -751,6 +751,7 @@ class ChatViewModel(
         }
         thinkingDisplay = value.thinkingDisplay
         timeAwareness = value.timeAwareness
+        settings = settings.copy(banEnglishThinking = value.banEnglishThinking)
         holdToTalk = value.holdToTalk
         loadingWordsUseThemeColor = value.loadingWordsUseThemeColor
         ttsVoiceName = value.ttsVoiceName
