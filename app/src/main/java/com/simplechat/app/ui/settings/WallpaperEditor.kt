@@ -301,9 +301,8 @@ internal fun ThemeEditorLayout(
                                     }
                                 }
                                 val previewLayer = if (liveBlur && needsLiveSurface(InterfaceControl.INPUT, InterfaceControl.SCROLL_BUTTON, InterfaceControl.USER_BUBBLE)) rememberGraphicsLayer() else null
-                                val bubbleBackdrop = rememberBubbleBackdrop(previewLayer)
                                 Box(
-                                    Modifier.size(frameWidth, frameHeight).clip(SoftShape).sharedSceneBackground(previewLayer, bubbleBackdrop = bubbleBackdrop, draw = drawBackground)
+                                    Modifier.size(frameWidth, frameHeight).clip(SoftShape).sharedSceneBackground(previewLayer, draw = drawBackground)
                                         .pointerInput(cropActive, savedCrop, frame, imageAction) {
                                             if (!cropActive || frame.width <= 0f || frame.height <= 0f) return@pointerInput
                                             detectTransformGestures { centroid, translation, zoomChange, _ ->
@@ -325,7 +324,6 @@ internal fun ThemeEditorLayout(
                                         val shrink = (frame.width / window.width.coerceAtLeast(1)).coerceIn(0.1f, 1f)
                                         CompositionLocalProvider(
                                             LocalDensity provides Density(density.density * shrink, density.fontScale),
-                                            LocalBubbleBackdrop provides bubbleBackdrop,
                                             LocalIsDarkTheme provides previewDark,
                                         ) {
                                             previewTheme {

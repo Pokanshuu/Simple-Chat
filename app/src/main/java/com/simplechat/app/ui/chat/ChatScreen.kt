@@ -92,6 +92,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.translate
@@ -108,6 +109,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeSource
 import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
@@ -1179,29 +1181,24 @@ fun ChatScreen(
             (outlineVisible && needsLiveSurface(InterfaceControl.MESSAGE_INDEX))),
     )
     val wallpaperLayer = if (wallpaperBitmap != null) rememberGraphicsLayer() else null
-    val bubbleBackdrop = rememberBubbleBackdrop(wallpaperLayer)
+    val bubbleBackdrop = rememberBubbleBackdrop(wallpaperLayer != null)
     val wallpaperFade = remember(wallpaper.file) { Animatable(0f) }
     LaunchedEffect(wallpaper.file, wallpaperBitmap) {
         if (wallpaperBitmap != null) wallpaperFade.animateTo(1f, tween(280, easing = MotionEasing))
     }
     val pageFrame = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // Haze 源里壁纸层的对齐起点（ backdrop Box 在 root 的位置，坐标变化只重绘不重组）
+    val backdropOrigin = remember { mutableStateOf(Offset.Zero) }
     // Limit the reading column without shrinking the wallpaper or its acrylic sampling layer.
     val contentWidth = if (constrainContentWidth) Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 10.dp) else Modifier
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (glassSource != null) Modifier.onGloballyPositioned { pageFrame.value = it.boundsInRoot() } else Modifier,
-            )
-            .background(colors.pageBackground)
-            /*
-             * 壁纸画在背景色之上、内容之下：`drawBehind` 就是这一层。
-             *
-             * 画面调节交给 Android 的 ColorMatrix（亮度 / 对比度 / 饱和度），
-             * 适配方式与位置在绘制矩形里算 —— 用 nativeCanvas 是因为 Compose 的
-             * `drawImage` 不接受 colorFilter，而重新编码一张位图来调色既慢又占内存。
-             */
-            .sharedSceneBackground(wallpaperLayer, alpha = { wallpaperFade.value }, bubbleBackdrop = bubbleBackdrop) {
+    Box(modifier = modifier.fillMaxSize()) {
+        // 背景 + 壁纸独立成一层：它既是屏幕上的底，也是气泡玻璃「只取壁纸」的 Haze 源。
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(colors.pageBackground)
+                .then(if (bubbleBackdrop != null) Modifier.hazeSource(bubbleBackdrop.haze) else Modifier)
+                .sharedSceneBackground(wallpaperLayer, alpha = { wallpaperFade.value }) {
                 wallpaperBitmap?.let { image ->
                     if (wallpaperFrameWidthPx > 0) {
                         // 宽屏：和侧栏共用一张按整窗适配的壁纸，这里只画自己那一段。
@@ -1220,10 +1217,15 @@ fun ChatScreen(
                         drawWallpaper(image, wallpaper, colors.pageBackground)
                     }
                 }
-            }
-            .dismissMessageSelectionOnTap(textSelection),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+                }
+                .then(
+                    if (glassSource != null) Modifier.onGloballyPositioned { pageFrame.value = it.boundsInRoot() } else Modifier,
+                ),
+        )
+        Column(
+            modifier = Modifier.fillMaxSize().dismissMessageSelectionOnTap(textSelection),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         if (shareSelection.active) {
             Box(contentWidth) {
                 MessageShareTopBar(
@@ -1270,13 +1272,14 @@ fun ChatScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { backdropOrigin.value = it.positionInRoot() }
                     .then(
                         Modifier.backdropSource(glassSource) {
                                 drawRect(colors.pageBackground)
                                 val frame = pageFrame.value
                                 if (wallpaperLayer != null && glassSource != null) {
-                                    val dx = frame.left - glassSource.originInRoot.x
-                                    val dy = frame.top - glassSource.originInRoot.y
+                                    val dx = frame.left - backdropOrigin.value.x
+                                    val dy = frame.top - backdropOrigin.value.y
                                     translate(dx, dy) { drawLayer(wallpaperLayer) }
                                 }
                         },
@@ -2139,6 +2142,7 @@ fun ChatScreen(
                 input.placeRelative(0, background.height - height)
                 foreground.placeRelative(0, 0)
             }
+        }
         }
         }
     }

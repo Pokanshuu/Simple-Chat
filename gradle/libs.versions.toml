@@ -8,7 +8,10 @@ splashscreen = "1.2.0"
 activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
+
+# 玻璃引擎：Haze 2.x（同窗口 source 模糊 / Android 17.2 原生 backdrop / 跨窗口 source 重采样）。
+haze = "2.2.0"
 
 markdown = "0.45.0"
 # 代码高亮。本来是 markdown-renderer-code 的传递依赖（运行时已经在包里），
@@ -44,6 +47,11 @@ androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-toolin
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+
+# --- 玻璃 ---
+haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
+haze-blur = { group = "dev.chrisbanes.haze", name = "haze-blur", version.ref = "haze" }
+haze-blur-materials = { group = "dev.chrisbanes.haze", name = "haze-blur-materials", version.ref = "haze" }
 
 # --- Markdown (第三方) ---
 markdown-renderer = { group = "com.mikepenz", name = "multiplatform-markdown-renderer", version.ref = "markdown" }
