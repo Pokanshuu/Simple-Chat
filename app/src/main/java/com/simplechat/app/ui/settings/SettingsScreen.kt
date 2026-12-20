@@ -840,6 +840,9 @@ internal fun SettingsScreen(
                             onToggleTimeAwareness = { enabled ->
                                 scope.launch { store.setTimeAwareness(enabled) }
                             },
+                            onToggleBanEnglishThinking = { enabled ->
+                                scope.launch { store.setBanEnglishThinking(enabled) }
+                            },
                             onOpenThinking = { page = SettingsPage.THINKING },
                             onOpenAutoCompact = { page = SettingsPage.AUTO_COMPACT },
                             onOpenSearch = { page = SettingsPage.SEARCH_SETTINGS },
@@ -1781,6 +1784,7 @@ private fun AppearancePage(
 private fun ChatBehaviorPage(
     stored: StoredSettings,
     onToggleTimeAwareness: (Boolean) -> Unit,
+    onToggleBanEnglishThinking: (Boolean) -> Unit,
     onOpenThinking: () -> Unit,
     onOpenAutoCompact: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -1805,6 +1809,13 @@ private fun ChatBehaviorPage(
             onClick = onOpenThinking,
         )
         RowDivider()
+        SettingsSwitchRow(
+            icon = AppIcons.Sparkles,
+            label = stringResource(R.string.settings_ban_english_thinking),
+            checked = stored.banEnglishThinking,
+            onCheckedChange = onToggleBanEnglishThinking,
+        )
+        RowDivider()
         SettingsNavRow(
             icon = AppIcons.Collapse,
             label = stringResource(R.string.settings_auto_compact),
@@ -1827,6 +1838,12 @@ private fun ChatBehaviorPage(
             onClick = onOpenLoadingWords,
         )
     }
+    Text(
+        text = stringResource(R.string.settings_ban_english_thinking_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = LocalChatColors.current.placeholder,
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
+    )
 
     SettingsSectionLabel(stringResource(R.string.settings_group_time))
     SettingsCard {

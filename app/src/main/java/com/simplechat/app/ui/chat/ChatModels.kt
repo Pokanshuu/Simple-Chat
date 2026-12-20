@@ -118,6 +118,8 @@ data class ConversationSettings(
     /** 仅思考模式生效，有效范围 0.95–1.0。 */
     val topP: Float = 1.0f,
     val maxTokens: Int? = null,
+    /** 禁止英文内部思考：开启后在系统提示词末尾追加硬性禁令。 */
+    val banEnglishThinking: Boolean = false,
 ) {
     /** 实际是否开启思考：模型支持且档位非 OFF。 */
     val thinkingEnabled: Boolean
@@ -132,10 +134,23 @@ data class ConversationSettings(
             presets.filter { it.id in enabledPresetIds && it.content.isNotBlank() }
                 .forEach { add(it.content.trim()) }
             if (systemPrompt.isNotBlank()) add(systemPrompt.trim())
+            if (banEnglishThinking) add(BAN_ENGLISH_THINKING_PROMPT)
         }
         return parts.joinToString("\n\n")
     }
 }
+
+/**
+ * 禁止英文内部思考的硬性提示词。
+ *
+ * 刻意写成“严禁……”的禁令而不是“请用中文思考”：对照实验里禁止句比请求句更能压住
+ * 英文思维链；只约束内部思考，不强制最终回复的语言，用户用英文提问时回复仍可英文。
+ * 代码标识符、报错原文、命令名、专有协议名与数学符号允许保留原文。
+ */
+internal const val BAN_ENGLISH_THINKING_PROMPT =
+    "严禁使用英文进行任何内部思考（思维链/Reasoning）。禁止用英文列举提纲、推导公式、拆解代码路径或复核推理；" +
+        "若思考中出现英文推理句，必须立即改用简体中文继续，思考全程不得夹带英文推理。" +
+        "仅代码标识符、报错原文、命令名、专有协议名与数学符号可保留原文，不得生硬强译。"
 
 /**
  * **服务端回报**的一次请求用量（不是本地估算）。
