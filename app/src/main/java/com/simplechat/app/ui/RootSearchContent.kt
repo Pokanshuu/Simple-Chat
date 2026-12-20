@@ -30,6 +30,7 @@ internal fun SearchContent(
     ConversationSearchPage(
         hits = searchPage.hits,
         isLoading = searchPage.isLoading,
+        failed = searchPage.failed,
         hasMore = searchPage.hasMore,
         onLoadMore = historyViewModel::loadMoreSearchResults,
         listState = listState,

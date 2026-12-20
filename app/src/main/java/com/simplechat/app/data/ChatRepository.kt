@@ -128,8 +128,26 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         limit: Int = Int.MAX_VALUE,
         includeInactiveBranches: Boolean = false,
         includeReasoning: Boolean = false,
-    ): Flow<List<ConversationSearchHit>> =
-        conversations.search(query.trim(), includeInactiveBranches, limit, includeReasoning)
+    ): Flow<List<ConversationSearchHit>> {
+        val keyword = query.trim()
+        return conversations.search(
+            query = keyword,
+            pattern = likePattern(keyword),
+            includeInactiveBranches = includeInactiveBranches,
+            limit = limit,
+            includeReasoning = includeReasoning,
+        )
+    }
+
+    /** 给 LIKE 的 %、_、! 转义；SQL 侧统一 `ESCAPE '!'`。 */
+    private fun likePattern(query: String): String = buildString {
+        append('%')
+        for (ch in query) {
+            if (ch == '!' || ch == '%' || ch == '_') append('!')
+            append(ch)
+        }
+        append('%')
+    }
 
     fun observePresets(): Flow<List<Preset>> = presets.observeAll().map { list -> list.map { it.toUi() } }
 
