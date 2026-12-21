@@ -198,16 +198,8 @@ private val BottomFadeHeight = 64.dp
  */
 private val BottomFadeDrop = 0.dp
 
-/**
- * 当前打开的 AI 回复编辑请求。
- *
- * [continueAfterEdit] = false：从「编辑」进入的纯编辑，保存正文与思维过程、不续写；
- * true：从长按菜单「修改并续写」进入，只改正文，确认后带着沿用的旧思维链新建版本并续写。
- */
-private data class AiEditRequest(
-    val target: UiMessage,
-    val continueAfterEdit: Boolean,
-)
+/** 当前打开的 AI 回复编辑器；底部按钮选择保存或修改并续写。 */
+private data class AiEditRequest(val target: UiMessage)
 
 /**
  * 对话主界面。
@@ -1108,15 +1100,28 @@ fun ChatScreen(
     }
 
     /**
-     * 用户消息编辑器的明确重发动作；AI 回复「修改并续写」由独立菜单动作处理。
+     * 用户消息与 AI 回复编辑器的明确重发动作。
      *
      * **不需要二次确认**：树模型下旧的那条（连同它整棵子树）原样留在旧分支里，
      * 一条都不会丢。想回到旧分支，切一下版本就行。
      */
-    fun requestResend(target: UiMessage, text: String, attachments: List<Attachment>, onPersisted: () -> Unit = {}) {
+    fun requestResend(
+        target: UiMessage,
+        text: String,
+        attachments: List<Attachment>,
+        onPersisted: () -> Unit = {},
+        editedReasoning: String? = null,
+    ) {
         // 编辑并重发 = 从这条起重建路径，下游换成一条空的流式回复 → 同「重新生成」，不锚
         resumeFollowing()
-        vm.editMessage(target, text, resend = true, attachments = attachments, onPersisted = onPersisted)
+        vm.editMessage(
+            target,
+            text,
+            resend = true,
+            attachments = attachments,
+            editedReasoning = editedReasoning,
+            onPersisted = onPersisted,
+        )
     }
 
     /** 所有用户消息入口进入同一编辑器；提交动作由底部按钮决定。 */
@@ -1439,17 +1444,10 @@ fun ChatScreen(
                             onEdit = { message ->
                                 if (message.role == MessageRole.ASSISTANT) {
                                     if (composerOwner == vm.currentConversationId.orEmpty()) {
-                                        aiEditTarget = AiEditRequest(message, continueAfterEdit = false)
+                                        aiEditTarget = AiEditRequest(message)
                                     }
                                 } else {
                                     beginUserEdit(message)
-                                }
-                            },
-                            onEditAndContinue = { message ->
-                                if (composerOwner == vm.currentConversationId.orEmpty() &&
-                                    message.role == MessageRole.ASSISTANT
-                                ) {
-                                    aiEditTarget = AiEditRequest(message, continueAfterEdit = true)
                                 }
                             },
                             onDelete = if (canDeleteMessages) ({ message -> deleteTarget = message }) else null,
@@ -2176,23 +2174,26 @@ fun ChatScreen(
             onDismiss = { showWallpaperEditor = false },
         )
     }
-    // ── AI 回复编辑：普通编辑纯保存；独立的「修改并续写」才继续生成 ─────
+    // ── AI 回复编辑：同一张卡片由底部按钮选择保存或续写 ───────────
 
     aiEditTarget?.let { request ->
         val target = request.target
         AiEditDialog(
             initial = target.content,
-            initialReasoning = if (request.continueAfterEdit) null else editableReasoningOf(target),
-            continueAfterEdit = request.continueAfterEdit,
+            initialReasoning = editableReasoningOf(target),
             onDismiss = { aiEditTarget = null },
-            onConfirm = { text, editedReasoning ->
+            onSave = { text, editedReasoning ->
                 aiEditTarget = null
-                if (request.continueAfterEdit) {
-                    // AI 回复没有附件，照传（空列表）即可
-                    requestResend(target, text, target.attachments)
-                } else {
-                    vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
-                }
+                vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
+            },
+            onContinue = { text, editedReasoning ->
+                aiEditTarget = null
+                requestResend(
+                    target = target,
+                    text = text,
+                    attachments = target.attachments,
+                    editedReasoning = editedReasoning,
+                )
             },
         )
     }

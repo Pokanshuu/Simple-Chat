@@ -70,6 +70,25 @@ class MessageEditingTest {
     }
 
     @Test
+    fun `修改并续写沿用编辑器当前的思维过程而不是旧文本`() {
+        val original = reply(
+            reasoning = "旧思考",
+            timeline = listOf(ReplyBlock.Thinking("旧思考", signature = "old-signature", startedAt = 10, endedAt = 90)),
+        )
+        val editedText = "修改后思考"
+        val edited = original.copy(
+            reasoning = editedText,
+            timeline = rewriteTimelineReasoning(original.timeline, editedText),
+        )
+
+        val carried = inheritedThinkingFrom(edited)
+        assertEquals("修改后思考$InheritedThinkingSuffix", carried.single().thinking)
+        assertNull(carried.single().signature)
+        assertTrue(carried.single().inherited)
+        assertEquals("旧思考", (original.timeline.single() as ReplyBlock.Thinking).thinking)
+    }
+
+    @Test
     fun `已经带沿用标记的旧链再次沿用时不重复追加`() {
         val marked = "旧思考" + InheritedThinkingSuffix
         val carried = inheritedThinkingFrom(reply(reasoning = marked, seconds = 2))

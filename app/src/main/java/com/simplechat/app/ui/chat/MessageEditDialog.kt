@@ -45,16 +45,9 @@ import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.theme.LocalChatColors
 
 /**
- * 编辑 AI 回复。入口已拆成两个独立动作，共用这一张吸底卡片：
- *
- * - **普通「编辑」→「保存」**（[continueAfterEdit] = false）：**纯编辑**。原地改正文，
- *   不新增版本、不动分支、不发起任何生成。若这条回复有思维过程，[initialReasoning] 非空，
- *   卡片下半部会出现可编辑的「思维过程」输入框，一起保存；清空即移除思考块。
- * - **「修改并续写」**（[continueAfterEdit] = true，来自长按菜单里「编辑」下方的独立入口）：
- *   只改回复正文，确认后新建修改版本并据此续写；旧思维链由 ViewModel 原样沿用到修改版本上。
- *   主按钮文字随动作变为「修改并续写」，[onConfirm] 的 reasoning 参数为 null（不编辑思维过程）。
- *
- * 用户消息不弹这个 —— 它走输入栏的「修改输入」，一个发送键就够（官方做法）。
+ * 编辑 AI 回复。普通「编辑」只进入这一张卡片，底部按钮区分保存和修改并续写。
+ * 有思维过程时可编辑；保存会原地更新正文与思维过程，续写会把修改后的思维过程作为
+ * 沿用链展示，但该旧链不会回传给模型。用户消息使用输入栏编辑器。
  *
  * 样式对齐官方：吸底卡片、顶部一行小标题 + 圆形 ✕、浅灰填充的多行输入区、
  * 右下角胶囊主按钮。内容较多（尤其带思维过程编辑框）时卡片内部可滚动，按钮不会被键盘顶丢。
@@ -63,14 +56,14 @@ import com.simplechat.app.ui.theme.LocalChatColors
 fun AiEditDialog(
     initial: String,
     onDismiss: () -> Unit,
-    onConfirm: (text: String, reasoning: String?) -> Unit,
+    onSave: (text: String, reasoning: String?) -> Unit,
+    onContinue: (text: String, reasoning: String?) -> Unit,
     initialReasoning: String? = null,
-    continueAfterEdit: Boolean = false,
 ) {
     val colors = LocalChatColors.current
     var value by remember { mutableStateOf(initial) }
     var reasoning by remember { mutableStateOf(initialReasoning.orEmpty()) }
-    val showReasoningEditor = !continueAfterEdit && initialReasoning != null
+    val showReasoningEditor = initialReasoning != null
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
@@ -150,7 +143,7 @@ fun AiEditDialog(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 )
 
-                // ── 思维过程输入区（只有普通「纯编辑」且原回复带思考时出现）──
+                // ── 思维过程输入区（仅当原回复带思考时出现）────────
                 if (showReasoningEditor) {
                     Spacer(Modifier.size(12.dp))
                     SectionLabel(stringResource(R.string.msg_edit_reasoning_label))
@@ -172,15 +165,22 @@ fun AiEditDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 ) {
                     SheetAction(
-                        text = stringResource(
-                            if (continueAfterEdit) R.string.msg_edit_and_continue else R.string.action_save,
-                        ),
-                        primary = true,
+                        text = stringResource(R.string.action_save),
                         enabled = value.isNotBlank(),
-                        onClick = { onConfirm(value, if (showReasoningEditor) reasoning else null) },
+                        onClick = { onSave(value, if (showReasoningEditor) reasoning else null) },
+                    )
+                    IconCircleButton(
+                        icon = AppIcons.ArrowUp,
+                        contentDescription = stringResource(R.string.msg_edit_and_continue),
+                        onClick = { onContinue(value, if (showReasoningEditor) reasoning else null) },
+                        size = 48.dp,
+                        iconSize = 22.dp,
+                        background = MaterialTheme.colorScheme.primary,
+                        tint = androidx.compose.ui.graphics.Color.White,
+                        enabled = value.isNotBlank(),
                     )
                 }
             }
