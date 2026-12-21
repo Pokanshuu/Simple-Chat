@@ -56,6 +56,14 @@ class ScrollBarTest {
         assertEquals(0f, scrollBarUnitForThumbTop(50f, 0f), 0f)
     }
 
+    @Test fun `track tap centers thumb at the finger independent of previous position`() {
+        val geometry = ScrollBarGeometry(0.25f, 50f, 40f, 200f, 240f)
+        assertEquals(0.75f, scrollBarTrackTap(170f, geometry), 0f)
+        assertEquals(0f, scrollBarTrackTap(5f, geometry), 0f)
+        assertEquals(1f, scrollBarTrackTap(239f, geometry), 0f)
+        assertEquals(0f, scrollBarTrackTap(120f, geometry.copy(travel = 0f)), 0f)
+    }
+
     @Test fun `drag unit maps to row endpoints and middle`() {
         assertEquals(0, scrollBarRowForUnit(0f, 10))
         assertEquals(9, scrollBarRowForUnit(1f, 10))

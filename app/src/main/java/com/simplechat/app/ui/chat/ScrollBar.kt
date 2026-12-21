@@ -414,7 +414,14 @@ internal fun scrollBarUnitForThumbTop(thumbTop: Float, travel: Float): Float =
 
 /** 拖动位置 → 目标行下标（行级定位，MVP 不细分行内偏移）。 */
 internal fun scrollBarRowForUnit(unit: Float, totalRows: Int): Int =
-    if (totalRows <= 0) 0 else (unit.coerceIn(0f, 1f) * (totalRows - 1)).roundToInt().coerceIn(0, totalRows - 1)
+    when {
+        totalRows <= 0 || !unit.isFinite() -> 0
+        NativeCore.enabled -> NativeCore.previewRow(unit, totalRows)
+        else -> (unit.coerceIn(0f, 1f) * (totalRows - 1)).roundToInt().coerceIn(0, totalRows - 1)
+    }
+
+internal fun scrollBarTrackTap(y: Float, geometry: ScrollBarGeometry): Float =
+    scrollBarUnitForThumbTop(y - geometry.thumbHeight / 2f, geometry.travel)
 
 /**
  * 滑块长度比例：轨道高 / 可用内容高（内容高扣掉输入栏那段底部内边距）。
@@ -880,7 +887,9 @@ internal fun Modifier.scrollBarDrag(
                     if (!claimed && trackTap) {
                         // 点轨道跳转：消费 UP，避免同时点到底下的消息。
                         change.consume()
-                        val unit = ((down.position.y - anchor) / geometry.travel.coerceAtLeast(1f))
+                        onDetach()
+                        claimed = true
+                        val unit = scrollBarTrackTap(down.position.y, geometry)
                         applyScrollBarTarget(
                             state = state,
                             listState = listState,
@@ -941,6 +950,7 @@ private fun applyScrollBarTarget(
     val clamped = unit.coerceIn(0f, 1f)
     state.dragUnit = clamped
     val rows = rowsProvider()
+    if (rows.isEmpty()) return
     val row = scrollBarRowForUnit(clamped, rows.size)
     // 同一个行内继续移动：滑块照常跟手，但**不再请求列表重排** ——
     // 拖动事件 90–120Hz，跨行一秒只有几次，不判重就会每帧要求一次重排。

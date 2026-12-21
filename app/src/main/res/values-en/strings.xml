@@ -185,6 +185,8 @@
     <string name="settings_group_account">Account</string>
     <string name="settings_group_personal">Personal</string>
     <string name="settings_chat_behavior">Conversation</string>
+    <string name="settings_ui_style">Interface style</string>
+    <string name="settings_input_style">Composer style</string>
     <string name="settings_theme_mode">Display mode</string>
     <string name="settings_group_text">Text</string>
     <string name="settings_loading_words">Loading phrases</string>

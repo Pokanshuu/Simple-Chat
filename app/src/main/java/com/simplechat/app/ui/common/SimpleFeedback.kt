@@ -21,12 +21,12 @@ import kotlinx.coroutines.launch
 
 /** After clip + background, before padding. Clickable still owns hit testing,
  * scroll cancellation, keyboard activation and accessibility. */
-internal fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit): Modifier =
-    if (NativeCore.enabled) clickable(interactionSource = null, indication = SimpleFeedback(ink), onClick = onClick)
-    else clickable(onClick = onClick)
+internal fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit, enabled: Boolean = true): Modifier =
+    if (NativeCore.enabled) clickable(enabled = enabled, interactionSource = null, indication = SimpleFeedback(ink), onClick = onClick)
+    else clickable(enabled = enabled, onClick = onClick)
 
-private data class SimpleFeedback(val ink: Color) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource) = FeedbackNode(interactionSource, ink)
+internal data class SimpleFeedback(val ink: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): androidx.compose.ui.node.DelegatableNode = FeedbackNode(interactionSource, ink)
 }
 
 private class FeedbackNode(private val source: InteractionSource, private val ink: Color) :

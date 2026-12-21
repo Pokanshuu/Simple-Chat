@@ -72,7 +72,7 @@ pub fn preview_target(fraction: f32, total_rows: usize) -> Option<ScrollPreview>
     }
     let fraction = fraction.clamp(0., 1.);
     Some(ScrollPreview {
-        row: (fraction * (total_rows - 1) as f32).round() as usize,
+        row: ((fraction * (total_rows - 1) as f32).round() as usize).min(total_rows - 1),
         fraction,
     })
 }

@@ -4,7 +4,9 @@ import com.simplechat.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -463,24 +465,63 @@ fun AppSwitch(
     val thumbSize = 16.dp
     val padding = 3.dp
 
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) trackWidth - thumbSize - padding else padding,
-        animationSpec = tween(SwitchThumbMs, easing = MotionEasing),
+    val travel = trackWidth - thumbSize - padding * 2
+    val haptics = LocalHapticFeedback.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val change by rememberUpdatedState(onCheckedChange)
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val fraction by animateFloatAsState(
+        targetValue = drag ?: if (checked) 1f else 0f,
+        animationSpec = if (drag != null) snap() else tween(SwitchThumbMs, easing = MotionEasing),
         label = "switchThumb",
     )
-
-    val trackColor = when {
-        !enabled -> colors.divider
-        checked -> MaterialTheme.colorScheme.primary
-        // 关闭态的轨道用描边色而不是另一种灰：深色下才和卡片分得开
-        else -> colors.outline
-    }
+    val thumbOffset = padding + travel * fraction
+    val trackColor = if (!enabled) colors.divider else androidx.compose.ui.graphics.lerp(
+        colors.outline, MaterialTheme.colorScheme.primary, fraction,
+    )
 
     Box(
         modifier = modifier
             .size(trackWidth, trackHeight)
             .clip(PillShape)
             .background(trackColor)
+            .pointerInput(enabled, checked, rtl) {
+                if (!enabled) return@pointerInput
+                val span = travel.toPx() * (if (rtl) -1 else 1)
+                awaitEachGesture {
+                    // Leave taps to toggleable and vertical swipes to the parent scroller.
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val origin = fraction
+                    var selected = origin >= 0.5f
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
+                            if (!pointer.pressed) {
+                                if (drag != null && !pointer.isConsumed && selected != checked) change(selected)
+                                break
+                            }
+                            if (pointer.isConsumed) break
+                            val delta = pointer.position - down.position
+                            if (drag == null) {
+                                if (abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) >= abs(delta.x)) break
+                                if (abs(delta.x) <= viewConfiguration.touchSlop) continue
+                            }
+                            pointer.consume()
+                            val distance = delta.x / span
+                            val next = if (NativeCore.enabled) NativeCore.switchPosition(origin, distance)
+                                else (origin + distance).coerceIn(0f, 1f)
+                            drag = next
+                            if ((next >= 0.5f) != selected) {
+                                selected = !selected
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                    } finally {
+                        drag = null
+                    }
+                }
+            }
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -560,7 +601,13 @@ fun IconCircleButton(
                 },
             )
             .then(
-                if (onLongClick != null) {
+                if (onLongClick != null && NativeCore.enabled) {
+                    Modifier.combinedClickable(
+                        interactionSource = null, indication = SimpleFeedback(resolvedTint),
+                        enabled = enabled, onClick = onClick,
+                        onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
+                    )
+                } else if (onLongClick != null) {
                     Modifier.combinedClickable(
                         enabled = enabled,
                         onClick = onClick,
@@ -568,7 +615,7 @@ fun IconCircleButton(
                         onLongClickLabel = onLongClickLabel,
                     )
                 } else {
-                    Modifier.then(if (enabled) Modifier.simpleRowClick(resolvedTint, onClick) else Modifier.clickable(enabled = false, onClick = onClick))
+                    Modifier.simpleRowClick(resolvedTint, onClick, enabled)
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -653,7 +700,7 @@ fun CapsuleButton(
                     Modifier
                 },
             )
-            .then(if (enabled) Modifier.simpleRowClick(contentColor, onClick) else Modifier.clickable(enabled = false, onClick = onClick))
+            .simpleRowClick(contentColor, onClick, enabled)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

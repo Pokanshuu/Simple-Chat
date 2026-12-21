@@ -6,6 +6,31 @@ use jni::JNIEnv;
 use std::ptr::null_mut;
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_previewRow(
+    _: JNIEnv,
+    _: JObject,
+    unit: jfloat,
+    count: jint,
+) -> jint {
+    chat_ui::preview_target(unit, count.max(0) as usize).map_or(0, |p| p.row as jint)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_switchPosition(
+    _: JNIEnv,
+    _: JObject,
+    origin: jfloat,
+    distance: jfloat,
+) -> jfloat {
+    // Reconstruct the drag from its initial thumb position, never from the
+    // previous frame. Reversing after overshoot keeps the original grip.
+    let mut state = chat_ui::SwitchState::new(chat_ui::SwitchConfig::default(), origin >= 0.5);
+    state.position = origin.clamp(0., 1.);
+    state.begin_drag(0., chat_ui::SliderTrack::new(0., 1.));
+    state.drag_to(distance).position
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_sliderValue(
     _: JNIEnv,
     _: JObject,
@@ -80,7 +105,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerLayout(
         generating: generating != 0,
     }
     .resolve();
-    let values = [
+    use chat_ui::composer_layout::ComposerAction;
+    let mut values = [0.0; 12];
+    values[..7].copy_from_slice(&[
         layout.horizontal_padding_dp,
         layout.vertical_padding_dp,
         layout.corner_radius_dp,
@@ -88,10 +115,16 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerLayout(
         layout.max_editor_height_dp,
         layout.toolbar_height_dp,
         layout.panel_gap_dp,
-        (layout.show_tools_row as u8
-            | ((layout.show_attachment_button as u8) << 1)
-            | ((layout.show_stop_button as u8) << 2)) as f32,
-    ];
+    ]);
+    for (slot, action) in values[7..].iter_mut().zip(layout.toolbar) {
+        *slot = match action {
+            ComposerAction::Settings => 0.,
+            ComposerAction::Thinking => 1.,
+            ComposerAction::Statistics => 2.,
+            ComposerAction::Spacer => 3.,
+            ComposerAction::Attach => 4.,
+        };
+    }
     let Ok(out) = env.new_float_array(values.len() as i32) else {
         return std::ptr::null_mut();
     };

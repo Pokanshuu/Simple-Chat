@@ -6,7 +6,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +27,7 @@ import androidx.compose.material3.Text
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +65,8 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.res.vectorResource
 import com.simplechat.app.R
 import com.simplechat.app.data.NativeCore
-import com.simplechat.app.ui.common.ContainerShape
+import com.simplechat.app.ui.common.simpleRowClick
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.theme.tokens.AppTheme
@@ -150,12 +151,6 @@ internal fun InputBar(
     sendAllowed: Boolean = true,
     imageControls: @Composable (androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) {
-    val styleShape = when (LocalUiStyle.current) {
-        com.simplechat.app.ui.theme.UiStylePreset.SIMPLE -> ContainerShape
-        com.simplechat.app.ui.theme.UiStylePreset.LIQUID -> androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
-        com.simplechat.app.ui.theme.UiStylePreset.FLUENT -> androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-        com.simplechat.app.ui.theme.UiStylePreset.STUDIO -> androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-    }
     val text = fieldState.text
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
@@ -169,25 +164,31 @@ internal fun InputBar(
             pendingCount > 0, streaming,
         ) else null
     }
-    val recipeHorizontalPadding = composerRecipe?.getOrNull(0)?.takeIf { it.isFinite() && it >= 0f }?.dp ?: 14.dp
-    val recipeVerticalPadding = composerRecipe?.getOrNull(1)?.takeIf { it.isFinite() && it >= 0f }?.dp ?: 10.dp
-    val recipeCornerRadius = composerRecipe?.getOrNull(2)?.takeIf { it.isFinite() && it > 0f }?.dp
-    val recipePanelGap = composerRecipe?.getOrNull(6)?.takeIf { it.isFinite() && it >= 0f }?.dp ?: 6.dp
-    val recipeFlags = composerRecipe?.getOrNull(7)?.toInt() ?: 1
-    val recipeShowTools = recipeFlags and 1 != 0
-    val shape = recipeCornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: styleShape
-    val rustMaxEditorDp = composerRecipe?.getOrNull(4)?.takeIf { it.isFinite() && it > 0f } ?: 160f
+    val recipeHorizontalPadding = composerRecipe?.get(0)?.dp ?: 16.dp
+    val recipeVerticalPadding = composerRecipe?.get(1)?.dp ?: 12.dp
+    // The original composer inherits the theme's shape, including custom themes.
+    val shape = if (inputStyle == InputStylePreset.SIMPLE || LocalUiStyle.current != com.simplechat.app.ui.theme.UiStylePreset.SIMPLE || composerRecipe == null) {
+        RoundedCornerShape(AppTheme.tokens.shapes.container)
+    } else RoundedCornerShape(composerRecipe[2].dp)
+    val editorMin = composerRecipe?.get(3)?.dp ?: 26.dp
+    val editorMax = composerRecipe?.get(4)?.dp ?: 160.dp
+    val toolbarHeight = composerRecipe?.get(5)?.dp ?: RowButtonSize
+    val toolGap = (composerRecipe?.get(6)?.dp ?: 6.dp) + 2.dp
+    val actions = remember(composerRecipe) {
+        if (composerRecipe == null) ToolbarAction.entries.toList()
+        else (7..11).map { ToolbarAction.entries[composerRecipe[it].toInt()] }
+    }
     val expansion = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(FoldAnimMs, easing = MotionEasing),
         label = "composerExpansion",
     )
     val compactMax = textLayout?.takeIf { it.lineCount >= 6 }?.let {
-        with(density) { ceil(it.getLineBottom(5)).toDp().coerceIn(26.dp, rustMaxEditorDp.dp) }
-    } ?: rustMaxEditorDp.dp
+        with(density) { ceil(it.getLineBottom(5)).toDp().coerceIn(editorMin, editorMax) }
+    } ?: editorMax
     val compactHeight = textLayout?.let {
-        with(density) { it.size.height.toDp().coerceIn(26.dp, compactMax) }
-    } ?: 26.dp
+        with(density) { it.size.height.toDp().coerceIn(editorMin, compactMax) }
+    } ?: editorMin
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
     /*
@@ -355,9 +356,9 @@ internal fun InputBar(
                                 .fillMaxWidth()
                                 .layout { measurable, constraints ->
                                     // Measure the viewport without recomposing the editor or toolbar each frame.
-                                    val available = (constraints.maxHeight - 44.dp.roundToPx()).coerceAtLeast(0)
+                                    val available = (constraints.maxHeight - (toolbarHeight + 12.dp).roundToPx()).coerceAtLeast(0)
                                     val collapsedMax = compactMax.roundToPx().coerceAtMost(available)
-                                    val collapsedMin = 26.dp.roundToPx().coerceAtMost(collapsedMax)
+                                    val collapsedMin = editorMin.roundToPx().coerceAtMost(collapsedMax)
                                     val expandedHeight = maxOf(compactHeight.roundToPx(), available - 20.dp.roundToPx())
                                         .coerceAtMost(available)
                                     val fraction = expansion.value
@@ -436,12 +437,12 @@ internal fun InputBar(
                 Spacer(Modifier.size(12.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().graphicsLayer {
+                    modifier = Modifier.fillMaxWidth().heightIn(min = toolbarHeight).graphicsLayer {
                         alpha = composerReveal
                         translationY = 4.dp.toPx() * (1f - composerReveal)
                     },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(recipePanelGap + 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(toolGap),
                 ) {
                     if (imageMode) {
                         Row(
@@ -449,84 +450,67 @@ internal fun InputBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) { imageControls?.invoke(this) }
-                    } else {
-                        // 第二行全部按钮**同高**；纯图标一律正圆，只有「图标 + 箭头」用胶囊。
-                        // 之前 ⚙ 是 padding 撑出来的椭圆，和 ⊕ / ↑ 的圆并排就很毛糙。
-
-                        // ── 对话设置 ─────────────────────────────
-                        // 与右侧思考入口同一套样式：灰图标 + 描边；展开时换品牌色底
-                        IconCircleButton(
-                            icon = ImageVector.vectorResource(R.drawable.ic_lucide_settings),
-                            contentDescription = stringResource(R.string.input_settings),
-                            onClick = onOpenSettingsPanel,
-                            size = RowButtonSize,
-                            iconSize = 18.dp,
-                            background = if (settingsPanelOpen) colors.capsuleSelected else null,
-                            tint = if (settingsPanelOpen) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                // 未激活也画**黑**（原来是灰的）—— 与 ⊕ / 发送键统一，对齐官方
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            /*
-                             * 描边**常驻**，激活时换成品牌色。
-                             *
-                             * 官方那套激活样式是「淡底 + 同色描边 + 同色内容」；
-                             * 原来激活态把描边去掉只铺底，在并排的几个按钮里会显得"矮一层"。
-                             */
-                            outlined = true,
-                            outlineColor = if (settingsPanelOpen) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                null
-                            },
-                        )
-
-                        // ── 思考档位 + 模型 ───────────────────────
-                        if (recipeShowTools) {
-                            ThinkingToggle(
+                    }
+                    val order = if (imageMode) ImageToolbar else actions
+                    for (action in order) key(action) {
+                        when (action) {
+                            ToolbarAction.Settings -> IconCircleButton(
+                                icon = ImageVector.vectorResource(R.drawable.ic_lucide_settings),
+                                contentDescription = stringResource(R.string.input_settings),
+                                onClick = onOpenSettingsPanel,
+                                size = RowButtonSize,
+                                iconSize = 18.dp,
+                                background = if (settingsPanelOpen) colors.capsuleSelected else null,
+                                tint = if (settingsPanelOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    // 未激活也画**黑**（原来是灰的）—— 与 ⊕ / 发送键统一，对齐官方
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                /*
+                                 * 描边**常驻**，激活时换成品牌色。
+                                 *
+                                 * 官方那套激活样式是「淡底 + 同色描边 + 同色内容」；
+                                 * 原来激活态把描边去掉只铺底，在并排的几个按钮里会显得"矮一层"。
+                                 */
+                                outlined = true,
+                                outlineColor = if (settingsPanelOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    null
+                                },
+                            )
+                            ToolbarAction.Thinking -> ThinkingToggle(
                                 enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
                                 expanded = thinkingPanelOpen,
                                 onClick = onOpenThinkingPanel,
                             )
+                            ToolbarAction.Statistics -> ContextMeterPill(
+                                stats = contextStats,
+                                expanded = statsPanelOpen,
+                                onClick = onOpenStatsPanel,
+                            )
+                            ToolbarAction.Spacer -> Spacer(Modifier.weight(1f))
+                            ToolbarAction.Attach -> if (canAttach) {
+                                val spin by animateFloatAsState(
+                                    targetValue = if (attachPanelOpen) 45f else 0f,
+                                    animationSpec = tween(200, easing = MotionEasing),
+                                    label = "attachSpin",
+                                )
+                                IconCircleButton(
+                                    icon = ImageVector.vectorResource(R.drawable.ic_lucide_circle_plus),
+                                    contentDescription = if (attachPanelOpen) {
+                                        stringResource(R.string.input_attach_collapse)
+                                    } else {
+                                        stringResource(R.string.input_attach_add)
+                                    },
+                                    onClick = onAttachClick,
+                                    size = RowButtonSize,
+                                    iconSize = 24.dp,
+                                    modifier = Modifier.graphicsLayer { rotationZ = spin },
+                                )
+                            }
                         }
-                        // ── 上下文占用 ────────────────────────────
-                        ContextMeterPill(
-                            stats = contextStats,
-                            expanded = statsPanelOpen,
-                            onClick = onOpenStatsPanel,
-                        )
-
-                    }
-
-                    if (!imageMode) Spacer(Modifier.weight(1f))
-
-                    /*
-                     * 附件入口。图标是**圆圈加号**（⊕），与顶栏的「新建对话」区分开 ——
-                     * 后者是气泡加号。同一个符号不要承担两种动作。
-                     *
-                     * 展开时整体转 45°：加号变成叉，"再点一下是收起"就不用另外说明。
-                     * 转的是**整个按钮** —— 圆形是对称的，看起来就是里头的加号在转，
-                     * 比"两帧之间换一个图标"顺得多。
-                     */
-                    if (canAttach) {
-                        val spin by animateFloatAsState(
-                            targetValue = if (attachPanelOpen) 45f else 0f,
-                            animationSpec = tween(200, easing = MotionEasing),
-                            label = "attachSpin",
-                        )
-                        IconCircleButton(
-                            icon = ImageVector.vectorResource(R.drawable.ic_lucide_circle_plus),
-                            contentDescription = if (attachPanelOpen) {
-                                stringResource(R.string.input_attach_collapse)
-                            } else {
-                                stringResource(R.string.input_attach_add)
-                            },
-                            onClick = onAttachClick,
-                            size = RowButtonSize,
-                            iconSize = 24.dp,
-                            modifier = Modifier.graphicsLayer { rotationZ = spin },
-                        )
                     }
 
                     SendButton(
@@ -540,6 +524,10 @@ internal fun InputBar(
         }
     }
 }
+
+// Wire order in android-bridge::composerLayout. Image editing has its own controls.
+private enum class ToolbarAction { Settings, Thinking, Statistics, Spacer, Attach }
+private val ImageToolbar = listOf(ToolbarAction.Attach)
 
 private const val ComposerRevealDelayMs = 40
 
@@ -584,7 +572,7 @@ private fun ThinkingToggle(
                 color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
                 shape = PillShape,
             )
-            .clickable(onClick = onClick)
+            .simpleRowClick(content, onClick)
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -632,7 +620,7 @@ private fun WebSearchToggle(enabled: Boolean, onClick: () -> Unit) {
                 color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
                 shape = PillShape,
             )
-            .clickable(onClick = onClick)
+            .simpleRowClick(content, onClick)
             .semantics {
                 contentDescription = label
                 role = Role.Button
@@ -694,7 +682,7 @@ private fun ContextMeterPill(
                 color = if (expanded) MaterialTheme.colorScheme.primary else colors.outline,
                 shape = PillShape,
             )
-            .clickable(onClick = onClick)
+            .simpleRowClick(content, onClick)
             .semantics {
                 contentDescription = contextUsageLabel
                 role = Role.Button
@@ -749,7 +737,7 @@ private fun SendButton(
             .size(RowButtonSize)
             .clip(CircleShape)
             .background(background)
-            .clickable(enabled = enabled, onClick = onClick),
+            .simpleRowClick(content, onClick, enabled),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

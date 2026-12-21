@@ -33,6 +33,16 @@ pub struct ComposerLayoutInput {
     pub has_attachments: bool,
     pub generating: bool,
 }
+/// Logical start-to-end order; the host mirrors this in RTL and keeps send at the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposerAction {
+    Settings,
+    Thinking,
+    Statistics,
+    Spacer,
+    Attach,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComposerLayout {
     pub horizontal_padding_dp: f32,
@@ -42,14 +52,16 @@ pub struct ComposerLayout {
     pub max_editor_height_dp: f32,
     pub toolbar_height_dp: f32,
     pub panel_gap_dp: f32,
-    pub show_tools_row: bool,
+    pub toolbar: [ComposerAction; 5],
     pub show_attachment_button: bool,
     pub show_stop_button: bool,
     pub panel: ComposerPanel,
 }
 impl ComposerLayoutInput {
     pub fn resolve(self) -> ComposerLayout {
-        let narrow = self.width_dp.is_finite() && self.width_dp < 380.;
+        use ComposerAction::*;
+        let narrow =
+            self.style != InputStyle::Simple && self.width_dp.is_finite() && self.width_dp < 380.;
         let mut x = match self.style {
             InputStyle::Simple => ComposerLayout {
                 horizontal_padding_dp: 16.,
@@ -57,9 +69,9 @@ impl ComposerLayoutInput {
                 corner_radius_dp: 24.,
                 min_editor_height_dp: 26.,
                 max_editor_height_dp: 160.,
-                toolbar_height_dp: 40.,
+                toolbar_height_dp: 32.,
                 panel_gap_dp: 6.,
-                show_tools_row: true,
+                toolbar: [Settings, Thinking, Statistics, Spacer, Attach],
                 show_attachment_button: true,
                 show_stop_button: self.generating,
                 panel: self.panel,
@@ -72,7 +84,7 @@ impl ComposerLayoutInput {
                 max_editor_height_dp: 176.,
                 toolbar_height_dp: 38.,
                 panel_gap_dp: 4.,
-                show_tools_row: true,
+                toolbar: [Thinking, Statistics, Spacer, Settings, Attach],
                 show_attachment_button: true,
                 show_stop_button: self.generating,
                 panel: self.panel,
@@ -85,7 +97,7 @@ impl ComposerLayoutInput {
                 max_editor_height_dp: 184.,
                 toolbar_height_dp: 42.,
                 panel_gap_dp: 8.,
-                show_tools_row: false,
+                toolbar: [Attach, Settings, Thinking, Spacer, Statistics],
                 show_attachment_button: true,
                 show_stop_button: self.generating,
                 panel: self.panel,
@@ -98,7 +110,7 @@ impl ComposerLayoutInput {
                 max_editor_height_dp: 190.,
                 toolbar_height_dp: 40.,
                 panel_gap_dp: 8.,
-                show_tools_row: false,
+                toolbar: [Attach, Settings, Statistics, Spacer, Thinking],
                 show_attachment_button: true,
                 show_stop_button: self.generating,
                 panel: self.panel,
@@ -110,7 +122,7 @@ impl ComposerLayoutInput {
             x.toolbar_height_dp = x.toolbar_height_dp.min(38.);
         }
         x.show_attachment_button |= self.has_attachments;
-        if !self.expanded && self.text_lines <= 1 {
+        if self.style != InputStyle::Simple && !self.expanded && self.text_lines <= 1 {
             x.max_editor_height_dp = x.max_editor_height_dp.min(96.);
         }
         x
@@ -131,15 +143,28 @@ mod tests {
         }
     }
     #[test]
-    fn styles_change_recipes() {
-        let a = i(InputStyle::Simple).resolve();
-        let b = i(InputStyle::DeepSeek).resolve();
-        let c = i(InputStyle::ChatGpt).resolve();
-        let d = i(InputStyle::Claude).resolve();
-        assert!(a.corner_radius_dp > d.corner_radius_dp);
-        assert!(c.horizontal_padding_dp > b.horizontal_padding_dp);
-        assert_eq!(a.show_attachment_button, b.show_attachment_button);
-        assert_eq!(c.show_tools_row, d.show_tools_row);
+    fn changing_preset_reorders_but_never_removes_actions() {
+        let simple = i(InputStyle::Simple).resolve();
+        let mut seen = Vec::new();
+        for style in [
+            InputStyle::Simple,
+            InputStyle::DeepSeek,
+            InputStyle::ChatGpt,
+            InputStyle::Claude,
+        ] {
+            let recipe = i(style).resolve();
+            assert!(!seen.contains(&recipe.toolbar));
+            seen.push(recipe.toolbar);
+            for action in simple.toolbar {
+                assert_eq!(recipe.toolbar.iter().filter(|&&a| a == action).count(), 1);
+            }
+        }
+        let mut phone = i(InputStyle::Simple);
+        phone.width_dp = 360.;
+        phone.text_lines = 1;
+        assert_eq!(phone.resolve(), simple);
+        assert_eq!(simple.horizontal_padding_dp, 16.);
+        assert_eq!(simple.max_editor_height_dp, 160.);
     }
     #[test]
     fn compact_is_bounded() {
