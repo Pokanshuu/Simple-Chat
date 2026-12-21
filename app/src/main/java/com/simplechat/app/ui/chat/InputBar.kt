@@ -120,9 +120,11 @@ internal fun InputBar(
     /** 已挂上的附件数量。>0 时即使没打字也允许发送。 */
     pendingCount: Int = 0,
     onTextFieldFocused: () -> Unit = {},
-    /** 非空即处于「修改输入」态：顶部显示该标题 + 取消按钮。 */
+    /** 非空即处于编辑态（仅保存或修改并发送）：顶部显示该标题 + 取消按钮。 */
     editingLabel: String? = null,
     onCancelEdit: () -> Unit = {},
+    /** 已发送用户消息的纯编辑态：右下角用对勾「保存修改」，而不是上箭头发送/触发生成。 */
+    editingSaveOnly: Boolean = false,
     /** 下方有面板展开时，输入栏的投影淡出（两块合看成一体）。 */
     panelExpanded: Boolean = false,
     /** 上下文占用。圆环 + 长度，点开是统计面板。 */
@@ -497,6 +499,7 @@ internal fun InputBar(
                         streaming = streaming,
                         enabled = streaming || (sendAllowed && (text.isNotBlank() || pendingCount > 0)),
                         imageMode = imageMode,
+                        saveOnly = editingSaveOnly,
                         onClick = { if (streaming) onStop() else onSend() },
                     )
                 }
@@ -701,6 +704,7 @@ private fun ContextMeterPill(
 private fun SendButton(
     streaming: Boolean,
     imageMode: Boolean,
+    saveOnly: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -717,10 +721,15 @@ private fun SendButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = if (streaming) AppIcons.Stop else AppIcons.ArrowUp,
+            imageVector = when {
+                streaming -> AppIcons.Stop
+                saveOnly -> AppIcons.Check
+                else -> AppIcons.ArrowUp
+            },
             contentDescription = stringResource(when {
                 streaming -> R.string.input_stop
                 imageMode -> R.string.image_generate_action
+                saveOnly -> R.string.input_save_edit
                 else -> R.string.input_send
             }),
             tint = content,
