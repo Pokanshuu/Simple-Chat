@@ -2,11 +2,13 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum InputStyle {
     #[default]
     Simple,
+    #[serde(alias = "deepseek")]
     DeepSeek,
+    #[serde(alias = "chatgpt")]
     ChatGpt,
     Claude,
 }
@@ -50,8 +52,8 @@ impl ComposerLayoutInput {
         let narrow = self.width_dp.is_finite() && self.width_dp < 380.;
         let mut x = match self.style {
             InputStyle::Simple => ComposerLayout {
-                horizontal_padding_dp: 14.,
-                vertical_padding_dp: 10.,
+                horizontal_padding_dp: 16.,
+                vertical_padding_dp: 12.,
                 corner_radius_dp: 24.,
                 min_editor_height_dp: 26.,
                 max_editor_height_dp: 160.,

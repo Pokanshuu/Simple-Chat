@@ -150,7 +150,7 @@ internal fun InputBar(
     sendAllowed: Boolean = true,
     imageControls: @Composable (androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
 ) {
-    val shape = when (LocalUiStyle.current) {
+    val styleShape = when (LocalUiStyle.current) {
         com.simplechat.app.ui.theme.UiStylePreset.SIMPLE -> ContainerShape
         com.simplechat.app.ui.theme.UiStylePreset.LIQUID -> androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
         com.simplechat.app.ui.theme.UiStylePreset.FLUENT -> androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
@@ -169,6 +169,13 @@ internal fun InputBar(
             pendingCount > 0, streaming,
         ) else null
     }
+    val recipeHorizontalPadding = composerRecipe?.getOrNull(0)?.takeIf { it.isFinite() && it >= 0f }?.dp ?: 14.dp
+    val recipeVerticalPadding = composerRecipe?.getOrNull(1)?.takeIf { it.isFinite() && it >= 0f }?.dp ?: 10.dp
+    val recipeCornerRadius = composerRecipe?.getOrNull(2)?.takeIf { it.isFinite() && it > 0f }?.dp
+    val recipePanelGap = composerRecipe?.getOrNull(6)?.takeIf { it.isFinite() && it >= 0f }?.dp ?: 6.dp
+    val recipeFlags = composerRecipe?.getOrNull(7)?.toInt() ?: 1
+    val recipeShowTools = recipeFlags and 1 != 0
+    val shape = recipeCornerRadius?.let { androidx.compose.foundation.shape.RoundedCornerShape(it) } ?: styleShape
     val rustMaxEditorDp = composerRecipe?.getOrNull(4)?.takeIf { it.isFinite() && it > 0f } ?: 160f
     val expansion = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
@@ -277,7 +284,7 @@ internal fun InputBar(
                     // 与菜单同一个投影族：先 shadow 再 clip，投影才不会被自家圆角裁掉。
                     // 双层（宽 + 贴边）—— 单层只有一种扩散，大面板的边缘会发虚。
                     .surfaceShadow(
-                        shape = ContainerShape,
+                        shape = shape,
                         spec = AppTheme.tokens.shadow.panel,
                         opacity = background.alpha * shadowStrength,
                     )
@@ -294,7 +301,7 @@ internal fun InputBar(
                         ),
                         shape = shape,
                     )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = recipeHorizontalPadding, vertical = recipeVerticalPadding)
                     // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
                     .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
             ) {
@@ -434,7 +441,7 @@ internal fun InputBar(
                         translationY = 4.dp.toPx() * (1f - composerReveal)
                     },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(recipePanelGap + 2.dp),
                 ) {
                     if (imageMode) {
                         Row(
@@ -476,11 +483,13 @@ internal fun InputBar(
                         )
 
                         // ── 思考档位 + 模型 ───────────────────────
-                        ThinkingToggle(
-                            enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
-                            expanded = thinkingPanelOpen,
-                            onClick = onOpenThinkingPanel,
-                        )
+                        if (recipeShowTools) {
+                            ThinkingToggle(
+                                enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
+                                expanded = thinkingPanelOpen,
+                                onClick = onOpenThinkingPanel,
+                            )
+                        }
                         // ── 上下文占用 ────────────────────────────
                         ContextMeterPill(
                             stats = contextStats,

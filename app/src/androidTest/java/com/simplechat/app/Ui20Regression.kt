@@ -2,10 +2,6 @@ package com.simplechat.app
 
 import android.app.Instrumentation
 import android.content.Intent
-import android.graphics.Rect
-import android.os.SystemClock
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,15 +36,6 @@ internal object Ui20Regression {
                 return false
             }
             while (!find(automation.rootInActiveWindow)) delay(50)
-            test.waitForIdleSync()
-        }
-        suspend fun tap(rect: Rect) {
-            val down = SystemClock.uptimeMillis()
-            for ((action, time) in listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to SystemClock.uptimeMillis() + 50)) {
-                val event = MotionEvent.obtain(down, time, action, rect.exactCenterX(), rect.exactCenterY(), 0)
-                event.source = InputDevice.SOURCE_TOUCHSCREEN
-                try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
-            }
             test.waitForIdleSync()
         }
         suspend fun enterAppearance() {
@@ -88,7 +75,16 @@ internal object Ui20Regression {
             )
             val persisted = withTimeout(5_000) { store.flow.first { it.uiStyleId == "SIMPLE" && it.inputStyleId == "DEEPSEEK" } }
             check(persisted.uiStyleId == "SIMPLE" && persisted.inputStyleId == "DEEPSEEK")
-            passed("composer preset persists independently across Activity recreation")
+            test.runOnMainSync { activity.finish() }
+            val relaunched = test.startActivitySync(
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ) as MainActivity
+            check(!relaunched.isFinishing)
+            awaitSettings(
+                predicate = { it.uiStyleId == "SIMPLE" && it.inputStyleId == "DEEPSEEK" },
+                description = "composer preset was not restored after relaunch",
+            )
+            passed("UI and composer presets survive Activity relaunch")
         } finally {
             store.setUiStyle(oldStyle)
             store.setInputStyle(oldInput)

@@ -7,6 +7,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::composer_layout::InputStyle;
 use crate::{Appearance, StylePreset};
 
 pub const PRODUCT_SCHEMA_VERSION: u16 = 2;
@@ -258,19 +259,6 @@ impl AgentSession {
             }
         }
         finish(errors)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InputStyle {
-    DeepSeek,
-    ChatGpt,
-    Claude,
-}
-impl Default for InputStyle {
-    fn default() -> Self {
-        Self::ChatGpt
     }
 }
 
@@ -963,6 +951,7 @@ mod tests {
     #[test]
     fn composer_supports_the_three_product_input_recipes() {
         for input_style in [
+            InputStyle::Simple,
             InputStyle::DeepSeek,
             InputStyle::ChatGpt,
             InputStyle::Claude,
@@ -974,6 +963,14 @@ mod tests {
             .validate()
             .is_ok());
         }
+    }
+
+    #[test]
+    fn composer_input_style_is_the_shared_layout_style() {
+        fn accepts_layout_style(_: crate::composer_layout::InputStyle) {}
+
+        accepts_layout_style(InputStyle::Simple);
+        assert_eq!(ComposerConfig::default().input_style, InputStyle::Simple);
     }
 
     #[test]

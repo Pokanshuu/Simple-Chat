@@ -726,6 +726,8 @@ private class AppMenuPositionProvider(
     private val alignEnd: Boolean,
     /** 回报菜单最终落在落点的**哪一侧**（true = 被翻到了上方），用于选缩放支点。 */
     private val onSide: (above: Boolean) -> Unit = {},
+    /** 回报相对 Popup 内容（含 bleed）的归一化缩放支点；fallback 时传 null。 */
+    private val onPivot: (x: Float?, y: Float?) -> Unit = { _, _ -> },
 ) : PopupPositionProvider {
 
     override fun calculatePosition(
@@ -737,6 +739,7 @@ private class AppMenuPositionProvider(
         // popupContentSize 含 bleed，先还原出**卡片本身**的尺寸
         val cardWidth = popupContentSize.width - bleedPx * 2
         val cardHeight = popupContentSize.height - bleedPx * 2
+        onPivot(null, null)
 
         if (NativeCore.enabled) {
             val anchorX = if (touchPoint != null) anchorBounds.left + touchPoint.x else anchorBounds.left
@@ -745,15 +748,25 @@ private class AppMenuPositionProvider(
             val anchorHeight = if (touchPoint != null) 0 else anchorBounds.height
             val layout = NativeCore.popupLayout(
                 anchorX.toFloat(), anchorY.toFloat(), anchorWidth.toFloat(), anchorHeight.toFloat(),
-                (windowSize.width - 2 * bleedPx).toFloat(), (windowSize.height - 2 * bleedPx).toFloat(),
+                windowSize.width.toFloat(), windowSize.height.toFloat(),
                 cardWidth.toFloat(), cardHeight.toFloat(), 0,
                 if (touchPoint != null) 1 else if (alignEnd) 2 else 0,
-                gapPx.toFloat(), 0f,
+                gapPx.toFloat(), bleedPx.toFloat(),
             )
             if (layout != null && layout.size >= 6) {
                 val above = layout[4] > 0f
                 onSide(above)
-                return IntOffset(layout[0].roundToInt(), layout[1].roundToInt())
+                // Rust returns the card rect in window coordinates. Compose positions
+                // the whole Popup, which also contains the shadow bleed around the card.
+                val popupWidth = popupContentSize.width.toFloat().coerceAtLeast(1f)
+                val popupHeight = popupContentSize.height.toFloat().coerceAtLeast(1f)
+                val pivotX = (bleedPx + layout[2] * cardWidth) / popupWidth
+                val pivotY = (bleedPx + layout[3] * cardHeight) / popupHeight
+                onPivot(pivotX.coerceIn(0f, 1f), pivotY.coerceIn(0f, 1f))
+                return IntOffset(
+                    (layout[0] - bleedPx).roundToInt(),
+                    (layout[1] - bleedPx).roundToInt(),
+                )
             }
         }
 
@@ -952,11 +965,17 @@ fun AppMenu(
      * layout 期间触发重组，得不偿失。
      */
     val aboveAnchor = remember { booleanArrayOf(false) }
+    val nativePivot = remember { floatArrayOf(Float.NaN, Float.NaN) }
 
-    val positionProvider = remember(gapPx, bleedPx, touchPoint, alignEnd, aboveAnchor) {
-        AppMenuPositionProvider(gapPx, bleedPx, touchPoint, alignEnd) { above ->
-            aboveAnchor[0] = above
-        }
+    val positionProvider = remember(gapPx, bleedPx, touchPoint, alignEnd, aboveAnchor, nativePivot) {
+        AppMenuPositionProvider(
+            gapPx, bleedPx, touchPoint, alignEnd,
+            onSide = { above -> aboveAnchor[0] = above },
+            onPivot = { x, y ->
+                nativePivot[0] = x ?: Float.NaN
+                nativePivot[1] = y ?: Float.NaN
+            },
+        )
     }
 
     var mounted by remember { mutableStateOf(expanded) }
@@ -1003,9 +1022,13 @@ fun AppMenu(
                         // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
                         val insetX = bleedPx / size.width.coerceAtLeast(1f)
                         val insetY = bleedPx / size.height.coerceAtLeast(1f)
+                        val pivotX = nativePivot[0].takeUnless { it.isNaN() }
+                            ?: if (touchPoint != null) 0.5f else 1f - insetX
+                        val pivotY = nativePivot[1].takeUnless { it.isNaN() }
+                            ?: if (aboveAnchor[0]) 1f - insetY else insetY
                         transformOrigin = TransformOrigin(
-                            if (touchPoint != null) 0.5f else 1f - insetX,
-                            if (aboveAnchor[0]) 1f - insetY else insetY,
+                            pivotX,
+                            pivotY,
                         )
                     }
                     .padding(MenuShadowBleed)
