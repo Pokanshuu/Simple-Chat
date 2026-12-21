@@ -113,8 +113,16 @@ object ThemeResolver {
                 if (v < SurfaceTokens.SafetyFloor) warnings += "surface.$key below ${SurfaceTokens.SafetyFloor}, clamped"
                 return v.coerceIn(SurfaceTokens.SafetyFloor, 1f)
             }
+            val material = b.material.copy(
+                backdrop = su.backdrop?.coerceIn(0f, 1f) ?: b.material.backdrop,
+                body = su.body?.coerceIn(0f, 1f) ?: b.material.body,
+                opticalEdge = su.opticalEdge?.coerceIn(0f, 1f) ?: b.material.opticalEdge,
+                interaction = su.interaction?.coerceIn(0f, 1f) ?: b.material.interaction,
+                content = su.content?.coerceIn(0f, 1f) ?: b.material.content,
+            ).clamped()
             tokens = tokens.copy(
                 surface = b.copy(
+                    material = material,
                     drawerFloor = floor(su.drawerFloor, b.drawerFloor, "drawerFloor"),
                     userBubbleFloor = floor(su.userBubbleFloor, b.userBubbleFloor, "userBubbleFloor"),
                     rowFloor = floor(su.rowFloor, b.rowFloor, "rowFloor"),

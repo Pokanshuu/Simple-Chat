@@ -29,16 +29,16 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit, enabled: Boolean = true): Modifier {
     val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    return if (NativeCore.enabled) clickable(enabled = enabled, interactionSource = null,
-        indication = SimpleFeedback(ink, liquid), onClick = onClick)
-    else clickable(enabled = enabled, onClick = onClick)
+    return if (NativeCore.enabled && !liquid) clickable(enabled = enabled, interactionSource = null,
+        indication = SimpleFeedback(ink), onClick = onClick)
+    else clickable(enabled = enabled, interactionSource = null, indication = null, onClick = onClick)
 }
 
-internal data class SimpleFeedback(val ink: Color, val liquid: Boolean = false) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): androidx.compose.ui.node.DelegatableNode = FeedbackNode(interactionSource, ink, liquid)
+internal data class SimpleFeedback(val ink: Color) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): androidx.compose.ui.node.DelegatableNode = FeedbackNode(interactionSource, ink)
 }
 
-private class FeedbackNode(private val source: InteractionSource, private val ink: Color, private val liquid: Boolean) :
+private class FeedbackNode(private val source: InteractionSource, private val ink: Color) :
     Modifier.Node(), DrawModifierNode {
     private var press: PressInteraction.Press? = null
     private var hover: HoverInteraction.Enter? = null
@@ -117,18 +117,12 @@ private class FeedbackNode(private val source: InteractionSource, private val in
         } else {
             val point = if (active.pressPosition.isSpecified) active.pressPosition else center
             val phase = NativeCore.rippleFrame(size.width, size.height, point.x, point.y, ageMs, releaseMs, circle)
-            if (phase != 0 && liquid) {
-                val amount = (circle[3] * 7f).coerceIn(0f, 1f)
-                drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = .52f * amount),
-                    ink.copy(alpha = .1f * amount), Color.Transparent), point, size.maxDimension.coerceAtLeast(1f)))
-                scale(1f + amount * .09f, 1f + amount * .045f, center) { this@draw.drawContent() }
-            } else if (phase != 0) drawCircle(ink, circle[2], Offset(circle[0], circle[1]), alpha = circle[3])
+            if (phase != 0) drawCircle(ink, circle[2], Offset(circle[0], circle[1]), alpha = circle[3])
             when (phase) {
                 0 -> stopWave()
                 1 -> { clock?.cancel(); clock = null }
                 else -> tick()
             }
-            if (phase != 0 && liquid) return
         }
         drawContent()
     }

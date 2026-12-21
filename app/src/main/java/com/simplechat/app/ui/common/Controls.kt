@@ -603,8 +603,10 @@ fun IconCircleButton(
             .then(
                 if (onLongClick != null && NativeCore.enabled) {
                     Modifier.combinedClickable(
-                        interactionSource = null, indication = SimpleFeedback(resolvedTint,
-                            com.simplechat.app.ui.theme.LocalUiStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID),
+                        interactionSource = null,
+                        indication = if (com.simplechat.app.ui.theme.LocalUiStyle.current ==
+                            com.simplechat.app.ui.theme.UiStylePreset.LIQUID) null
+                        else SimpleFeedback(resolvedTint),
                         enabled = enabled, onClick = onClick,
                         onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
                     )

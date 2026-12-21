@@ -114,12 +114,47 @@ data class ShadowTokens(
     ),
 )
 
+/** Render order shared by every Simple UI renderer. */
+enum class MaterialLayer { BACKDROP, BODY, OPTICAL_EDGE, INTERACTION, CONTENT }
+
+/**
+ * Shared material stack used by every Simple UI style.
+ *
+ * Render order is fixed: backdrop -> body -> optical edge -> interaction -> content.
+ * A component declares its semantic surface and state; the selected style supplies these weights.
+ */
+@Immutable
+data class MaterialLayerTokens(
+    val backdrop: Float = 0f,
+    val body: Float = 1f,
+    val opticalEdge: Float = 0f,
+    val interaction: Float = 1f,
+    val content: Float = 1f,
+) {
+    fun clamped() = copy(
+        backdrop = backdrop.coerceIn(0f, 1f),
+        body = body.coerceIn(0f, 1f),
+        opticalEdge = opticalEdge.coerceIn(0f, 1f),
+        interaction = interaction.coerceIn(0f, 1f),
+        content = content.coerceIn(0f, 1f),
+    )
+
+    companion object {
+        val Simple = MaterialLayerTokens()
+        val Liquid = MaterialLayerTokens(backdrop = 1f, opticalEdge = 1f)
+        val Fluent = MaterialLayerTokens(backdrop = 1f, body = .92f, opticalEdge = .12f, interaction = .82f)
+        val Studio = MaterialLayerTokens(opticalEdge = .35f)
+    }
+}
+
 /**
  * 表面 / 玻璃（docs/32 §32.3）。下限是**可读性红线**：主题文件可以调高，
  * 调低会被 [ThemeResolver] 钳回 [SurfaceTokens.SafetyFloor]。
  */
 @Immutable
 data class SurfaceTokens(
+    /** Shared material stack for all surface renderers. */
+    val material: MaterialLayerTokens = MaterialLayerTokens.Simple,
     /** 壁纸玻璃：抽屉 / 宽屏侧栏的最透下限。 */
     val drawerFloor: Float = 0.80f,
     /** 壁纸玻璃：用户气泡的最透下限。 */

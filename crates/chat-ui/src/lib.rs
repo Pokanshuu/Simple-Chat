@@ -51,6 +51,76 @@ pub struct ShapeTokens {
     pub control_radius: f32,
     pub pill_radius: f32,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialLayer {
+    /// The scene sampled behind a surface: wallpaper, messages, and neighboring controls.
+    Backdrop,
+    /// The material body: fill, opacity, and optional theme tint.
+    Body,
+    /// Optical treatment at the boundary: bevel, rim, refraction, and dispersion.
+    OpticalEdge,
+    /// Pointer and state response: ripple, press light, deformation, and focus.
+    Interaction,
+    /// Text and icons rendered above the material.
+    Content,
+}
+
+/// Shared material contract. Renderers must apply these layers in order:
+/// backdrop -> body -> optical edge -> interaction -> content.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MaterialTokens {
+    pub backdrop: f32,
+    pub body: f32,
+    pub optical_edge: f32,
+    pub interaction: f32,
+    pub content: f32,
+}
+
+impl MaterialTokens {
+    pub const SIMPLE: Self = Self {
+        backdrop: 0.0,
+        body: 1.0,
+        optical_edge: 0.0,
+        interaction: 1.0,
+        content: 1.0,
+    };
+
+    pub const LIQUID: Self = Self {
+        backdrop: 1.0,
+        body: 1.0,
+        optical_edge: 1.0,
+        interaction: 1.0,
+        content: 1.0,
+    };
+
+    pub const FLUENT: Self = Self {
+        backdrop: 1.0,
+        body: 0.92,
+        optical_edge: 0.12,
+        interaction: 0.82,
+        content: 1.0,
+    };
+
+    pub const STUDIO: Self = Self {
+        backdrop: 0.0,
+        body: 1.0,
+        optical_edge: 0.35,
+        interaction: 1.0,
+        content: 1.0,
+    };
+
+    pub fn clamped(self) -> Self {
+        Self {
+            backdrop: self.backdrop.clamp(0.0, 1.0),
+            body: self.body.clamp(0.0, 1.0),
+            optical_edge: self.optical_edge.clamp(0.0, 1.0),
+            interaction: self.interaction.clamp(0.0, 1.0),
+            content: self.content.clamp(0.0, 1.0),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MotionTokens {
     pub press_ms: u32,
@@ -63,6 +133,7 @@ pub struct StyleTokens {
     pub palette: SemanticPalette,
     pub shape: ShapeTokens,
     pub motion: MotionTokens,
+    pub material: MaterialTokens,
     pub ripple: RippleSpec,
 }
 
@@ -109,6 +180,7 @@ impl StyleTokens {
                 press_ms: 120,
                 surface_ms: 180,
             },
+            material: MaterialTokens::SIMPLE,
             ripple: RippleSpec::SIMPLE,
         }
     }
@@ -120,19 +192,23 @@ impl StyleTokens {
             StylePreset::Simple => tokens,
             StylePreset::Liquid => {
                 tokens.shape.surface_radius = 24.0;
-                tokens.ripple.alpha = 0.14;
+                tokens.material = MaterialTokens::LIQUID;
+                // Liquid owns press optics; Simple ripple is not part of this recipe.
+                tokens.ripple.alpha = 0.0;
                 tokens.motion.surface_ms = 320;
                 tokens
             }
             StylePreset::Fluent => {
                 tokens.shape.surface_radius = 8.0;
                 tokens.shape.control_radius = 6.0;
+                tokens.material = MaterialTokens::FLUENT;
                 tokens.ripple.alpha = 0.12;
                 tokens
             }
             StylePreset::Studio => {
                 tokens.shape.surface_radius = 10.0;
                 tokens.shape.control_radius = 6.0;
+                tokens.material = MaterialTokens::STUDIO;
                 tokens.ripple.alpha = 0.20;
                 tokens.motion.press_ms = 90;
                 tokens

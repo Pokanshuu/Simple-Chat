@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import com.simplechat.app.data.InterfaceControl
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.ui.theme.tokens.AppTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -85,10 +87,14 @@ internal fun floatingPanelSurface(control: InterfaceControl): Color {
         else -> colors.card
     }
     val effects = LocalControlEffects.current
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val style = LocalUiStyle.current
+    val liquid = style == UiStylePreset.LIQUID
+    val fluent = style == UiStylePreset.FLUENT
+    val material = AppTheme.tokens.surface.material
     val opacity = when {
         !effects.usesOpacity(control) -> 1f
-        !liquid -> LocalFloatingBaseOpacity.current
+        !liquid && !fluent -> LocalFloatingBaseOpacity.current
+        fluent -> LocalFloatingBaseOpacity.current.coerceAtMost(material.body)
         else -> {
             val floor = when (control) {
                 InterfaceControl.SIDEBAR -> .72f
@@ -104,12 +110,6 @@ internal fun floatingPanelSurface(control: InterfaceControl): Color {
     return if (effects.usesAccent(control)) panelTint(plain) else plain
 }
 
-@Composable
-private fun floatingBlurRadius(strength: Float): Dp {
-    val max = com.simplechat.app.ui.theme.tokens.AppTheme.tokens.surface.floatingMaxBlur.value.coerceAtLeast(4f)
-    return lerp(4f, max, strength.coerceIn(0f, 1f)).dp
-}
-
 /** Live blur is supported from Android 12, including in Battery Saver. */
 fun rememberLiveBlurAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -123,8 +123,10 @@ class BackdropSource internal constructor(internal val haze: HazeState, internal
 @Composable
 internal fun needsLiveSurface(vararg controls: InterfaceControl): Boolean {
     val effects = LocalControlEffects.current
-    if (LocalUiStyle.current == UiStylePreset.LIQUID) return controls.any { effects.usesOpacity(it) && effects.usesAcrylic(it) }
-    return LocalAcrylicEnabled.current && LocalFloatingBaseOpacity.current < 1f && controls.any { effects.usesOpacity(it) && effects.usesAcrylic(it) }
+    val style = LocalUiStyle.current
+    val acrylic = LocalAcrylicEnabled.current || style == UiStylePreset.FLUENT
+    if (style == UiStylePreset.LIQUID) return controls.any { effects.usesOpacity(it) && effects.usesAcrylic(it) }
+    return acrylic && controls.any { effects.usesOpacity(it) && effects.usesAcrylic(it) }
 }
 
 /** 可以实时模糊时返回一个内容源，否则返回 null（不创建任何离屏图层）。 */
@@ -189,23 +191,22 @@ internal fun Modifier.userBubbleBackground(shape: Shape, surface: Color): Modifi
             onDrawBehind { drawOutline(outline, Color.White.copy(alpha = rim), style = androidx.compose.ui.graphics.drawscope.Stroke(.85.dp.toPx())) }
         }
     }
-    if (!LocalAcrylicEnabled.current || !LocalControlEffects.current.usesAcrylic(InterfaceControl.USER_BUBBLE) || surface.alpha >= 1f) {
+    val acrylic = LocalAcrylicEnabled.current || LocalUiStyle.current == UiStylePreset.FLUENT
+    if (!acrylic || !LocalControlEffects.current.usesAcrylic(InterfaceControl.USER_BUBBLE) || surface.alpha >= 1f) {
         return background(surface, shape)
     }
     val strength = LocalFloatingGlass.current
     val mix = acrylicMixColor(LocalChatColors.current.card, strength)
+    val recipe = fluentAcrylicRecipe(strength)
     val backdrop = LocalBubbleBackdrop.current
     val base = this.clip(shape).then(
         if (backdrop == null) Modifier
         else Modifier.hazeBlur(
             input = HazeInput.Sources(state = backdrop.haze),
-            style = rememberGlassBlurStyle(floatingBlurRadius(strength)),
+            style = rememberGlassBlurStyle(recipe.blur, recipe.noise),
         ),
     )
-    return base.drawBehind {
-        drawRect(mix)
-        drawRect(surface)
-    }
+    return base.acrylicFallback(mix, surface, recipe.noise)
 }
 
 /** 只把抽屉/侧栏背后的页面内容登记为 Haze 源。 */
@@ -240,19 +241,45 @@ internal fun Modifier.menuGlassBackground(base: Color): Modifier {
     val strength = LocalFloatingGlass.current
     val surface = floatingPanelSurface(InterfaceControl.MENU)
     if (LocalUiStyle.current == UiStylePreset.LIQUID && surface.alpha < 1f) {
-        return liquidSurface(surface, 22f, scene = LocalMenuLensScene.current)
+        return liquidSurface(surface, 22f, scene = LocalMenuLensScene.current,
+            clarityOverride = .72f, frostOverride = .16f)
     }
-    if (!LocalAcrylicEnabled.current || !LocalControlEffects.current.usesAcrylic(InterfaceControl.MENU) || surface.alpha == 1f) return background(surface)
+    val acrylic = LocalAcrylicEnabled.current || LocalUiStyle.current == UiStylePreset.FLUENT
+    if (!acrylic || !LocalControlEffects.current.usesAcrylic(InterfaceControl.MENU) || surface.alpha == 1f) return background(surface)
     val mix = acrylicMixColor(base, strength)
-    val state = LocalMenuBackdrop.current ?: return acrylicFallback(mix, surface)
+    val recipe = fluentAcrylicRecipe(strength)
+    val state = LocalMenuBackdrop.current ?: return acrylicFallback(mix, surface, recipe.noise)
     return this
-        .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(floatingBlurRadius(strength)))
-        .acrylicFallback(mix, surface)
+        .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(recipe.blur, recipe.noise))
+        .acrylicFallback(mix, surface, recipe.noise)
 }
 
-private fun Modifier.acrylicFallback(mix: Color, surface: Color): Modifier = drawBehind {
+private fun Modifier.acrylicFallback(mix: Color, surface: Color, noise: Float): Modifier = drawBehind {
     drawRect(mix)
     drawRect(surface)
+    // Deterministic low-alpha grain for devices without a live blur source.
+    // The live Haze path uses the same noise amount in its blur recipe.
+    val cell = 4f
+    var y = 0f
+    var row = 0
+    while (y < size.height) {
+        var x = 0f
+        var column = 0
+        while (x < size.width) {
+            val hash = (column * 1103515245 + row * 12345) xor (row * 265443576)
+            if ((hash and 7) == 0) {
+                drawRect(
+                    Color.White.copy(alpha = noise * if ((hash and 16) == 0) .028f else .018f),
+                    topLeft = Offset(x, y),
+                    size = androidx.compose.ui.geometry.Size(cell, cell),
+                )
+            }
+            x += cell
+            column++
+        }
+        y += cell
+        row++
+    }
 }
 
 /** 底色绘制在亚克力层之上；调底色 alpha 不会降低模糊图层的 alpha。 */
@@ -270,25 +297,52 @@ internal fun Modifier.floatingGlassBackground(
             InterfaceControl.SIDEBAR -> 0f
             else -> 28f
         }
+        val (clarity, frost) = when (control) {
+            InterfaceControl.INPUT -> .82f to .14f
+            InterfaceControl.INPUT_PANEL -> .68f to .18f
+            InterfaceControl.USER_BUBBLE -> .56f to .23f
+            InterfaceControl.SIDEBAR -> .44f to .28f
+            InterfaceControl.MESSAGE_INDEX -> .62f to .20f
+            InterfaceControl.SCROLL_BUTTON -> .80f to .14f
+            else -> .70f to .17f
+        }
         return liquidSurface(surface, radius, source?.scene?.takeIf { LocalControlEffects.current.usesAcrylic(control) },
+            clarityOverride = clarity, frostOverride = frost,
             interactive = control != InterfaceControl.SIDEBAR && control != InterfaceControl.MESSAGE_INDEX)
     }
-    if (!LocalAcrylicEnabled.current || !LocalControlEffects.current.usesAcrylic(control) || surface.alpha == 1f) return background(surface)
+    val acrylic = LocalAcrylicEnabled.current || LocalUiStyle.current == UiStylePreset.FLUENT
+    if (!acrylic || !LocalControlEffects.current.usesAcrylic(control) || surface.alpha == 1f) return background(surface)
     val strength = LocalFloatingGlass.current
     val mix = acrylicMixColor(base, strength)
-    val state = source?.haze ?: return acrylicFallback(mix, surface)
+    val recipe = fluentAcrylicRecipe(strength)
+    val state = source?.haze ?: return acrylicFallback(mix, surface, recipe.noise)
     return this
-        .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(floatingBlurRadius(strength)))
-        .acrylicFallback(mix, surface)
+        .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(recipe.blur, recipe.noise))
+        .acrylicFallback(mix, surface, recipe.noise)
 }
 
-/** 玻璃的模糊风格：半径来自主题的亚克力强度；底色/表面色仍由调用方叠（与旧实现一致）。 */
+private data class FluentAcrylicRecipe(val blur: Dp, val opacity: Float, val noise: Float, val saturation: Float)
+
 @Composable
-private fun rememberGlassBlurStyle(radius: Dp): HazeBlurStyle = remember(radius) {
+private fun fluentAcrylicRecipe(strength: Float): FluentAcrylicRecipe {
+    val dark = LocalIsDarkTheme.current
+    val values = remember(dark, strength) {
+        if (NativeCore.enabled) NativeCore.fluentAcrylicRecipe(dark, strength) else null
+    }
+    return if (values != null && values.size >= 4) {
+        FluentAcrylicRecipe(values[0].coerceIn(0f, 24f).dp, values[1], values[2], values[3])
+    } else {
+        FluentAcrylicRecipe(18.dp, if (dark) .72f else .78f, .04f, 1.08f)
+    }
+}
+
+/** 玻璃的模糊风格：模糊、混色与噪点属于 Fluent Acrylic 配方。 */
+@Composable
+private fun rememberGlassBlurStyle(radius: Dp, noise: Float): HazeBlurStyle = remember(radius, noise) {
     HazeBlurStyle {
         blurEnabled(true)
         blurRadius(radius)
-        noiseFactor(0f)
+        noiseFactor(noise.coerceIn(0f, 1f))
         backgroundColor(Color.Transparent)
         colorEffects(emptyList<HazeColorEffect>())
     }

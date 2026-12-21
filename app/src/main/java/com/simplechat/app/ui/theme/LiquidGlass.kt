@@ -17,26 +17,52 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.data.NativeCore
+import com.simplechat.app.ui.theme.tokens.AppTheme
 import kotlin.math.min
 
 @Immutable
 internal data class LiquidGlassRecipe(
-    val blur: Float, val opacity: Float, val sheen: Float, val rim: Float,
-    val displacement: Float, val responseMs: Int,
+    val frost: Float,
+    val clarity: Float,
+    val opacity: Float,
+    val refraction: Float,
+    val rim: Float,
+    val bevel: Float,
+    val power: Float,
+    val dispersion: Float,
+    val saturation: Float,
+    val responseMs: Int,
 )
 
 @Composable
-internal fun liquidRecipe(): LiquidGlassRecipe {
+internal fun liquidRecipe(
+    clarityOverride: Float? = null,
+    frostOverride: Float? = null,
+): LiquidGlassRecipe {
     val dark = LocalIsDarkTheme.current
     val strength = if (LocalAcrylicEnabled.current) LocalFloatingGlass.current else .68f
-    return remember(dark, strength) {
-        val v = if (NativeCore.enabled) NativeCore.liquidGlassRecipe(dark, strength) else null
-        if (v != null && v.size == 6) LiquidGlassRecipe(v[0], v[1], v[2], v[3], v[4], v[5].toInt())
-        else LiquidGlassRecipe(9f, if (dark) .55f else .45f, if (dark) .1f else .22f, .64f, 10f, 230)
+    val base = remember(dark, strength) {
+        val v = if (NativeCore.enabled) NativeCore.liquidGlassOptics(dark, strength) else null
+        if (v != null && v.size >= 10) LiquidGlassRecipe(
+            frost = v[0], clarity = v[1], opacity = v[2], refraction = v[3], rim = v[4],
+            bevel = v[5], power = v[6], dispersion = v[7], saturation = v[8], responseMs = v[9].toInt(),
+        ) else LiquidGlassRecipe(.15f, .68f, if (dark) .30f else .24f, 1.0f, .75f, 18f, 2.6f, .15f, 1.2f, 230)
     }
+    return base.copy(
+        clarity = clarityOverride?.coerceIn(0f, 1f) ?: base.clarity,
+        frost = frostOverride?.coerceIn(0f, 1f) ?: base.frost,
+    )
 }
 
-/** Only the scene is recorded. The lens never sees its own contents or siblings above it. */
+/** Shared pointer light so adjacent glass surfaces reflect the same press. */
+internal class LiquidLighting {
+    var position by mutableStateOf(Offset.Unspecified)
+    var energy by mutableFloatStateOf(0f)
+    fun update(position: Offset, energy: Float) { this.position = position; this.energy = energy.coerceIn(0f, 1f) }
+    fun clear() { energy = 0f; position = Offset.Unspecified }
+}
+internal val LocalLiquidLighting = staticCompositionLocalOf { LiquidLighting() }
+
 internal class LensScene(val layer: GraphicsLayer) {
     var origin by mutableStateOf(Offset.Zero)
 }
@@ -48,129 +74,182 @@ internal fun Modifier.recordScene(scene: LensScene): Modifier = onGloballyPositi
     drawLayer(scene.layer)
 }
 
-// Rounded-rectangle distance and its outward normal. Pull samples inward near
-// the bevel; the untouched centre keeps text behind the panel spatially stable.
 private const val LensShader = """
 uniform shader scene;
 uniform float2 extent;
 uniform float radius;
-uniform float depth;
+uniform float rim;
+uniform float refraction;
+uniform float power;
+uniform float dispersion;
+uniform float saturation;
+uniform float frost;
+uniform float clarity;
+uniform float press;
+uniform float2 pointer;
+uniform float2 light;
+uniform float lightEnergy;
 uniform float dark;
+float sdfRound(float2 p, float2 halfSize, float r) {
+    float2 q = abs(p) - halfSize + r;
+    return min(max(q.x,q.y),0.0) + length(max(q,float2(0.0))) - r;
+}
+float2 normalAt(float2 p, float2 halfSize, float r) {
+    float e = 0.5;
+    float dx = sdfRound(p + float2(e,0.0), halfSize, r) - sdfRound(p - float2(e,0.0), halfSize, r);
+    float dy = sdfRound(p + float2(0.0,e), halfSize, r) - sdfRound(p - float2(0.0,e), halfSize, r);
+    return normalize(float2(dx,dy) + float2(0.00001));
+}
+half3 saturated(half3 c, float amount) {
+    half l = dot(c, half3(0.213,0.715,0.072));
+    return mix(half3(l), c, amount);
+}
+half3 sampleScene(float2 uv) {
+    return scene.eval(clamp(uv, float2(0.5), extent - 0.5)).rgb;
+}
 half4 main(float2 p) {
-    float2 v = p - extent * 0.5;
-    float2 q = abs(v) - extent * 0.5 + radius;
-    float2 corner = max(q, float2(0.0));
-    float d = radius - length(corner) - min(max(q.x, q.y), 0.0);
-    float2 n = length(corner) > 0.001 ? corner / max(length(corner),0.001) :
-        (q.x > q.y ? float2(1.0,0.0) : float2(0.0,1.0));
-    n *= sign(v);
-    float edge = 1.0 - smoothstep(0.0, depth * 1.65, d);
-    float2 uv = p - n * depth * edge * edge;
-    half4 c = scene.eval(clamp(uv, float2(0.5), extent - 0.5));
-    float lum = dot(c.rgb, float3(0.2126,0.7152,0.0722));
-    float lift = mix(0.32 * (1.0 - lum), 0.48 * lum, dark);
-    float3 color = mix(float3(lum), float3(c.rgb), 1.28);
-    color = mix(color, float3(1.0 - dark) * c.a, lift);
-    float shine = pow(abs(dot(n, float2(0.60,0.80))), 6.0);
-    color += (shine * 0.25 - 0.08) * edge * c.a;
-    return half4(clamp(color, float3(0.0), float3(c.a)), c.a);
+    float2 halfSize = extent * 0.5;
+    float2 local = p - halfSize;
+    float radius = min(radius, min(halfSize.x, halfSize.y));
+    float d = sdfRound(local, halfSize, radius);
+    float inside = clamp(-d / max(rim,1.0), 0.0, 1.0);
+    // Bezel distortion falls toward the middle; clarity and frost independently
+    // decide how much of the untouched middle remains sharp.
+    float edge = pow(clamp(1.0 - inside, 0.0, 1.0), max(power, 0.5));
+    float2 n = normalAt(local, halfSize, radius);
+    float bend = refraction * rim * edge * (1.0 + press * 0.72);
+    float2 pressWarp = (p - pointer) * press * 0.018 * edge;
+    float2 uv = p - n * bend - pressWarp;
+    float split = dispersion * bend * 0.30;
+    half3 c;
+    c.r = sampleScene(uv - n * split).r;
+    c.g = sampleScene(uv).g;
+    c.b = sampleScene(uv + n * split).b;
+    float blurMix = clamp(frost * (1.0 - clarity) + frost * 0.12, 0.0, 0.45);
+    float2 blurStep = n * (0.7 + blurMix * 2.5);
+    half3 soft = (sampleScene(uv + blurStep) + sampleScene(uv - blurStep) +
+        sampleScene(uv + float2(-blurStep.y, blurStep.x)) + sampleScene(uv + float2(blurStep.y, -blurStep.x))) * 0.25;
+    c = mix(c, soft, blurMix);
+    c = saturated(c, saturation);
+    float2 lightVector = light - p;
+    float lightDistance = length(lightVector);
+    float2 lightDir = lightDistance > 0.1 ? lightVector / lightDistance : float2(0.0,-1.0);
+    float spec = pow(max(dot(n, lightDir), 0.0), 2.0) * lightEnergy;
+    float rimLight = pow(max(dot(n, float2(0.35,-0.94)), 0.0), 2.0) * edge;
+    c += half3(1.0,0.98,0.94) * half((spec * 0.32 + rimLight * 0.12) * (0.5 + 0.5 * rim));
+    return half4(clamp(c, 0.0, 1.0), 1.0);
 }
 """
 
 @androidx.annotation.RequiresApi(33)
-private fun lensEffect(size: Size, radius: Float, depth: Float, blur: Float, dark: Boolean): RenderEffect {
+private fun lensEffect(
+    size: Size,
+    recipe: LiquidGlassRecipe,
+    radiusPx: Float,
+    bevelPx: Float,
+    press: Float,
+    pointer: Offset,
+    light: Offset,
+    lightEnergy: Float,
+    dark: Boolean,
+): RenderEffect {
     val shader = android.graphics.RuntimeShader(LensShader).apply {
         setFloatUniform("extent", size.width, size.height)
-        setFloatUniform("radius", radius)
-        setFloatUniform("depth", depth)
+        setFloatUniform("radius", radiusPx)
+        setFloatUniform("rim", bevelPx)
+        setFloatUniform("refraction", recipe.refraction)
+        setFloatUniform("power", recipe.power)
+        setFloatUniform("dispersion", recipe.dispersion)
+        setFloatUniform("saturation", recipe.saturation)
+        setFloatUniform("frost", recipe.frost)
+        setFloatUniform("clarity", recipe.clarity)
+        setFloatUniform("press", press)
+        setFloatUniform("pointer", pointer.x, pointer.y)
+        setFloatUniform("light", light.x, light.y)
+        setFloatUniform("lightEnergy", lightEnergy)
         setFloatUniform("dark", if (dark) 1f else 0f)
     }
-    return android.graphics.RenderEffect.createChainEffect(
-        android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "scene"),
-        android.graphics.RenderEffect.createBlurEffect(blur, blur, android.graphics.Shader.TileMode.CLAMP),
-    ).asComposeRenderEffect()
+    return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "scene").asComposeRenderEffect()
 }
 
-/** Passive pointer observation: leave text selection, scrolling and click ownership to the control. */
 @Composable
-internal fun Modifier.liquidSurface(surface: Color, cornerDp: Float, scene: LensScene? = null,
-    interactive: Boolean = true): Modifier {
-    val recipe = liquidRecipe()
+internal fun Modifier.liquidSurface(
+    surface: Color,
+    cornerDp: Float,
+    scene: LensScene? = null,
+    clarityOverride: Float? = null,
+    frostOverride: Float? = null,
+    interactive: Boolean = true,
+): Modifier {
+    val recipe = liquidRecipe(clarityOverride, frostOverride)
+    val material = AppTheme.tokens.surface.material
     val dark = LocalIsDarkTheme.current
+    val lighting = LocalLiquidLighting.current
     val sample = if (scene != null && Build.VERSION.SDK_INT >= 31) rememberGraphicsLayer() else null
     var origin by remember { mutableStateOf(Offset.Zero) }
     var down by remember { mutableStateOf(false) }
     var point by remember { mutableStateOf(Offset.Zero) }
-    val pressure = animateFloatAsState(if (down) 1f else 0f,
-        if (down) tween(100) else spring(dampingRatio = .52f, stiffness = 320f), label = "liquidTouch")
+    val pressure by animateFloatAsState(if (down) 1f else 0f,
+        if (down) tween(90) else spring(dampingRatio = .62f, stiffness = 360f), label = "liquidPress")
     val touch = if (!interactive) Modifier else Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val start = awaitFirstDown(false, PointerEventPass.Initial)
             point = start.position
             down = true
+            lighting.update(origin + point, 1f)
             try {
                 while (true) {
                     val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == start.id } ?: break
                     if (!change.pressed || change.isOutOfBounds(size, extendedTouchPadding)) break
                     point = change.position
+                    lighting.update(origin + point, 1f)
                 }
-            } finally { down = false }
+            } finally {
+                down = false
+                lighting.clear()
+            }
         }
     }
-    return this.then(touch).then(if (sample == null) Modifier else Modifier.onGloballyPositioned {
-        origin = it.positionOnScreen()
-    }).drawWithCache {
+    return this.then(touch).onGloballyPositioned { origin = it.positionOnScreen() }.drawWithCache {
         val radius = min(cornerDp.dp.toPx(), size.minDimension / 2f)
-        val blur = recipe.blur.dp.toPx()
-        val depth = min(recipe.displacement.dp.toPx(), size.minDimension * .21f)
-        val cr = CornerRadius(radius)
-        val hi = Color.White.copy(alpha = recipe.sheen)
-        val bright = Color.White.copy(alpha = recipe.rim)
-        val shade = Color(0xFF223452).copy(alpha = if (dark) .4f else .14f)
-        val edge = Brush.linearGradient(listOf(bright, Color.White.copy(.24f), shade, bright), Offset.Zero, Offset(size.width * .67f, size.height))
-        val wash = Brush.verticalGradient(listOf(hi, Color.Transparent, shade.copy(.035f), hi.copy(recipe.sheen * .47f)))
-        val stroke = Stroke(1.65.dp.toPx())
-        if (sample != null && !size.isEmpty()) {
-            sample.renderEffect = if (Build.VERSION.SDK_INT >= 33) lensEffect(size, radius, depth, blur, dark)
-                else BlurEffect(blur, blur, TileMode.Clamp)
-        }
-        val alpha = if (sample != null) surface.alpha else maxOf(surface.alpha, if (dark) .96f else .95f)
+        val edge = Brush.linearGradient(
+            listOf(Color.White.copy(alpha = recipe.rim * .55f * material.opticalEdge), Color.White.copy(alpha = .08f * material.opticalEdge), Color.Transparent),
+            Offset.Zero, Offset(size.width * .8f, size.height),
+        )
         onDrawBehind {
             if (size.isEmpty()) return@onDrawBehind
+            val localLight = lighting.position - origin
             if (sample != null && scene != null) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    sample.renderEffect = lensEffect(
+                        size, recipe, radius, recipe.bevel.dp.toPx(), pressure, point,
+                        localLight, lighting.energy * material.interaction, dark,
+                    )
+                } else {
+                    sample.renderEffect = BlurEffect((recipe.frost * (1f - recipe.clarity) * 2f).dp.toPx(),
+                        (recipe.frost * (1f - recipe.clarity) * 2f).dp.toPx(), TileMode.Clamp)
+                }
                 val shift = scene.origin - origin
                 sample.record { translate(shift.x, shift.y) { drawLayer(scene.layer) } }
                 drawLayer(sample)
             }
-            drawRect(surface.copy(alpha = alpha))
-            drawRect(wash)
-            val t = pressure.value.coerceIn(0f, 1f)
-            if (t > 0f) {
-                val highlight = Brush.radialGradient(listOf(Color.White.copy(.34f * t), Color.Transparent), point, 85.dp.toPx())
-                drawRect(highlight)
+            drawRect(surface.copy(alpha = surface.alpha * material.body))
+            drawRect(edge)
+            if (lighting.energy > 0f && localLight.isSpecified) {
+                drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = .22f * lighting.energy * material.interaction), Color.Transparent), localLight, 160.dp.toPx()))
             }
-            drawRoundRect(edge, cornerRadius = cr, style = stroke)
+            drawRoundRect(color = Color.White.copy(alpha = recipe.rim * .35f * material.opticalEdge),
+                cornerRadius = CornerRadius(radius, radius), style = Stroke(1.dp.toPx()))
         }
     }
 }
 
-/** A quiet centre for reading, colour near the controls where the lens can pick it up. */
 internal fun DrawScope.liquidSky(dark: Boolean) {
     val w = size.width
     val h = size.height
     if (w <= 0 || h <= 0) return
-    fun color(light: Long, night: Long) = Color(if (dark) night else light)
-    drawRect(Brush.verticalGradient(listOf(color(0xFFDAE9FF,0xFF182747), color(0xFFF8F9FF,0xFF101421), color(0xFFEAE7FE,0xFF241E46))))
-    fun glow(x: Float, y: Float, r: Float, c: Color) {
-        drawRect(Brush.radialGradient(listOf(c, c.copy(alpha = 0f)), Offset(x*w,y*h),r*w))
-    }
-    glow(.98f,.01f,.65f,color(0xFFCBBFFF,0xFF493D83))
-    glow(.07f,.98f,.63f,color(0xFF78DAEA,0xFF0C6178))
-    glow(.86f,.99f,.64f,color(0xFFA49BFA,0xFF51309A))
-    val wave = Path().apply {
-        moveTo(0f,h*.91f)
-        cubicTo(.4f*w,h*.80f,.59f*w,h*1.04f,w,h*.83f)
-        lineTo(w,h); lineTo(0f,h); close()
-    }
-    drawPath(wave, Brush.horizontalGradient(listOf(Color(0x557FCBFF),Color(0x88778BF0),Color(0x55FFB6CE))))
+    val base = if (dark) Color(0xFF151A2B) else Color(0xFFE7F0FF)
+    drawRect(base)
+    drawRect(Brush.radialGradient(listOf(if (dark) Color(0xFF334788) else Color(0xFFB9D8FF), Color.Transparent), Offset(w * .85f, h * .08f), w * .8f))
+    drawRect(Brush.radialGradient(listOf(if (dark) Color(0xFF254E62) else Color(0xFFBCEFF2), Color.Transparent), Offset(w * .08f, h * .88f), w * .75f))
 }

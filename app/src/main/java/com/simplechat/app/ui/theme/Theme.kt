@@ -513,15 +513,23 @@ fun SimpleChatTheme(
             UiStylePreset.SIMPLE -> resolved
             UiStylePreset.LIQUID -> resolved.copy(
                 shapes = resolved.shapes.copy(soft = 18.dp, menu = 22.dp, container = 28.dp, bubble = 20.dp),
-                surface = resolved.surface.copy(drawerFloor = 0.72f, userBubbleFloor = 0.70f),
+                surface = resolved.surface.copy(
+                    material = resolved.surface.material.copy(backdrop = 1f, opticalEdge = 1f),
+                    drawerFloor = 0.72f,
+                    userBubbleFloor = 0.70f,
+                ),
             )
             UiStylePreset.FLUENT -> resolved.copy(
                 shapes = resolved.shapes.copy(soft = 8.dp, menu = 8.dp, container = 10.dp, bubble = 8.dp, bubbleTail = 4.dp),
                 space = resolved.space.copy(gap = 6.dp, row = 44.dp),
+                surface = resolved.surface.copy(
+                    material = resolved.surface.material.copy(backdrop = 1f, body = minOf(resolved.surface.material.body, .92f), interaction = minOf(resolved.surface.material.interaction, .82f)),
+                ),
             )
             UiStylePreset.STUDIO -> resolved.copy(
                 shapes = resolved.shapes.copy(soft = 10.dp, menu = 10.dp, container = 12.dp, bubble = 10.dp),
                 space = resolved.space.copy(screen = 12.dp, gap = 6.dp, row = 42.dp),
+                surface = resolved.surface.copy(material = resolved.surface.material.copy(opticalEdge = maxOf(resolved.surface.material.opticalEdge, .35f))),
             )
         }
     }

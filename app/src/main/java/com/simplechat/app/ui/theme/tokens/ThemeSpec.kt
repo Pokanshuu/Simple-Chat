@@ -76,6 +76,12 @@ data class SpaceSpec(
 
 @Serializable
 data class SurfaceSpec(
+    /** Shared material weights. Values are clamped to 0..1 by ThemeResolver. */
+    val backdrop: Float? = null,
+    val body: Float? = null,
+    val opticalEdge: Float? = null,
+    val interaction: Float? = null,
+    val content: Float? = null,
     val drawerFloor: Float? = null,
     val userBubbleFloor: Float? = null,
     val rowFloor: Float? = null,

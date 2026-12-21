@@ -51,11 +51,6 @@ fun ChatTopBar(
     readAloudAvailable: Boolean = true,
     onToggleAutoReadAloud: () -> Unit = {},
 ) {
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    val capsule = if (liquid) Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        .shadow(7.dp, CircleShape, clip = false).clip(CircleShape)
-        .floatingGlassBackground(LocalChatColors.current.card, InterfaceControl.INPUT_PANEL)
-        .padding(horizontal = 3.dp) else Modifier
     Row(
         modifier = modifier
             .pointerInput(onDoubleTap) {
@@ -93,7 +88,8 @@ fun ChatTopBar(
             .fillMaxWidth()
             .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
             .heightIn(min = TopBarActionSize)
-            .padding(horizontal = Space.Gap).then(capsule),
+            .padding(horizontal = Space.Gap),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TopBarAction(ImageVector.vectorResource(R.drawable.ic_lucide_menu), stringResource(R.string.topbar_history), onMenu)
@@ -135,8 +131,16 @@ private fun TopBarAction(
         modifier = Modifier
             .size(TopBarActionSize)
             .clip(CircleShape)
-            .semantics { if (state != null) stateDescription = state }
-            .then(if (LocalUiStyle.current == UiStylePreset.LIQUID) Modifier.simpleRowClick(tint, onClick) else Modifier.clickable(onClick = onClick)),
+            .then(if (LocalUiStyle.current == UiStylePreset.LIQUID) {
+                Modifier.liquidSurface(
+                    floatingPanelSurface(InterfaceControl.INPUT_PANEL),
+                    cornerDp = 24f,
+                    scene = LocalBackdropSource.current?.scene,
+                    clarityOverride = .84f,
+                    frostOverride = .14f,
+                ).then(Modifier.simpleRowClick(tint, onClick))
+            } else Modifier.clickable(onClick = onClick))
+            .semantics { if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {
         Icon(

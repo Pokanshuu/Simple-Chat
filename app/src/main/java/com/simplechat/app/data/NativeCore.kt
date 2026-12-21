@@ -29,7 +29,8 @@ internal object NativeCore {
     external fun cooldown(cost: Long): Long
     external fun previewRow(unit: Float, count: Int): Int
     external fun switchPosition(origin: Float, distance: Float): Float
-    external fun liquidGlassRecipe(dark: Boolean, strength: Float): FloatArray?
+    external fun liquidGlassOptics(dark: Boolean, strength: Float): FloatArray?
+    external fun fluentAcrylicRecipe(dark: Boolean, strength: Float): FloatArray?
     external fun sliderValue(min: Float, max: Float, step: Float, position: Float, trackStart: Float, trackEnd: Float): Float
     external fun followDecision(remaining: Float, frameNanos: Long, detached: Boolean, canScrollForward: Boolean): Float
     external fun composerLayout(style: Int, widthDp: Float, lines: Int, expanded: Boolean, panel: Int, attachments: Boolean, generating: Boolean): FloatArray?
