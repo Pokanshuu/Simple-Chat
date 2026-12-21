@@ -240,7 +240,7 @@ internal object MessageShareRegression {
             touch("回答 4")
             count(1)
             val editLabels = setOf(
-                context.getString(R.string.msg_edit_save_only),
+                context.getString(R.string.msg_edit_input),
                 context.getString(R.string.msg_edit_and_send),
             )
             check(nodes().none { it.text?.toString() in editLabels })

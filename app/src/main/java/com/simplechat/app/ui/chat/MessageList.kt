@@ -184,8 +184,6 @@ fun MessageList(
     onEdit: (UiMessage) -> Unit = {},
     /** AI 回复的独立入口「修改并续写」。 */
     onEditAndContinue: (UiMessage) -> Unit = {},
-    /** 已发送用户消息的独立入口「修改并发送」。 */
-    onEditAndSend: (UiMessage) -> Unit = {},
     onFork: (UiMessage) -> Unit = {},
     onDelete: ((UiMessage) -> Unit)? = null,
     onVariantChange: (UiMessage, Int) -> Unit = { _, _ -> },
@@ -423,7 +421,6 @@ fun MessageList(
                 onSpeak = { onSpeak(message) },
                 onEdit = { onEdit(message) },
                 onEditAndContinue = { onEditAndContinue(message) },
-                onEditAndSend = { onEditAndSend(message) },
                 onFork = { onFork(message) },
                 onDelete = onDelete?.let { delete -> { delete(message) } },
                 favorited = message.id in favoriteIds,
@@ -518,7 +515,6 @@ private fun MessageRow(
     onSpeak: () -> Unit,
     onEdit: () -> Unit,
     onEditAndContinue: () -> Unit,
-    onEditAndSend: () -> Unit,
     onFork: () -> Unit,
     onDelete: (() -> Unit)?,
     favorited: Boolean,
@@ -647,17 +643,10 @@ private fun MessageRow(
                 menuOpen = false
                 onEdit()
             }
-            if (isUser) {
-                AppMenuItem(stringResource(R.string.msg_edit_and_send), AppIcons.ArrowUp) {
-                    menuOpen = false
-                    onEditAndSend()
-                }
-            } else {
+            if (!isUser) {
                 AppMenuItem(stringResource(R.string.msg_edit_and_continue), AppIcons.Play) {
                     menuOpen = false
                     onEditAndContinue()
-                }
-            }
                 }
             }
             // 建设性操作，放在危险操作分隔线之前
