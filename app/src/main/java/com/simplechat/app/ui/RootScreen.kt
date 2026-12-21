@@ -55,6 +55,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
+import com.simplechat.app.ui.theme.LocalUiStyle
+import com.simplechat.app.ui.theme.UiStylePreset
+import com.simplechat.app.ui.theme.liquidSky
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.rememberBackdropSource
@@ -366,6 +370,8 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     val drawerVisible by remember(drawerState) { derivedStateOf {
         drawerState.isOpen || drawerState.targetValue == DrawerValue.Open || drawerState.currentOffset > -sheetWidth.toFloat()
     } }
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val night = LocalIsDarkTheme.current
     val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && rememberLiveBlurAvailable()
     val drawerSource = rememberBackdropSource(!wideChatLayout && drawerVisible && sidebarBlur)
     val drawerSurface = floatingPanelSurface(InterfaceControl.SIDEBAR)
@@ -482,7 +488,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current)
                                         ?: LocalWallpaper.current
                                     val bitmap = rememberWallpaperBitmap(wallpaper)
-                                    val source = rememberBackdropSource(sidebarBlur && bitmap != null)
+                                    val source = rememberBackdropSource(sidebarBlur && (bitmap != null || liquid))
                                     // Draw over the filled sidebar, not as a translucent strip above the window.
                                     Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).drawWithContent {
                                         drawContent()
@@ -492,6 +498,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                     }) {
                                         Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
                                             drawRect(colors.pageBackground)
+                                            if (liquid && wallpaper.file == null) liquidSky(night)
                                             /*
                                              * 侧栏和聊天区画的是**同一张**壁纸：按整窗宽度适配，
                                              * 各自只取自己那一段。各画各的（按自己宽度重新适配）

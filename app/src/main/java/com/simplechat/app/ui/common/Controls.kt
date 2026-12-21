@@ -603,7 +603,8 @@ fun IconCircleButton(
             .then(
                 if (onLongClick != null && NativeCore.enabled) {
                     Modifier.combinedClickable(
-                        interactionSource = null, indication = SimpleFeedback(resolvedTint),
+                        interactionSource = null, indication = SimpleFeedback(resolvedTint,
+                            com.simplechat.app.ui.theme.LocalUiStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID),
                         enabled = enabled, onClick = onClick,
                         onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
                     )
@@ -999,6 +1000,9 @@ fun AppMenu(
     alignEnd: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val liquid = com.simplechat.app.ui.theme.LocalUiStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID
+    val menuShape = if (liquid) AppTheme.tokens.shapes.menuShape else MenuShape
+    val duration = if (liquid) com.simplechat.app.ui.theme.liquidRecipe().responseMs else MenuAnimMs
     val density = LocalDensity.current
     val gapPx = with(density) { MenuGap.roundToPx() }
     val bleedPx = with(density) { MenuShadowBleed.roundToPx() }
@@ -1038,9 +1042,9 @@ fun AppMenu(
              */
             withFrameNanos { }
             withFrameNanos { }
-            progress.animateTo(1f, tween(MenuAnimMs, easing = MotionEasing))
+            progress.animateTo(1f, tween(duration, easing = MotionEasing))
         } else {
-            progress.animateTo(0f, tween(MenuAnimMs, easing = MotionEasing))
+            progress.animateTo(0f, tween(duration, easing = MotionEasing))
             mounted = false
         }
     }
@@ -1063,7 +1067,7 @@ fun AppMenu(
                     .graphicsLayer {
                         val scale = 0.6f + 0.4f * progress.value
                         scaleX = scale
-                        scaleY = scale
+                        scaleY = if (liquid) .34f + .66f * progress.value else scale
                         alpha = progress.value
 
                         // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
@@ -1081,13 +1085,13 @@ fun AppMenu(
                     .padding(MenuShadowBleed)
                     .width(width)
                     .surfaceShadow(
-                        shape = MenuShape,
+                        shape = menuShape,
                         spec = shadow,
                         opacity = surface.alpha,
                     )
-                    .clip(MenuShape)
+                    .clip(menuShape)
                     .menuGlassBackground(colors.menuBackground)
-                    .border(1.dp, colors.outline, MenuShape)
+                    .border(1.dp, colors.outline, menuShape)
                     // 总上下内边距只有 4dp，之前是 6 + Material 的 8
                     .padding(vertical = 4.dp),
                 content = content,

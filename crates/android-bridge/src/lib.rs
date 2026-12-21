@@ -31,6 +31,31 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_switchPosition(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_liquidGlassRecipe(
+    env: JNIEnv,
+    _: JObject,
+    dark: jboolean,
+    strength: jfloat,
+) -> jfloatArray {
+    let lens = chat_ui::liquid::Lens::resolve(dark != 0, strength);
+    let resolved = [
+        lens.blur,
+        lens.opacity,
+        lens.reflection,
+        lens.rim,
+        lens.displacement,
+        lens.response_ms as f32,
+    ];
+    let Ok(out) = env.new_float_array(resolved.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_float_array_region(&out, 0, &resolved).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_sliderValue(
     _: JNIEnv,
     _: JObject,

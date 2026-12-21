@@ -145,6 +145,7 @@ pub mod composer;
 pub mod composer_layout;
 pub mod controls;
 pub mod edge_sheet;
+pub mod liquid;
 pub mod message_list;
 pub mod motion;
 pub mod outline;

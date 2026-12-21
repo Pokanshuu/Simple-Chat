@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -14,6 +15,10 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.scale
+import com.simplechat.app.ui.theme.LocalUiStyle
+import com.simplechat.app.ui.theme.UiStylePreset
 import androidx.compose.ui.node.invalidateDraw
 import com.simplechat.app.data.NativeCore
 import kotlinx.coroutines.Job
@@ -21,15 +26,19 @@ import kotlinx.coroutines.launch
 
 /** After clip + background, before padding. Clickable still owns hit testing,
  * scroll cancellation, keyboard activation and accessibility. */
-internal fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit, enabled: Boolean = true): Modifier =
-    if (NativeCore.enabled) clickable(enabled = enabled, interactionSource = null, indication = SimpleFeedback(ink), onClick = onClick)
+@Composable
+internal fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit, enabled: Boolean = true): Modifier {
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    return if (NativeCore.enabled) clickable(enabled = enabled, interactionSource = null,
+        indication = SimpleFeedback(ink, liquid), onClick = onClick)
     else clickable(enabled = enabled, onClick = onClick)
-
-internal data class SimpleFeedback(val ink: Color) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): androidx.compose.ui.node.DelegatableNode = FeedbackNode(interactionSource, ink)
 }
 
-private class FeedbackNode(private val source: InteractionSource, private val ink: Color) :
+internal data class SimpleFeedback(val ink: Color, val liquid: Boolean = false) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): androidx.compose.ui.node.DelegatableNode = FeedbackNode(interactionSource, ink, liquid)
+}
+
+private class FeedbackNode(private val source: InteractionSource, private val ink: Color, private val liquid: Boolean) :
     Modifier.Node(), DrawModifierNode {
     private var press: PressInteraction.Press? = null
     private var hover: HoverInteraction.Enter? = null
@@ -108,12 +117,18 @@ private class FeedbackNode(private val source: InteractionSource, private val in
         } else {
             val point = if (active.pressPosition.isSpecified) active.pressPosition else center
             val phase = NativeCore.rippleFrame(size.width, size.height, point.x, point.y, ageMs, releaseMs, circle)
-            if (phase != 0) drawCircle(ink, circle[2], Offset(circle[0], circle[1]), alpha = circle[3])
+            if (phase != 0 && liquid) {
+                val amount = (circle[3] * 7f).coerceIn(0f, 1f)
+                drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = .52f * amount),
+                    ink.copy(alpha = .1f * amount), Color.Transparent), point, size.maxDimension.coerceAtLeast(1f)))
+                scale(1f + amount * .09f, 1f + amount * .045f, center) { this@draw.drawContent() }
+            } else if (phase != 0) drawCircle(ink, circle[2], Offset(circle[0], circle[1]), alpha = circle[3])
             when (phase) {
                 0 -> stopWave()
                 1 -> { clock?.cancel(); clock = null }
                 else -> tick()
             }
+            if (phase != 0 && liquid) return
         }
         drawContent()
     }

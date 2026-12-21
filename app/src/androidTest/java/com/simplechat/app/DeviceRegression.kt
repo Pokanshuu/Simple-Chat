@@ -26,6 +26,7 @@ import kotlinx.serialization.json.*
 /** Dependency-free device regression runner: adb shell am instrument -w <test-package>/<runner>. */
 class DeviceRegression : Instrumentation() {
     private var outlineTests = false
+    private var liquidTests = false
     private var ui20Tests = false
     private var rustFlow = false
     private var realArchive: String? = null
@@ -53,6 +54,7 @@ class DeviceRegression : Instrumentation() {
     private var promptPrefixTests = false
     override fun onCreate(arguments: Bundle?) {
         outlineTests = arguments?.getString("outline") == "true"
+        liquidTests = arguments?.getString("liquid") == "true"
         ui20Tests = arguments?.getString("ui20") == "true"
         rustFlow = arguments?.getString("rustFlow") == "true"
         realArchive = arguments?.getString("source")
@@ -86,7 +88,8 @@ class DeviceRegression : Instrumentation() {
         try {
             runBlocking {
                 val source = realArchive
-                if (ui20Tests) Ui20Regression.run(this@DeviceRegression, ::passed)
+                if (liquidTests) LiquidRegression.run(this@DeviceRegression, ::passed)
+                else if (ui20Tests) Ui20Regression.run(this@DeviceRegression, ::passed)
                 else if (outlineTests) OutlineRegression.run(this@DeviceRegression, ::passed)
                 else if (rustFlow) RustFlowRegression.run(targetContext, ::passed)
                 else if (deletionTests) {

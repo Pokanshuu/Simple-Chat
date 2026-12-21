@@ -55,6 +55,10 @@ import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
 import com.simplechat.app.ui.theme.GlassForeground
+import com.simplechat.app.ui.theme.liquidSky
+import com.simplechat.app.ui.theme.LocalUiStyle
+import com.simplechat.app.ui.theme.UiStylePreset
+import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
@@ -1174,8 +1178,12 @@ fun ChatScreen(
         liveBlur && (needsLiveSurface(InterfaceControl.INPUT, InterfaceControl.INPUT_PANEL, InterfaceControl.SCROLL_BUTTON) ||
             (outlineVisible && needsLiveSurface(InterfaceControl.MESSAGE_INDEX))),
     )
-    val wallpaperLayer = if (wallpaperBitmap != null) rememberGraphicsLayer() else null
-    val bubbleBackdrop = rememberBubbleBackdrop(wallpaperLayer != null)
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val sky = liquid && wallpaper.file == null
+    val night = AppTheme.tokens.dark
+    val headerSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && liveBlur && needsLiveSurface(InterfaceControl.INPUT_PANEL))
+    val wallpaperLayer = if (wallpaperBitmap != null || sky) rememberGraphicsLayer() else null
+    val bubbleBackdrop = rememberBubbleBackdrop(!liquid && wallpaperLayer != null)
     val wallpaperFade = remember(wallpaper.file) { Animatable(0f) }
     LaunchedEffect(wallpaper.file, wallpaperBitmap) {
         if (wallpaperBitmap != null) wallpaperFade.animateTo(1f, tween(280, easing = MotionEasing))
@@ -1190,9 +1198,11 @@ fun ChatScreen(
         Box(
             Modifier
                 .matchParentSize()
+                .recordBackdrop(headerSource)
                 .background(colors.pageBackground)
                 .then(if (bubbleBackdrop != null) Modifier.hazeSource(bubbleBackdrop.haze) else Modifier)
-                .sharedSceneBackground(wallpaperLayer, alpha = { wallpaperFade.value }) {
+                .sharedSceneBackground(wallpaperLayer, alpha = { if (sky) 1f else wallpaperFade.value }) {
+                if (sky) liquidSky(night)
                 wallpaperBitmap?.let { image ->
                     if (wallpaperFrameWidthPx > 0) {
                         // 宽屏：和侧栏共用一张按整窗适配的壁纸，这里只画自己那一段。
@@ -1232,7 +1242,8 @@ fun ChatScreen(
                     showClose = !deleteSelectionMode,
                 )
             }
-        } else ChatTopBar(
+        } else androidx.compose.runtime.CompositionLocalProvider(com.simplechat.app.ui.theme.LocalBackdropSource provides headerSource) {
+        ChatTopBar(
             title = vm.conversationTitle(),
             autoReadAloud = vm.autoReadAloud,
             readAloudAvailable = readAloudAvailable,
@@ -1262,6 +1273,7 @@ fun ChatScreen(
             modifier = contentWidth.dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive }),
         )
 
+        }
         val backdrop: @Composable () -> Unit = {
             Box(
                 Modifier
@@ -2007,7 +2019,6 @@ fun ChatScreen(
 
                 Spacer(Modifier.size(8.dp))
             }
-
         }
 
         val backToBottom: @Composable () -> Unit = {

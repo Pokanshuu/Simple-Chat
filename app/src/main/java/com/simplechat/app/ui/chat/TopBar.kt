@@ -31,6 +31,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.vectorResource
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.theme.*
+import com.simplechat.app.data.InterfaceControl
+import com.simplechat.app.ui.common.simpleRowClick
+import androidx.compose.ui.draw.shadow
 
 private val TopBarActionSize = 48.dp
 
@@ -47,6 +51,11 @@ fun ChatTopBar(
     readAloudAvailable: Boolean = true,
     onToggleAutoReadAloud: () -> Unit = {},
 ) {
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val capsule = if (liquid) Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        .shadow(7.dp, CircleShape, clip = false).clip(CircleShape)
+        .floatingGlassBackground(LocalChatColors.current.card, InterfaceControl.INPUT_PANEL)
+        .padding(horizontal = 3.dp) else Modifier
     Row(
         modifier = modifier
             .pointerInput(onDoubleTap) {
@@ -84,7 +93,7 @@ fun ChatTopBar(
             .fillMaxWidth()
             .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
             .heightIn(min = TopBarActionSize)
-            .padding(horizontal = Space.Gap),
+            .padding(horizontal = Space.Gap).then(capsule),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TopBarAction(ImageVector.vectorResource(R.drawable.ic_lucide_menu), stringResource(R.string.topbar_history), onMenu)
@@ -127,7 +136,7 @@ private fun TopBarAction(
             .size(TopBarActionSize)
             .clip(CircleShape)
             .semantics { if (state != null) stateDescription = state }
-            .clickable(onClick = onClick),
+            .then(if (LocalUiStyle.current == UiStylePreset.LIQUID) Modifier.simpleRowClick(tint, onClick) else Modifier.clickable(onClick = onClick)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

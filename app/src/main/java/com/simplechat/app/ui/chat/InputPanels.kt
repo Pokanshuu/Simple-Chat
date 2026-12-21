@@ -102,7 +102,7 @@ fun InputPanel(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = ContainerShape
+    val shape = AppTheme.tokens.shapes.containerShape
     val surface = floatingPanelSurface(InterfaceControl.INPUT_PANEL)
 
     // 面板自己的投影也做淡入，和输入栏投影的淡出对得上
