@@ -786,7 +786,9 @@
     <string name="msg_variant_prev">上一个版本</string>
     <string name="msg_variant_next">下一个版本</string>
     <string name="msg_edit_title">修改回复</string>
-    <string name="msg_save_and_send">保存并发送</string>
+    <string name="msg_edit_and_continue">修改并续写</string>
+    <string name="msg_edit_content_label">回复正文</string>
+    <string name="msg_edit_reasoning_label">思维过程</string>
     <string name="msg_index_no_messages">暂无消息</string>
 
     <!-- ── 过程面板（ProcessPanel.kt） ─────────────────────────── -->

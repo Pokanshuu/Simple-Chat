@@ -2,6 +2,8 @@ package com.simplechat.app.net
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 
 /**
@@ -44,6 +46,10 @@ sealed interface ReplyBlock {
      * [signature] 在块结束前经 `signature_delta` 下发，续写时要原样回传；
      * [startedAt] / [endedAt] 是本地时刻，只为算「已思考（用时 N 秒）」——
      * 服务端不提供思考计时。
+     *
+     * [inherited] = true 表示这是**旧回复的思考过程**：编辑用户消息后为了让改后的
+     * 新回复也保留原来的思维链，原样沿用来展示。它不属于本轮模型输出，只读展示；
+     * 请求构造绝不能把它当本轮 thinking 回传（签名也是旧的）。
      */
     @Serializable
     @SerialName("thinking")
@@ -52,6 +58,9 @@ sealed interface ReplyBlock {
         val signature: String? = null,
         val startedAt: Long? = null,
         val endedAt: Long? = null,
+        @OptIn(ExperimentalSerializationApi::class)
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val inherited: Boolean = false,
     ) : ReplyBlock
 
     /**

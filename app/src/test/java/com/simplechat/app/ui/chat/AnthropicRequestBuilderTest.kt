@@ -159,6 +159,34 @@ class AnthropicRequestBuilderTest {
     }
 
     @Test
+    fun `沿用来展示的旧思考与旧签名绝不回传给模型`() {
+        val oldReply = assistant(
+            "改前的回答",
+            timeline = listOf(ReplyBlock.Thinking("旧回复的推导", signature = "old-signature", startedAt = 0, endedAt = 100)),
+        )
+        val inherited = inheritedThinkingFrom(oldReply).single()
+        assertTrue(inherited.inherited)
+        assertTrue(inherited.thinking.endsWith(InheritedThinkingSuffix))
+        val fresh = ReplyBlock.Thinking("本轮自己的推导", signature = "new-signature")
+        val request = build(
+            listOf(
+                user("改过的问题"),
+                assistant("新回答", timeline = listOf(inherited, fresh, ReplyBlock.Text("新回答"))),
+            ),
+            thinking = true,
+        )
+        val encoded = ChatApi.defaultJson().encodeToString(
+            com.simplechat.app.net.anthropic.AnthropicRequest.serializer(), request,
+        )
+        assertTrue(encoded.contains("本轮自己的推导"))
+        assertTrue(encoded.contains("new-signature"))
+        assertFalse("沿用的旧思考不是本轮 assistant 输出，不能回传", encoded.contains("旧回复的推导"))
+        assertFalse("来源标记是本地展示文字，不能回传", encoded.contains(InheritedThinkingSuffix))
+        assertFalse("旧 signature 不能冒充新思考的签名", encoded.contains("old-signature"))
+        assertTrue(encoded.contains("新回答"))
+    }
+
+    @Test
     fun `长文本和文件引用不附加额外请求选项`() {
         val text = " apple".repeat(36_000).trimStart()
         val file = Attachment(Attachment.Kind.TEXT, "large.json", "application/json", "", fileId = "file-test")
