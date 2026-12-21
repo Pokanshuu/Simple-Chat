@@ -1,0 +1,3 @@
+<resources>
+    <string name="rust_update_channel_unavailable">Simple Chat R has no release channel yet. The original Simple Chat APK cannot update this app.</string>
+</resources>

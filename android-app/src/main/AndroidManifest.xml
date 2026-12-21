@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+        「后台继续生成」：生成期间用一个 dataSync 型前台服务把进程提权。
+
+        没有它的话，退到后台的普通进程随时会被系统回收 —— 表现是长回复写到一半
+        突然停住（见 `service/GenerationService`）。`WAKE_LOCK` 只在生成期间持有
+        PARTIAL 锁（保 CPU，不点屏），生成结束立刻释放。
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!--
+        「设置 → 关于 → 检查更新」在应用内下载并安装新版本。
+        Android 8+ 这个权限不会弹运行时授权，而是每个应用单独的「安装未知应用」开关
+        （见 UpdateInstaller）。不声明的话 ACTION_VIEW 会被系统静默拒绝。
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <!--
+        `networkSecurityConfig`：放行用户自填端点的明文 HTTP（issue #17）。
+        没有它，凡是 http:// 的自建网关都会在 OkHttp 建连前被系统拦下，
+        表现却是"连接被中断"。策略细节见 `res/xml/network_security_config.xml`。
+    -->
+    <application
+        android:name=".App"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_rust_launcher"
+        android:label="Simple Chat R"
+        android:roundIcon="@mipmap/ic_rust_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SimpleChat">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.SimpleChat" />
+
+        <!-- Preserve explicit launches of the old preview without a second Activity. -->
+        <activity-alias android:name="com.simplechat.rust.MainActivity"
+            android:targetActivity=".MainActivity" android:exported="true" />
+
+        <activity-alias
+            android:name=".ClassicLauncher"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".SimpleCatLauncher"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_rust_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!--
+            「拍照」要一个可写的位置给相机 App，并把 URI 授权给它。
+
+            FileProvider 是**唯一**能给出去临时写权限的做法 —— 直接传
+            `file://` 从 Android 7 起会抛 FileUriExposedException。
+            用自己包名下的 `cacheDir/captures`，图片导入后立刻删掉：
+            它只是中转，base64 已经进库了。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!--
+            「后台继续生成」的前台服务。`dataSync` 是 Android 14+ 强制要求声明的那一类：
+            它描述的是"正在把数据同步到远端/本地"，与本场景（持续接收流式回复）最贴切。
+            `exported=false`：只有自己能起。
+        -->
+        <service
+            android:name=".service.GenerationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+
+</manifest>

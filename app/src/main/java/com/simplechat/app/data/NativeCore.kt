@@ -1,0 +1,34 @@
+package com.simplechat.app.data
+
+import com.simplechat.app.BuildConfig
+
+/** Both Android and the Rust target's JVM tests require the actual native library. */
+internal object NativeCore {
+    val enabled = BuildConfig.RUST_ENABLED
+    init { if (enabled) System.loadLibrary("android_bridge") }
+    external fun rippleFrame(
+        width: Float, height: Float, x: Float, y: Float, ageMs: Float, releasedAt: Float, output: FloatArray,
+    ): Int
+    external fun indexMove(state: Long, width: Float, visible: Float, dx: Float, slop: Float): Long
+    external fun indexOpen(width: Float, visible: Float, velocity: Float): Boolean
+    external fun indexFrame(start: Float, open: Boolean, width: Float, seconds: Float): Float
+    external fun indexSections(flags: ByteArray): IntArray
+    external fun treeIndices(metadata: String, op: Int): IntArray?
+    external fun composerView(
+        hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
+        recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,
+        thinking: Boolean, search: Boolean,
+    ): Int
+    external fun tokenWeight(text: String): Long
+    external fun decodePayload(data: String): String?
+    external fun renderRanges(source: String): IntArray?
+    external fun preview(source: String, limit: Int): String?
+    external fun followStep(remaining: Float, nanos: Long): Float
+    external fun thumbFraction(previous: Float, raw: Float, scrolling: Boolean, growing: Boolean): Float
+    external fun revealCredit(pending: Int, nanos: Long, fraction: Double): Double
+    external fun cooldown(cost: Long): Long
+    external fun sliderValue(min: Float, max: Float, step: Float, position: Float, trackStart: Float, trackEnd: Float): Float
+    external fun followDecision(remaining: Float, frameNanos: Long, detached: Boolean, canScrollForward: Boolean): Float
+    external fun composerLayout(style: Int, widthDp: Float, lines: Int, expanded: Boolean, panel: Int, attachments: Boolean, generating: Boolean): FloatArray?
+    external fun popupLayout(anchorX: Float, anchorY: Float, anchorWidth: Float, anchorHeight: Float, viewportWidth: Float, viewportHeight: Float, popupWidth: Float, popupHeight: Float, side: Int, align: Int, offset: Float, margin: Float): FloatArray?
+}

@@ -1,0 +1,15 @@
+[package]
+name = "android-bridge"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chat-core = { path = "../chat-core" }
+jni.workspace = true
+chat-net = { path = "../chat-net", default-features = false }
+chat-markdown = { path = "../chat-markdown" }
+chat-ui = { path = "../chat-ui" }
+serde_json.workspace = true

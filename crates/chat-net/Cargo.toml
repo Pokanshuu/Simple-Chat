@@ -1,0 +1,16 @@
+[package]
+name = "chat-net"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+chat-core = { path = "../chat-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+reqwest = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+
+[features]
+default = ["http"]
+http = ["dep:reqwest", "dep:futures-util"]

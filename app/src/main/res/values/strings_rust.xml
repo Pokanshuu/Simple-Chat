@@ -1,0 +1,3 @@
+<resources>
+    <string name="rust_update_channel_unavailable">当前是 Simple Chat R 迁移版，尚未开放独立更新。请勿使用原版安装包升级。</string>
+</resources>

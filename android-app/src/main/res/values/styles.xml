@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SimpleChatRust" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/simple_page_background</item>
+        <item name="android:colorAccent">@color/simple_brand_primary</item>
+        <item name="android:navigationBarColor">@color/simple_page_background</item>
+        <item name="android:statusBarColor">@color/simple_page_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

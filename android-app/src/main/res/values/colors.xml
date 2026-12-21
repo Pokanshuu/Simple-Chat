@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Simple 风格的语义色；Compose 侧同一套角色在 MainActivity.kt 的 SimpleColors。 -->
+    <color name="simple_page_background">#FFFFFFFF</color>
+    <color name="simple_surface">#FFFFFFFF</color>
+    <color name="simple_brand_primary">#FF4D6BFE</color>
+    <color name="simple_on_primary">#FFFFFFFF</color>
+    <color name="simple_ink">#FF1A1A1A</color>
+    <color name="simple_user_bubble">#FFDCE6FF</color>
+    <color name="simple_assistant_bubble">#FFF7F7F8</color>
+    <color name="simple_field_background">#0D1A1A1A</color>
+    <color name="simple_outline">#171A1A1A</color>
+</resources>

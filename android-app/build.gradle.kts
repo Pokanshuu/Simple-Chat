@@ -1,0 +1,168 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    // AGP 9 内置 Kotlin 支持，不需要 org.jetbrains.kotlin.android
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+// Android host and regression suites are shared, but the Rust build has its own
+// application ID, native build and database. No dependency on the original checkout.
+val appVersionCode = 76
+val appVersionName = "1.2.7-beta.2-r1"
+
+android {
+    namespace = "com.simplechat.app"
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
+
+    defaultConfig {
+        buildConfigField("boolean", "RUST_ENABLED", "true")
+        applicationId = "com.simplechat.rust"
+        minSdk = 26
+        targetSdk = 37
+        versionCode = appVersionCode
+        versionName = appVersionName
+        testInstrumentationRunner = "com.simplechat.app.DeviceRegression"
+        vectorDrawables { useSupportLibrary = true }
+    }
+
+    sourceSets {
+        for (kind in listOf("main", "test", "androidTest")) {
+            getByName(kind).kotlin.srcDir("../app/src/$kind/java")
+        }
+        getByName("main") {
+            res.srcDir("../app/src/main/res")
+            assets.srcDir("../app/src/main/assets")
+            jniLibs.setSrcDirs(listOf(layout.buildDirectory.dir("generated/rustJni")))
+        }
+        getByName("androidTest").assets.srcDir("../app/src/androidTest/assets")
+    }
+    ndkVersion = "28.2.13676358"
+    buildTypes {
+        debug { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "../app/proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        // 「关于」页直接读 BuildConfig.VERSION_NAME，避免手写版本号跟 build.gradle 漂移
+        buildConfig = true
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            )
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+// Rebuild JNI from the Cargo lockfile, not from checked-in .so files.
+val sdkDir = androidComponents.sdkComponents.sdkDirectory
+val rustOutput = layout.buildDirectory.dir("generated/rustJni")
+val rustTargets = mapOf("aarch64-linux-android" to "arm64-v8a", "x86_64-linux-android" to "x86_64")
+val nativeTasks = rustTargets.map { (triple, abi) ->
+    tasks.register<Exec>("rustBuild" + abi.replace("-", "").replace("_", "")) {
+        val targetDir = rootProject.file("target")
+        val outputDir = rustOutput.get().dir(abi).asFile
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        val host = when {
+            windows -> "windows-x86_64"
+            System.getProperty("os.name").startsWith("Mac") -> "darwin-x86_64"
+            else -> "linux-x86_64"
+        }
+        val bin = sdkDir.get().asFile.resolve("ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/$host/bin")
+        val linker = bin.resolve("${triple}26-clang" + if (windows) ".cmd" else "")
+        inputs.files(rootProject.fileTree("crates") { include("**/Cargo.toml", "**/*.rs") })
+        inputs.files(rootProject.files("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))
+        inputs.property("linker", linker.absolutePath)
+        outputs.file(outputDir.resolve("libandroid_bridge.so"))
+        workingDir(rootProject.projectDir)
+        environment("CARGO_TARGET_${triple.uppercase().replace('-', '_')}_LINKER", linker.absolutePath)
+        commandLine("cargo", "build", "--locked", "--release", "--target-dir", targetDir, "--target", triple, "-p", "android-bridge")
+        doLast {
+            outputDir.mkdirs()
+            targetDir.resolve("$triple/release/libandroid_bridge.so")
+                .copyTo(outputDir.resolve("libandroid_bridge.so"), overwrite = true)
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(nativeTasks) }
+
+ksp {
+    arg("room.schemaLocation", layout.buildDirectory.dir("schemas").get().asFile.absolutePath)
+    arg("room.generateKotlin", "true")
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+
+    implementation(libs.haze)
+    implementation(libs.haze.blur)
+    implementation(libs.haze.blur.materials)
+
+    implementation(libs.markdown.renderer)
+    implementation(libs.markdown.renderer.m3)
+    implementation(libs.markdown.renderer.code)
+    implementation(libs.highlights)
+    implementation(libs.latex.renderer)
+    implementation(libs.latex.renderer.fonts)
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.datastore.preferences)
+
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+
+    testImplementation(libs.junit)
+}
+
+// Run the very same native implementation under the JVM regression suite.
+val nativeHostDir = rootProject.file("target/debug")
+val hostBridge by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    inputs.files(rootProject.fileTree("crates") { include("**/Cargo.toml", "**/*.rs") })
+    inputs.files(rootProject.files("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))
+    outputs.file(nativeHostDir.resolve(System.mapLibraryName("android_bridge")))
+    commandLine("cargo", "build", "--locked", "--target-dir", rootProject.file("target"), "-p", "android-bridge")
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(hostBridge)
+    systemProperty("java.library.path", nativeHostDir.absolutePath)
+}
