@@ -65,6 +65,7 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.Res
@@ -120,9 +121,13 @@ internal fun InputBar(
     /** 已挂上的附件数量。>0 时即使没打字也允许发送。 */
     pendingCount: Int = 0,
     onTextFieldFocused: () -> Unit = {},
-    /** 非空即处于「修改输入」态：顶部显示该标题 + 取消按钮。 */
+    /** 非空即处于编辑态（仅保存或修改并发送）：顶部显示该标题 + 取消按钮。 */
     editingLabel: String? = null,
     onCancelEdit: () -> Unit = {},
+    /** 已发送用户消息的纯编辑态：右下角用对勾「保存修改」，而不是上箭头发送/触发生成。 */
+    editingUserMessage: Boolean = false,
+    /** 用户消息编辑器标题行的独立重发动作；右下角按钮始终只保存。 */
+    onEditAndSend: (() -> Unit)? = null,
     /** 下方有面板展开时，输入栏的投影淡出（两块合看成一体）。 */
     panelExpanded: Boolean = false,
     /** 上下文占用。圆环 + 长度，点开是统计面板。 */
@@ -415,6 +420,12 @@ internal fun InputBar(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) { imageControls?.invoke(this) }
+                    } else if (editingUserMessage) {
+                        ThinkingToggle(
+                            enabled = thinkingEnabled || webSearchEnabled,
+                            expanded = thinkingPanelOpen,
+                            onClick = onOpenThinkingPanel,
+                        )
                     } else {
                         // 第二行全部按钮**同高**；纯图标一律正圆，只有「图标 + 箭头」用胶囊。
                         // 之前 ⚙ 是 padding 撑出来的椭圆，和 ⊕ / ↑ 的圆并排就很毛糙。
@@ -473,7 +484,15 @@ internal fun InputBar(
                      * 转的是**整个按钮** —— 圆形是对称的，看起来就是里头的加号在转，
                      * 比"两帧之间换一个图标"顺得多。
                      */
-                    if (canAttach) {
+                    if (editingUserMessage) {
+                        CapsuleButton(
+                            text = stringResource(R.string.msg_edit_save_only),
+                            leadingIcon = AppIcons.Check,
+                            onClick = onSend,
+                        )
+                    }
+
+                    if (canAttach && !editingUserMessage) {
                         val spin by animateFloatAsState(
                             targetValue = if (attachPanelOpen) 45f else 0f,
                             animationSpec = tween(200, easing = MotionEasing),
@@ -497,7 +516,14 @@ internal fun InputBar(
                         streaming = streaming,
                         enabled = streaming || (sendAllowed && (text.isNotBlank() || pendingCount > 0)),
                         imageMode = imageMode,
-                        onClick = { if (streaming) onStop() else onSend() },
+                        editAndSend = editingUserMessage,
+                        onClick = {
+                            when {
+                                streaming -> onStop()
+                                editingUserMessage -> onEditAndSend?.invoke()
+                                else -> onSend()
+                            }
+                        },
                     )
                 }
             }
@@ -701,6 +727,7 @@ private fun ContextMeterPill(
 private fun SendButton(
     streaming: Boolean,
     imageMode: Boolean,
+    editAndSend: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -721,6 +748,7 @@ private fun SendButton(
             contentDescription = stringResource(when {
                 streaming -> R.string.input_stop
                 imageMode -> R.string.image_generate_action
+                editAndSend -> R.string.msg_edit_and_send
                 else -> R.string.input_send
             }),
             tint = content,

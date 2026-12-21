@@ -471,6 +471,9 @@
     <string name="chat_banner_close">关闭提示</string>
     <string name="chat_vision_unsupported">「%1$s」不支持识图，请先用「思考档位」换成支持识图的模型（如 DeepSeek V4.1 Flash）。</string>
     <string name="msg_edit_input">修改输入</string>
+    <string name="msg_edit_save_only">仅保存</string>
+    <string name="msg_save_and_send">保存并发送</string>
+    <string name="msg_edit_and_send">修改并发送</string>
     <string name="msg_delete_title">删除这条消息？</string>
     <string name="msg_delete_body">请选择删除范围。三种方式都会移入回收站，并可在 15 天内完整恢复。</string>
     <string name="msg_delete_reply_body">如果不满意这条回复，请使用「编辑」或「重新生成」功能。\n\n%1$s</string>

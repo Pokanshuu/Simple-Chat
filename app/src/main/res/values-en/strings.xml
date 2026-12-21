@@ -465,7 +465,10 @@
     <string name="chat_scroll_bottom">Scroll to bottom</string>
     <string name="chat_banner_close">Dismiss</string>
     <string name="chat_vision_unsupported">“%1$s” cannot read images. Switch to a vision-capable model in the thinking menu first (e.g. DeepSeek V4.1 Flash).</string>
-    <string name="msg_edit_input">Edit input</string>
+    <string name="msg_edit_input">Edit message</string>
+    <string name="msg_edit_save_only">Save only</string>
+    <string name="msg_save_and_send">Save and send</string>
+    <string name="msg_edit_and_send">Edit and send</string>
     <string name="msg_delete_title">Delete this message?</string>
     <string name="msg_delete_body">Choose what to delete. All three options move messages to the Recycle Bin and can be restored for 15 days.</string>
     <string name="msg_delete_reply_body">If you’re unhappy with this reply, use Edit or Regenerate.\n\n%1$s</string>

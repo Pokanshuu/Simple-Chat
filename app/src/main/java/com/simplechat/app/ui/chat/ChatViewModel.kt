@@ -2171,7 +2171,16 @@ class ChatViewModel(
                 val at = messages.indexOfFirst { it.id == target.id }
                 if (at >= 0) messages.getOrNull(at + 1)?.takeIf { it.role == MessageRole.ASSISTANT } else null
             }
-            val carriedThinking = inheritedThinkingFrom(replacedReply)
+            val reasoningWasChanged = continuingAssistant && editedReasoning != null &&
+                editedReasoning.trim() != editableReasoningOf(target)?.trim().orEmpty()
+            val editedReply = if (reasoningWasChanged) {
+                val revised = editedReasoning?.trim()?.takeIf { it.isNotEmpty() }
+                target.copy(
+                    reasoning = revised,
+                    timeline = rewriteTimelineReasoning(target.timeline, revised),
+                )
+            } else replacedReply
+            val carriedThinking = inheritedThinkingFrom(editedReply)
             val carriedReasoning = carriedThinking.joinToString("") { it.thinking }
 
             val fresh = repository.addActiveVariant(

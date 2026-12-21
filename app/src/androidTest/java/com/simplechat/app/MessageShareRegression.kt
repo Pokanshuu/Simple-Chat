@@ -239,7 +239,11 @@ internal object MessageShareRegression {
             count(0)
             touch("回答 4")
             count(1)
-            check(nodes().none { it.text?.toString() == context.getString(R.string.msg_edit_input) })
+            val editLabels = setOf(
+                context.getString(R.string.msg_edit_input),
+                context.getString(R.string.msg_edit_and_send),
+            )
+            check(nodes().none { it.text?.toString() in editLabels })
             tapResource(R.string.share_select_all)
             count(4)
             tapResource(R.string.share_select_all)

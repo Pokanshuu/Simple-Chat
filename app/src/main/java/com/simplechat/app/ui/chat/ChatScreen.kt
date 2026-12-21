@@ -198,16 +198,8 @@ private val BottomFadeHeight = 64.dp
  */
 private val BottomFadeDrop = 0.dp
 
-/**
- * 当前打开的 AI 回复编辑请求。
- *
- * [continueAfterEdit] = false：从「编辑」进入的纯编辑，保存正文与思维过程、不续写；
- * true：从长按菜单「修改并续写」进入，只改正文，确认后带着沿用的旧思维链新建版本并续写。
- */
-private data class AiEditRequest(
-    val target: UiMessage,
-    val continueAfterEdit: Boolean,
-)
+/** 当前打开的 AI 回复编辑器；底部按钮选择保存或修改并续写。 */
+private data class AiEditRequest(val target: UiMessage)
 
 /**
  * 对话主界面。
@@ -247,12 +239,7 @@ fun ChatScreen(
     var pendingDeleteGroups by remember(vm.currentConversationId) { mutableStateOf<List<MessageShareGroup>?>(null) }
 
     /**
-     * 两条编辑路径，对应两种真实需求：
-     * - 用户消息：**复用输入栏**（官方做法）。一个发送键 = 保存并重发，
-     *   不必让用户在"仅改文字 / 编辑并重发"之间做选择 —— 改了提问，
-     *   旧回答本来就没意义了。
-     * - AI 回复：两个独立动作。「编辑」是纯编辑，保存正文（以及可选的思维过程），不续写；
-     *   长按菜单「编辑」下方的「修改并续写」才新建修改版本并接着生成。
+     * 编辑器按明确动作区分：用户消息在输入栏选择保存或重发；AI 回复支持纯保存与「修改并续写」。
      */
     var editingMessage by remember { mutableStateOf<UiMessage?>(null) }
     var aiEditTarget by remember { mutableStateOf<AiEditRequest?>(null) }
@@ -352,7 +339,11 @@ fun ChatScreen(
     var pickedImageModel by rememberSaveable(composerKey) { mutableStateOf<String?>(null) }
     val referenceImages = remember(vm) { mutableStateMapOf<String, List<Attachment>>() }
     var referencePickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
-    data class ComposerEditDraft(val target: UiMessage, val text: String, val previousDraft: String)
+    data class ComposerEditDraft(
+        val target: UiMessage,
+        val text: String,
+        val previousDraft: String,
+    )
     val editingByConversation = remember { mutableStateMapOf<String, ComposerEditDraft>() }
     var composerOwner by remember { mutableStateOf<String?>(null) }
 
@@ -1109,15 +1100,42 @@ fun ChatScreen(
     }
 
     /**
-     * 发出编辑后的续写：用户消息输入栏的发送键，或 AI 回复长按菜单的「修改并续写」。
+     * 用户消息与 AI 回复编辑器的明确重发动作。
      *
      * **不需要二次确认**：树模型下旧的那条（连同它整棵子树）原样留在旧分支里，
      * 一条都不会丢。想回到旧分支，切一下版本就行。
      */
-    fun requestResend(target: UiMessage, text: String, attachments: List<Attachment>, onPersisted: () -> Unit = {}) {
+    fun requestResend(
+        target: UiMessage,
+        text: String,
+        attachments: List<Attachment>,
+        onPersisted: () -> Unit = {},
+        editedReasoning: String? = null,
+    ) {
         // 编辑并重发 = 从这条起重建路径，下游换成一条空的流式回复 → 同「重新生成」，不锚
         resumeFollowing()
-        vm.editMessage(target, text, resend = true, attachments = attachments, onPersisted = onPersisted)
+        vm.editMessage(
+            target,
+            text,
+            resend = true,
+            attachments = attachments,
+            editedReasoning = editedReasoning,
+            onPersisted = onPersisted,
+        )
+    }
+
+    /** 所有用户消息入口进入同一编辑器；提交动作由底部按钮决定。 */
+    fun beginUserEdit(message: UiMessage) {
+        if (composerOwner != vm.currentConversationId.orEmpty()) return
+        if (editingMessage?.id != message.id) {
+            if (editingMessage == null) inputBeforeEdit = input
+            editingMessage = message
+            replaceInput(message.content)
+            pending = message.attachments
+            panel = InputPanelState.NONE
+        } else {
+            composerNudge++
+        }
     }
 
     /** 展开面板时收起键盘 —— 键盘与面板同时占屏会让输入区几乎没有空间。 */
@@ -1424,35 +1442,12 @@ fun ChatScreen(
                                 if (readAloudAvailable) speaker.toggle(message.id, message.content)
                             },
                             onEdit = { message ->
-                                if (composerOwner == vm.currentConversationId.orEmpty()) {
-                                    if (message.role == MessageRole.ASSISTANT) {
-                                        aiEditTarget = AiEditRequest(message, continueAfterEdit = false)
-                                    } else if (editingMessage?.id != message.id) {
-                                        // 再次点中正在编辑的气泡时，保留输入栏里的修改稿。
-                                        if (editingMessage == null) inputBeforeEdit = input
-                                        editingMessage = message
-                                        replaceInput(message.content)
-                                        // 附件跟着进输入栏 —— 改错别字不该顺手把图丢了
-                                        pending = message.attachments
-                                        panel = InputPanelState.NONE
-                                        /*
-                                         * 进入编辑会自动聚焦并拉起键盘（见 InputBar 的 LaunchedEffect）——
-                                         * 点消息就是为了改字，不再要求"再点一下输入框"。
-                                         */
-                                    } else {
-                                        /*
-                                         * 再点一次同一条的"编辑"：输入栏快速上跳一下再落回 ——
-                                         * 已经在改这条了，别让用户以为点了没反应。
-                                         */
-                                        composerNudge++
+                                if (message.role == MessageRole.ASSISTANT) {
+                                    if (composerOwner == vm.currentConversationId.orEmpty()) {
+                                        aiEditTarget = AiEditRequest(message)
                                     }
-                                }
-                            },
-                            onEditAndContinue = { message ->
-                                if (composerOwner == vm.currentConversationId.orEmpty() &&
-                                    message.role == MessageRole.ASSISTANT
-                                ) {
-                                    aiEditTarget = AiEditRequest(message, continueAfterEdit = true)
+                                } else {
+                                    beginUserEdit(message)
                                 }
                             },
                             onDelete = if (canDeleteMessages) ({ message -> deleteTarget = message }) else null,
@@ -1677,46 +1672,50 @@ fun ChatScreen(
                     },
                 )
 
-                fun submitComposer() {
+                fun submitUserEdit(action: UserMessageEditAction) {
                     val draftKey = composerOwner ?: return
                     if (draftKey != vm.currentConversationId.orEmpty()) return
-                    val target = editingMessage
+                    val target = editingMessage ?: return
                     val attached = pending
                     val submitted = inputState.text.toString()
                     val clearPersistedInput = {
-                        // Clear only the submitted draft, after the message transaction committed.
-                        if (composerOwner == draftKey && editingMessage?.id == target?.id &&
+                        if (composerOwner == draftKey && editingMessage?.id == target.id &&
                             inputState.text.toString() == submitted && pending == attached
                         ) {
                             composerExpanded = false
-                            if (target != null) {
-                                cancelEdit()
-                            } else {
-                                replaceInput("")
-                                pending = emptyList()
-                                draftScope.launch { vm.clearDraft(draftKey) }
-                            }
+                            cancelEdit()
                             dismissInput()
                         }
                     }
-
-                    // Unsupported attachments are filtered for this turn; keep the text turn alive.
-                    /*
-                     * 主动发消息 = "我要看新内容"：清掉"已离开底部"标记。
-                     *
-                     * ⚠️ **这里不能直接 `scrollToBottom()`** —— 消息是异步落库的，
-                     * 滚动发出时它还没进列表，下标 0 还是上一条回复；等它进来时
-                     * 下标整体后移，Compose 又按 key 把原条目钉住，于是人停在上条
-                     * 回复的结尾（实测就是这个 bug）。
-                     * 交给上面那个"条数变化才滚"的 effect —— 等它真的进列表再滚。
-                     */
-                    resumeFollowing()
-                    if (target != null) {
-                        // 用户消息输入栏的发送键就是保存并重发，不再让用户做二次选择
+                    if (action.triggersReply()) {
                         requestResend(target, submitted, attached, clearPersistedInput)
                     } else {
-                        vm.send(submitted, attached, clearPersistedInput)
+                        vm.editMessage(target, submitted, resend = false, attachments = attached, onPersisted = clearPersistedInput)
                     }
+                }
+
+                fun submitComposer() {
+                    val draftKey = composerOwner ?: return
+                    if (draftKey != vm.currentConversationId.orEmpty()) return
+                    if (editingMessage != null) {
+                        submitUserEdit(UserMessageEditAction.SAVE)
+                        return
+                    }
+                    val attached = pending
+                    val submitted = inputState.text.toString()
+                    val clearPersistedInput = {
+                        if (composerOwner == draftKey && editingMessage == null &&
+                            inputState.text.toString() == submitted && pending == attached
+                        ) {
+                            composerExpanded = false
+                            replaceInput("")
+                            pending = emptyList()
+                            draftScope.launch { vm.clearDraft(draftKey) }
+                            dismissInput()
+                        }
+                    }
+                    resumeFollowing()
+                    vm.send(submitted, attached, clearPersistedInput)
                 }
 
                 val imageRoute = vm.attachmentSettings
@@ -1836,6 +1835,10 @@ fun ChatScreen(
                         editingMessage != null -> stringResource(R.string.msg_edit_input)
                         else -> null
                     },
+                    editingUserMessage = !imageMode && editingMessage != null,
+                    onEditAndSend = if (!imageMode && editingMessage != null) {
+                        { submitUserEdit(UserMessageEditAction.SEND_AND_REPLY) }
+                    } else null,
                     onCancelEdit = {
                         if (imageMode) {
                             voice.cancel()
@@ -2171,23 +2174,26 @@ fun ChatScreen(
             onDismiss = { showWallpaperEditor = false },
         )
     }
-    // ── AI 回复编辑：普通编辑纯保存；独立的「修改并续写」才继续生成 ─────
+    // ── AI 回复编辑：同一张卡片由底部按钮选择保存或续写 ───────────
 
     aiEditTarget?.let { request ->
         val target = request.target
         AiEditDialog(
             initial = target.content,
-            initialReasoning = if (request.continueAfterEdit) null else editableReasoningOf(target),
-            continueAfterEdit = request.continueAfterEdit,
+            initialReasoning = editableReasoningOf(target),
             onDismiss = { aiEditTarget = null },
-            onConfirm = { text, editedReasoning ->
+            onSave = { text, editedReasoning ->
                 aiEditTarget = null
-                if (request.continueAfterEdit) {
-                    // AI 回复没有附件，照传（空列表）即可
-                    requestResend(target, text, target.attachments)
-                } else {
-                    vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
-                }
+                vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
+            },
+            onContinue = { text, editedReasoning ->
+                aiEditTarget = null
+                requestResend(
+                    target = target,
+                    text = text,
+                    attachments = target.attachments,
+                    editedReasoning = editedReasoning,
+                )
             },
         )
     }
