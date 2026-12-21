@@ -92,6 +92,9 @@ internal fun compactionCandidates(
         .toList()
 }
 
+internal fun compactedSummaryReduced(previous: String, next: String): Boolean =
+    TokenEstimate.of(next) < TokenEstimate.of(previous)
+
 internal fun hasCompactableHistory(
     path: List<UiMessage>,
     compaction: CompactionEntity?,
@@ -104,8 +107,13 @@ internal fun hasCompactableHistory(
 }
 
 /** Keep six messages when practical, but allow recovery even when a few messages fill the window. */
-internal fun compactionCutIndex(messages: List<UiMessage>, recentTokenBudget: Int): Int {
-    var cut = (messages.size - 6).coerceAtLeast(0)
+internal fun compactionCutIndex(
+    messages: List<UiMessage>,
+    recentTokenBudget: Int,
+    keepRecentMessages: Int = 6,
+    forceLatestIntoSummary: Boolean = false,
+): Int {
+    var cut = (messages.size - keepRecentMessages.coerceAtLeast(1)).coerceAtLeast(0)
     while (cut > 0 && messages[cut].role != MessageRole.USER) cut--
     val costs = messages.map { message ->
         TokenEstimate.of(message.content).toLong() + 8L +
@@ -117,7 +125,7 @@ internal fun compactionCutIndex(messages: List<UiMessage>, recentTokenBudget: In
         for (index in cut until next) recentTokens -= costs[index]
         cut = next
     }
-    return cut
+    return if (forceLatestIntoSummary && cut == 0 && messages.isNotEmpty()) messages.size else cut
 }
 
 internal data class CompactionPrompts(

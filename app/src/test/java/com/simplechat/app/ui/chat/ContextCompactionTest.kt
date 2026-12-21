@@ -102,6 +102,32 @@ class ContextCompactionTest {
         assertEquals(2, compactionCutIndex(long.take(3), 10_000))
     }
 
+    @Test fun `overflow recovery can compact earlier history while retaining the latest turn`() {
+        val long = messages(6, "中".repeat(8_000))
+        assertEquals(0, compactionCutIndex(long, 100_000))
+        assertEquals(4, compactionCutIndex(long, 100_000, keepRecentMessages = 2))
+        assertEquals(0, compactionCutIndex(long.takeLast(2), 100_000, keepRecentMessages = 2))
+    }
+
+    @Test fun `recompacting an existing summary requires a smaller result`() {
+        val previous = "既有摘要".repeat(5_000)
+        assertFalse(compactedSummaryReduced(previous, previous))
+        assertTrue(compactedSummaryReduced(previous, "既有摘要".repeat(3_000)))
+    }
+
+    @Test fun `existing summary allows compacting recent messages when there is no older candidate`() {
+        val recent = messages(4)
+        assertEquals(0, compactionCutIndex(recent, 10_000))
+        assertEquals(recent.size, compactionCutIndex(recent, 10_000, forceLatestIntoSummary = true))
+        assertEquals(0, compactionCutIndex(emptyList(), 10_000, forceLatestIntoSummary = true))
+
+        val summary = "既有摘要".repeat(5_000)
+        val source = compactionSegments(emptyList(), summary, prompts).joinToString("")
+        assertTrue(source.contains(summary))
+        assertTrue(source.contains(prompts.existing))
+        assertTrue(source.contains(prompts.newMessages))
+    }
+
     @Test fun `attachment only messages participate in compaction and budget`() {
         val file = Attachment(Attachment.Kind.TEXT, "setting.txt", data = "中".repeat(12_000))
         val path = messages(4).toMutableList()

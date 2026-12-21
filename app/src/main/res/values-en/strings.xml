@@ -685,6 +685,8 @@
     <string name="context_segment_memory_reserve">Memory reserve</string>
     <string name="context_segment_auto_reserve">Auto-compact reserve</string>
     <string name="context_segment_free">Free space</string>
+    <string name="context_usage_warning">Context is nearing the model limit. Compact earlier messages before sending.</string>
+    <string name="context_usage_overflow">Estimated usage exceeds the model window. Compact earlier messages or shorten the latest message before sending.</string>
     <string name="context_unknown_attachments">%1$d more document attachment(s) have an unknown size (server-parsed)</string>
     <string name="message_unknown_attachments">%1$d attachment(s) size unknown</string>
     <string name="auto_compact_remaining">%1$s until auto-compact</string>

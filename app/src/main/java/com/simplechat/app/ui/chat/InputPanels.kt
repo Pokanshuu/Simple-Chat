@@ -524,6 +524,21 @@ fun ContextPanelContent(
                         )
                     }
 
+                    if (stats.ratio >= stats.warningRatio) {
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = stringResource(
+                                if (stats.usedTokens >= stats.windowTokens) {
+                                    R.string.context_usage_overflow
+                                } else {
+                                    R.string.context_usage_warning
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (stats.usedTokens >= stats.windowTokens) colors.danger else colors.warning,
+                        )
+                    }
+
                     if (stats.compactedTokenSaving > 0) {
                         Spacer(Modifier.size(6.dp))
                         Text(

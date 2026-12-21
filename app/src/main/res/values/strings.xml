@@ -691,6 +691,8 @@
     <string name="context_segment_memory_reserve">记忆预留</string>
     <string name="context_segment_auto_reserve">自动压缩预留</string>
     <string name="context_segment_free">可用空间</string>
+    <string name="context_usage_warning">上下文接近模型上限，建议压缩较早对话后再发送。</string>
+    <string name="context_usage_overflow">估算占用已超过模型窗口；先压缩较早对话，或缩短最新消息后再发送。</string>
     <string name="context_unknown_attachments">另有 %1$d 个文档附件大小未知（服务端解析）</string>
     <string name="message_unknown_attachments">另有 %1$d 个附件大小未知</string>
     <string name="auto_compact_remaining">距自动压缩还剩 %1$s</string>

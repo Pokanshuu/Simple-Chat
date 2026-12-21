@@ -566,17 +566,21 @@ class MessageTreeTest {
     }
 
     @Test
-    fun `current-and-following deletion takes the selected subtree without sibling branches`() {
+    fun `current-and-following deletion removes every descendant branch but keeps sibling branches`() {
         val tree = listOf(
             light("u1", active = true, role = "user"),
             light("a1", parentId = "u1", variantIndex = 1, active = true, role = "assistant"),
             light("a1b", parentId = "u1", variantIndex = 2, role = "assistant"),
             light("u2", parentId = "a1", active = true, role = "user"),
-            light("a2", parentId = "u2", active = true, role = "assistant"),
+            light("u2b", parentId = "a1b", active = true, role = "user"),
+            light("a2", parentId = "u2", variantIndex = 0, active = true, role = "assistant"),
+            light("a2b", parentId = "u2", variantIndex = 1, role = "assistant"),
+            light("a2c", parentId = "u2b", active = true, role = "assistant"),
             light("u3", parentId = "a2", active = true, role = "user"),
+            light("u3b", parentId = "a2b", active = true, role = "user"),
         )
         assertEquals(
-            setOf("a1", "u2", "a2", "u3"),
+            setOf("a1", "u2", "a2", "a2b", "u3", "u3b"),
             MessageTree.deletionIds(tree, setOf("a1"), MessageDeletionScope.CURRENT_AND_DESCENDANTS),
         )
     }

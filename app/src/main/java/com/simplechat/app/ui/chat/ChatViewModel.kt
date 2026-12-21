@@ -1551,15 +1551,32 @@ class ChatViewModel(
         try {
             val result = withContext(Dispatchers.Default) {
                 val candidates = compactionCandidates(sourceMessages, existing)
-                val recentBudget = compactionRecentTokenBudget(
+                val regularRecentBudget = compactionRecentTokenBudget(
                     model.contextWindow,
                     requestWindow,
                     stored.autoCompactThresholdPercent,
                 )
-                val cutIndex = compactionCutIndex(candidates, recentBudget)
-                if (cutIndex <= 0) throw com.simplechat.app.data.AppTextException(
-                    if (existing != null) R.string.compact_no_new_history else R.string.compact_too_few,
+                val estimatedUncompressedTokens =
+                    (existing?.summary?.let(TokenEstimate::of) ?: 0) +
+                        TokenEstimate.of(settings.composedSystemPrompt(presets)) +
+                        candidates.sumOf { message ->
+                            TokenEstimate.of(message.content) + attachmentTokenSummary(message.attachments).tokens + 8
+                        } + outgoingToolHistoryTokens(candidates, toolHistoryModelId())
+                val overflowRecovery = estimatedUncompressedTokens >= minOf(model.contextWindow, requestWindow ?: model.contextWindow)
+                // 已超窗口时大幅缩短保留尾部：优先把最早的约 75% 对话压进摘要，
+                // 仅让最近一轮原文留在请求中，避免常规 32k 保留区继续挤爆上下文。
+                val recentBudget = if (overflowRecovery) {
+                    minOf(regularRecentBudget, (model.contextWindow / 4).coerceAtLeast(2_048))
+                } else regularRecentBudget
+                val cutIndex = compactionCutIndex(
+                    candidates,
+                    recentBudget,
+                    keepRecentMessages = if (overflowRecovery) 2 else 6,
+                    forceLatestIntoSummary = existing != null,
                 )
+                // 已有摘要本身也可以再次压缩。新消息不足保留门槛时一并纳入；若没有新消息，
+                // 仅重写摘要并保持原 boundary，避免“再次压缩”实际什么都没做。
+                if (cutIndex <= 0 && existing == null) throw com.simplechat.app.data.AppTextException(R.string.compact_too_few)
                 val toSummarize = candidates.take(cutIndex)
                 val style = classifyCompaction(toSummarize, existing?.summary)
                 val prompts = basePrompts.copy(
@@ -1645,6 +1662,12 @@ class ChatViewModel(
                             selectedApiStyle = selectedApiStyle,
                         )
                     }
+                }
+                val previousSummary = existing?.summary
+                if (previousSummary != null && toSummarize.isEmpty() &&
+                    !compactedSummaryReduced(previousSummary, summary)
+                ) {
+                    throw com.simplechat.app.data.AppTextException(R.string.compact_no_progress)
                 }
                 (toSummarize.lastOrNull()?.id ?: checkNotNull(existing).throughMessageId) to summary
             }
