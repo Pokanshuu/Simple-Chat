@@ -168,19 +168,15 @@ fun AiEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 ) {
                     SheetAction(
-                        text = stringResource(R.string.action_save),
+                        text = stringResource(R.string.msg_edit_save_only),
                         enabled = value.isNotBlank(),
                         onClick = { onSave(value, if (showReasoningEditor) reasoning else null) },
                     )
-                    IconCircleButton(
-                        icon = AppIcons.ArrowUp,
-                        contentDescription = stringResource(R.string.msg_edit_and_continue),
-                        onClick = { onContinue(value, if (showReasoningEditor) reasoning else null) },
-                        size = 48.dp,
-                        iconSize = 22.dp,
-                        background = MaterialTheme.colorScheme.primary,
-                        tint = androidx.compose.ui.graphics.Color.White,
+                    SheetAction(
+                        text = stringResource(R.string.msg_save_and_send),
+                        primary = true,
                         enabled = value.isNotBlank(),
+                        onClick = { onContinue(value, if (showReasoningEditor) reasoning else null) },
                     )
                 }
             }
