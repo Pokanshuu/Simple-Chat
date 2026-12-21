@@ -157,6 +157,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         model: String,
         systemPrompt: String? = null,
         enabledPresetIds: List<String> = emptyList(),
+        agentSession: String? = null,
         title: String = Res.get(R.string.conversation_default_title),
         memoryEnabled: Boolean = true,
     ): String = db.withTransaction {
@@ -598,6 +599,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 model = origin.model,
                 systemPrompt = origin.systemPrompt,
                 memoryEnabled = origin.memoryEnabled,
+                agentSession = origin.agentSession,
                 pinned = false,
                 pinnedAt = null,
                 createdAt = now,
@@ -2462,6 +2464,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 pinned = conversation.pinned,
                 pinnedAt = conversation.pinnedAt,
                 memoryEnabled = conversation.memoryEnabled,
+                agentSession = conversation.agentSession,
             ),
         )
         return PreparedConversation(conversation, remapId)

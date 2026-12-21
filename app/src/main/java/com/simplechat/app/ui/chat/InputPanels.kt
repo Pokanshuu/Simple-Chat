@@ -226,6 +226,7 @@ fun ThinkingPanelContent(
     modifier: Modifier = Modifier,
     supportsExplicitThinkingOff: Boolean = false,
     automaticWebSearch: Boolean = false,
+    toolsFrozen: Boolean = false,
     onConfigureApi: (() -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
@@ -262,7 +263,7 @@ fun ThinkingPanelContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !automaticWebSearch, onClick = onToggleWebSearch)
+                    .clickable(enabled = !automaticWebSearch && !toolsFrozen, onClick = onToggleWebSearch)
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -275,7 +276,7 @@ fun ThinkingPanelContent(
                 // 全应用同一个 AppSwitch —— 别在这里用 M3 的 Switch（52dp，比行标题还大）
                 AppSwitch(
                     checked = automaticWebSearch || webSearchEnabled,
-                    enabled = !automaticWebSearch,
+                    enabled = !automaticWebSearch && !toolsFrozen,
                     onCheckedChange = { onToggleWebSearch() },
                 )
             }

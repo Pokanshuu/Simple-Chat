@@ -31,6 +31,7 @@ import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
 import com.simplechat.app.data.imageSizeForRatio
 import com.simplechat.app.data.SettingsStore
+import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.ThinkingDisplaySettings
 import com.simplechat.app.data.ThinkingOverrideLimit
@@ -222,6 +223,9 @@ class ChatViewModel(
     private var pendingTitle: String? = null
     private var pendingMemoryEnabled by mutableStateOf(true)
     private var openedMemoryEnabled by mutableStateOf(true)
+    /** Null means a legacy conversation; new conversations freeze this contract at creation. */
+    private var agentSession by mutableStateOf<AgentSessionSnapshot?>(null)
+    val toolsFrozen: Boolean get() = agentSession != null
     val showConversationMemorySetting: Boolean get() = stored.crossChatMemory
     val conversationMemoryEnabled: Boolean
         get() = if (currentConversationId == null) pendingMemoryEnabled else openedMemoryEnabled
@@ -537,6 +541,7 @@ class ChatViewModel(
     fun toggleWebSearch() {
         // 通道不支持时不该有入口；这里再挡一道，避免其它路径把它打开
         if (!supportsWebSearch || automaticWebSearch) return
+        if (toolsFrozen) return
         val intent = PendingSearchSwitch(stored.activeApiProfileId, !webSearch, java.util.UUID.randomUUID().toString())
         pendingSearchSwitch = intent
         val previous = searchSwitchWrite
@@ -946,6 +951,7 @@ class ChatViewModel(
 
             compaction = loadedCompaction
             openedMemoryEnabled = conversation.memoryEnabled
+            agentSession = AgentSessionSnapshot.decode(conversation.agentSession)
             // 顺手填一次，避免标题晚一帧才出来；**真相仍是 observeTitle 那条流**
             currentConversationTitle = conversation.title
             settings = settings.copy(
@@ -981,6 +987,7 @@ class ChatViewModel(
         ++switchGeneration
         titleObserverJob?.cancel()
         currentConversationId = null
+        agentSession = null
         // 「新对话」的待用标题还在（与草稿一样，不因为点了新建就被吞掉）
         currentConversationTitle = pendingTitle
         compaction = null
@@ -1198,6 +1205,16 @@ class ChatViewModel(
         messages.clear()
         compaction = null
         val memoryEnabled = pendingMemoryEnabled
+        val snapshot = AgentSessionSnapshot(
+            providerId = stored.providerId,
+            modelId = settings.model.id,
+            apiStyleId = apiStyle.name,
+            enabledToolIds = buildSet {
+                if (webSearch || automaticWebSearch) add("web_search")
+                if (stored.imageGenApi.enabled) add("image_generation")
+                if (stored.crossChatMemory) add("cross_chat_memory")
+            },
+        )
         val id = repository.createConversation(
             mode = settings.mode,
             provider = providerKind.name,
@@ -1208,7 +1225,9 @@ class ChatViewModel(
             // 用户在发第一条消息之前就起好了名 → 直接用它，不再让 AI 起
             title = pendingTitle ?: Res.get(R.string.conversation_default_title),
             memoryEnabled = memoryEnabled,
+            agentSession = AgentSessionSnapshot.encode(snapshot),
         )
+        agentSession = snapshot
         if (generation != switchGeneration) return null
         if (pendingTitle != null) {
             // 名字是用户起的，`maybeGenerateTitle` 不该覆盖它
@@ -2584,12 +2603,13 @@ class ChatViewModel(
             com.simplechat.app.net.usesAutomaticOpenAiSearch(wireModelId, selectedApiStyle)
         // The model decides intent when a client image tool is available.
         val imageToolEnabled = imageRouteAvailable && !nativeGeminiTurn && !automaticSearch &&
-            prefix == null && !omitAttachmentsAndTools
+            prefix == null && !omitAttachmentsAndTools && (agentSession?.allows("image_generation") ?: true)
         val searchRoute = AgentSearchRoute.resolve(baseUrl, wireModelId, selectedApiStyle, imageToolEnabled, route.hasConfiguredSearchApi)
         val contextualEdit = requestsContextualImageEdit(latestQuestion)
         val turnId = java.util.UUID.randomUUID().toString()
         val turnDate = java.time.LocalDate.now()
-        fun liveSearchSwitch(): Boolean = stored.activeApiProfileId == route.activeApiProfileId && webSearch
+        fun liveSearchSwitch(): Boolean = agentSession?.let { it.allows("web_search") } ?:
+            (stored.activeApiProfileId == route.activeApiProfileId && webSearch)
         Diagnostics.log("AGENT", "turn=$turnId start profile=${diagnosticToken(route.activeApiProfileId)} " +
             "model=${diagnosticToken(wireModelId)} protocol=$selectedApiStyle route=$searchRoute switch=${liveSearchSwitch()}")
         if (imageIntent != ImageGenerationIntent.NONE || discussingImage) {
@@ -2949,8 +2969,8 @@ class ChatViewModel(
                  * 打字停手时已经预取过同一句话，就直接用那份；否则现算。
                  */
                 val memoryText = memorySnapshot ?: run {
-                    val prefetched = if (route.crossChatMemory) prefetchedMemory(conversationId, latestQuestion) else null
-                    (prefetched ?: crossChatMemoryFor(route, conversationId, latestQuestion)).also { memorySnapshot = it }
+                    val prefetched = if (route.crossChatMemory && (agentSession?.allows("cross_chat_memory") ?: true)) prefetchedMemory(conversationId, latestQuestion) else null
+                    (prefetched ?: if (agentSession?.allows("cross_chat_memory") != false) crossChatMemoryFor(route, conversationId, latestQuestion) else "").also { memorySnapshot = it }
                 }
                 if (accumulator != null) {
                     val request = buildAnthropicRequestNow(

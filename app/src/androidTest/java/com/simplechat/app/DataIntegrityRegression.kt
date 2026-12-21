@@ -10,14 +10,20 @@ import org.json.JSONObject
 
 internal object DataIntegrityRegression {
     suspend fun run(ctx: Context, assets: android.content.res.AssetManager, repo: ChatRepository, db: AppDatabase) {
+        val frozenTools = AgentSessionSnapshot.encode(AgentSessionSnapshot(
+            providerId = "DEEPSEEK", modelId = "deepseek-flash", apiStyleId = "ANTHROPIC",
+            enabledToolIds = setOf("web_search", "cross_chat_memory"), createdAt = 1,
+        ))
         val backup = BackupFile(exportedAt = 1, conversations = listOf(
             BackupConversation("review-a", "Same title", "CREATIVE", createdAt = 1, updatedAt = 1,
+                agentSession = frozenTools,
                 messages = listOf(BackupMessage("review-a-msg", role = "user", content = "original", createdAt = 1))),
             BackupConversation("review-b", "Same title", "CREATIVE", createdAt = 1, updatedAt = 1,
                 messages = listOf(BackupMessage("review-b-msg", role = "user", content = "second", createdAt = 1)))
         ))
         val imported = repo.importParsed(backup, ImportMode.REPLACE_SAME)
         check(imported.conversations == 2 && imported.failed == 0)
+        check(db.conversationDao().findById("review-a")?.agentSession == frozenTools)
         check(db.messageDao().countFor("review-a") == 1 && db.messageDao().countFor("review-b") == 1)
         val collision = backup.copy(conversations = listOf(backup.conversations.first().copy(id = "review-c", title = "Collision")))
         check(repo.importParsed(collision, ImportMode.MERGE).failed == 1)
@@ -39,9 +45,12 @@ internal object DataIntegrityRegression {
         val bytes = byteArrayOf(1, 2, 3, 4)
         val stored = AttachmentFiles.save(ctx, bytes.inputStream(), "image/png")
         val image = Attachment(Attachment.Kind.IMAGE, "shared", "image/png", "", path = stored)
-        val original = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "m")
+        val original = repo.createConversation(
+            ConversationMode.CREATIVE, "DEEPSEEK", "m", agentSession = frozenTools,
+        )
         val prompt = repo.appendUserMessage(original, "fork", listOf(image))
         val fork = checkNotNull(repo.forkConversation(prompt.id))
+        check(db.conversationDao().findById(fork)?.agentSession == frozenTools)
         check(db.attachmentRefDao().pathsOf(fork) == listOf(stored))
         repo.deleteConversations(listOf(original))
         check(AttachmentFiles.read(ctx, stored)!!.contentEquals(bytes))

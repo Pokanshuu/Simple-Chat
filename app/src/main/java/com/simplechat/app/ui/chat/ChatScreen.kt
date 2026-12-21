@@ -1936,6 +1936,7 @@ fun ChatScreen(
                         hint = vm.modelHint,
                         showWebSearch = vm.supportsWebSearch,
                         webSearchEnabled = vm.webSearch,
+                        toolsFrozen = vm.toolsFrozen,
                         automaticWebSearch = vm.automaticWebSearch,
                         onConfigureApi = { panel = InputPanelState.NONE; onConfigureApi() },
                         onToggleWebSearch = { vm.toggleWebSearch() },

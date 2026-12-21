@@ -51,6 +51,8 @@ data class ConversationEntity(
     val deletedAt: Long? = null,
     /** Local wallpaper override; null inherits the global wallpaper. */
     val wallpaperOverride: String? = null,
+    /** JSON encoded immutable agent/tool contract; null keeps legacy conversations compatible. */
+    val agentSession: String? = null,
 )
 
 /**

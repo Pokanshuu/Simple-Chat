@@ -105,6 +105,7 @@ data class BackupConversation(
      */
     val compactions: List<BackupCompaction> = emptyList(),
     val memoryEnabled: Boolean = true,
+    val agentSession: String? = null,
 )
 
 @Serializable
@@ -195,6 +196,7 @@ internal fun ConversationEntity.toBackup(
     updatedAt = updatedAt,
     enabledPresetIds = presetIds,
     memoryEnabled = memoryEnabled,
+    agentSession = agentSession,
     messages = messages.map { it.toBackup() },
     compactions = compactions.map { it.toBackup() },
 )

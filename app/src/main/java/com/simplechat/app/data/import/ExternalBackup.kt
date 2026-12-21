@@ -523,6 +523,7 @@ object ExternalBackup {
             createdAt = created,
             updatedAt = updated,
             messages = out,
+            agentSession = null,
         )
     }
 
