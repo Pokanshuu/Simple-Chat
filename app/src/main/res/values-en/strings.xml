@@ -771,7 +771,9 @@
     <string name="msg_variant_prev">Previous version</string>
     <string name="msg_variant_next">Next version</string>
     <string name="msg_edit_title">Edit reply</string>
-    <string name="msg_save_and_send">Save and send</string>
+    <string name="msg_edit_and_continue">Edit and continue</string>
+    <string name="msg_edit_content_label">Reply text</string>
+    <string name="msg_edit_reasoning_label">Thinking process</string>
     <string name="msg_index_no_messages">No messages yet</string>
 
     <!-- ── Process panel ─────────────────────────────────────── -->

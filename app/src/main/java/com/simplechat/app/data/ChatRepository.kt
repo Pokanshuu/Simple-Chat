@@ -760,6 +760,8 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         content: String,
         attachments: List<Attachment> = emptyList(),
         reasoning: String? = null,
+        /** 新建回复时预置的时间线（目前只用于把原回复的思考过程原样沿用到新回复）。 */
+        timeline: List<ReplyBlock> = emptyList(),
         status: MessageStatus = MessageStatus.DONE,
         /** 这条由哪个模型产生；用户消息传 null。 */
         model: String? = null,
@@ -781,7 +783,10 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             model = model,
             imageGeneration = imageGeneration,
             imageRequest = imageRequest,
-        ).copy(versionGroup = versionGroup).withOffloadedImages()
+        ).copy(
+            versionGroup = versionGroup,
+            timeline = ReplyBlocks.encode(timeline),
+        ).withOffloadedImages()
         messages.upsert(entity)
         messages.activate(id, conversationId, parentId)
         val refs = Attachments.decode(entity.attachments).mapNotNull { it.path }.distinct()
@@ -842,13 +847,17 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         model: String? = null,
         imageGeneration: Boolean = false,
         imageRequest: ImageRequest? = null,
+        /** 预置展示内容：编辑用户消息时原样沿用的旧思考，仅本地记录，不进请求。 */
+        reasoning: String? = "",
+        timeline: List<ReplyBlock> = emptyList(),
     ): String =
         addSibling(
             conversationId = conversationId,
             parentId = parentId,
             role = MessageRole.ASSISTANT,
             content = "",
-            reasoning = "",
+            reasoning = reasoning,
+            timeline = timeline,
             status = MessageStatus.STREAMING,
             model = model,
             imageGeneration = imageGeneration,
@@ -1128,6 +1137,8 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         content: String,
         attachments: List<Attachment> = emptyList(),
         reasoning: String? = null,
+        /** 新版本预置的时间线；「修改并续写」时用来把旧回复的思考过程带到修改后的回复上。 */
+        timeline: List<ReplyBlock> = emptyList(),
         status: MessageStatus = MessageStatus.DONE,
         ttftMs: Long? = null,
         tps: Float? = null,
@@ -1141,6 +1152,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             content = content,
             attachments = attachments,
             reasoning = reasoning,
+            timeline = timeline,
             status = status,
             versionGroup = versionOf?.let { id ->
                 messages.exportHeader(id)?.let { it.versionGroup ?: it.parentId }
@@ -1155,7 +1167,7 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
             ttftMs = ttftMs,
             tps = tps,
             thinkingMs = thinkingMs,
-            timeline = null,
+            timeline = ReplyBlocks.encode(timeline),
             stopReason = null,
             tokensIn = null,
             tokensOut = null,
@@ -1173,19 +1185,22 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
      *
      * 原地改还有一个必须做对的副作用：`timeline` 里的正文块要一起换，否则
      * 扩展通道的界面与请求都还在用旧文本（见 `rewriteTimelineText`）。
-     * 传 `timeline = null` 表示这条本来就没有内容块（OpenAI 通道 / 老数据）。
+     * 「纯编辑」允许同时改思维链：`reasoning` 摘要与 `timeline` 的思考块一起更新；
+     * 没有思考内容可编辑（OpenAI 通道 / 老数据）时 `timeline` 保持为空。
      */
     suspend fun editMessageInPlace(
         id: String,
         content: String,
         attachments: List<Attachment> = emptyList(),
         timeline: List<ReplyBlock> = emptyList(),
+        reasoning: String? = null,
     ) = db.withTransaction {
         messages.editContent(
             id = id,
             content = content,
             attachments = Attachments.encode(attachments),
             timeline = ReplyBlocks.encode(timeline),
+            reasoning = reasoning,
         )
         // 落盘附件的引用登记：改了附件也要保证删会话时能一起清干净
         val conversationId = messages.exportHeader(id)?.conversationId

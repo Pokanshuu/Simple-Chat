@@ -199,6 +199,17 @@ private val BottomFadeHeight = 64.dp
 private val BottomFadeDrop = 0.dp
 
 /**
+ * 当前打开的 AI 回复编辑请求。
+ *
+ * [continueAfterEdit] = false：从「编辑」进入的纯编辑，保存正文与思维过程、不续写；
+ * true：从长按菜单「修改并续写」进入，只改正文，确认后带着沿用的旧思维链新建版本并续写。
+ */
+private data class AiEditRequest(
+    val target: UiMessage,
+    val continueAfterEdit: Boolean,
+)
+
+/**
  * 对话主界面。
  *
  * 消息与流式全部由 [ChatViewModel] 驱动；本文件只负责布局与交互。
@@ -240,11 +251,11 @@ fun ChatScreen(
      * - 用户消息：**复用输入栏**（官方做法）。一个发送键 = 保存并重发，
      *   不必让用户在"仅改文字 / 编辑并重发"之间做选择 —— 改了提问，
      *   旧回答本来就没意义了。
-     * - AI 回复：弹窗二选一。「保存」只留一个新版本；「保存并发送」
-     *   还会据此继续往下生成。
+     * - AI 回复：两个独立动作。「编辑」是纯编辑，保存正文（以及可选的思维过程），不续写；
+     *   长按菜单「编辑」下方的「修改并续写」才新建修改版本并接着生成。
      */
     var editingMessage by remember { mutableStateOf<UiMessage?>(null) }
-    var aiEditTarget by remember { mutableStateOf<UiMessage?>(null) }
+    var aiEditTarget by remember { mutableStateOf<AiEditRequest?>(null) }
     /** 再次点"编辑"同一条消息时的提示：输入栏轻轻上跳一下再落回（见下面的 Animatable）。 */
     var composerNudge by remember { mutableStateOf(0) }
     /** 编辑结束时请求收一次键盘（cancelEdit 定义在 dismissInput 之前，用计数触发）。 */
@@ -1098,7 +1109,7 @@ fun ChatScreen(
     }
 
     /**
-     * 「保存并发送」。
+     * 发出编辑后的续写：用户消息输入栏的发送键，或 AI 回复长按菜单的「修改并续写」。
      *
      * **不需要二次确认**：树模型下旧的那条（连同它整棵子树）原样留在旧分支里，
      * 一条都不会丢。想回到旧分支，切一下版本就行。
@@ -1415,7 +1426,7 @@ fun ChatScreen(
                             onEdit = { message ->
                                 if (composerOwner == vm.currentConversationId.orEmpty()) {
                                     if (message.role == MessageRole.ASSISTANT) {
-                                        aiEditTarget = message
+                                        aiEditTarget = AiEditRequest(message, continueAfterEdit = false)
                                     } else if (editingMessage?.id != message.id) {
                                         // 再次点中正在编辑的气泡时，保留输入栏里的修改稿。
                                         if (editingMessage == null) inputBeforeEdit = input
@@ -1435,6 +1446,13 @@ fun ChatScreen(
                                          */
                                         composerNudge++
                                     }
+                                }
+                            },
+                            onEditAndContinue = { message ->
+                                if (composerOwner == vm.currentConversationId.orEmpty() &&
+                                    message.role == MessageRole.ASSISTANT
+                                ) {
+                                    aiEditTarget = AiEditRequest(message, continueAfterEdit = true)
                                 }
                             },
                             onDelete = if (canDeleteMessages) ({ message -> deleteTarget = message }) else null,
@@ -1694,7 +1712,7 @@ fun ChatScreen(
                      */
                     resumeFollowing()
                     if (target != null) {
-                        // 输入栏的发送键就是「保存并发送」，不再让用户做二次选择
+                        // 用户消息输入栏的发送键就是保存并重发，不再让用户做二次选择
                         requestResend(target, submitted, attached, clearPersistedInput)
                     } else {
                         vm.send(submitted, attached, clearPersistedInput)
@@ -2153,20 +2171,23 @@ fun ChatScreen(
             onDismiss = { showWallpaperEditor = false },
         )
     }
-    // ── AI 回复编辑：只有这一处需要区分「保存」与「保存并发送」────
+    // ── AI 回复编辑：普通编辑纯保存；独立的「修改并续写」才继续生成 ─────
 
-    aiEditTarget?.let { target ->
+    aiEditTarget?.let { request ->
+        val target = request.target
         AiEditDialog(
             initial = target.content,
+            initialReasoning = if (request.continueAfterEdit) null else editableReasoningOf(target),
+            continueAfterEdit = request.continueAfterEdit,
             onDismiss = { aiEditTarget = null },
-            onSave = { text ->
+            onConfirm = { text, editedReasoning ->
                 aiEditTarget = null
-                vm.editMessage(target, text, resend = false)
-            },
-            onSaveAndSend = { text ->
-                aiEditTarget = null
-                // AI 回复没有附件，照传（空列表）即可
-                requestResend(target, text, target.attachments)
+                if (request.continueAfterEdit) {
+                    // AI 回复没有附件，照传（空列表）即可
+                    requestResend(target, text, target.attachments)
+                } else {
+                    vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
+                }
             },
         )
     }

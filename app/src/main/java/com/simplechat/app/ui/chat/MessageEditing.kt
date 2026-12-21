@@ -3,6 +3,124 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.net.ReplyBlock
 
 /**
+ * 编辑一条消息后走哪条落库路径。
+ *
+ * 入口已经拆成独立动作：
+ * - 普通「编辑」永远 `IN_PLACE`：只改这一条，不新增版本、不发请求；
+ * - 用户消息输入栏的发送键、AI 回复菜单的「修改并续写」才显式请求 `RESEND`。
+ *
+ * AI 回复的「修改并续写」是特意保留的续写：先在同一父节点下新建改过的 assistant 版本，
+ * 再新建一条空 assistant 去请求。流式占位不在请求历史里，服务端看到的历史以改过的
+ * assistant 结尾，于是接着它往下写。普通编辑绝不能落到这条路径。
+ */
+internal enum class EditSaveMode {
+    IN_PLACE,
+    RESEND,
+}
+
+internal fun editSaveMode(requestedResend: Boolean): EditSaveMode =
+    if (requestedResend) EditSaveMode.RESEND else EditSaveMode.IN_PLACE
+
+/** 沿用的旧思维链末尾标记。 */
+internal const val InheritedThinkingSuffix = "（此思维沿用修改前回复）"
+
+/** 在旧思考末尾标一次来源；已经标过就不重复追加。 */
+internal fun markInheritedThinking(text: String): String {
+    val body = text.trimEnd()
+    return if (body.endsWith(InheritedThinkingSuffix)) body else body + InheritedThinkingSuffix
+}
+
+/**
+ * 取一条原 AI 回复的思考过程，做成**只读沿用**的块。
+ *
+ * - 扩展通道优先用 `timeline` 里的 Thinking 块：文本、签名、起止时间复制过来，
+ *   只把 [ReplyBlock.Thinking.inherited] 标为 true；在最后一个思考块末尾追加
+ *   [InheritedThinkingSuffix]，这是给用户看的来源标记，不改旧回复本身。
+ * - 没有 Thinking 块的旧数据 / OpenAI 通道退回 `reasoning` 字段，按它记的秒数补回
+ *   起止时刻并追加同样的标记；没有秒数就留空，不编时间。
+ *
+ * 返回的块只用于展示与落库记录，**不会进入请求历史、也不会作为工具循环上下文**。
+ */
+internal fun inheritedThinkingFrom(reply: UiMessage?): List<ReplyBlock.Thinking> {
+    if (reply == null || reply.role != MessageRole.ASSISTANT) return emptyList()
+    val fromTimeline = reply.timeline
+        .filterIsInstance<ReplyBlock.Thinking>()
+        .filter { it.thinking.isNotBlank() }
+    if (fromTimeline.isNotEmpty()) {
+        val copies = fromTimeline.map { it.copy(inherited = true) }.toMutableList()
+        val last = copies.lastIndex
+        copies[last] = copies[last].copy(thinking = markInheritedThinking(copies[last].thinking))
+        return copies
+    }
+    val raw = reply.reasoning?.takeIf { it.isNotBlank() } ?: return emptyList()
+    val millis = reply.reasoningSeconds?.takeIf { it > 0 }?.times(1000)
+    return listOf(
+        ReplyBlock.Thinking(
+            thinking = markInheritedThinking(raw),
+            startedAt = millis?.let { 0L },
+            endedAt = millis,
+            inherited = true,
+        ),
+    )
+}
+
+/** 旧回复的思考 + 新回复自己的思考（若有）。落库的 `reasoning` 摘要使用，两段之间空一行便于阅读。 */
+internal fun combineInheritedReasoning(inherited: String, fresh: String): String = when {
+    inherited.isEmpty() -> fresh
+    fresh.isEmpty() -> inherited
+    inherited.endsWith('\n') || fresh.startsWith('\n') -> inherited + fresh
+    else -> "$inherited\n\n$fresh"
+}
+
+/** 思考用时相加；任一段未知就只报已知部分，全都未知返回 null（不编秒数）。 */
+internal fun sumThinkingMillis(first: Long?, second: Long?): Long? = when {
+    first == null -> second
+    second == null -> first
+    else -> first + second
+}
+
+/**
+ * 编辑弹窗里「思维过程」输入框的初始文本。
+ *
+ * `reasoning` 是摘要字段（扩展通道里与思考块文本一致，沿用旧链时两段之间有来源标记）；
+ * 老数据只有时间线思考块时退回把它们按序拼起来。两者都没有返回 null，表示这条没有思维链可编辑。
+ */
+internal fun editableReasoningOf(message: UiMessage): String? =
+    message.reasoning?.takeIf { it.isNotBlank() }
+        ?: message.timeline
+            .filterIsInstance<ReplyBlock.Thinking>()
+            .map { it.thinking }
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
+            .takeIf { it.isNotBlank() }
+
+/**
+ * 「纯编辑」时把用户改过的思维链写回时间线。
+ *
+ * 一条回复可能有多段思考块。弹窗只暴露一个整体文本，所以保留第一段思考的位置与计时，
+ * 把正文改成新文本，其余思考块合并进来后移除；搜索、读链接等非思考块原样保序。
+ * 内容被用户改过就不再是模型原文，清掉旧 `signature`，避免继续把旧签名安在新文字上。
+ * 用户把思维过程清空时，移除全部思考块。
+ */
+internal fun rewriteTimelineReasoning(timeline: List<ReplyBlock>, reasoning: String?): List<ReplyBlock> {
+    if (timeline.none { it is ReplyBlock.Thinking }) return timeline
+    val replacement = reasoning?.trim()?.takeIf { it.isNotEmpty() }
+    val out = ArrayList<ReplyBlock>(timeline.size)
+    var inserted = false
+    for (block in timeline) {
+        if (block is ReplyBlock.Thinking) {
+            if (!inserted && replacement != null) {
+                out += block.copy(thinking = replacement, signature = null)
+                inserted = true
+            }
+            continue
+        }
+        out += block
+    }
+    return out
+}
+
+/**
  * 「保存」编辑后的 AI 回复时，把**内容块时间线**里的正文换成新文本。
  *
  * ### 为什么不能只改 `UiMessage.content`
@@ -14,18 +132,10 @@ import com.simplechat.app.net.ReplyBlock
  * | OpenAI 兼容 | `message.content` | `MessageContent.text(content)` |
  * | Anthropic 兼容 | `timeline` 里的 `Text` 块 | `assistantContent(timeline)` |
  *
- * 只改 `content` 的话，扩展通道**界面还是旧文本、发出去的也还是旧文本** ——
- * 用户点了保存却什么都没变（更糟的是"看着变了一点、发出去是旧的"这种半生效）。
- * 所以保存必须连时间线一起改写，这一步和改 `content` 是同一件事的两半。
- *
- * ### 规则
- *
- * - 空时间线（OpenAI 通道写的 / 升级前的旧消息）原样返回：那种消息的正文
- *   本来就只存在于 `content` 里；
- * - 有正文块 → 全部合并成一块，落在**第一块正文的位置**；
- *   正文前后的思考 / 搜索 / 读链接块**保持原序**，它们描述的是"这段答案怎么来的"，
- *   不该因为改了个错别字就被抹掉；
- * - 一块正文都没有（纯工具回复）→ 新文本补在末尾。
+ * 只改 `content` 会得到"保存了却没变"或"界面变了、发出去还是旧的"。所以保存必须
+ * 连时间线一起改写；如果用户同时编辑了思维过程，再由 [rewriteTimelineReasoning] 处理。
+ * 旧正文块合并成一段放回第一块正文的位置；第一块之后的正文块合并进来后移除，
+ * 其余块原样保序。若一条正文块都没有，新文本补在末尾。
  *
  * 纯函数，有单测（`MessageEditingTest`）。
  */
