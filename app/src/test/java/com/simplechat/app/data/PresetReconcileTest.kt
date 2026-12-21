@@ -96,6 +96,33 @@ class PresetReconcileTest {
     }
 
     @Test
+    fun `已下线的思维链预设只删除未编辑版本`() {
+        val ids = listOf("cot-first-person", "cot-user-intent", "cot-structured")
+        val firstPerson = row(ids[0], createdAt = 500, updatedAt = 900).copy(
+            name = "第一人称内心活动",
+            content = "你在思考阶段使用中文。先以第一人称“我”记录简短的内心活动：我收到的请求是什么、我正在权衡什么、下一步准备怎么做。只写真正影响判断的内容，不复述题目，不堆砌形容词。内心活动结束后继续完成任务。最终回答不要重复内心活动，除非用户明确要求。",
+        )
+        val userEdited = row(ids[1], createdAt = 500, updatedAt = 900).copy(
+            name = "我的意图分析",
+            content = "用户自己的思维链提示词",
+        )
+        val structured = row(ids[2], createdAt = 500, updatedAt = 900).copy(
+            name = "Structured reasoning",
+            content = "在思考阶段使用中文，按“识别意图 → 列出已知条件与假设 → 比较关键方案 → 检查风险与反例 → 形成可验证结论”的顺序推进。每一步保持简洁，不展示与结论无关的冗长推演，不虚构尚未验证的信息。最终回答只给出结论、依据和必要的执行步骤。",
+        )
+        val existing = mapOf(ids[0] to firstPerson, ids[1] to userEdited, ids[2] to structured)
+        val plan = planBuiltInPresetReconcile(
+            builtIns = emptyList(),
+            existing = existing,
+            retiredIds = ids,
+            removedIds = emptySet(),
+            now = now,
+        )
+        assertEquals(listOf(ids[0], ids[2]), plan.deletes)
+        assertTrue(plan.upserts.isEmpty())
+    }
+
+    @Test
     fun `墓碑不影响用户自己新建的预设`() {
         val plan = planBuiltInPresetReconcile(
             builtIns = listOf(builtIn("novel")),

@@ -194,6 +194,8 @@ private enum class SettingsPage(private val parentName: String?) {
     CHAT("ROOT"),
     /** 自动压缩阈值（对话行为 → 二级）。 */
     AUTO_COMPACT("CHAT"),
+    /** 实验性思维链风格设置（对话行为 → 对话风格）。 */
+    COT_STYLE("CHAT"),
     /** 思考过程：总开关 + 生成中 / 生成结束两阶段策略（对话行为 → 二级，docs/42）。 */
     THINKING("CHAT"),
     SEARCH_SETTINGS("CHAT"),
@@ -754,6 +756,7 @@ internal fun SettingsScreen(
                 SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance)
                 SettingsPage.CHAT -> stringResource(R.string.settings_chat_behavior)
                 SettingsPage.AUTO_COMPACT -> stringResource(R.string.settings_auto_compact)
+                SettingsPage.COT_STYLE -> stringResource(R.string.settings_cot_style)
                 SettingsPage.THINKING -> stringResource(R.string.settings_thinking_title)
                 SettingsPage.SEARCH_SETTINGS -> stringResource(R.string.settings_search_options)
                 SettingsPage.LOADING_WORDS -> stringResource(R.string.settings_loading_words)
@@ -840,9 +843,7 @@ internal fun SettingsScreen(
                             onToggleTimeAwareness = { enabled ->
                                 scope.launch { store.setTimeAwareness(enabled) }
                             },
-                            onToggleBanEnglishThinking = { enabled ->
-                                scope.launch { store.setBanEnglishThinking(enabled) }
-                            },
+                            onOpenCotStyle = { page = SettingsPage.COT_STYLE },
                             onOpenThinking = { page = SettingsPage.THINKING },
                             onOpenAutoCompact = { page = SettingsPage.AUTO_COMPACT },
                             onOpenSearch = { page = SettingsPage.SEARCH_SETTINGS },
@@ -857,6 +858,13 @@ internal fun SettingsScreen(
                             modelWindow = autoCompactModelWindow(stored),
                             onSetPercent = { percent ->
                                 scope.launch { store.setAutoCompactThresholdPercent(percent) }
+                            },
+                        )
+
+                        SettingsPage.COT_STYLE -> CotStylePage(
+                            stored = stored,
+                            onToggleBanEnglishThinking = { enabled ->
+                                scope.launch { store.setBanEnglishThinking(enabled) }
                             },
                         )
 
@@ -1784,7 +1792,7 @@ private fun AppearancePage(
 private fun ChatBehaviorPage(
     stored: StoredSettings,
     onToggleTimeAwareness: (Boolean) -> Unit,
-    onToggleBanEnglishThinking: (Boolean) -> Unit,
+    onOpenCotStyle: () -> Unit,
     onOpenThinking: () -> Unit,
     onOpenAutoCompact: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -1809,13 +1817,6 @@ private fun ChatBehaviorPage(
             onClick = onOpenThinking,
         )
         RowDivider()
-        SettingsSwitchRow(
-            icon = AppIcons.Sparkles,
-            label = stringResource(R.string.settings_ban_english_thinking),
-            checked = stored.banEnglishThinking,
-            onCheckedChange = onToggleBanEnglishThinking,
-        )
-        RowDivider()
         SettingsNavRow(
             icon = AppIcons.Collapse,
             label = stringResource(R.string.settings_auto_compact),
@@ -1838,12 +1839,15 @@ private fun ChatBehaviorPage(
             onClick = onOpenLoadingWords,
         )
     }
-    Text(
-        text = stringResource(R.string.settings_ban_english_thinking_hint),
-        style = MaterialTheme.typography.bodySmall,
-        color = LocalChatColors.current.placeholder,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-    )
+    SettingsSectionLabel(stringResource(R.string.settings_group_conversation_style))
+    SettingsCard {
+        SettingsNavRow(
+            icon = AppIcons.Sparkles,
+            label = stringResource(R.string.settings_cot_style_experimental),
+            value = null,
+            onClick = onOpenCotStyle,
+        )
+    }
 
     SettingsSectionLabel(stringResource(R.string.settings_group_time))
     SettingsCard {
@@ -1917,8 +1921,6 @@ private fun AutoCompactPage(
     var draft by remember(thresholdPercent, modelWindow) { mutableStateOf(actualPercent) }
     val shownPercent = draft.coerceIn(minimumPercent, defaultPercent)
     val thresholdTokens = autoCompactThresholdTokensForPercent(modelWindow, shownPercent)
-    val reserveTokens = (modelWindow - thresholdTokens).coerceAtLeast(0)
-    val colors = LocalChatColors.current
     val hasBalancedStop = defaultPercent > BalancedAutoCompactThresholdPercent.toFloat()
     val stops = buildList {
         add(minimumPercent)
@@ -1937,24 +1939,23 @@ private fun AutoCompactPage(
         else (stop - minimumPercent) / (defaultPercent - minimumPercent)
     }
 
+    Text(
+        text = stringResource(R.string.settings_auto_compact),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
+    )
     SettingsCard {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.Screen, vertical = Space.Gap)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.settings_auto_compact),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.settings_auto_compact_value,
-                        formatAutoCompactPercent(shownPercent),
-                        TokenEstimate.format(thresholdTokens),
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
+            Text(
+                text = stringResource(
+                    R.string.settings_auto_compact_value,
+                    formatAutoCompactPercent(shownPercent),
+                    TokenEstimate.format(thresholdTokens),
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.End),
+            )
             Spacer(Modifier.size(12.dp))
             AppSlider(
                 value = draft,
@@ -1974,24 +1975,23 @@ private fun AutoCompactPage(
                     )
                 },
             )
-            Spacer(Modifier.size(8.dp))
-            Text(
-                text = stringResource(
-                    R.string.settings_auto_compact_reserve,
-                    TokenEstimate.format(reserveTokens),
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.placeholder,
-            )
         }
     }
+}
 
-    Text(
-        text = stringResource(R.string.settings_auto_compact_hint),
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.placeholder,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-    )
+@Composable
+private fun CotStylePage(
+    stored: StoredSettings,
+    onToggleBanEnglishThinking: (Boolean) -> Unit,
+) {
+    SettingsCard {
+        SettingsSwitchRow(
+            icon = AppIcons.Sparkles,
+            label = stringResource(R.string.settings_ban_english_thinking),
+            checked = stored.banEnglishThinking,
+            onCheckedChange = onToggleBanEnglishThinking,
+        )
+    }
 }
 
 /**

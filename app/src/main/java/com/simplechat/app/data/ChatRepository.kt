@@ -2545,21 +2545,6 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 name = Res.get(R.string.preset_deepseek_client_name),
                 content = Res.get(R.string.preset_deepseek_client_body),
             ),
-            Preset(
-                id = "cot-first-person",
-                name = Res.get(R.string.preset_cot_inner_name),
-                content = Res.get(R.string.preset_cot_inner_body),
-            ),
-            Preset(
-                id = "cot-user-intent",
-                name = Res.get(R.string.preset_cot_intent_name),
-                content = Res.get(R.string.preset_cot_intent_body),
-            ),
-            Preset(
-                id = "cot-structured",
-                name = Res.get(R.string.preset_cot_structured_name),
-                content = Res.get(R.string.preset_cot_structured_body),
-            ),
         )
 
         /**
@@ -2568,11 +2553,33 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
          * 没被用户改过的会顺手删掉（免得预设列表里留着一批用不上的条目）；
          * 改过的留着不动 —— 那是用户的东西。
          */
-        val retiredPresetIds = listOf("third-person", "slow-pace", "role-a")
+        val retiredPresetIds = listOf(
+            "third-person", "slow-pace", "role-a",
+            "cot-first-person", "cot-user-intent", "cot-structured",
+        )
+
     }
 }
 
 
+
+/** beta1/beta2 默认思维链预设的中英文名称 + 正文指纹。
+ * 旧版每次启动都会刷新更新时间，因此仅凭 updatedAt 无法判断用户是否编辑过；精确匹配默认内容后才清理。
+ */
+internal val retiredPresetDefaultFingerprints = mapOf(
+    "cot-first-person" to setOf(
+        "3c2b985a4f2672ccecafeb9fde1ef60a6ad53d33756465c11dc70d556bd1ebb0",
+        "c7c8138a3b7c9a9063ca4d88357c416fa51e96e321478d54f0079537a3f68262",
+    ),
+    "cot-user-intent" to setOf(
+        "b6bfb9b94291b3f953f68980c6185e6bfa05125ee8b2ba8a28244eface6b3725",
+        "6c5ddc317f6c74c927f2e4a462b9d14e5b2c4fb9a677f226b48404ae1ab13f2c",
+    ),
+    "cot-structured" to setOf(
+        "a0bb2c2d9a5f6a3d0688e8afb16bbdebabf31b640990572e6690c76b4deec22c",
+        "a24504b54c1c577edbac33beed1ab9947d6f3b894bcef9d872fe0cc250a76af1",
+    ),
+)
 
 /** 内置预设对账要写什么、删什么。 */
 internal data class BuiltInPresetReconcilePlan(
@@ -2587,10 +2594,16 @@ internal data class BuiltInPresetReconcilePlan(
  *   其余按代码里的最新文案覆盖 / 插入。
  * - 已下线的旧内置：没被改过就删掉。
  */
+internal fun presetReconcileFingerprint(name: String, content: String): String =
+    java.security.MessageDigest.getInstance("SHA-256")
+        .digest("$name\n$content".toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
 internal fun planBuiltInPresetReconcile(
     builtIns: List<Preset>,
     existing: Map<String, PresetEntity>,
     retiredIds: List<String>,
+    retiredDefaultFingerprints: Map<String, Set<String>> = retiredPresetDefaultFingerprints,
     removedIds: Set<String>,
     now: Long,
 ): BuiltInPresetReconcilePlan {
@@ -2610,7 +2623,8 @@ internal fun planBuiltInPresetReconcile(
     }
     val deletes = retiredIds.filter { id ->
         val row = existing[id] ?: return@filter false
-        row.updatedAt == row.createdAt
+        row.updatedAt == row.createdAt ||
+            presetReconcileFingerprint(row.name, row.content) in retiredDefaultFingerprints[id].orEmpty()
     }
     return BuiltInPresetReconcilePlan(upserts = upserts, deletes = deletes)
 }

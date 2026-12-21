@@ -79,8 +79,8 @@
     <string name="error_network_interrupted">连接被中断（服务端或网络波动），请重试</string>
     <string name="error_network_insecure">安全连接失败，请检查网络环境或证书</string>
     <string name="error_network_cleartext">系统拦截了明文 HTTP 连接，请改用 HTTPS 地址</string>
-    <string name="error_context_budget">本次输入估算约 %1$s tokens，加上预留回复 %2$s tokens，已超过当前模型标注的 %3$s tokens 上下文窗口。请点输入栏的上下文占用圆环，压缩后重试；也可缩短最新消息或降低回复上限。</string>
-    <string name="error_large_request_interrupted">%1$s。本次对话请求较大，也可能触及服务商的上下文或请求大小限制。请点输入栏的上下文占用圆环，压缩后重试。</string>
+    <string name="error_context_budget">对话太长，请压缩上下文后重试。</string>
+    <string name="error_large_request_interrupted">%1$s。对话可能太长，请压缩上下文后重试。</string>
     <string name="error_server_busy">服务端繁忙或临时故障，请稍后重试</string>
     <string name="error_http_status">服务端返回 HTTP %1$d</string>
     <string name="error_http_unauthorized">API Key 无效或已过期，请到设置里重新填写</string>
@@ -203,14 +203,15 @@
     <string name="loading_words_invalid">请输入加载词</string>
     <string name="loading_words_duplicate">这条加载词已存在</string>
     <string name="settings_group_display">显示</string>
+    <string name="settings_group_conversation_style">对话风格</string>
+    <string name="settings_cot_style">思维链风格</string>
+    <string name="settings_cot_style_experimental">调整思维链风格（实验性）</string>
     <string name="settings_group_search">搜索</string>
     <string name="settings_auto_compact">自动压缩阈值</string>
     <string name="settings_auto_compact_value">%1$s%% · %2$s 时触发</string>
     <string name="settings_auto_compact_economy">经济</string>
     <string name="settings_auto_compact_balanced">平衡</string>
     <string name="settings_auto_compact_default">默认</string>
-    <string name="settings_auto_compact_hint" formatted="false">滑块调整自动压缩触发阈值。25% 经济、50% 平衡；右端默认档按保留 32k 反推阈值。阈值越低，为压缩保留的空间越大，圆环越早变色并触发压缩。</string>
-    <string name="settings_auto_compact_reserve">触发前保留约 %1$s 空间</string>
     <string name="settings_group_memory">记忆</string>
     <string name="settings_cross_chat_memory">跨对话记忆</string>
     <string name="settings_cross_chat_memory_limit">参考会话数</string>
@@ -271,7 +272,6 @@
     <string name="settings_time_awareness">时间感知</string>
     <string name="settings_time_awareness_hint">在每轮请求末尾补充本地日期、星期、时刻、时区，以及距上一条消息的时长。</string>
     <string name="settings_ban_english_thinking">禁止英文思考</string>
-    <string name="settings_ban_english_thinking_hint">开启后，系统提示词严禁模型使用英文进行内部思考（思维链）；代码标识符、报错原文与数学符号不受影响。</string>
     <string name="settings_hold_to_talk">长按输入框说话</string>
     <string name="settings_search_inactive_branches">搜索非当前分支</string>
     <string name="generation_channel">生成进度</string>
@@ -636,12 +636,6 @@
     <string name="preset_poem_body">你是一位现代诗写作搭档。陪我写诗，不把诗写成分行的散文，也不把诗变成哲理口号。把意象、声音、呼吸和留白当作材料。允许暧昧、破碎、跳跃和未完成。给我不同声音的版本，但别拿走我的核心意象。少解释，多让语言自己发出声音。</string>
     <string name="preset_deepseek_client_name">DeepSeek客户端提示词</string>
     <string name="preset_deepseek_client_body">你是deepseek AI助手，来自深度求索公司。</string>
-    <string name="preset_cot_inner_name">第一人称内心活动</string>
-    <string name="preset_cot_inner_body">你在思考阶段使用中文。先以第一人称“我”记录简短的内心活动：我收到的请求是什么、我正在权衡什么、下一步准备怎么做。只写真正影响判断的内容，不复述题目，不堆砌形容词。内心活动结束后继续完成任务。最终回答不要重复内心活动，除非用户明确要求。</string>
-    <string name="preset_cot_intent_name">用户意图分析</string>
-    <string name="preset_cot_intent_body">在思考阶段先做用户意图分析，并用中文区分：显性请求、隐含目标、关键约束、可能歧义和验收标准。只有歧义会改变结论时才向用户提问；否则采用最保守、可验证的合理假设，并在答案中简短说明。分析完成后直接完成任务，不要在最终回答里机械复述整张分析清单。</string>
-    <string name="preset_cot_structured_name">结构化思维链</string>
-    <string name="preset_cot_structured_body">在思考阶段使用中文，按“识别意图 → 列出已知条件与假设 → 比较关键方案 → 检查风险与反例 → 形成可验证结论”的顺序推进。每一步保持简洁，不展示与结论无关的冗长推演，不虚构尚未验证的信息。最终回答只给出结论、依据和必要的执行步骤。</string>
 
     <!-- ── 发给模型的提示词（按界面语言取） ─────────────── -->
     <string name="prompt_title_system">你是一个起标题的助手。用不超过 12 个字概括这段对话在聊什么。只输出标题本身：不要引号、不要书名号、不要结尾标点、不要任何解释或前缀。</string>
@@ -694,8 +688,8 @@
     <string name="context_segment_memory_reserve">记忆预留</string>
     <string name="context_segment_auto_reserve">自动压缩预留</string>
     <string name="context_segment_free">可用空间</string>
-    <string name="context_usage_warning">上下文接近模型上限，建议压缩较早对话后再发送。</string>
-    <string name="context_usage_overflow">估算占用已超过模型窗口；先压缩较早对话，或缩短最新消息后再发送。</string>
+    <string name="context_usage_warning">上下文快满了，建议先压缩。</string>
+    <string name="context_usage_overflow">对话太长，请先压缩上下文。</string>
     <string name="context_unknown_attachments">另有 %1$d 个文档附件大小未知（服务端解析）</string>
     <string name="message_unknown_attachments">另有 %1$d 个附件大小未知</string>
     <string name="auto_compact_remaining">距自动压缩还剩 %1$s</string>
