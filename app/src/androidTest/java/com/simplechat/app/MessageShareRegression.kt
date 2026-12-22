@@ -268,6 +268,10 @@ internal object MessageShareRegression {
 
             tapResource(R.string.share_copy_text)
             find(context.getString(R.string.share_copied))
+            // Android 13+ shows a system clipboard preview over the lower share
+            // bar after Copy; it consumes taps until it auto-dismisses (~5s).
+            // Wait it out rather than mistaking the OS overlay for a dead button.
+            delay(6_000)
             val copied = withContext(Dispatchers.Main) { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip!!.getItemAt(0).text.toString() }
             check(copied.contains("问题 4") && copied.contains("回答 4") && !copied.contains("问题 3") && !copied.contains("PRIVATE_REASONING"))
             tapResource(R.string.share_markdown)
@@ -380,11 +384,11 @@ internal object MessageShareRegression {
 
             touch("回答 4", long = true)
             tapResource(R.string.share_select_delete)
-            count(1)
+            find(context.getString(R.string.share_selected_count_messages, 1))
             tapResource(R.string.action_delete)
             find(context.getString(R.string.share_delete_warning, 1))
             tapResource(R.string.action_cancel)
-            count(1)
+            find(context.getString(R.string.share_selected_count_messages, 1))
             tapResource(R.string.action_delete)
             tapResource(R.string.share_delete_confirm)
             find(context.getString(R.string.share_delete_done, 1))

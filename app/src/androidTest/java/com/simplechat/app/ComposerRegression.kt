@@ -93,6 +93,7 @@ internal object ComposerRegression {
                 }
             }
             fun findNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+                if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
                 fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
                     if (predicate(node)) return node
                     for (i in 0 until node.childCount) node.getChild(i)?.let { find(it)?.let { hit -> return hit } }
@@ -397,7 +398,7 @@ internal object ComposerRegression {
             withContext(Dispatchers.Main) { vm.openConversation(id) }
             editor(edited)
             withTimeout(5_000) { while (withContext(Dispatchers.Main) { vm.switching }) delay(50) }
-            tapNode("send button") { it.contentDescription?.toString() == activity.getString(R.string.input_send) }
+            tapNode("edit and send button") { it.contentDescription?.toString() == activity.getString(R.string.msg_edit_and_send) }
 
             withTimeout(10_000) {
                 while (withContext(Dispatchers.Main) { vm.messages.lastOrNull()?.status != MessageStatus.DONE ||

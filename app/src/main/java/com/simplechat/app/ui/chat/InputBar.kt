@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -174,6 +176,10 @@ internal fun InputBar(
 ) {
     val text = fieldState.text
     val density = LocalDensity.current
+    // Expanded without the IME must keep its collapse control clear of the
+    // system status bar / its touch-exclusion strip; otherwise the top of the
+    // card is visible but taps never reach the button.
+    val statusBarGuard = WindowInsets.statusBars.getTop(density)
     val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     var textLayout by remember(fieldState) { mutableStateOf<TextLayoutResult?>(null) }
     val visualLines = textLayout?.lineCount ?: 0
@@ -387,7 +393,10 @@ internal fun InputBar(
                                                 val available = if (constraints.hasBoundedHeight) constraints.maxHeight else screenHeight.roundToPx()
                                                 val collapsedMax = compactMax.roundToPx().coerceAtMost(available)
                                                 val collapsedMin = editorMin.roundToPx().coerceAtMost(collapsedMax)
-                                                val expandedHeight = maxOf(compactHeight.roundToPx(), available - 20.dp.roundToPx())
+                                                val expandedHeight = maxOf(
+                                                    compactHeight.roundToPx(),
+                                                    available - 20.dp.roundToPx() - statusBarGuard - 24.dp.roundToPx(),
+                                                )
                                                     .coerceAtMost(available)
                                                 val fraction = expansion.value
                                                 val placeable = measurable.measure(constraints.copy(

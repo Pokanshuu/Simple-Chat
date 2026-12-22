@@ -691,54 +691,41 @@ fun IconCircleButton(
 ) {
     val colors = LocalChatColors.current
     val glassPress = rememberLiquidControlPress()
-    // Same idle-solid rule as CapsuleButton: mount the liquid lens only while
-    // actually pressed; idle icons stay lightweight solid/transparent hits.
-    val glassActive = glassPress?.pressed == true
     val scene = LocalBackdropSource.current?.scene
     val resolvedTint = tint ?: when {
         !enabled -> colors.placeholder
         else -> MaterialTheme.colorScheme.onSurface
     }
-    // Keep the interaction node stable while the pressed state swaps the
-    // surface implementation: installing it before the glass branch prevents
-    // the touch-up from being lost when recomposition adds the lens.
-    val clickModifier = if (onLongClick != null) {
-        Modifier.combinedClickable(
-            interactionSource = null,
-            indication = dev.simpleui.android.styledIndication(
-                resolvedTint, nativeRippleSampler.takeIf { NativeCore.enabled },
-            ),
-            enabled = enabled, onClick = onClick,
-            onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
-        )
-    } else {
-        Modifier.simpleRowClick(resolvedTint, onClick, enabled)
-    }
     Box(
         modifier = modifier
             .width(width)
             .height(size)
+            .controlPress(glassPress)
+            .then(if (glassPress != null) Modifier.controlThumb(background ?: Color.Transparent, scene, glassPress)
+                else Modifier.clip(shape).then(if (background != null) Modifier.background(background) else Modifier))
             .then(
-                if (glassPress != null) {
-                    Modifier.controlPress(glassPress)
-                        .then(clickModifier)
-                        .then(if (glassActive) Modifier.controlThumb(background ?: Color.Transparent, scene, glassPress)
-                            else Modifier.clip(shape).then(if (background != null) Modifier.background(background) else Modifier))
+                if (outlined && glassPress == null) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = outlineColor ?: colors.outline,
+                        shape = shape,
+                    )
                 } else {
-                    Modifier.clip(shape)
-                        .then(if (background != null) Modifier.background(background) else Modifier)
-                        .then(
-                            if (outlined) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    color = outlineColor ?: colors.outline,
-                                    shape = shape,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .then(clickModifier)
+                    Modifier
+                },
+            )
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = null,
+                        indication = dev.simpleui.android.styledIndication(
+                            resolvedTint, nativeRippleSampler.takeIf { NativeCore.enabled },
+                        ),
+                        enabled = enabled, onClick = onClick,
+                        onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
+                    )
+                } else {
+                    Modifier.simpleRowClick(resolvedTint, onClick, enabled)
                 },
             ),
         contentAlignment = Alignment.Center,
