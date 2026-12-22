@@ -227,6 +227,7 @@ pub mod motion;
 pub mod outline;
 pub mod product;
 pub mod ripple;
+pub mod shell;
 pub use composer_layout::InputStyle;
 pub use controls::{
     ButtonActivation, ButtonFrame, ButtonShape, ButtonSpec, ButtonState, ButtonVisualState,
@@ -238,3 +239,4 @@ pub use message_list::{
     follow_action, preview_target, FollowAction, FollowState, ScrollPreview, VirtualWindow,
 };
 pub use ripple::{RippleFrame, RippleSpec};
+pub use shell::{ShellEvent, ShellRoute, ShellSettingsEntry, ShellState};

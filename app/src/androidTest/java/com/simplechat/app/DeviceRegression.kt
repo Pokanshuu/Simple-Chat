@@ -39,6 +39,8 @@ class DeviceRegression : Instrumentation() {
     private var liquidShellControls = false
     private var menuMotion = false
     private var historyShell: String? = null
+    private var shellPerf: String? = null
+    private var dataIntegrity = false
     private var wallpaperRegression = false
     private var rustFlow = false
     private var realArchive: String? = null
@@ -80,6 +82,8 @@ class DeviceRegression : Instrumentation() {
         liquidShellControls = arguments?.getString("liquidShellControls") == "true"
         menuMotion = arguments?.getString("menuMotion") == "true"
         historyShell = arguments?.getString("historyShell")
+        shellPerf = arguments?.getString("shellPerf")
+        dataIntegrity = arguments?.getString("dataIntegrity") == "true"
         wallpaperRegression = arguments?.getString("wallpaper") == "true"
         rustFlow = arguments?.getString("rustFlow") == "true"
         realArchive = arguments?.getString("source")
@@ -119,6 +123,23 @@ class DeviceRegression : Instrumentation() {
                 else if (rimReflection) LiquidRimRegression.run(this@DeviceRegression, ::passed)
                 else if (voiceGlass) VoiceGlassRegression.run(this@DeviceRegression, ::passed)
                 else if (wallpaperRegression) LiquidRegression.wallpaper(this@DeviceRegression, ::passed)
+                else if (dataIntegrity) {
+                    val root = File(targetContext.cacheDir, "data-integrity-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+                    val context = object : ContextWrapper(targetContext) {
+                        override fun getFilesDir() = File(root, "files").apply { mkdirs() }
+                        override fun getCacheDir() = File(root, "cache").apply { mkdirs() }
+                        override fun getApplicationContext() = this
+                    }
+                    val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+                    try {
+                        DataIntegrityRegression.run(context, this@DeviceRegression.context.assets, ChatRepository(db, context), db)
+                        passed("isolated data integrity: agentSession persists on create/fork, v18→v19 migration, backup and attachment references")
+                    } finally {
+                        db.close()
+                        root.deleteRecursively()
+                    }
+                }
+                else if (shellPerf != null) ShellPerformanceRegression.run(this@DeviceRegression, ::passed, checkNotNull(shellPerf))
                 else if (historyShell != null) HistoryShellRegression.run(this@DeviceRegression, ::passed, checkNotNull(historyShell))
                 else if (liquidTests) LiquidRegression.run(this@DeviceRegression, ::passed)
                 else if (appearanceMatrix || systemPicker || liveScene || revealMotion || revealPerformance || photoPicker) {
@@ -485,7 +506,7 @@ class DeviceRegression : Instrumentation() {
             passed("hide all versions, retain each continuation and exclude recycled content from search")
             withContext(Dispatchers.Main) { vm.newConversation() }
             DataIntegrityRegression.run(ctx, context.assets, repository, db)
-            passed("same-title imports, global ID collision rollback, preset links, shared fork images, huge edits and schema 8-to-9 migration")
+            passed("same-title imports, global ID collision rollback, preset links, shared fork images, huge edits and legacy migration")
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_test_send BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END")
             try {
                 var clearDraft = false

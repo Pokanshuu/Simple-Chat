@@ -469,7 +469,12 @@ fun FavoritesScreen(
 
         }
     }
-    Column(modifier.fillMaxSize().recordBackdrop(sheetBackdrop).background(colors.pageBackground)
+    // Only record the full-page source while a folder sheet is actually open.
+    // Recording a second full-page texture for every idle/drag frame made the
+    // Favorites route twice as expensive to composite as the Settings route.
+    Column(modifier.fillMaxSize()
+        .then(if (sheetRequest != null) Modifier.recordBackdrop(sheetBackdrop) else Modifier)
+        .background(colors.pageBackground)
         .then(if (!liquid) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
         if (!liquid) header()
         Box(Modifier.weight(1f)) {

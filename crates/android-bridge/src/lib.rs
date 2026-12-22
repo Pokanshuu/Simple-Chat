@@ -404,3 +404,317 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rippleFrame(
         1
     }
 }
+
+/// Opaque shell-state handles for the JNI control surface.
+///
+/// The Kotlin `ShellController` owns one `jlong` per instance. Handles are
+/// monotonically increasing ids into this process-local registry rather than
+/// raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `shellFree` are all rejected without dereferencing memory. Each state is a
+/// `Box<Mutex<ShellState>>`; the registry lock is held while a state is used,
+/// so `shellFree` can never race a dispatch/snapshot on the same handle.
+/// No Android, Activity or Context object is retained here.
+mod shell {
+    use chat_ui::ShellState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ShellState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ShellState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later shell call into a failure; the map is only touched
+            // by short, non-panicking insert/remove/lookup operations.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`.
+    /// Shell state is a rebuildable UI snapshot, so a corrupt saved state must
+    /// never block startup. Returns `0` only if a handle cannot be allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ShellState::restore(json).unwrap_or_default(),
+            None => ShellState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or a dead handle returns `None` and leaves the state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::{ShellEvent, ShellRoute};
+
+        const DEFAULT_JSON: &str = concat!(
+            r#"{"route":"chat","settingsEntry":"root","searchMode":false,"#,
+            r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
+            r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"#
+        );
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(dispatch(0, r#"{"type":"togglePinnedGroup"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"togglePinnedGroup"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let opened = dispatch(handle, r#"{"type":"openSearch","docked":true}"#);
+            assert_eq!(
+                opened.as_deref(),
+                Some(concat!(
+                    r#"{"route":"chat","settingsEntry":"root","searchMode":true,"#,
+                    r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
+                    r#""searchWasDocked":true,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"#
+                ))
+            );
+            assert_eq!(snapshot(handle), opened);
+
+            let selected = dispatch(handle, r#"{"type":"selectSearchResult","key":"m-1"}"#);
+            assert!(selected
+                .as_deref()
+                .unwrap()
+                .contains(r#""readingSearchResult":true,"selectedSearchResultKey":"m-1""#));
+            assert_eq!(snapshot(handle), selected);
+
+            // Malformed event: null result, state unchanged.
+            assert_eq!(dispatch(handle, "not json"), None);
+            assert_eq!(dispatch(handle, r#"{"type":"explode"}"#), None);
+            assert_eq!(dispatch(handle, ""), None);
+            assert_eq!(snapshot(handle), selected);
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"exitSearch"}"#), None);
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let saved = concat!(
+                r#"{"route":"api_settings","settingsEntry":"api_profiles","searchMode":false,"#,
+                r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
+                r#""searchWasDocked":false,"wideSidebarVisible":false,"pinnedGroupExpanded":false}"#
+            );
+            let handle = create(Some(saved));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(saved));
+            assert!(free(handle));
+
+            // Blank, malformed and unknown-route snapshots all start clean.
+            for bad in ["", "   ", "not json", "{", r#"{"route":"nowhere"}"#, r#"{"searchMode":"yes"}"#] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON), "restore fallback for {bad}");
+                assert!(free(handle));
+            }
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+            let a_next = dispatch(a, r#"{"type":"openFavorites"}"#).unwrap();
+            assert!(a_next.contains(r#""route":"favorites""#));
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(a));
+            let b_next = dispatch(b, r#"{"type":"togglePinnedGroup"}"#).unwrap();
+            assert!(b_next.contains(r#""pinnedGroupExpanded":false"#));
+            assert!(free(b));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..25 {
+                            let next = dispatch(handle, r#"{"type":"togglePinnedGroup"}"#)
+                                .expect("toggle must succeed");
+                            let parsed: ShellState =
+                                serde_json::from_str(&next).expect("valid snapshot");
+                            assert!(parsed.invariants_hold());
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            // 4 * 25 toggles = even: back to the default pinned=true.
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn route_and_search_events_cross_the_handle_unchanged() {
+            let handle = create(None);
+            let settings = dispatch(handle, r#"{"type":"navigate","route":"settings"}"#).unwrap();
+            let parsed: ShellState = serde_json::from_str(&settings).unwrap();
+            assert_eq!(parsed.route, ShellRoute::Settings);
+            assert!(settings.contains(r#""settingsEntry":"root""#));
+
+            let image = dispatch(handle, r#"{"type":"openSettings","entry":"image_api"}"#).unwrap();
+            let parsed: ShellState = serde_json::from_str(&image).unwrap();
+            assert_eq!(parsed.route, ShellRoute::ImageSettings);
+            assert_eq!(parsed.settings_entry, chat_ui::ShellSettingsEntry::ImageApi);
+
+            // Navigating away while searching exits search; the docked marker
+            // restores the hidden wide sidebar.
+            dispatch(handle, r#"{"type":"openSearch","docked":true}"#).unwrap();
+            dispatch(handle, r#"{"type":"setWideSidebarVisible","value":false}"#).unwrap();
+            let left = dispatch(handle, r#"{"type":"openFavorites"}"#).unwrap();
+            let parsed: ShellState = serde_json::from_str(&left).unwrap();
+            assert_eq!(parsed.route, ShellRoute::Favorites);
+            assert!(!parsed.search_mode && !parsed.search_was_docked);
+            assert!(parsed.wide_sidebar_visible);
+            assert!(parsed.invariants_hold());
+            assert_eq!(
+                parsed.apply(&ShellEvent::BackToChat).route,
+                ShellRoute::Chat
+            );
+            assert!(free(handle));
+        }
+    }
+
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    shell::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        shell::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = shell::guarded(false, || shell::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    shell::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = shell::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    shell::guarded(null_mut(), || {
+        let Some(snapshot) = shell::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

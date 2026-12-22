@@ -160,7 +160,7 @@ internal object LiquidShellControlsRegression {
                         Box(Modifier.fillMaxSize().systemBarsPadding()) {
                             val state = rememberRevealState()
                             SideEffect { reveal.set(state) }
-                            RevealScaffold(state, front, "Close", startFraction = .8f,
+                            RevealScaffold(state, front, "Close", startFraction = { .8f },
                                 modifier = Modifier.onGloballyPositioned { area.set(it.boundsInWindow()) },
                                 start = {
                                     Box(Modifier.fillMaxSize().background(rear)) {

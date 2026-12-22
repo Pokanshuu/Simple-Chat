@@ -48,6 +48,9 @@ internal object DataIntegrityRegression {
         val original = repo.createConversation(
             ConversationMode.CREATIVE, "DEEPSEEK", "m", agentSession = frozenTools,
         )
+        check(db.conversationDao().findById(original)?.agentSession == frozenTools) {
+            "createConversation must persist the frozen agentSession with the new row"
+        }
         val prompt = repo.appendUserMessage(original, "fork", listOf(image))
         val fork = checkNotNull(repo.forkConversation(prompt.id))
         check(db.conversationDao().findById(fork)?.agentSession == frozenTools)
@@ -67,19 +70,8 @@ internal object DataIntegrityRegression {
         path.parentFile!!.mkdirs()
         val schema = assets.open("schema-v8.json").bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
         try {
-            SQLiteDatabase.openOrCreateDatabase(path, null).use { old ->
-                val entities = schema.getJSONArray("entities")
-                for (i in 0 until entities.length()) {
-                    val entity = entities.getJSONObject(i)
-                    val table = entity.getString("tableName")
-                    old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
-                    val indices = entity.optJSONArray("indices") ?: org.json.JSONArray()
-                    for (j in 0 until indices.length()) old.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
-                }
-                val setup = schema.getJSONArray("setupQueries")
-                for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+            createLegacyDatabase(path, schema, version = 8) { old ->
                 old.execSQL("INSERT INTO attachment_refs VALUES ('old.png','old-chat')")
-                old.version = 8
             }
             val migrated = AppDatabase.build(ctx, databaseName)
             try {
@@ -89,5 +81,71 @@ internal object DataIntegrityRegression {
                 check(migrated.attachmentRefDao().pathsOf("fork-chat") == listOf("old.png"))
             } finally { migrated.close() }
         } finally { ctx.deleteDatabase(databaseName) }
+
+        // v18 → v19 specifically: the migration only adds the nullable `agentSession` column.
+        // Rows written before tools were frozen must come back as legacy (null), keep their
+        // fields/messages untouched, and the new column must then accept a frozen contract.
+        val legacyDatabaseName = "migration-review-v18-${java.util.UUID.randomUUID()}.db"
+        val legacyPath = ctx.getDatabasePath(legacyDatabaseName)
+        legacyPath.parentFile!!.mkdirs()
+        val schema18 = assets.open("schema-v18.json").bufferedReader().use { JSONObject(it.readText()).getJSONObject("database") }
+        try {
+            createLegacyDatabase(legacyPath, schema18, version = 18) { old ->
+                old.execSQL(
+                    "INSERT INTO conversations " +
+                        "(id, title, mode, provider, model, systemPrompt, createdAt, updatedAt, pinned, pinnedAt, memoryEnabled, deletedAt, wallpaperOverride) " +
+                        "VALUES ('legacy-18', 'Before tools were frozen', 'CREATIVE', 'DEEPSEEK', 'deepseek-flash', NULL, 11, 12, 0, NULL, 1, NULL, NULL)",
+                )
+                old.execSQL(
+                    "INSERT INTO messages " +
+                        "(id, conversationId, parentId, variantIndex, active, role, content, status, excluded, createdAt) " +
+                        "VALUES ('legacy-18-m', 'legacy-18', '', 0, 1, 'user', 'hello from v18', 'DONE', 0, 12)",
+                )
+            }
+            val migrated = AppDatabase.build(ctx, legacyDatabaseName)
+            try {
+                val legacy = checkNotNull(migrated.conversationDao().findById("legacy-18"))
+                check(legacy.agentSession == null) {
+                    "a conversation migrated from v18 must stay legacy, not be treated as frozen"
+                }
+                check(legacy.title == "Before tools were frozen" && legacy.createdAt == 11L && legacy.updatedAt == 12L)
+                check(legacy.memoryEnabled)
+                check(migrated.messageDao().countFor("legacy-18") == 1)
+                check(migrated.messageDao().findById("legacy-18-m")!!.content == "hello from v18")
+
+                // The ALTER-ed column is writable and stores the snapshot byte-for-byte.
+                val frozen = AgentSessionSnapshot.encode(AgentSessionSnapshot(
+                    providerId = "DEEPSEEK", modelId = "deepseek-flash", apiStyleId = "ANTHROPIC",
+                    enabledToolIds = setOf("web_search", "image_generation"), createdAt = 13,
+                ))
+                migrated.conversationDao().upsert(legacy.copy(agentSession = frozen))
+                check(migrated.conversationDao().findById("legacy-18")?.agentSession == frozen)
+            } finally { migrated.close() }
+        } finally { ctx.deleteDatabase(legacyDatabaseName) }
+    }
+
+    /** Build an old-version database straight from a checked-in Room schema JSON, then stamp its version. */
+    private fun createLegacyDatabase(
+        path: File,
+        schema: JSONObject,
+        version: Int,
+        seed: (SQLiteDatabase) -> Unit = {},
+    ) {
+        SQLiteDatabase.openOrCreateDatabase(path, null).use { old ->
+            val entities = schema.getJSONArray("entities")
+            for (i in 0 until entities.length()) {
+                val entity = entities.getJSONObject(i)
+                val table = entity.getString("tableName")
+                old.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                val indices = entity.optJSONArray("indices") ?: org.json.JSONArray()
+                for (j in 0 until indices.length()) {
+                    old.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+                }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+            seed(old)
+            old.version = version
+        }
     }
 }

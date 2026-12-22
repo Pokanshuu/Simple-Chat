@@ -33,4 +33,11 @@ internal object NativeCore {
     external fun sliderValue(min: Float, max: Float, step: Float, position: Float, trackStart: Float, trackEnd: Float): Float
     external fun followDecision(remaining: Float, frameNanos: Long, detached: Boolean, canScrollForward: Boolean): Float
     external fun popupLayout(anchorX: Float, anchorY: Float, anchorWidth: Float, anchorHeight: Float, viewportWidth: Float, viewportHeight: Float, popupWidth: Float, popupHeight: Float, side: Int, align: Int, offset: Float, margin: Float): FloatArray?
+
+    // Rust-owned shell state machine (chat-ui::shell). Handles are opaque,
+    // process-local ids; 0 means creation failed and every call rejects it.
+    external fun shellNew(restoreJson: String?): Long
+    external fun shellFree(handle: Long)
+    external fun shellDispatch(handle: Long, eventJson: String): String?
+    external fun shellSnapshot(handle: Long): String?
 }

@@ -94,6 +94,8 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import androidx.compose.ui.text.style.TextOverflow
@@ -1269,6 +1271,12 @@ fun AppMenuItem(
     /** 单选菜单里的选中态：右侧显示品牌色勾。 */
     selected: Boolean = false,
     enabled: Boolean = true,
+    /**
+     * 单选菜单组（外观下拉等）：每项都按 [Role.RadioButton] + `selected`
+     * 暴露给 TalkBack，读出“已选中 / 未选中、单选按钮”。普通动作菜单保持
+     * 默认 [Role.Button]，也不会被读成“未选中”。
+     */
+    singleChoice: Boolean = false,
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
@@ -1278,7 +1286,16 @@ fun AppMenuItem(
         destructive -> colors.danger
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val itemInteraction = Modifier.liquidMenuItemInteraction(liquidMenu, enabled, onClick)
+    val itemRole = if (singleChoice) Role.RadioButton else Role.Button
+    // Only announce `selected` for real single-choice items: `selected = true`,
+    // or any item in a group that declared singleChoice. Ordinary
+    // action menus must not start saying "not selected".
+    val itemSelected: Boolean? = if (selected || singleChoice) selected else null
+    // Not named `selected`/`role`: inside `semantics {}` those names belong to
+    // the SemanticsPropertyReceiver, so a local with the same name would shadow
+    // the property and make the assignment fail.
+    val selectedState: Boolean? = itemSelected
+    val itemInteraction = Modifier.liquidMenuItemInteraction(liquidMenu, enabled, onClick, itemRole, itemSelected)
 
     val itemInset = if (liquidMenu != null) LiquidGrid.menuInset else SimpleGrid.menuInset
     val itemShape = RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.menu, itemInset))
@@ -1291,6 +1308,16 @@ fun AppMenuItem(
                 .clip(itemShape)
                 .then(itemInteraction)
                 .then(if (liquidMenu == null) Modifier.simpleRowClick(contentColor, onClick, enabled) else Modifier)
+                .then(
+                    if (liquidMenu == null && (selectedState != null || singleChoice)) {
+                        Modifier.semantics {
+                            if (selectedState != null) this.selected = selectedState
+                            if (singleChoice) this.role = Role.RadioButton
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = if (liquidMenu != null) LiquidGrid.menuItemInset else SimpleGrid.menuItemInset),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (liquidMenu != null) LiquidGrid.menuItemGap else SimpleGrid.iconGap),

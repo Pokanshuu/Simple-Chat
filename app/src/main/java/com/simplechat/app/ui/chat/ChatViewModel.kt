@@ -31,6 +31,7 @@ import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
 import com.simplechat.app.data.imageSizeForRatio
 import com.simplechat.app.data.SettingsStore
+import com.simplechat.app.data.AgentSessionRead
 import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.ThinkingDisplaySettings
@@ -45,6 +46,7 @@ import com.simplechat.app.data.derivedTitle
 import com.simplechat.app.data.titleSystemPrompt
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.CompactionEntity
+import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.DraftEntity
 import com.simplechat.app.db.MessageDeletionScope
 import com.simplechat.app.net.ChatApi
@@ -223,9 +225,21 @@ class ChatViewModel(
     private var pendingTitle: String? = null
     private var pendingMemoryEnabled by mutableStateOf(true)
     private var openedMemoryEnabled by mutableStateOf(true)
-    /** Null means a legacy conversation; new conversations freeze this contract at creation. */
+    /**
+     * Null means a legacy conversation; new conversations freeze this contract at creation.
+     * An unreadable contract is represented by an empty-tool [AgentSessionSnapshot.failClosed]
+     * instance, so every tool gate stays shut instead of falling back to "unfrozen".
+     */
     private var agentSession by mutableStateOf<AgentSessionSnapshot?>(null)
     val toolsFrozen: Boolean get() = agentSession != null
+
+    /**
+     * True when the current conversation has a non-blank persisted contract that could not
+     * be parsed (or uses an unsupported schema). Tools are already fail-closed in that case;
+     * exposed so UI/diagnostics can tell it apart from a legacy conversation.
+     */
+    var agentSessionInvalid by mutableStateOf(false)
+        private set
     val showConversationMemorySetting: Boolean get() = stored.crossChatMemory
     val conversationMemoryEnabled: Boolean
         get() = if (currentConversationId == null) pendingMemoryEnabled else openedMemoryEnabled
@@ -422,7 +436,30 @@ class ChatViewModel(
             imageTool = false, independent = stored.hasConfiguredSearchApi)
     }
 
-    val automaticWebSearch: Boolean get() = selectedSearchRoute() == AgentSearchRoute.AUTOMATIC
+    /**
+     * 自动联网搜索（OpenAI 官方 `gpt-5-search-api` 一类）的**路由判定**，不含会话契约。
+     * 请求装配 `startStream` 用同一组入参（端点 / effectiveModelId / 实际协议）调用它。
+     */
+    private fun automaticSearchOnRoute(
+        baseUrl: String,
+        modelId: String,
+        style: ApiStyle,
+    ): Boolean = com.simplechat.app.net.isOfficialOpenAiEndpoint(baseUrl) &&
+        com.simplechat.app.net.usesAutomaticOpenAiSearch(modelId, style)
+
+    /**
+     * 自动搜索对本会话是否实际生效。
+     *
+     * 已冻结的会话只有快照允许 `web_search` 时才算数 —— 否则把当前 profile 切到自动搜索
+     * 模型就会绕过冻结、把会话从未启用的搜索重新打开。旧会话（无快照）仍按路由判断。
+     */
+    val automaticWebSearch: Boolean
+        get() {
+            if (agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH) == false) return false
+            val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
+            return automaticSearchOnRoute(baseUrl, effectiveModelId(baseUrl, settings.model.id), apiStyle)
+        }
+
     val supportsWebSearch: Boolean get() = selectedSearchRoute() != AgentSearchRoute.UNAVAILABLE
     val attachmentSettings: StoredSettings get() = stored.copy(modelId = settings.model.id)
 
@@ -432,6 +469,31 @@ class ChatViewModel(
     private var searchSwitchWrite: Job? = null
     val webSearch: Boolean get() = pendingSearchSwitch
         ?.takeIf { it.profileId == stored.activeApiProfileId }?.enabled ?: stored.webSearch
+
+    /**
+     * 本会话这一轮真正生效的手动联网开关，与请求装配（`startStream` 的 `liveSearchSwitch`）
+     * 同源：已冻结的会话以快照为准；旧会话要求仍是发起请求时的 profile 才认当前开关。
+     */
+    private fun liveSearchSwitch(routeProfileId: String = stored.activeApiProfileId): Boolean =
+        agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH)
+            ?: (stored.activeApiProfileId == routeProfileId && webSearch)
+
+    /**
+     * 界面上应显示的联网搜索状态（含自动搜索），与请求此刻会不会联网同源。
+     *
+     * 已冻结的会话换 profile 后仍以快照为准：快照允许 `web_search` 时即使新 profile 的
+     * 手动开关是关的，也仍然显示为开；快照不允许时，即使旧开关/自动搜索原本是开的也显示为关。
+     * UI 的输入栏激活态与思考面板开关状态都应读本属性（而不是 [webSearch] / 路由自动搜索）。
+     */
+    val effectiveWebSearch: Boolean
+        get() = automaticWebSearch || (supportsWebSearch && liveSearchSwitch())
+
+    /**
+     * 联网开关当前是否可拨动：通道支持、不是自动搜索、且该会话尚未冻结工具。
+     * 与 [toggleWebSearch] 的守卫保持同一套判断；UI 的点击/开关 enabled 应读本属性。
+     */
+    val canToggleWebSearch: Boolean
+        get() = supportsWebSearch && !automaticWebSearch && !toolsFrozen
 
     /**
      * 思考过程展示策略（设置页「对话行为」）。
@@ -539,9 +601,9 @@ class ChatViewModel(
 
     /** 切换智能搜索（输入栏那个开关）。立即落库，下次启动保持。 */
     fun toggleWebSearch() {
-        // 通道不支持时不该有入口；这里再挡一道，避免其它路径把它打开
-        if (!supportsWebSearch || automaticWebSearch) return
-        if (toolsFrozen) return
+        // 通道不支持 / 自动搜索 / 会话已冻结工具时不该有入口；这里再挡一道，避免其它路径把它打开。
+        // 与 UI 读的 [canToggleWebSearch] 同源，显示可点就一定点得动，反之亦然。
+        if (!canToggleWebSearch) return
         val intent = PendingSearchSwitch(stored.activeApiProfileId, !webSearch, java.util.UUID.randomUUID().toString())
         pendingSearchSwitch = intent
         val previous = searchSwitchWrite
@@ -862,6 +924,44 @@ class ChatViewModel(
 
     fun dismissSearch() { searchTarget = null }
 
+    /**
+     * 把会话行里冻结的契约恢复成内存状态。
+     *
+     * - 空列 = 旧会话（v19 之前）：不冻结，继续按当前 profile 的开关走；
+     * - 合法快照：按快照放行/禁用工具；
+     * - 非空但坏掉 / schemaVersion 不认识：**fail-closed** —— 冻结为空工具集（界面也因此
+     *   不可拨动开关），并记一条诊断。绝不能退化成 legacy，否则坏数据等于把工具全部放开。
+     *
+     * 库里那串坏数据原样保留（不覆盖），方便从导出/诊断里查因；分叉会原样带走它，
+     * 打开分叉同样 fail-closed。
+     */
+    private fun restoreAgentSession(conversation: ConversationEntity) {
+        when (val read = AgentSessionSnapshot.parse(conversation.agentSession)) {
+            AgentSessionRead.Legacy -> {
+                agentSession = null
+                agentSessionInvalid = false
+            }
+            is AgentSessionRead.Valid -> {
+                agentSession = read.snapshot
+                agentSessionInvalid = false
+            }
+            is AgentSessionRead.Invalid -> {
+                agentSession = AgentSessionSnapshot.failClosed(
+                    providerId = conversation.provider,
+                    modelId = conversation.model,
+                    apiStyleId = apiStyle.name,
+                    createdAt = conversation.createdAt,
+                )
+                agentSessionInvalid = true
+                Diagnostics.log(
+                    "AGENT",
+                    "session_invalid conversation=${diagnosticToken(conversation.id)} " +
+                        "reason=${diagnosticToken(read.reason)} tools=disabled",
+                )
+            }
+        }
+    }
+
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
         searchTarget = targetMessageId?.let { SearchTarget(it, query, ++searchRequest, reasoningMatch = reasoningMatch) }
@@ -873,6 +973,15 @@ class ChatViewModel(
 
         val generation = ++switchGeneration
         currentConversationId = id
+        // 目标会话的冻结契约要读库后才知道。加载期间（以及加载失败时）先冻结成"无工具"：
+        // 沿用上一个会话的快照，可能把本会话已冻结的工具重新放开；读成功后再由
+        // restoreAgentSession 覆盖成真实契约。
+        agentSession = AgentSessionSnapshot.failClosed(
+            providerId = stored.providerId,
+            modelId = settings.model.id,
+            apiStyleId = apiStyle.name,
+        )
+        agentSessionInvalid = false
         // 换会话 = 换一轮上下文：上一轮的用量与缓存命中率不再适用
         lastUsage = null
         // 标题立刻开始观察；下面那句清空只是防止旧标题残留一帧
@@ -951,7 +1060,7 @@ class ChatViewModel(
 
             compaction = loadedCompaction
             openedMemoryEnabled = conversation.memoryEnabled
-            agentSession = AgentSessionSnapshot.decode(conversation.agentSession)
+            restoreAgentSession(conversation)
             // 顺手填一次，避免标题晚一帧才出来；**真相仍是 observeTitle 那条流**
             currentConversationTitle = conversation.title
             settings = settings.copy(
@@ -988,6 +1097,7 @@ class ChatViewModel(
         titleObserverJob?.cancel()
         currentConversationId = null
         agentSession = null
+        agentSessionInvalid = false
         // 「新对话」的待用标题还在（与草稿一样，不因为点了新建就被吞掉）
         currentConversationTitle = pendingTitle
         compaction = null
@@ -1190,6 +1300,50 @@ class ChatViewModel(
     }
 
     /**
+     * 图片生成是否已配置：独立图片 API 已启用，或当前模型有原生 Responses / Gemini 图片适配器。
+     *
+     * 与实际请求路由共用同一个 `nativeImageAdapter` 判据（见 `startStream` 的
+     * `imageRouteAvailable`）。这里**不**要求 `imageGenApi.modelId` 非空：真正发起请求时
+     * 仍由 `canRouteImage` 把关，冻结快照只负责别把已配置的原生图片路由漏掉 ——
+     * 之前只判断 `imageGenApi.enabled`，原生 Responses / Gemini 路由永远进不了快照。
+     */
+    private fun imageGenerationConfigured(
+        route: StoredSettings = stored,
+        modelId: String = settings.model.id,
+    ): Boolean = route.imageGenApi.enabled || route.nativeImageAdapter(modelId) != null
+
+    /**
+     * 本轮是否真的能走图片路由：独立图片 API 必须有模型；原生适配器只在独立 API 未启用时生效。
+     * 与 [imageGenerationConfigured] 共用 `nativeImageAdapter`，但这里的"可用"更严格：它决定
+     * 请求里到底 offer 不 offer 图片工具。
+     */
+    private fun canRouteImage(route: StoredSettings, modelId: String): Boolean =
+        if (route.imageGenApi.enabled) route.imageGenApi.modelId.isNotBlank()
+        else route.nativeImageAdapter(modelId) != null
+
+    /**
+     * 新建会话时冻结的工具契约。
+     *
+     * 三个工具与请求路由同源，不能各算各的：
+     * - `web_search`：[effectiveWebSearch]（自动搜索，或当前 profile 下手动开关实际生效）；
+     * - `image_generation`：[imageGenerationConfigured]（独立图片 API 或原生 Responses / Gemini 路由）；
+     * - `cross_chat_memory`：全局跨会话记忆开关。
+     *
+     * 只有 [agentSession] 为 null 时 [effectiveWebSearch] 才等于"此刻设置下的有效状态"，
+     * 所以调用前必须先清掉旧快照（见 [ensureConversation]）。
+     */
+    private fun buildAgentSessionSnapshot(): AgentSessionSnapshot = AgentSessionSnapshot(
+        providerId = stored.providerId,
+        modelId = settings.model.id,
+        apiStyleId = apiStyle.name,
+        enabledToolIds = buildSet {
+            if (effectiveWebSearch) add(AgentSessionSnapshot.TOOL_WEB_SEARCH)
+            if (imageGenerationConfigured()) add(AgentSessionSnapshot.TOOL_IMAGE_GENERATION)
+            if (stored.crossChatMemory) add(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY)
+        },
+    )
+
+    /**
      * 取当前会话；**已被删除就当作新对话**。
      *
      * 用户在抽屉里删掉正在看的会话时，`currentConversationId` 会短暂指向
@@ -1202,19 +1356,14 @@ class ChatViewModel(
         if (generation != switchGeneration) return null
         if (exists) return existing
 
+        // 走到这里要么是新对话，要么原会话已被删除：先清掉上一会话的快照，再按当前设置
+        // 重新冻结 —— 否则 [effectiveWebSearch] 会读到旧快照，把旧契约写进新会话。
+        agentSession = null
+        agentSessionInvalid = false
         messages.clear()
         compaction = null
         val memoryEnabled = pendingMemoryEnabled
-        val snapshot = AgentSessionSnapshot(
-            providerId = stored.providerId,
-            modelId = settings.model.id,
-            apiStyleId = apiStyle.name,
-            enabledToolIds = buildSet {
-                if (webSearch || automaticWebSearch) add("web_search")
-                if (stored.imageGenApi.enabled) add("image_generation")
-                if (stored.crossChatMemory) add("cross_chat_memory")
-            },
-        )
+        val snapshot = buildAgentSessionSnapshot()
         val id = repository.createConversation(
             mode = settings.mode,
             provider = providerKind.name,
@@ -1227,8 +1376,10 @@ class ChatViewModel(
             memoryEnabled = memoryEnabled,
             agentSession = AgentSessionSnapshot.encode(snapshot),
         )
-        agentSession = snapshot
+        // 建库期间用户可能已经切走：只有仍是同一世代时才把新契约放进内存，
+        // 否则会覆盖刚恢复好的目标会话快照（旧代码在世代判断前就写了）。
         if (generation != switchGeneration) return null
+        agentSession = snapshot
         if (pendingTitle != null) {
             // 名字是用户起的，`maybeGenerateTitle` 不该覆盖它
             titleGeneratedFor = id
@@ -2594,24 +2745,26 @@ class ChatViewModel(
         }
         val wantsImage = imageIntent == ImageGenerationIntent.CREATE || imageIntent == ImageGenerationIntent.EDIT
         val nativeImageAdapter = route.nativeImageAdapter(options.model.id)
-        val imageRouteAvailable = if (route.imageGenApi.enabled) route.imageGenApi.modelId.isNotBlank() else nativeImageAdapter != null
+        val imageRouteAvailable = canRouteImage(route, options.model.id)
         val nativeGeminiTurn = wantsImage && !route.imageGenApi.enabled && nativeImageAdapter == "GEMINI"
         val selectedApiStyle = apiStyle
         val extended = selectedApiStyle == ApiStyle.ANTHROPIC
 
-        val automaticSearch = com.simplechat.app.net.isOfficialOpenAiEndpoint(baseUrl) &&
-            com.simplechat.app.net.usesAutomaticOpenAiSearch(wireModelId, selectedApiStyle)
+        // 与 [automaticWebSearch] 同源，并且同样受冻结快照的 web_search 门控：
+        // 已冻结且未允许 web_search 的会话，换到自动搜索模型也不会被偷偷联网。
+        val automaticSearch = automaticSearchOnRoute(baseUrl, wireModelId, selectedApiStyle) &&
+            (agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH) ?: true)
         // The model decides intent when a client image tool is available.
         val imageToolEnabled = imageRouteAvailable && !nativeGeminiTurn && !automaticSearch &&
-            prefix == null && !omitAttachmentsAndTools && (agentSession?.allows("image_generation") ?: true)
+            prefix == null && !omitAttachmentsAndTools &&
+            (agentSession?.allows(AgentSessionSnapshot.TOOL_IMAGE_GENERATION) ?: true)
         val searchRoute = AgentSearchRoute.resolve(baseUrl, wireModelId, selectedApiStyle, imageToolEnabled, route.hasConfiguredSearchApi)
         val contextualEdit = requestsContextualImageEdit(latestQuestion)
         val turnId = java.util.UUID.randomUUID().toString()
         val turnDate = java.time.LocalDate.now()
-        fun liveSearchSwitch(): Boolean = agentSession?.let { it.allows("web_search") } ?:
-            (stored.activeApiProfileId == route.activeApiProfileId && webSearch)
         Diagnostics.log("AGENT", "turn=$turnId start profile=${diagnosticToken(route.activeApiProfileId)} " +
-            "model=${diagnosticToken(wireModelId)} protocol=$selectedApiStyle route=$searchRoute switch=${liveSearchSwitch()}")
+            "model=${diagnosticToken(wireModelId)} protocol=$selectedApiStyle route=$searchRoute " +
+            "switch=${liveSearchSwitch(route.activeApiProfileId)}")
         if (imageIntent != ImageGenerationIntent.NONE || discussingImage) {
             Diagnostics.log("IMG", "intent=$imageIntent route=$imageRouteAvailable direct=$nativeGeminiTurn " +
                 "tool=$imageToolEnabled references=${editReferences.size} vision=${visualFollowUp != null}")
@@ -2781,7 +2934,7 @@ class ChatViewModel(
             val reasoningStart = reasonBuf.length
 
             /** 本轮请求开始时的搜索开关。 */
-            var switchBaseline = liveSearchSwitch()
+            var switchBaseline = liveSearchSwitch(route.activeApiProfileId)
 
             /** 已经吐出可见正文；此后的开关变化不再重发（撤回已显示内容的代价更大）。 */
             var bodyCommitted = false
@@ -2791,7 +2944,7 @@ class ChatViewModel(
 
             fun searchSwitchFlippedBeforeBody(): Boolean = shouldRestartForSearchSwitch(
                 startedEnabled = switchBaseline,
-                currentEnabled = liveSearchSwitch(),
+                currentEnabled = liveSearchSwitch(route.activeApiProfileId),
                 canSearch = searchRoute != AgentSearchRoute.UNAVAILABLE,
                 bodyCommitted = bodyCommitted,
                 toolCalled = activeHistory?.transcript?.events?.any {
@@ -2943,7 +3096,7 @@ class ChatViewModel(
                 val nativeReadAvailable = !textOnly && route.officialFlash && !imageToolEnabled &&
                     HttpLink.containsMatchIn(latestQuestion)
                 fun runtimeState(): AgentRuntimeState {
-                    val switchOn = liveSearchSwitch()
+                    val switchOn = liveSearchSwitch(route.activeApiProfileId)
                     val clientSearch = !textOnly && switchOn && (webSession != null || searchThroughFlash != null)
                     val clientFetch = !textOnly && switchOn && (webSession != null || fetchThroughFlash != null)
                     val nativeSearch = !textOnly && switchOn && searchRoute.native
@@ -2969,8 +3122,8 @@ class ChatViewModel(
                  * 打字停手时已经预取过同一句话，就直接用那份；否则现算。
                  */
                 val memoryText = memorySnapshot ?: run {
-                    val prefetched = if (route.crossChatMemory && (agentSession?.allows("cross_chat_memory") ?: true)) prefetchedMemory(conversationId, latestQuestion) else null
-                    (prefetched ?: if (agentSession?.allows("cross_chat_memory") != false) crossChatMemoryFor(route, conversationId, latestQuestion) else "").also { memorySnapshot = it }
+                    val prefetched = if (route.crossChatMemory && (agentSession?.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY) ?: true)) prefetchedMemory(conversationId, latestQuestion) else null
+                    (prefetched ?: if (agentSession?.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY) != false) crossChatMemoryFor(route, conversationId, latestQuestion) else "").also { memorySnapshot = it }
                 }
                 if (accumulator != null) {
                     val request = buildAnthropicRequestNow(
@@ -3208,7 +3361,7 @@ class ChatViewModel(
                      * 只重发一次 —— 用户连续乱拨不该让请求无限循环。
                      */
                     if (switchRestarts++ > 0) throw flipped
-                    switchBaseline = liveSearchSwitch()
+                    switchBaseline = liveSearchSwitch(route.activeApiProfileId)
                     bodyCommitted = false
                     discardStaleSearchAnswer()
                     Diagnostics.log("AGENT", "turn=$turnId transition reason=search_switch_flip")
@@ -4151,11 +4304,3 @@ internal fun thinkingSeconds(ms: Long): Long = ((ms + 500) / 1000).coerceAtLeast
  * 用异常而不是布尔返回值：抛出点在最深的流收集里，只有抛出去才能同时结束这次 HTTP 流。
  */
 private class SearchSwitchFlipped : Exception("search switch changed before the answer started")
-
-
-
-
-
-
-
-

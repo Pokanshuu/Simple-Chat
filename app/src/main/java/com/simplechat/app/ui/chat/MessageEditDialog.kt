@@ -11,6 +11,7 @@ import com.simplechat.app.ui.theme.tokens.AppTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,17 +39,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
+import com.simplechat.app.ui.common.GlassActionButton
+import com.simplechat.app.ui.common.GlassSheetCard
 import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.blockPointerFallthrough
+import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.theme.LocalChatColors
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.VisualStyle
 
 /**
  * 编辑 AI 回复。
@@ -60,7 +69,10 @@ import com.simplechat.app.ui.theme.LocalChatColors
  * 用户消息不弹这个 —— 它走输入栏的「修改输入」，一个发送键就够（官方做法）。
  *
  * 样式对齐官方：吸底卡片、顶部一行小标题 + 圆形 ✕、浅灰填充的多行输入区、
- * 右下角一排胶囊按钮。
+ * 右下角一排胶囊按钮。Liquid 下**整张底卡**是底部玻璃面板（含遮罩淡入 / 上滑进出场），
+ * 动作换成共享的 ControlGlass 胶囊（保存 = 透明胶囊、保存并发送 = 主色胶囊）；
+ * 输入区仍是可编辑的浅底多行框，`imePadding` / `decorFitsSystemWindows = false`
+ * 保持原样，键盘弹起时按钮不会被盖住。Simple 完全保留原来的实色卡片与 Material 动作。
  */
 @Composable
 fun AiEditDialog(
@@ -70,13 +82,15 @@ fun AiEditDialog(
     onSaveAndSend: (String) -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     var value by remember { mutableStateOf(initial) }
     val focusRequester = remember { FocusRequester() }
+    val motion = rememberDialogMotion()
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { motion.run(onDismiss) },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             /*
@@ -94,23 +108,36 @@ fun AiEditDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // 点空白处关闭
-                .clickable(onClick = onDismiss)
+                // Simple：点空白处关闭（原样）。Liquid 的遮罩是下面的兄弟节点，
+                // 需要淡出 + 退场动画，所以不挂在整张根布局上。
+                .then(if (liquid) Modifier else Modifier.clickable(onClick = onDismiss))
                 .imePadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            Column(
+            if (liquid) {
+                // 遮罩：随面板一起淡入淡出；点在卡片外才关闭。
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = motion.progress.value }
+                        .background(colors.scrim)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { motion.run(onDismiss) },
+                        ),
+                )
+            }
+            GlassSheetCard(
+                motion = motion,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(
-                        topStart = AppTheme.tokens.shapes.container,
-                        topEnd = AppTheme.tokens.shapes.container,
-                    ))
-                    .background(colors.card)
-                    // 吞掉卡片内的点击，避免落到外面的关闭层上
-                    .clickable(enabled = false) {}
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .then(
+                        // 吸掉卡片内的点击，避免落到遮罩 / 外层关闭层上。
+                        if (liquid) Modifier.blockPointerFallthrough()
+                        else Modifier.clickable(enabled = false) {},
+                    ),
+                contentModifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
                 // ── 标题行：修改回复 · ✕ ───────────────────
                 Row(
@@ -126,11 +153,13 @@ fun AiEditDialog(
                     IconCircleButton(
                         icon = AppIcons.Close,
                         contentDescription = stringResource(R.string.action_cancel),
-                        onClick = onDismiss,
+                        onClick = { motion.run(onDismiss) },
                         size = 30.dp,
                         iconSize = 16.dp,
-                        background = colors.fieldBackground,
-                        tint = colors.processText,
+                        // Liquid 的圆形按钮自己带 ControlGlass 按压；静息保持透明，
+                        // 不在玻璃面板上再叠一颗常驻圆底。Simple 仍用原来的浅灰圆底。
+                        background = if (liquid) null else colors.fieldBackground,
+                        tint = if (liquid) MaterialTheme.colorScheme.onSurface else colors.processText,
                     )
                 }
 
@@ -169,18 +198,48 @@ fun AiEditDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    SheetAction(
-                        text = stringResource(R.string.action_save),
-                        enabled = value.isNotBlank(),
-                        onClick = { onSave(value) },
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    SheetAction(
-                        text = stringResource(R.string.msg_save_and_send),
-                        primary = true,
-                        enabled = value.isNotBlank(),
-                        onClick = { onSaveAndSend(value) },
-                    )
+                    if (liquid) {
+                        // 共用 Liquid 动作：保存 = 透明胶囊（次要语义），保存并发送 = 主色胶囊。
+                        // 退场期间仍可打字；提交的是按下那一刻的内容（与 AppTextInputDialog 一致）。
+                        GlassActionButton(
+                            text = stringResource(R.string.action_save),
+                            onClick = {
+                                val submitted = value
+                                motion.run { onSave(submitted) }
+                            },
+                            enabled = value.isNotBlank(),
+                            container = null,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            horizontalPadding = 18.dp,
+                            verticalPadding = 11.dp,
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        GlassActionButton(
+                            text = stringResource(R.string.msg_save_and_send),
+                            onClick = {
+                                val submitted = value
+                                motion.run { onSaveAndSend(submitted) }
+                            },
+                            enabled = value.isNotBlank(),
+                            container = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White,
+                            horizontalPadding = 18.dp,
+                            verticalPadding = 11.dp,
+                        )
+                    } else {
+                        SheetAction(
+                            text = stringResource(R.string.action_save),
+                            enabled = value.isNotBlank(),
+                            onClick = { onSave(value) },
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        SheetAction(
+                            text = stringResource(R.string.msg_save_and_send),
+                            primary = true,
+                            enabled = value.isNotBlank(),
+                            onClick = { onSaveAndSend(value) },
+                        )
+                    }
                 }
             }
         }
@@ -188,10 +247,11 @@ fun AiEditDialog(
 }
 
 /**
- * 吸底卡片里的胶囊按钮。
+ * Simple 下吸底卡片里的胶囊按钮（原来的 Material 实现，保持不变）。
  *
  * `clip` 在 `clickable` **之前** —— 水波纹才会被裁成胶囊；
  * 反过来会得到一个方角的水波纹，和按钮形状对不上。
+ * Liquid 的同位置动作走 [GlassActionButton]（ControlGlass 按压）。
  */
 @Composable
 private fun SheetAction(
@@ -208,7 +268,7 @@ private fun SheetAction(
     }
     val content = when {
         !enabled -> colors.placeholder
-        primary -> androidx.compose.ui.graphics.Color.White
+        primary -> Color.White
         else -> MaterialTheme.colorScheme.onSurface
     }
 

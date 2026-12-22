@@ -15,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,9 +66,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,8 +86,9 @@ import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.FieldThickness
+import com.simplechat.app.ui.common.GlassActionButton
+import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MenuShape
@@ -90,10 +96,21 @@ import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.dismissKeyboardOnTouch
+import com.simplechat.app.ui.common.neutralPressFeedback
+import com.simplechat.app.ui.common.rememberDialogMotion
+import com.simplechat.app.ui.common.simpleRowClick
 import com.simplechat.app.ui.theme.AccentColor
+import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.primary
+import com.simplechat.app.ui.theme.tokens.AppTheme
+import dev.simpleui.android.CornerGeometry
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.controlThumb
+import dev.simpleui.android.rememberLiquidControlPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -449,13 +466,35 @@ private fun PrimaryAction(
         !enabled && !loading -> colors.placeholder
         else -> MaterialTheme.colorScheme.onPrimary
     }
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val press = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = ActionHeight)
-            .clip(PillShape)
-            .background(background)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .then(
+                if (liquid) {
+                    // 首启页没有页面级 backdrop：共享 ControlGlass 直接用静息实色 / 淡底，
+                    // 按住时由 controlThumb 给形变与面光（无源时仍保留反馈，不会崩）。
+                    Modifier
+                        .controlPress(press)
+                        .then(
+                            if (press != null) Modifier.controlThumb(background, scene, press)
+                            else Modifier.clip(PillShape).background(background),
+                        )
+                        .semantics {
+                            role = Role.Button
+                            if (!enabled) disabled()
+                        }
+                        .simpleRowClick(content, onClick, enabled)
+                } else {
+                    Modifier
+                        .clip(PillShape)
+                        .background(background)
+                        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                },
+            )
             .padding(horizontal = Space.Section, vertical = Space.Inline),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -479,10 +518,39 @@ private fun PrimaryAction(
 
 @Composable
 private fun SecondaryAction(text: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        // Liquid：与通用弹层文字动作同一套（透明 + 按住出现玻璃反馈），文字色不变。
+        val ink = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder
+        val press = rememberLiquidControlPress()
+        val scene = LocalBackdropSource.current?.scene
+        Box(
+            modifier = Modifier
+                .clip(PillShape)
+                .controlPress(press)
+                .then(if (press != null) Modifier.controlThumb(Color.Transparent, scene, press) else Modifier)
+                .semantics {
+                    role = Role.Button
+                    if (!enabled) disabled()
+                }
+                .simpleRowClick(ink, onClick, enabled)
+                .heightIn(min = ActionHeight)
+                .padding(horizontal = Space.Card, vertical = Space.Inline),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ink,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = if (enabled) MaterialTheme.colorScheme.primary else LocalChatColors.current.placeholder,
+        color = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .clip(PillShape)
@@ -590,10 +658,24 @@ private fun KeyPage(
                 )
             }
         }
+        val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+        val press = rememberLiquidControlPress()
+        val scene = LocalBackdropSource.current?.scene
         Row(
             Modifier
                 .clip(PillShape)
-                .clickable(role = Role.Button, onClick = onGetKey)
+                .then(
+                    if (liquid) {
+                        // Liquid：文字链接不给常驻底；按住时出现 ControlGlass 反馈。
+                        Modifier
+                            .controlPress(press)
+                            .then(if (press != null) Modifier.controlThumb(Color.Transparent, scene, press) else Modifier)
+                            .semantics { role = Role.Button }
+                            .simpleRowClick(MaterialTheme.colorScheme.primary, onGetKey)
+                    } else {
+                        Modifier.clickable(role = Role.Button, onClick = onGetKey)
+                    },
+                )
                 .heightIn(min = ActionHeight)
                 .padding(horizontal = Space.Card),
             verticalAlignment = Alignment.CenterVertically,
@@ -641,6 +723,29 @@ private fun ModelOption(id: String, name: String, description: String, selected:
     val colors = LocalChatColors.current
     val border by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else colors.outline, label = "model-border")
     val fill by animateColorAsState(if (selected) colors.capsuleSelected else Color.Transparent, label = "model-fill")
+    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        // Liquid：选中 / 按压 / 悬停都走同一层中性灰（与 Liquid 其它选中行一致），
+        // 描边与单选语义不变；不再用 Simple 的品牌色胶囊底。整张卡片仍可整块点选。
+        val interaction = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .neutralPressFeedback(interaction, MenuShape, selected = selected)
+                .border(1.dp, border, MenuShape)
+                .selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(Space.Card),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ModelOptionBody(name, id, description, selected)
+        }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -651,6 +756,14 @@ private fun ModelOption(id: String, name: String, description: String, selected:
             .padding(Space.Card),
         verticalAlignment = Alignment.Top,
     ) {
+        ModelOptionBody(name, id, description, selected)
+    }
+}
+
+/** 模型选项的内容：Simple / Liquid 共用，保证文案、图标与间距一致。 */
+@Composable
+private fun RowScope.ModelOptionBody(name: String, id: String, description: String, selected: Boolean) {
+    val colors = LocalChatColors.current
         Icon(
             imageVector = if (selected) AppIcons.CircleCheck else AppIcons.Circle,
             contentDescription = null,
@@ -664,7 +777,6 @@ private fun ModelOption(id: String, name: String, description: String, selected:
             Spacer(Modifier.height(Space.Gap))
             Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         }
-    }
 }
 
 @Composable
@@ -683,13 +795,35 @@ private fun BackupPage(
             description = stringResource(R.string.onboarding_backup_hint),
         )
         val tint = if (busy) colors.placeholder else MaterialTheme.colorScheme.primary
+        val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+        val press = rememberLiquidControlPress()
+        val scene = LocalBackdropSource.current?.scene
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .clip(MenuShape)
-                .border(1.dp, colors.outline, MenuShape)
-                .clickable(enabled = !busy, role = Role.Button, onClick = onPick)
+                .then(
+                    if (liquid) {
+                        // Liquid：首启页没有壁纸 / backdrop，导入入口用共享 ControlGlass 的
+                        // 实底转玻璃：静息是浅填充胶囊，按住才形变 / 面光（Simple 的描边去掉）。
+                        Modifier
+                            .controlPress(press)
+                            .then(
+                                if (press != null) Modifier.controlThumb(colors.fieldBackground, scene, press)
+                                else Modifier.clip(PillShape).background(colors.fieldBackground),
+                            )
+                            .semantics {
+                                role = Role.Button
+                                if (busy) disabled()
+                            }
+                            .simpleRowClick(if (busy) colors.placeholder else MaterialTheme.colorScheme.onSurface, onPick, !busy)
+                    } else {
+                        Modifier
+                            .clip(MenuShape)
+                            .border(1.dp, colors.outline, MenuShape)
+                            .clickable(enabled = !busy, role = Role.Button, onClick = onPick)
+                    },
+                )
                 .padding(horizontal = Space.Card, vertical = Space.Inline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -756,6 +890,7 @@ private fun BackupPage(
 @Composable
 private fun ThemePage(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
     val dark = LocalIsDarkTheme.current
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     PageColumn {
         PageHeader(title = stringResource(R.string.onboarding_theme_title))
         FlowRow(
@@ -766,11 +901,27 @@ private fun ThemePage(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
             AccentColor.entries.forEach { accent ->
                 val isSelected = accent == selected
                 val description = stringResource(R.string.a11y_accent_color, accent.label)
+                val interaction = remember { MutableInteractionSource() }
                 Column(
                     Modifier
                         .width(64.dp)
-                        .clip(SoftShape)
-                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(accent) })
+                        .then(
+                            if (liquid) {
+                                // Liquid：色块卡片给中性按压 / 选中反馈（不恢复水波纹），
+                                // 单选语义与色环 / 勾不变。
+                                Modifier.neutralPressFeedback(interaction, SoftShape, selected = isSelected)
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        interactionSource = interaction,
+                                        indication = null,
+                                        onClick = { onSelect(accent) },
+                                    )
+                            } else {
+                                Modifier.clip(SoftShape)
+                                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(accent) })
+                            },
+                        )
                         .semantics(mergeDescendants = true) { contentDescription = description }
                         .padding(vertical = Space.Gap),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -812,14 +963,16 @@ private fun ImportModeDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = Space.Gap),
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val motion = rememberDialogMotion()
+    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
+        // Liquid：与 AppConfirmDialog 同一套玻璃底卡 + 进出场；选项行给中性按压 / 选中反馈，
+        // 仍是 selectable + Role.RadioButton；动作走共享 ControlGlass 胶囊。
+        // Simple 仍是原来的实色卡片、裸 selectable 行与文字动作。
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth(),
+            contentModifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.Gap),
         ) {
             Text(
                 text = stringResource(R.string.import_mode_title),
@@ -836,12 +989,36 @@ private fun ImportModeDialog(
                     ImportMode.RENAME to R.string.import_mode_rename,
                 ).forEach { (mode, label) ->
                     val isSelected = selected == mode
+                    val interaction = remember { MutableInteractionSource() }
+                    val rowShape = RoundedCornerShape(
+                        CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, Space.Gap),
+                    )
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mode) })
+                            .then(
+                                if (liquid) {
+                                    Modifier.padding(horizontal = Space.Gap)
+                                        .neutralPressFeedback(interaction, rowShape, selected = isSelected)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .heightIn(min = ActionHeight)
-                            .padding(horizontal = 20.dp, vertical = Space.RowPadY),
+                            .then(
+                                if (liquid) {
+                                    Modifier.selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        interactionSource = interaction,
+                                        indication = null,
+                                    ) { if (!motion.closing) onSelect(mode) }
+                                        .padding(horizontal = 12.dp, vertical = Space.RowPadY)
+                                } else {
+                                    Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mode) })
+                                        .padding(horizontal = 20.dp, vertical = Space.RowPadY)
+                                },
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -867,9 +1044,31 @@ private fun ImportModeDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DialogAction(stringResource(R.string.onboarding_cancel), MaterialTheme.colorScheme.onSurfaceVariant, onDismiss)
-                Spacer(Modifier.width(Space.Gap))
-                DialogAction(stringResource(R.string.onboarding_import_confirm), MaterialTheme.colorScheme.primary, onConfirm)
+                if (liquid) {
+                    GlassActionButton(
+                        text = stringResource(R.string.onboarding_cancel),
+                        onClick = { motion.run(onDismiss) },
+                        container = null,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        minHeight = ActionHeight,
+                        horizontalPadding = Space.Card,
+                        verticalPadding = Space.Inline,
+                    )
+                    Spacer(Modifier.width(Space.Gap))
+                    GlassActionButton(
+                        text = stringResource(R.string.onboarding_import_confirm),
+                        onClick = { motion.run(onConfirm) },
+                        container = null,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        minHeight = ActionHeight,
+                        horizontalPadding = Space.Card,
+                        verticalPadding = Space.Inline,
+                    )
+                } else {
+                    DialogAction(stringResource(R.string.onboarding_cancel), MaterialTheme.colorScheme.onSurfaceVariant, onDismiss)
+                    Spacer(Modifier.width(Space.Gap))
+                    DialogAction(stringResource(R.string.onboarding_import_confirm), MaterialTheme.colorScheme.primary, onConfirm)
+                }
             }
         }
     }

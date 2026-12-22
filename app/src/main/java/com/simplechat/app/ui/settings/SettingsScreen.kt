@@ -8,11 +8,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import com.simplechat.app.data.ChatRepository
@@ -61,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +74,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,6 +83,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.simplechat.app.BuildConfig
 import androidx.compose.ui.focus.FocusRequester
@@ -86,6 +93,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -96,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.BubbleShapeOut
@@ -156,12 +165,27 @@ import com.simplechat.app.ui.common.CloudSyncEnabled
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.FoldAnimMs
+import com.simplechat.app.ui.common.MotionDurationMs
+import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
 import com.simplechat.app.ui.common.pageUnderlay
+import com.simplechat.app.ui.common.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
+import dev.simpleui.android.CornerGeometry
+import dev.simpleui.android.LensScene
+import dev.simpleui.android.LocalLiquidSettings
 import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.SurfaceRole
+import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.controlThumb
+import dev.simpleui.android.liveWindowBackdrop
+import dev.simpleui.android.rememberLiquidControlPress
 import dev.simpleui.android.styledClickable
+import dev.simpleui.android.styledSelectable
+import dev.simpleui.android.styledSurface
 import dev.simpleui.android.progressiveGlassEdge
 import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
@@ -174,14 +198,16 @@ import androidx.compose.ui.draw.drawBehind
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
-import androidx.compose.ui.layout.onSizeChanged
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
 import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
+import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
+import com.simplechat.app.ui.theme.rememberGlassPlate
+import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -189,6 +215,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -534,7 +561,17 @@ internal fun SettingsScreen(
         else if (page in listOf(SettingsPage.SEARCH_API, SettingsPage.FILES_API, SettingsPage.IMAGE_API) && settingsLoaded) serviceBack?.invoke()
         else previousPage()
     }
-    LaunchedEffect(startAtImageApi) { if (startAtImageApi) page = SettingsPage.IMAGE_API }
+    // RootScreen keeps this screen composed across visits. Follow a new deep
+    // link (Chat composer → API/Image settings) and reset to root when the
+    // shell entry returns to Root; ordinary in-page navigation leaves these
+    // flags unchanged and keeps its local page.
+    LaunchedEffect(startAtImageApi, startAtApiProfiles) {
+        page = when {
+            startAtImageApi -> SettingsPage.IMAGE_API
+            startAtApiProfiles -> SettingsPage.API_PROFILES
+            else -> SettingsPage.ROOT
+        }
+    }
     BackHandler(enabled = page != SettingsPage.ROOT) { requestBack() }
     LaunchedEffect(stored.activeApiProfileId, stored.baseUrl) { testResult = null }
 
@@ -842,8 +879,21 @@ internal fun SettingsScreen(
                 val wallpaper = LocalWallpaper.current
                 val bitmap = rememberWallpaperBitmap(wallpaper)
                 val titleScene = rememberBackdropSource(live && opticalHeader)
-                var titleHeight by remember { mutableIntStateOf(0) }
-                val titleInset = with(LocalDensity.current) { titleHeight.toDp() }
+                /*
+                 * Liquid 的固定顶栏覆盖在滚动内容上方，内容必须从**第一帧**起就预留
+                 * 同一高度。以前用 onSizeChanged 量出 titleHeight 再插 Spacer：首帧
+                 * titleHeight=0 → 内容贴顶，下一帧才整体下跳，顶部玻璃边也要等一帧
+                 * 才出现。现在直接算确定高度，不再做逐帧测量：
+                 *   SettingsTopBar 自己带 statusBarsPadding() + LiquidGrid.headerHeight；
+                 *   回收站再叠加固定高度的 compact 分段标签条（见 TrashTabsHeight）。
+                 * 这里用和 SettingsTopBar 同一个 WindowInsets.statusBars 状态，只加一次
+                 * 状态栏高度，不会双算；insets 到达时占位与顶栏也在同一帧更新。
+                 */
+                val titleInset = if (!opticalHeader) 0.dp else {
+                    val density = LocalDensity.current
+                    val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
+                    statusBarTop + LiquidGrid.headerHeight + if (trashPager != null) TrashTabsHeight else 0.dp
+                }
                 Box(Modifier.fillMaxSize().then(pageUnderlay(liquid,
                     target.depth < maxOf(navigation.currentState.depth, navigation.targetState.depth)))
                     .background(colors.settingsBackground)) {
@@ -1180,11 +1230,11 @@ internal fun SettingsScreen(
                 }
                 }
                 }
-                if (opticalHeader && titleHeight > 0) Box(Modifier.fillMaxWidth().height(titleInset + 16.dp)
+                if (opticalHeader) Box(Modifier.fillMaxWidth().height(titleInset + 16.dp)
                     .progressiveGlassEdge(scene?.scene, ViewportEdge.TOP, colors.settingsBackground, titleScene?.scene) {
                         (activeScroll.value / 28f).coerceIn(0f, 1f)
                     })
-                if (opticalHeader) Box(Modifier.fillMaxWidth().onSizeChanged { titleHeight = it.height }) {
+                if (opticalHeader) Box(Modifier.fillMaxWidth()) {
                     CompositionLocalProvider(LocalBackdropSource provides titleScene) {
                         Column {
                             header(target)
@@ -1706,6 +1756,7 @@ private fun RootPage(
                     AppMenuItem(
                         label = label,
                         selected = option == language,
+                        singleChoice = true,
                         onClick = {
                             languageMenuOpen = false
                             onLanguageChange(option)
@@ -1882,7 +1933,13 @@ private fun <T> SettingsDropdownRow(
         )
         AppMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
-                AppMenuItem(optionLabel(option), optionIcon(option), selected = option == selected) {
+                // 单选组：RadioButton + selected，TalkBack 会读“已选中 / 未选中”。
+                AppMenuItem(
+                    label = optionLabel(option),
+                    icon = optionIcon(option),
+                    selected = option == selected,
+                    singleChoice = true,
+                ) {
                     expanded = false
                     if (option != selected) onSelect(option)
                 }
@@ -2245,6 +2302,7 @@ private fun MemoryPage(
                         AppMenuItem(
                             label = stringResource(R.string.settings_cross_chat_memory_limit_value, count),
                             selected = count == stored.crossChatMemoryLimit,
+                            singleChoice = true,
                             onClick = {
                                 memoryLimitMenuOpen = false
                                 onCrossChatMemoryLimitChange(count)
@@ -2380,7 +2438,7 @@ internal fun SettingsChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .styledSelectable(MaterialTheme.colorScheme.onSurface, selected = selected, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -3815,7 +3873,9 @@ private fun SettingsValueRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .styledClickable(MaterialTheme.colorScheme.onSurface, onClick = onClick)
+            // Liquid 普通行：按下 / hover / 焦点只画一层中性灰遮罩，裁剪由外层
+            // SettingsCard 的 MenuShape clip 负责；Simple 仍走原来的水波纹。
+            .styledClickable(MaterialTheme.colorScheme.onSurface, neutralFeedback = true, onClick = onClick)
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -3871,7 +3931,7 @@ internal fun SettingsActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled, onClick = onClick)
+            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled, neutralFeedback = true, onClick = onClick)
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -3923,7 +3983,7 @@ internal fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled) { onCheckedChange(!checked) }
+            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled, neutralFeedback = true) { onCheckedChange(!checked) }
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -4049,6 +4109,106 @@ private fun reasoningWireLabel(wire: ReasoningWire): String = when (wire) {
     ReasoningWire.ENABLE_THINKING -> "enable_thinking"
 }
 
+/**
+ * 设置页 Liquid 弹窗共用的进出场状态（与 Dialogs.kt 的 AppTextInputDialog /
+ * AppConfirmDialog 同一节奏）：进场淡入 + 轻收放，退场先播完再执行动作。
+ * 回调没有关窗（例如异步校验失败、调用方仍留着窗口）时等两帧确认卡片还在
+ * 组合中，再把它淡回来，不能让它停在透明态。
+ */
+@Stable
+private class SettingsDialogMotion(
+    val liquid: Boolean,
+    private val scope: CoroutineScope,
+    val progress: Animatable<Float, AnimationVector1D>,
+) {
+    var closing by mutableStateOf(false)
+        private set
+
+    suspend fun enter() {
+        if (!liquid) return
+        // Dialog 窗口上屏也要一两帧；等稳了再起动画，免得进场在不可见时跑掉一截。
+        withFrameNanos { }
+        withFrameNanos { }
+        if (!closing) progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
+    }
+
+    fun run(action: () -> Unit) {
+        if (!liquid) {
+            action()
+            return
+        }
+        if (closing) return
+        closing = true
+        scope.launch {
+            progress.animateTo(0f, tween(FoldAnimMs, easing = MotionEasing))
+            action()
+            withFrameNanos { }
+            withFrameNanos { }
+            progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
+            closing = false
+        }
+    }
+}
+
+@Composable
+private fun rememberSettingsDialogMotion(): SettingsDialogMotion {
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val scope = rememberCoroutineScope()
+    val motion = remember(liquid) { SettingsDialogMotion(liquid, scope, Animatable(if (liquid) 0f else 1f)) }
+    LaunchedEffect(motion) { motion.enter() }
+    return motion
+}
+
+/** Liquid 对话框进场 / 退场：沿用面板时长，只做淡入和轻微收放。 */
+private fun Modifier.settingsDialogMotion(motion: SettingsDialogMotion): Modifier =
+    if (!motion.liquid) {
+        this
+    } else {
+        graphicsLayer {
+            val phase = motion.progress.value
+            alpha = phase
+            val scale = .94f + .06f * phase
+            scaleX = scale
+            scaleY = scale
+        }
+    }
+
+/**
+ * 设置页弹窗的卡片底子。
+ *
+ * Simple：与原来完全一致的实色 `ContainerShape` 卡片（调用方维持既有 padding / 内容）。
+ * Liquid：与 AppTextInputDialog 同族的实时玻璃面板 —— `liveWindowBackdrop` +
+ * `SurfaceRole.PANEL` + 玻璃板（`plate`）；圆角交给共用角色 token，不再另 clip 一层。
+ * 同时 `imePadding()` 让键盘弹起时整张卡片上移（Dialog 已关掉 decorFitsSystemWindows）。
+ */
+@Composable
+private fun Modifier.settingsDialogSurface(
+    liquid: Boolean,
+    motion: SettingsDialogMotion,
+    backdrop: LensScene?,
+    plate: LensScene?,
+): Modifier {
+    val colors = LocalChatColors.current
+    if (!liquid) return clip(ContainerShape).background(colors.card)
+    val panelFill = LocalLiquidSettings.current.fillPercent * .01f
+    return imePadding()
+        .settingsDialogMotion(motion)
+        .liveWindowBackdrop(backdrop)
+        .styledSurface(colors.card.copy(alpha = panelFill), SurfaceRole.PANEL, backdrop, plate)
+}
+
+/** 选项行内容：标题 + 行尾选中勾（Simple / Liquid 共用同一份角色）。 */
+@Composable
+private fun RowScope.ChoiceOptionContent(label: String, selected: Boolean) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f),
+    )
+    AppMenuCheck(selected = selected)
+}
+
 @Composable
 internal fun <T> ChoiceDialog(
     title: String,
@@ -4062,12 +4222,19 @@ internal fun <T> ChoiceDialog(
     extraAction: Pair<String, () -> Unit>? = null,
 ) {
     val colors = LocalChatColors.current
-    Dialog(onDismissRequest = onDismiss) {
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val motion = rememberSettingsDialogMotion()
+    val backdrop = dialogBackdropScene()
+    val plate = rememberGlassPlate()?.scene
+    Dialog(
+        onDismissRequest = { motion.run(onDismiss) },
+        // Liquid 需要自己吃 IME inset（imePadding 才有值）；Simple 保持原窗口策略。
+        properties = if (liquid) DialogProperties(decorFitsSystemWindows = false) else DialogProperties(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
+                .settingsDialogSurface(liquid, motion, backdrop, plate)
                 .padding(vertical = 8.dp),
         ) {
             Text(
@@ -4095,25 +4262,38 @@ internal fun <T> ChoiceDialog(
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     items(options.size) { index ->
                         val (item, label) = options[index]
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(item) }
-                                .heightIn(min = Space.Row)
-                                .padding(horizontal = 20.dp, vertical = Space.RowPadY),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (item == selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            AppMenuCheck(selected = item == selected)
+                        if (liquid) {
+                            // 行是胶囊形、裁剪在自身 clip(PillShape) 内；按压只画中性灰
+                            // 遮罩（styledSelectable 的 Liquid 路径），不恢复 ripple；
+                            // 保留 Role.RadioButton + selected 单选语义。
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                                    .clip(PillShape)
+                                    .styledSelectable(
+                                        MaterialTheme.colorScheme.onSurface,
+                                        selected = item == selected,
+                                        role = Role.RadioButton,
+                                    ) { motion.run { onSelect(item) } }
+                                    .heightIn(min = Space.Row)
+                                    .padding(horizontal = 12.dp, vertical = Space.RowPadY),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ChoiceOptionContent(label, item == selected)
+                            }
+                        } else {
+                            // Simple：保持原来的整行无圆角 clickable + 水波纹。
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(item) }
+                                    .heightIn(min = Space.Row)
+                                    .padding(horizontal = 20.dp, vertical = Space.RowPadY),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ChoiceOptionContent(label, item == selected)
+                            }
                         }
                     }
                 }
@@ -4121,19 +4301,42 @@ internal fun <T> ChoiceDialog(
 
             extraAction?.let { (label, onClick) ->
                 if (options.isNotEmpty()) RowDivider(inset = 16.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onClick)
-                        .heightIn(min = Space.Row)
-                        .padding(horizontal = 20.dp, vertical = Space.RowPadY),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                if (liquid) {
+                    // 与选项行同一套胶囊语言：primary 文案 + 单层中性按压遮罩。
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .clip(PillShape)
+                            .styledClickable(
+                                MaterialTheme.colorScheme.primary,
+                                neutralFeedback = true,
+                            ) { motion.run(onClick) }
+                            .heightIn(min = Space.Row)
+                            .padding(horizontal = 12.dp, vertical = Space.RowPadY),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onClick)
+                            .heightIn(min = Space.Row)
+                            .padding(horizontal = 20.dp, vertical = Space.RowPadY),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }
@@ -4245,53 +4448,11 @@ private fun VoiceEntryDialog(
     }
 }
 
-/** 单选对话框：给「协议」这种只有两三个选项的字段用。 */
-@Composable
-private fun ChoiceDialog(
-    title: String,
-    options: List<Pair<String, String>>,
-    onDismiss: () -> Unit,
-    onPick: (String) -> Unit,
-) {
-    val colors = LocalChatColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
-                .padding(20.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.size(10.dp))
-            options.forEach { (value, label) ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(PillShape)
-                        .clickable { onPick(value) }
-                        .padding(horizontal = 12.dp, vertical = 13.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = onDismiss)
-            }
-        }
-    }
-}
+/*
+ * 以前这里还有一个 `private fun ChoiceDialog(title, options, onDismiss, onPick)`，
+ * 只给语音适配器那一个调用方用，内容和泛型版几乎一样（只少了选中勾）。
+ * 已合并到上面的泛型 ChoiceDialog（传 selected = null），不再保留第三套弹窗实现。
+ */
 
 @Composable
 internal fun TextInputDialog(
@@ -4305,15 +4466,28 @@ internal fun TextInputDialog(
     validate: ((String) -> String?)? = null,
 ) {
     val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val motion = rememberSettingsDialogMotion()
+    val backdrop = dialogBackdropScene()
+    val plate = rememberGlassPlate()?.scene
     var value by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Liquid：与 AppTextInputDialog 同族的输入胶囊（面板内缩圆角）；Simple 仍是胶囊。
+    val fieldShape = if (liquid) {
+        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, 20.dp))
+    } else {
+        PillShape
+    }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = { motion.run(onDismiss) },
+        // Liquid 需要自己吃 IME inset（imePadding 才有值）；Simple 保持原窗口策略。
+        properties = if (liquid) DialogProperties(decorFitsSystemWindows = false) else DialogProperties(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
+                .settingsDialogSurface(liquid, motion, backdrop, plate)
                 .padding(20.dp),
         ) {
             Text(
@@ -4326,9 +4500,12 @@ internal fun TextInputDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(PillShape)
+                    .clip(fieldShape)
                     .background(colors.fieldBackground)
-                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                    .padding(
+                        horizontal = if (liquid) 12.dp else 16.dp,
+                        vertical = if (liquid) 12.dp else 13.dp,
+                    ),
             ) {
                 BasicTextField(
                     value = value,
@@ -4382,14 +4559,28 @@ internal fun TextInputDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = onDismiss)
+                TextAction(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { motion.run(onDismiss) },
+                    enabled = !motion.closing,
+                    backdrop = plate ?: backdrop,
+                )
                 Spacer(Modifier.size(8.dp))
                 TextAction(
-                    stringResource(R.string.action_save),
+                    text = stringResource(R.string.action_save),
                     primary = true,
+                    enabled = !motion.closing,
+                    backdrop = plate ?: backdrop,
                     onClick = {
                         val problem = validate?.invoke(value)
-                        if (problem != null) error = problem else onConfirm(value)
+                        if (problem != null) {
+                            // 校验失败：不播退场、不关窗，就地显示红字。
+                            error = problem
+                        } else {
+                            // 退场期间仍可打字；提交的是按下保存那一刻的内容。
+                            val submitted = value
+                            motion.run { onConfirm(submitted) }
+                        }
                     },
                 )
             }
@@ -4404,6 +4595,8 @@ internal fun TextAction(
     primary: Boolean = false,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    /** Liquid 下按压变玻璃时取样的来源；设置弹窗传自己的 plate，其它调用沿用当前页面 backdrop。 */
+    backdrop: LensScene? = null,
 ) {
     val colors = LocalChatColors.current
     val tint = when {
@@ -4412,6 +4605,28 @@ internal fun TextAction(
         primary -> MaterialTheme.colorScheme.primary
         else -> colors.processText
     }
+    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        // Liquid：与 Dialogs.kt 的 DialogTextAction 同族 —— 静息无底，按住才浮出
+        // 液态玻璃（controlThumb）；语义仍是按钮，不走 Material Button / ripple。
+        val press = rememberLiquidControlPress()
+        val scene = backdrop ?: LocalBackdropSource.current?.scene
+        Box(
+            modifier = Modifier
+                .controlPress(press)
+                .then(if (press != null) Modifier.controlThumb(Color.Transparent, scene, press) else Modifier)
+                .semantics { role = Role.Button }
+                .simpleRowClick(tint, onClick, enabled)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleSmall,
+                color = tint,
+            )
+        }
+        return
+    }
+    // Simple：保持原来的实色胶囊 + clickable（水波纹由 LocalIndication 提供）。
     Box(
         modifier = Modifier
             .clip(PillShape)
@@ -5041,8 +5256,11 @@ private fun VoiceApiPage(
                         com.simplechat.app.data.VoiceApiConfig.AdapterOpenAi,
                     ),
             ),
+            // 原本这里的私有 ChoiceDialog 重载已合并到泛型版：没有预选项，
+            // 选中标记全灭（和旧版观感一致），单选语义由 Role.RadioButton 提供。
+            selected = null,
             onDismiss = { dialog = 0 },
-            onPick = { adapter ->
+            onSelect = { adapter ->
                 dialog = 0
                 save(config.copy(adapter = adapter))
             },
@@ -5080,6 +5298,15 @@ private fun RecycleBinPages(
         }
     }
 }
+
+/**
+ * Liquid 回收站顶部标签条的确定高度。
+ *
+ * 与 [RecycleBinTabs] 保持同一来源：`SegmentedSwitch(compact = true)` 固定 36dp，
+ * 外面再包 `Space.Gap`（上）与 `Space.Inline`（下）的内边距。标题占位和
+ * 回收站内容首帧的 topInset 都用它，不再等 onSizeChanged 量完再补。
+ */
+private val TrashTabsHeight: Dp = Space.Gap + 36.dp + Space.Inline
 
 @Composable
 private fun RecycleBinTabs(pager: PagerState, modifier: Modifier = Modifier) {

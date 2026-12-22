@@ -13,4 +13,13 @@ internal val nativeRippleSampler = RippleSampler(NativeCore::rippleFrame)
 
 @Composable
 internal fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit, enabled: Boolean = true): Modifier =
-    styledClickable(ink, enabled, nativeRippleSampler.takeIf { NativeCore.enabled }, onClick)
+    // `neutralFeedback` stays off here: simpleRowClick is shared by Liquid
+    // glass controls (IconCircleButton / CapsuleButton / dialog actions), which
+    // own their press response through controlThumb. Ordinary rows opt in to
+    // the neutral mask explicitly via styledClickable(neutralFeedback = true).
+    styledClickable(
+        ink = ink,
+        enabled = enabled,
+        sample = nativeRippleSampler.takeIf { NativeCore.enabled },
+        onClick = onClick,
+    )

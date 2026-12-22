@@ -10,20 +10,27 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -38,17 +45,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.dialogBackdropScene
 import dev.simpleui.android.LensScene
 import dev.simpleui.android.LocalLiquidSettings
@@ -58,6 +73,7 @@ import dev.simpleui.android.VisualStyle
 import dev.simpleui.android.controlPress
 import dev.simpleui.android.controlThumb
 import dev.simpleui.android.rememberLiquidControlPress
+import dev.simpleui.android.restingSurfaceClip
 import dev.simpleui.android.styledSurface
 import dev.simpleui.android.liveWindowBackdrop
 import kotlinx.coroutines.CoroutineScope
@@ -288,15 +304,20 @@ fun AppConfirmDialog(
 }
 
 @Composable
-private fun DialogTextAction(
+internal fun DialogTextAction(
     text: String,
     onClick: () -> Unit,
     primary: Boolean = false,
+    danger: Boolean = false,
     enabled: Boolean = true,
     backdrop: LensScene? = null,
 ) {
     val colors = LocalChatColors.current
-    val ink = if (primary) MaterialTheme.colorScheme.primary else colors.processText
+    val ink = when {
+        danger -> colors.danger
+        primary -> MaterialTheme.colorScheme.primary
+        else -> colors.processText
+    }
     if (LocalVisualStyle.current != VisualStyle.LIQUID) {
         Box(
             modifier = Modifier
@@ -385,7 +406,7 @@ private fun DialogActionButton(
  * 等两帧确认卡片还在组合中后把它淡回来，不能让它停在透明态。
  */
 @Stable
-private class DialogMotion(
+internal class DialogMotion(
     val liquid: Boolean,
     private val scope: CoroutineScope,
     val progress: Animatable<Float, AnimationVector1D>,
@@ -420,7 +441,7 @@ private class DialogMotion(
 }
 
 @Composable
-private fun rememberDialogMotion(): DialogMotion {
+internal fun rememberDialogMotion(): DialogMotion {
     val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     val scope = rememberCoroutineScope()
     val motion = remember(liquid) { DialogMotion(liquid, scope, Animatable(if (liquid) 0f else 1f)) }
@@ -429,7 +450,7 @@ private fun rememberDialogMotion(): DialogMotion {
 }
 
 /** Liquid 对话框进场 / 退场：沿用面板时长，只做淡入和轻微收放。 */
-private fun Modifier.dialogMotion(motion: DialogMotion): Modifier =
+internal fun Modifier.dialogMotion(motion: DialogMotion): Modifier =
     if (!motion.liquid) {
         this
     } else {
@@ -441,3 +462,192 @@ private fun Modifier.dialogMotion(motion: DialogMotion): Modifier =
             scaleY = scale
         }
     }
+
+// ══════════════════════════════════════════════════════════
+//  各 Liquid 浮层共用的玻璃容器 / 动作（Simple 由调用点保留原样）
+// ══════════════════════════════════════════════════════════
+
+/**
+ * 通用 Liquid 玻璃对话框底卡（居中弹窗）。
+ *
+ * 与 [AppTextInputDialog] / [AppConfirmDialog] 走同一条路径：`dialogBackdropScene()`
+ * 只取调用页已经录好的背景源（没有就退回独立 plate），`liveWindowBackdrop` 负责刷新，
+ * [SurfaceRole] 的共用圆角 + `styledSurface` 画实时玻璃，[DialogMotion] 负责进出场。
+ * Dialog 自己永远不会被录进源里。
+ *
+ * - [modifier] 在玻璃 / 实色底之前（宽度、滚动容器外的尺寸约束）。
+ * - [contentModifier] 在底卡之后（内边距、`verticalScroll` 等）。
+ * - Simple 仍是原来的 `clip(simpleShape).background(color)`；Liquid 的圆角由 role 接管，
+ *   不再提前 clip 死，只有全不透明回退才用 `restingSurfaceClip` 补一次裁剪。
+ * - 内部控件通过 [LocalBackdropSource] 拿到同一块只含材质的 plate（不含文字 / 子控件），
+ *   所以按下形变不会自采样。
+ */
+@Composable
+internal fun GlassDialogCard(
+    motion: DialogMotion,
+    modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
+    color: Color = LocalChatColors.current.card,
+    role: SurfaceRole = SurfaceRole.PANEL,
+    simpleShape: Shape = ContainerShape,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val backdrop = dialogBackdropScene()
+    val plateSource = rememberGlassPlate()
+    val fill = color.copy(alpha = LocalLiquidSettings.current.fillPercent * .01f)
+    val surface = if (liquid) {
+        Modifier
+            .dialogMotion(motion)
+            .liveWindowBackdrop(backdrop)
+            .restingSurfaceClip(RoundedCornerShape(role.cornerDp.dp), fill)
+            .styledSurface(fill, role, backdrop, plateSource?.scene)
+    } else {
+        Modifier.clip(simpleShape).background(color)
+    }
+    CompositionLocalProvider(LocalBackdropSource provides (plateSource ?: LocalBackdropSource.current)) {
+        Column(modifier = modifier.then(surface).then(contentModifier), content = content)
+    }
+}
+
+/**
+ * 通用 Liquid 底部玻璃面板（吸底弹层，来源 / 编辑回复等）。
+ *
+ * 与收藏夹底部面板同一套：遮罩由调用方画并淡出；这里负责玻璃面板本身 ——
+ * Liquid 下从底部滑入 + 淡入，玻璃按 [role] 的共用圆角走实时玻璃，圆角由 role 接管；
+ * Simple 仍是原来的顶部圆角实色卡。吸收点击（不让点卡片穿透到遮罩）由调用方
+ * 在 [modifier] 里挂一个无反馈的 clickable，和改造前的位置一致。
+ */
+@Composable
+internal fun GlassSheetCard(
+    motion: DialogMotion,
+    modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
+    color: Color = LocalChatColors.current.card,
+    role: SurfaceRole = SurfaceRole.PANEL,
+    simpleShape: Shape = RoundedCornerShape(
+        topStart = AppTheme.tokens.shapes.container,
+        topEnd = AppTheme.tokens.shapes.container,
+    ),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val backdrop = dialogBackdropScene()
+    val plateSource = rememberGlassPlate()
+    val fill = color.copy(alpha = LocalLiquidSettings.current.fillPercent * .01f)
+    val surface = if (liquid) {
+        Modifier
+            .graphicsLayer {
+                val phase = motion.progress.value
+                translationY = (1f - phase) * size.height
+                alpha = phase
+            }
+            .liveWindowBackdrop(backdrop)
+            .restingSurfaceClip(RoundedCornerShape(role.cornerDp.dp), fill)
+            .styledSurface(fill, role, backdrop, plateSource?.scene)
+    } else {
+        Modifier.clip(simpleShape).background(color)
+    }
+    CompositionLocalProvider(LocalBackdropSource provides (plateSource ?: LocalBackdropSource.current)) {
+        Column(modifier = modifier.then(surface).then(contentModifier), content = content)
+    }
+}
+
+/**
+ * Liquid 弹层 / 底栏里的胶囊动作（静息实色 → 按住转玻璃）。
+ *
+ * [container] 非空时静息就是实色胶囊：主按钮传主题色、危险操作用 `colors.danger`；
+ * 为 null 时静息只有文字，按住才出现 ControlGlass 的形变 / 面光。文字颜色由调用方
+ * 按语义给（危险操作白色、取消用正文色），[enabled] 为 false 时统一落到占位色且不派发。
+ *
+ * 只用于 Liquid 分支；Simple 仍走调用点原来的 Material 按钮。
+ */
+@Composable
+internal fun GlassActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    container: Color? = null,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    minHeight: Dp = 0.dp,
+    horizontalPadding: Dp = 18.dp,
+    verticalPadding: Dp = 11.dp,
+    leadingIcon: ImageVector? = null,
+    backdrop: LensScene? = LocalBackdropSource.current?.scene,
+    textStyle: TextStyle = MaterialTheme.typography.titleSmall,
+) {
+    val press = rememberLiquidControlPress()
+    val ink = if (enabled) contentColor else LocalChatColors.current.placeholder
+    val resting = if (enabled) container else null
+    Box(
+        modifier = modifier
+            .heightIn(min = minHeight)
+            .controlPress(press)
+            .then(
+                when {
+                    press != null -> Modifier.controlThumb(resting ?: Color.Transparent, backdrop, press)
+                    resting != null -> Modifier.clip(PillShape).background(resting)
+                    else -> Modifier
+                },
+            )
+            .semantics {
+                role = Role.Button
+                if (!enabled) disabled()
+            }
+            .simpleRowClick(ink, onClick, enabled)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, null, tint = ink, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(6.dp))
+        }
+        Text(
+            text = text,
+            style = textStyle,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Liquid 普通可点行 / 选项的中性按压（与指针悬停）反馈。
+ *
+ * 不恢复 Simple 水波纹，也不给整行套 lens：只在 [shape] 内叠一层中性灰
+ * （[neutralSelectionFill]），选中行保持同一层灰不跳变。调用方用同一个
+ * [interaction] 挂 `clickable` / `selectable` / `toggleable`（`indication = null`），
+ * Simple 下本函数原样返回，调用方继续走原来的点击与反馈。
+ */
+@Composable
+internal fun Modifier.neutralPressFeedback(
+    interaction: MutableInteractionSource,
+    shape: Shape,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+): Modifier {
+    if (LocalVisualStyle.current != VisualStyle.LIQUID) return this
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val base = neutralSelectionFill()
+    val fill = when {
+        !enabled -> Color.Transparent
+        pressed || selected -> base
+        hovered -> base.copy(alpha = base.alpha * .55f)
+        else -> Color.Transparent
+    }
+    return this.clip(shape).background(fill)
+}
+
+/**
+ * 浮层底卡的“吸收点击”节点：让指针命中停在卡片上（点卡片空白处不会穿透到
+ * 兄弟遮罩），但不消费事件、不加点击语义 —— 卡片里的滚动、按钮照常工作。
+ * 遮罩与卡片是兄弟节点时（居中 / 吸底弹层）才需要；Simple 的遮罩在父级时不用。
+ */
+internal fun Modifier.blockPointerFallthrough(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent()
+    }
+}

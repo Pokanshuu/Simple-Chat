@@ -172,6 +172,9 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 model = model,
                 systemPrompt = systemPrompt?.trim()?.takeIf { it.isNotBlank() },
                 memoryEnabled = memoryEnabled,
+                // The frozen tool contract must be persisted with the row; otherwise the
+                // first open comes back with null and the conversation silently unfreezes.
+                agentSession = agentSession,
                 createdAt = now,
                 updatedAt = now,
             ),

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -8,10 +9,16 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Android host and regression suites are shared, but the Rust build has its own
-// application ID, native build and database. No dependency on the original checkout.
-val appVersionCode = 76
-val appVersionName = "1.2.7-beta.2-r1"
+// The Rust application is the only product module. Legacy :app has been retired:
+// all verification builds RUST_ENABLED=true, one version source, one database.
+val appVersionCode = 200
+val appVersionName = "2.0.0-r"
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) keystorePropertiesFile.inputStream().use { load(it) }
+}
+val hasReleaseSigning = keystorePropertiesFile.exists()
 
 android {
     namespace = "com.simplechat.app"
@@ -28,6 +35,17 @@ android {
         versionName = appVersionName
         testInstrumentationRunner = "com.simplechat.app.DeviceRegression"
         vectorDrawables { useSupportLibrary = true }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     sourceSets {
@@ -48,6 +66,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "../app/proguard-rules.pro")
+            // Same explicit policy as the retired module: use the release key
+            // when present, otherwise a debug-signed release for local installs.
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
@@ -112,7 +133,9 @@ val nativeTasks = rustTargets.map { (triple, abi) ->
 tasks.named("preBuild") { dependsOn(nativeTasks) }
 
 ksp {
-    arg("room.schemaLocation", layout.buildDirectory.dir("schemas").get().asFile.absolutePath)
+    // Schema history is a migration contract, not a build artifact. Keep the
+    // single tracked app/schemas directory used by the old :app module.
+    arg("room.schemaLocation", rootProject.file("app/schemas").absolutePath)
     arg("room.generateKotlin", "true")
 }
 

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.tokens.AppTheme
@@ -288,6 +289,10 @@ internal fun Modifier.liquidMenuItemInteraction(
     state: LiquidMenuState?,
     enabled: Boolean,
     onSelect: () -> Unit,
+    /** RadioButton for single-choice menus, Button for ordinary actions. */
+    itemRole: Role = Role.Button,
+    /** `true`/`false` for single-choice items (TalkBack announces the current pick); null otherwise. */
+    itemSelected: Boolean? = null,
 ): Modifier {
     val id = remember(state) { Any() }
     val currentEnabled = rememberUpdatedState(enabled)
@@ -303,7 +308,8 @@ internal fun Modifier.liquidMenuItemInteraction(
     return this
         .onGloballyPositioned { state.bind(id, it) }
         .semantics(mergeDescendants = true) {
-            role = Role.Button
+            role = itemRole
+            if (itemSelected != null) selected = itemSelected
             if (enabled) {
                 onClick(label = null) {
                     if (currentEnabled.value) {

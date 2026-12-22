@@ -241,7 +241,7 @@ fun ChatScreen(
     onConfigureApi: () -> Unit = {},
     constrainContentWidth: Boolean = false,
     reveal: RevealState = rememberRevealState(),
-    historyFraction: Float = .78f,
+    historyFraction: () -> Float = { .78f },
     historyUnderlay: (@Composable () -> Unit)? = null,
     /**
      * 宽屏时的壁纸参考坐标系（px，0 = 不启用）：
@@ -1241,7 +1241,7 @@ fun ChatScreen(
         closeLabel = stringResource(R.string.action_close),
         modifier = modifier.onSizeChanged { revealWidth = it.width },
         startFraction = historyFraction,
-        canStart = historyFraction < .99f,
+        canStart = true,
         canDrag = { !shareSelection.active && !textSelection.isActive && !voice.state.active },
         // Editing or dragging a control starts inside the composer and must
         // not be redirected into the conversation's horizontal reveal.
@@ -1990,7 +1990,7 @@ fun ChatScreen(
                     onVoiceTap = { if (voiceTapMode) voice.finish() else startVoice(tapMode = true) },
                     thinkingEnabled = vm.settings.thinkingEnabled || vm.defaultThinkingActive,
                     // 搜索也在这个面板里，开着就算激活（见 InputBar 的说明）
-                    webSearchEnabled = vm.automaticWebSearch || (vm.supportsWebSearch && vm.webSearch),
+                    webSearchEnabled = vm.effectiveWebSearch,
                     thinkingPanelOpen = panel == InputPanelState.THINKING,
                     onOpenThinkingPanel = { openPanel(InputPanelState.THINKING) },
                     settingsPanelOpen = panel == InputPanelState.SETTINGS,
@@ -2084,7 +2084,7 @@ fun ChatScreen(
                                 refreshing = vm.refreshingModels,
                                 hint = vm.modelHint,
                                 showWebSearch = vm.supportsWebSearch,
-                                webSearchEnabled = vm.webSearch,
+                                webSearchEnabled = vm.effectiveWebSearch,
                                 toolsFrozen = vm.toolsFrozen,
                                 automaticWebSearch = vm.automaticWebSearch,
                                 onConfigureApi = { panel = InputPanelState.NONE; onConfigureApi() },

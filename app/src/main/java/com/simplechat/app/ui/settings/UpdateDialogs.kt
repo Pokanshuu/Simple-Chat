@@ -2,6 +2,7 @@ package com.simplechat.app.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,14 +29,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.simplechat.app.R
 import com.simplechat.app.net.UpdateChecker
-import com.simplechat.app.ui.common.ContainerShape
+import com.simplechat.app.ui.common.DialogTextAction
+import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.neutralPressFeedback
+import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.theme.LocalChatColors
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.VisualStyle
 
 /**
  * 「发现新版本」对话框。
@@ -41,6 +50,10 @@ import com.simplechat.app.ui.theme.LocalChatColors
  * 把**下载源**放在用户手里而不是"自动选一个"：GitHub 直连在部分网络下能拿到
  * JSON 却下不动 APK，而这类公共加速站时好时坏 —— 用户比我们更清楚自己该走哪条。
  * 默认选中直连，失败后可以换个源再点一次（已下载的会校验复用，不会重来）。
+ *
+ * Liquid：整张底卡走共用玻璃（`GlassDialogCard` + 进出场），下载源选项是带
+ * `Role.RadioButton` 的单选行（中性按压 / 选中反馈），动作走共享文字胶囊；
+ * Simple 仍是原来的实色卡片、`clickable` 行与 `TextAction` 按钮。
  */
 @Composable
 internal fun UpdateAvailableDialog(
@@ -55,20 +68,19 @@ internal fun UpdateAvailableDialog(
     onClearCache: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     var mirror by remember { mutableStateOf(UpdateChecker.Mirror.GITHUB) }
     val asset = release.asset
     val sizeText = remember(asset) {
         if (asset == null || asset.size <= 0) "" else formatSize(asset.size)
     }
+    val motion = rememberDialogMotion()
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .clip(ContainerShape)
-                .background(colors.card)
-                .padding(20.dp),
+    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+            contentModifier = Modifier.padding(20.dp),
         ) {
             Text(
                 text = stringResource(
@@ -119,31 +131,49 @@ internal fun UpdateAvailableDialog(
                 color = colors.placeholder,
             )
             Spacer(Modifier.size(6.dp))
-            UpdateMirror.values().forEach { option ->
-                val selected = option.mirror == mirror
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(PillShape)
-                        .clickable { mirror = option.mirror }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(option.labelRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else colors.processText,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selected) {
+            val mirrorRows: @Composable () -> Unit = {
+                UpdateMirror.values().forEach { option ->
+                    val selected = option.mirror == mirror
+                    val interaction = remember { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(PillShape)
+                            .then(
+                                if (liquid) {
+                                    // Liquid：共享单选语义 + 中性按压 / 选中灰底；
+                                    // Simple 仍是原来的裸 clickable 行（无底色）。
+                                    Modifier.neutralPressFeedback(interaction, PillShape, selected = selected)
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.RadioButton,
+                                            interactionSource = interaction,
+                                            indication = null,
+                                        ) { if (!motion.closing) mirror = option.mirror }
+                                } else {
+                                    Modifier.clickable { mirror = option.mirror }
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            text = "✓",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = stringResource(option.labelRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else colors.processText,
+                            modifier = Modifier.weight(1f),
                         )
+                        if (selected) {
+                            Text(
+                                text = "✓",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
+            if (liquid) Column(Modifier.selectableGroup()) { mirrorRows() } else mirrorRows()
 
             if (asset == null) {
                 Spacer(Modifier.size(12.dp))
@@ -164,9 +194,9 @@ internal fun UpdateAvailableDialog(
             Spacer(Modifier.size(16.dp))
             if (cachedBytes > 0L) {
                 // 清理入口放在"检查更新"面板里，不再占关于页一行（docs/47 §47.9）
-                TextAction(
+                DialogTextAction(
                     text = stringResource(R.string.update_clear_cached_size, formatSize(cachedBytes)),
-                    onClick = onClearCache,
+                    onClick = { motion.run(onClearCache) },
                 )
                 Spacer(Modifier.size(8.dp))
             }
@@ -174,19 +204,23 @@ internal fun UpdateAvailableDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = onDismiss)
+                DialogTextAction(stringResource(R.string.action_cancel), onClick = { motion.run(onDismiss) })
                 Spacer(Modifier.size(8.dp))
                 if (asset != null) {
-                    TextAction(
+                    DialogTextAction(
                         text = stringResource(R.string.update_download_install),
                         primary = true,
-                        onClick = { onDownload(mirror) },
+                        onClick = {
+                            // 退场期间来源仍可能被选中；提交的是按下那一刻的来源。
+                            val chosen = mirror
+                            motion.run { onDownload(chosen) }
+                        },
                     )
                 } else {
-                    TextAction(
+                    DialogTextAction(
                         text = stringResource(R.string.update_open),
                         primary = true,
-                        onClick = onOpenPage,
+                        onClick = { motion.run(onOpenPage) },
                     )
                 }
             }
@@ -209,6 +243,9 @@ internal sealed interface UpdateCheckState {
  *   用户点完还得往下找才能确认到底检没检查）；
  * - 面板底部承担「清理已下载安装包」—— 这个动作从关于页那一行搬进来：
  *   它属于更新流程，不该在关于页常驻一行（没有包的时候还占一行「没有已下载的安装包」）。
+ *
+ * Liquid：底卡玻璃化 + 进出场；检查中不允许关闭（与原来 `onDismiss` 的空操作一致），
+ * 结果就在面板里原地切换，所以只在关闭 / 重试 / 清理这类动作上走动效。
  */
 @Composable
 internal fun UpdateCheckDialog(
@@ -220,14 +257,12 @@ internal fun UpdateCheckDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .clip(ContainerShape)
-                .background(colors.card)
-                .padding(20.dp),
+    val motion = rememberDialogMotion()
+    Dialog(onDismissRequest = { if (state != UpdateCheckState.Checking) motion.run(onDismiss) }) {
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp),
+            contentModifier = Modifier.padding(20.dp),
         ) {
             Text(
                 text = stringResource(R.string.about_check_update),
@@ -260,9 +295,9 @@ internal fun UpdateCheckDialog(
             }
             if (cachedBytes > 0L && state != UpdateCheckState.Checking) {
                 Spacer(Modifier.size(16.dp))
-                TextAction(
+                DialogTextAction(
                     text = stringResource(R.string.update_clear_cached_size, formatSize(cachedBytes)),
-                    onClick = onClearCache,
+                    onClick = { motion.run(onClearCache) },
                 )
             }
             Spacer(Modifier.size(16.dp))
@@ -271,13 +306,18 @@ internal fun UpdateCheckDialog(
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (state is UpdateCheckState.Failed) {
-                    TextAction(stringResource(R.string.action_retry), onClick = onRetry)
+                    // 重试后结果在同一张面板里原地刷新：不播退场，直接把状态交回调用方。
+                    DialogTextAction(
+                        text = stringResource(R.string.action_retry),
+                        onClick = { if (!motion.closing) onRetry() },
+                    )
                     Spacer(Modifier.size(8.dp))
                 }
-                TextAction(
+                DialogTextAction(
                     text = stringResource(R.string.action_close),
                     primary = true,
-                    onClick = onDismiss,
+                    // 检查中关闭与原来一样是空操作；不要先播一段退场再弹回来。
+                    onClick = { if (state != UpdateCheckState.Checking) motion.run(onDismiss) },
                 )
             }
         }
@@ -292,14 +332,12 @@ internal fun UpdateDownloadingDialog(
 ) {
     val colors = LocalChatColors.current
     val indeterminate = progress < 0f
+    val motion = rememberDialogMotion()
     Dialog(onDismissRequest = {}) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .clip(ContainerShape)
-                .background(colors.card)
-                .padding(20.dp),
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp),
+            contentModifier = Modifier.padding(20.dp),
         ) {
             Text(
                 text = stringResource(R.string.update_downloading),
@@ -327,7 +365,8 @@ internal fun UpdateDownloadingDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = onCancel)
+                // 退场播完后才真正取消下载协程；期间重复点被 motion.closing 挡住。
+                DialogTextAction(stringResource(R.string.action_cancel), onClick = { motion.run(onCancel) })
             }
         }
     }

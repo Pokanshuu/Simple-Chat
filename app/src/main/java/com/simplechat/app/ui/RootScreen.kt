@@ -3,8 +3,8 @@ package com.simplechat.app.ui
 import androidx.activity.compose.BackHandler
 import dev.simpleui.android.RevealSide
 import dev.simpleui.android.rememberRevealState
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -26,12 +26,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,8 +84,6 @@ import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppTextInputDialog
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
-import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
 import com.simplechat.app.ui.history.ConversationSearchPage
 import com.simplechat.app.ui.history.HistoryDrawerContent
 import com.simplechat.app.ui.favorites.FavoritesScreen
@@ -86,11 +91,15 @@ import com.simplechat.app.ui.favorites.FavoritesViewModel
 import com.simplechat.app.ui.history.HistoryViewModel
 import com.simplechat.app.ui.history.searchResultKey
 import com.simplechat.app.ui.settings.SettingsScreen
+import com.simplechat.app.ui.shell.ShellController
+import com.simplechat.app.ui.shell.ShellRoute
+import com.simplechat.app.ui.shell.ShellSettingsEntry as ShellSettings
 import com.simplechat.app.ui.settings.toWallpaperState
 import com.simplechat.app.ui.onboarding.OnboardingScreen
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.GlassForeground
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * 顶层路由。
@@ -179,26 +188,36 @@ internal fun ChatRootContent(
     val configuration = LocalConfiguration.current
     val wideChatLayout = configuration.screenWidthDp >= WideChatMinWidthDp &&
         (configuration.screenWidthDp > configuration.screenHeightDp || configuration.screenWidthDp >= 1000)
-    var wideSidebarVisible by rememberSaveable { mutableStateOf(true) }
-    var searchWasDocked by remember { mutableStateOf(false) }
+    // Navigation, search and dock state live in Rust (`chat-ui::shell`). Compose
+    // only renders the returned snapshot and forwards intents; process/config
+    // recreation round-trips through the Rust snapshot instead of duplicating
+    // the state machine here.
+    val shell = rememberSaveable(
+        saver = Saver<ShellController, String>(
+            save = { it.saveJson() },
+            restore = { ShellController.restore(it) },
+        ),
+    ) { ShellController() }
+    DisposableEffect(shell) { onDispose { shell.close() } }
+    val shellState = shell.state
+    val wideSidebarVisible = shellState.wideSidebarVisible
+    val searchWasDocked = shellState.searchWasDocked
     androidx.compose.runtime.LaunchedEffect(wideChatLayout) {
         if (wideChatLayout && reveal.side == RevealSide.START) reveal.close()
     }
 
-    /*
-     * `rememberSaveable` 而不是 `remember`：换语言是 `recreate()` 整页重建，
-     * 普通 `remember` 会把导航状态丢掉 —— 表现就是"切个语言，人被送回对话页"。
-     * 存档过一次实例状态，重建后就还停在原来那一页（设置）。
-     */
-    var route by rememberSaveable { mutableStateOf(Route.CHAT) }
-
-    /** 抽屉是否处于搜索态。见类注释：它是抽屉的状态，不是一条路由。 */
-    var searchMode by rememberSaveable { mutableStateOf(false) }
-    // 搜索切换会移除普通抽屉列表，折叠状态留在根界面。
-    var pinnedGroupExpanded by rememberSaveable { mutableStateOf(true) }
-    var readingSearchResult by rememberSaveable { mutableStateOf(false) }
+    val route = when (shellState.route) {
+        ShellRoute.Chat -> Route.CHAT
+        ShellRoute.Favorites -> Route.FAVORITES
+        ShellRoute.Settings -> Route.SETTINGS
+        ShellRoute.ImageSettings -> Route.IMAGE_SETTINGS
+        ShellRoute.ApiSettings -> Route.API_SETTINGS
+    }
+    val searchMode = shellState.searchMode
+    val pinnedGroupExpanded = shellState.pinnedGroupExpanded
+    val readingSearchResult = shellState.readingSearchResult
     var openingSearchResult by remember { mutableStateOf(false) }
-    var selectedSearchResultKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedSearchResultKey = shellState.selectedSearchResultKey
     val searchListState = rememberLazyListState()
 
     var renameTarget by remember { mutableStateOf<ConversationEntity?>(null) }
@@ -224,19 +243,19 @@ internal fun ChatRootContent(
      */
 
     BackHandler(enabled = route != Route.CHAT) {
-        route = Route.CHAT
+        historyViewModel.updateQuery("")
+        shell.backToChat()
     }
 
     fun exitSearch() {
         historyViewModel.updateQuery("")
-        searchMode = false
-        readingSearchResult = false
-        selectedSearchResultKey = null
-        if (searchWasDocked) wideSidebarVisible = true
-        searchWasDocked = false
+        shell.exitSearch()
     }
 
-    BackHandler(enabled = route == Route.FAVORITES) { route = Route.CHAT }
+    BackHandler(enabled = route == Route.FAVORITES) {
+        historyViewModel.updateQuery("")
+        shell.backToChat()
+    }
     BackHandler(enabled = !wideChatLayout && route == Route.CHAT && readingSearchResult && reveal.side == null) {
         reveal.open(RevealSide.START)
     }
@@ -268,13 +287,12 @@ internal fun ChatRootContent(
             autoFocus = !readingSearchResult && reveal.target == RevealSide.START,
             selectedResultKey = selectedSearchResultKey,
             query = displayedPage.query,
-            onQueryChange = { selectedSearchResultKey = null; historyViewModel.updateQuery(it) },
+            onQueryChange = { shell.clearSelectedSearchResult(); historyViewModel.updateQuery(it) },
             onBack = { exitSearch() },
             onClick = { hit ->
                 if (!openingSearchResult && displayedPage.query == historyViewModel.query) {
                     openingSearchResult = true
-                    selectedSearchResultKey = hit.searchResultKey
-                    readingSearchResult = true
+                    shell.selectSearchResult(hit.searchResultKey)
                     historyViewModel.exitSelection()
                     scope.launch {
                         try {
@@ -306,12 +324,8 @@ internal fun ChatRootContent(
             selectionMode = historyViewModel.selectionMode,
             selectedIds = historyViewModel.selectedIds.toList(),
             pinnedGroupExpanded = pinnedGroupExpanded,
-            onTogglePinnedGroup = { pinnedGroupExpanded = !pinnedGroupExpanded },
-            onSearchClick = {
-                readingSearchResult = false
-                searchWasDocked = docked
-                searchMode = true
-            },
+            onTogglePinnedGroup = { shell.togglePinnedGroup() },
+            onSearchClick = { shell.openSearch(docked) },
             onClick = { conversation ->
                 if (!docked) closeDrawer()
                 else if (searchMode) exitSearch()
@@ -332,18 +346,24 @@ internal fun ChatRootContent(
                 chatViewModel.newConversation()
             },
             onOpenFavorites = {
-                if (!docked) closeDrawer()
-                route = Route.FAVORITES
+                if (!docked) {
+                    historyViewModel.exitSelection()
+                    reveal.reset()
+                }
+                historyViewModel.updateQuery("")
+                shell.openFavorites()
             },
             onOpenSettings = {
-                closeDrawer()
-                route = Route.SETTINGS
+                historyViewModel.exitSelection()
+                reveal.reset()
+                historyViewModel.updateQuery("")
+                shell.openSettings()
             },
         )
     }
 
     // ── 抽屉：搜索时把面板从 78% 撑满 ──────────────────────
-    val sheetFraction by animateFloatAsState(
+    val sheetFraction = animateFloatAsState(
         targetValue = if (searchMode) 1f else DrawerWidthFraction,
         animationSpec = tween(MotionDurationMs, easing = MotionEasing),
         label = "sheetFraction",
@@ -368,31 +388,72 @@ internal fun ChatRootContent(
     val liveBlur = rememberLiveBlurAvailable()
     val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && liveBlur
 
-    Box(modifier = Modifier.fillMaxSize()) {
-            /*
-             * 底层内容：对话页 / 设置页。
-             *
-             * 页面切换统一走 screenTransform（ui/common/Motion.kt）。
-             * SaveableStateHolder 保住各页自己的滚动位置 —— 页面离开组合后
-             * `rememberSaveable` 的存档会一并丢掉，于是"从设置返回对话就得重新滚到底"。
-             * 存档本来就是导航组件该管的事，我们不引导航组件，就得自己接上。
-             */
-            val pageStates = rememberSaveableStateHolder()
+    /*
+     * Pages are retained after their first composition. The old AnimatedContent
+     * disposed ChatScreen on every route change: returning from Settings rebuilt
+     * the entire chat page, all lens scenes and both reveal underlays, producing
+     * 300–500ms DRAW frames. Here only layer transforms animate; Chat stays
+     * composed, and the Settings/Favorites layers are warmed while the chat is
+     * idle so the first open is not a cold composition either.
+     */
+    val overlayProgress = remember { Animatable(if (route != Route.CHAT) 1f else 0f) }
+    var overlayShowing by remember { mutableStateOf(route != Route.CHAT) }
+    var overlayIsFavorites by remember { mutableStateOf(route == Route.FAVORITES) }
+    var settingsMounted by remember { mutableStateOf(route != Route.CHAT && route != Route.FAVORITES) }
+    var favoritesMounted by remember { mutableStateOf(route == Route.FAVORITES) }
+    androidx.compose.runtime.LaunchedEffect(route) {
+        if (route != Route.CHAT) {
+            overlayIsFavorites = route == Route.FAVORITES
+            if (overlayIsFavorites) favoritesMounted = true else settingsMounted = true
+            overlayShowing = true
+            overlayProgress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
+        } else if (overlayShowing) {
+            overlayProgress.animateTo(0f, tween(MotionDurationMs, easing = MotionEasing))
+            overlayShowing = false
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        // Compose the expensive Settings tree once the first chat frame has
+        // settled. It is hidden behind the chat and removed from semantics, so
+        // this is invisible work; opening Settings later only moves a layer.
+        delay(350)
+        if (route == Route.CHAT && !overlayShowing) {
+            settingsMounted = true
+            delay(120)
+            favoritesMounted = true
+        }
+    }
+    val pageStates = rememberSaveableStateHolder()
+    val direction = navigationDirection.toFloat()
+    val settingsActive = overlayShowing && !overlayIsFavorites
+    val favoritesActive = overlayShowing && overlayIsFavorites
+    val chatLayer = if (overlayShowing) {
+        // Keep the chat page stationary while the next page covers it. A second
+        // full-screen moving layer caused both heavy trees to be re-composited
+        // at different translations on every frame; a cover transition only
+        // moves the incoming layer.
+        Modifier.zIndex(1f).drawWithContent {
+            drawContent()
+            val progress = overlayProgress.value
+            if (progress > 0f) drawRect(Color.Black.copy(alpha = .34f * progress))
+        }.semantics { hideFromAccessibility() }
+    } else {
+        Modifier.zIndex(2f)
+    }
+    fun overlayLayer(active: Boolean): Modifier = Modifier.fillMaxSize().then(
+        if (active) {
+            Modifier.zIndex(2f).graphicsLayer {
+                translationX = size.width * (1f - overlayProgress.value) * direction
+            }
+        } else {
+            Modifier.zIndex(0f).graphicsLayer { alpha = 0f }.semantics { hideFromAccessibility() }
+        },
+    )
 
-            AnimatedContent(
-                modifier = Modifier.fillMaxSize().clipToBounds(),
-                targetState = route,
-                transitionSpec = {
-                    screenTransform(forward = targetState.depth > initialState.depth, liquid = liquid,
-                        direction = navigationDirection)
-                },
-                label = "route",
-            ) { target ->
-                pageStates.SaveableStateProvider(target) {
-                    Box(Modifier.fillMaxSize().then(pageUnderlay(liquid, target == Route.CHAT))
-                        .background(LocalChatColors.current.pageBackground)) {
-                    when (target) {
-                        Route.CHAT -> Row(
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().then(chatLayer).background(LocalChatColors.current.pageBackground)) {
+            pageStates.SaveableStateProvider(Route.CHAT) {
+                Row(
                             modifier = Modifier.fillMaxSize()
                                 .onSizeChanged { rowWidth = it.width }
                                 .background(LocalChatColors.current.pageBackground).then(
@@ -472,12 +533,11 @@ internal fun ChatRootContent(
                                                     onOpenSearchResult = { hit, keyword ->
                                                         if (!openingSearchResult) {
                                                             openingSearchResult = true
-                                                            selectedSearchResultKey = hit.searchResultKey
-                                                            readingSearchResult = true
+                                                            shell.selectSearchResult(hit.searchResultKey)
                                                             scope.launch {
                                                                 try {
                                                                     chatViewModel.openConversation(hit.conversation.id, hit.messageId, keyword, hit.reasoningMatch)
-                                                                    if (!searchWasDocked) exitSearch()
+                                                                    if (!shell.state.searchWasDocked) exitSearch()
                                                                 } finally { openingSearchResult = false }
                                                             }
                                                         }
@@ -506,11 +566,11 @@ internal fun ChatRootContent(
                                     onOpenDrawer = {
                                         if (wideChatLayout) {
                                             if (wideSidebarVisible) historyViewModel.exitSelection()
-                                            wideSidebarVisible = !wideSidebarVisible
+                                            shell.toggleWideSidebar()
                                         } else reveal.open(RevealSide.START)
                                     },
                                     reveal = reveal,
-                                    historyFraction = sheetFraction,
+                                    historyFraction = { sheetFraction.value },
                                     historyUnderlay = if (wideChatLayout) null else ({
                                         val colors = LocalChatColors.current
                                         val surface = floatingPanelSurface(InterfaceControl.SIDEBAR)
@@ -537,8 +597,8 @@ internal fun ChatRootContent(
                                             }
                                         }
                                     }),
-                                    onConfigureApi = { route = Route.API_SETTINGS },
-                                    onConfigureImageApi = { route = Route.IMAGE_SETTINGS },
+                                    onConfigureApi = { shell.openSettings(ShellSettings.ApiProfiles) },
+                                    onConfigureImageApi = { shell.openSettings(ShellSettings.ImageApi) },
                                     onNewConversation = {
                                         exitSearch()
                                         chatViewModel.newConversation()
@@ -552,40 +612,50 @@ internal fun ChatRootContent(
                                 )
                             }
                         }
+            }
+        }
 
-                        Route.FAVORITES -> FavoritesScreen(
-                            vm = favoritesViewModel,
-                            onBack = { route = Route.CHAT },
-                            onOpen = { favorite ->
-                                // 原消息被删（或会话没了）时只提示，不要跳到一个陌生的新对话
-                                chatViewModel.canJumpToFavorite(favorite.conversationId, favorite.messageId) { reachable ->
-                                    if (reachable) {
-                                        route = Route.CHAT
-                                        chatViewModel.openConversation(favorite.conversationId, favorite.messageId)
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            R.string.favorites_message_deleted,
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                }
-                            },
-                        )
-
-                        Route.SETTINGS, Route.IMAGE_SETTINGS, Route.API_SETTINGS -> settings(
-                            when (target) {
-                                Route.IMAGE_SETTINGS -> SettingsEntry.IMAGE_API
-                                Route.API_SETTINGS -> SettingsEntry.API_PROFILES
-                                else -> SettingsEntry.ROOT
-                            },
-                            { route = Route.CHAT },
-                        )
-                    }
-                    }
+        if (settingsMounted) {
+            Box(overlayLayer(settingsActive).background(LocalChatColors.current.pageBackground)) {
+                pageStates.SaveableStateProvider(Route.SETTINGS) {
+                    settings(
+                        when (shellState.settingsEntry) {
+                            ShellSettings.ImageApi -> SettingsEntry.IMAGE_API
+                            ShellSettings.ApiProfiles -> SettingsEntry.API_PROFILES
+                            ShellSettings.Root -> SettingsEntry.ROOT
+                        },
+                        { historyViewModel.updateQuery(""); shell.backToChat() },
+                    )
                 }
             }
+        }
 
+        if (favoritesMounted) {
+            Box(overlayLayer(favoritesActive).background(LocalChatColors.current.pageBackground)) {
+                pageStates.SaveableStateProvider(Route.FAVORITES) {
+                    FavoritesScreen(
+                        vm = favoritesViewModel,
+                        onBack = { historyViewModel.updateQuery(""); shell.backToChat() },
+                        onOpen = { favorite ->
+                            // 原消息被删（或会话没了）时只提示，不要跳到一个陌生的新对话
+                            chatViewModel.canJumpToFavorite(favorite.conversationId, favorite.messageId) { reachable ->
+                                if (reachable) {
+                                    historyViewModel.updateQuery("")
+                                    shell.backToChat()
+                                    chatViewModel.openConversation(favorite.conversationId, favorite.messageId)
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.favorites_message_deleted,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
     }
 
     // ── 弹窗 ─────────────────────────────────────────────

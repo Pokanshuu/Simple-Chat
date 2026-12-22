@@ -502,10 +502,17 @@ internal object HistoryShellRegression {
             val appearance = named(R.string.settings_appearance)
             val idle = save("settings-root")
             if (liquid) {
-                val target = bounds(appearance)
+                // The appearance row is the first row of the "personal" SettingsCard.
+                // `action(...)` resolves the clickable row even when `named` matched a text node.
+                val row = bounds(action(appearance))
+                val density = activity.resources.displayMetrics.density
+                fun px(dp: Float) = (dp * density).toInt()
+                check(row.width() > px(160f) && row.height() > px(36f)) {
+                    "Settings appearance row has no usable bounds: $row"
+                }
                 val down = SystemClock.uptimeMillis()
                 fun pointer(phase: Int) {
-                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), phase, target.exactCenterX(), target.exactCenterY(), 0)
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), phase, row.exactCenterX(), row.exactCenterY(), 0)
                     event.source = InputDevice.SOURCE_TOUCHSCREEN
                     try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
                 }
@@ -514,14 +521,94 @@ internal object HistoryShellRegression {
                     delay(350)
                     val held = save("settings-row-held")
                     try {
-                        val span = (64 * activity.resources.displayMetrics.density).toInt()
-                        val changed = (maxOf(0, target.centerY()-span) until minOf(idle.height, target.centerY()+span)).sumOf { y ->
-                            (0 until idle.width).count { x -> idle.getPixel(x, y) != held.getPixel(x, y) }
+                        // 1) Geometry is untouched: the row keeps its exact bounds while held.
+                        val heldRow = bounds(action(named(R.string.settings_appearance)))
+                        check(heldRow == row) { "Holding a setting row moved its geometry: $row -> $heldRow" }
+
+                        // 2) The row centre shows one flat neutral mask (no glass, lens or ripple).
+                        //    Only the plain card surface is judged: glyph antialias edges legitimately
+                        //    mix the foreground colour and may change by less than the mask alpha.
+                        var changed = 0
+                        var neutral = 0
+                        var tinted = 0
+                        var inRange = 0
+                        for (y in row.top + px(9f) until row.bottom - px(9f) step 2) {
+                            for (x in row.left + px(14f) until row.right - px(14f) step 2) {
+                                val before = idle.getPixel(x, y)
+                                val after = held.getPixel(x, y)
+                                if (before == after) continue
+                                changed++
+                                val r0 = android.graphics.Color.red(before)
+                                val g0 = android.graphics.Color.green(before)
+                                val b0 = android.graphics.Color.blue(before)
+                                val dr = android.graphics.Color.red(after) - r0
+                                val dg = android.graphics.Color.green(after) - g0
+                                val db = android.graphics.Color.blue(after) - b0
+                                if (maxOf(r0, g0, b0) - minOf(r0, g0, b0) <= 6) {
+                                    neutral++
+                                    if (maxOf(dr, dg, db) - minOf(dr, dg, db) > 2) tinted++
+                                    // Light theme darkens all channels equally; dark theme lightens.
+                                    val moving = if (dark) minOf(dr, dg, db) else -maxOf(dr, dg, db)
+                                    if (moving in 6..36) inRange++
+                                }
+                            }
                         }
-                        check(changed == 0) { "Ordinary setting row drew a second lens or ripple: $changed pixels" }
-                        passed("$variant: holding an ordinary settings row changes zero pixels, including its card edges")
+                        check(changed > 400) { "Holding an ordinary settings row drew no mask: $changed changed pixels" }
+                        check(neutral > 200) { "Neutral mask did not cover the row surface: only $neutral plain-surface samples changed" }
+                        check(tinted == 0) { "Settings row feedback is tinted instead of neutral grey: $tinted samples" }
+                        check(inRange * 10 >= neutral * 9) {
+                            "Settings row mask is outside the 0.06-0.10 neutral range: $inRange of $neutral plain-surface samples"
+                        }
+
+                        // 3) Outside the mask nothing moves: the ring around the row (page margins,
+                        //    the section label above, the divider + next row below) stays identical.
+                        fun changedIn(x0: Int, y0: Int, x1: Int, y1: Int): Int {
+                            var diff = 0
+                            for (y in maxOf(0, y0) until minOf(idle.height, y1)) {
+                                for (x in maxOf(0, x0) until minOf(idle.width, x1)) {
+                                    if (idle.getPixel(x, y) != held.getPixel(x, y)) diff++
+                                }
+                            }
+                            return diff
+                        }
+                        val ring = changedIn(row.left - px(12f), row.top - px(12f), row.left - px(2f), row.bottom + px(2f)) +
+                            changedIn(row.right + px(2f), row.top - px(12f), row.right + px(12f), row.bottom + px(2f)) +
+                            changedIn(row.left, row.top - px(12f), row.right, row.top - px(2f)) +
+                            changedIn(row.left, row.bottom + px(2f), row.right, row.bottom + px(10f))
+                        check(ring == 0) { "Settings row mask leaked outside the row: $ring pixels changed in the surrounding ring" }
+
+                        // 4) The card's rounded clip trims the mask corners. This is the first row of
+                        //    its SettingsCard; Liquid pads the card 4dp above it and MenuShape's radius
+                        //    is 18dp, so the first 1.5dp x 1.5dp of both top corners are outside the
+                        //    rounded card even though the mask rectangle covers them. They must stay
+                        //    identical to idle (a square mask or no card clip would change them).
+                        var corners = 0
+                        for (y in row.top until row.top + px(1.5f)) {
+                            for (x in row.left until row.left + px(1.5f)) {
+                                if (idle.getPixel(x, y) != held.getPixel(x, y)) corners++
+                            }
+                            for (x in row.right - px(1.5f) until row.right) {
+                                if (idle.getPixel(x, y) != held.getPixel(x, y)) corners++
+                            }
+                        }
+                        check(corners == 0) { "Settings row mask was not clipped to the card's rounded corners: $corners corner pixels changed" }
                     } finally { held.recycle() }
                 } finally { pointer(MotionEvent.ACTION_CANCEL) }
+
+                // 5) Cancelling removes the mask again and leaves the row where it was.
+                delay(320)
+                val released = save("settings-row-released")
+                try {
+                    check(bounds(action(named(R.string.settings_appearance))) == row) { "Settings row moved after the press was cancelled" }
+                    var leftovers = 0
+                    for (y in row.top + px(2f) until row.bottom - px(2f)) {
+                        for (x in row.left + px(2f) until row.right - px(2f)) {
+                            if (idle.getPixel(x, y) != released.getPixel(x, y)) leftovers++
+                        }
+                    }
+                    check(leftovers == 0) { "Settings row kept a pressed mask after the gesture was cancelled: $leftovers pixels" }
+                } finally { released.recycle() }
+                passed("$variant: holding an ordinary settings row draws one neutral grey mask inside its card clip; surrounding ring, rounded corners and geometry stay unchanged, cancel restores it")
             }
             idle.recycle()
             tap(appearance)
