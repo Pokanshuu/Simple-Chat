@@ -79,4 +79,15 @@ internal object NativeCore {
     external fun historySearchFree(handle: Long)
     external fun historySearchDispatch(handle: Long, eventJson: String): String?
     external fun historySearchSnapshot(handle: Long): String?
+
+    // Rust-owned favorites-page UI state (chat-ui::favorites_ui): the raw
+    // search query, the active folder filter and the generation token that
+    // rejects stale searchFavorites answers. Same opaque process-local handle
+    // contract as shell; ids are scoped to the favorites-ui registry and never
+    // alias the other five. The results payload and Room searches stay in
+    // Kotlin.
+    external fun favoritesUiNew(restoreJson: String?): Long
+    external fun favoritesUiFree(handle: Long)
+    external fun favoritesUiDispatch(handle: Long, eventJson: String): String?
+    external fun favoritesUiSnapshot(handle: Long): String?
 }

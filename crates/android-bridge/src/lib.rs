@@ -2696,3 +2696,644 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchSnap
         output(&env, &snapshot)
     })
 }
+
+/// Opaque favorites-page UI-state handles for the JNI control surface.
+///
+/// The Kotlin `FavoritesUiController` owns one `jlong` per instance. Handles
+/// are monotonically increasing ids into this process-local registry rather
+/// than raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `favoritesUiFree` are all rejected without dereferencing memory. Each
+/// state is a `Box<Mutex<FavoritesUiState>>`; the registry lock is held while
+/// a state is used, so `favoritesUiFree` can never race a dispatch or snapshot
+/// on the same handle. No Android, Activity or Context object is retained
+/// here.
+///
+/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
+/// selection`, `mod share_selection` and `mod history_search`: each starts
+/// its own id sequence at 1, and an id is only ever passed to the JNI family
+/// that issued it. The state machines are separate values and cannot alias
+/// each other. Closing the Kotlin controller releases the handle for good;
+/// there is no `close` event (clearing the search box is `updateQuery` with a
+/// blank value, and `refreshSearch` never clears the query).
+mod favorites_ui {
+    use chat_ui::FavoritesUiState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<FavoritesUiState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<FavoritesUiState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later favorites-page call into a failure; the map is only
+            // touched by short, non-panicking insert/remove/lookup operations.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`.
+    /// Favorites-page state is a rebuildable UI snapshot, so a corrupt saved
+    /// state must never block startup. Returns `0` only if a handle cannot be
+    /// allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => FavoritesUiState::restore(json).unwrap_or_default(),
+            None => FavoritesUiState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or a dead handle returns `None` and leaves the state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::FavoritesUiEvent;
+
+        const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0}"#;
+        const SEARCHING_JSON: &str =
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":1}"#;
+        const FILTERED_JSON: &str =
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1}"#;
+        const REFRESHED_JSON: &str =
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2}"#;
+        const DELETED_JSON: &str = r#"{"query":"needle","folderFilter":null,"searchGeneration":3}"#;
+        const GROUPS_JSON: &str = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(
+                dispatch(0, r#"{"type":"updateQuery","value":"needle"}"#),
+                None
+            );
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(
+                    dispatch(bad, r#"{"type":"updateQuery","value":"needle"}"#),
+                    None
+                );
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let searching = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
+            assert_eq!(searching.as_deref(), Some(SEARCHING_JSON));
+            assert_eq!(snapshot(handle), searching);
+
+            let filtered = dispatch(handle, r#"{"type":"selectFolder","id":"f1"}"#);
+            assert_eq!(filtered.as_deref(), Some(FILTERED_JSON));
+            assert_eq!(snapshot(handle), filtered);
+
+            let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#);
+            assert_eq!(refreshed.as_deref(), Some(REFRESHED_JSON));
+            assert_eq!(snapshot(handle), refreshed);
+
+            // Deleting the filtered folder clears the filter and bumps the
+            // generation (the ViewModel then dispatches refreshSearch).
+            let deleted = dispatch(handle, r#"{"type":"folderDeleted","id":"f1"}"#);
+            assert_eq!(deleted.as_deref(), Some(DELETED_JSON));
+            assert_eq!(snapshot(handle), deleted);
+
+            // Malformed events: null result, state unchanged.
+            for bad in [
+                "",
+                "not json",
+                "[]",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"updateQuery"}"#,
+                r#"{"type":"updateQuery","value":1}"#,
+                r#"{"type":"selectFolder","id":1}"#,
+                r#"{"type":"folderDeleted"}"#,
+                r#"{"type":"folderDeleted","id":1}"#,
+                r#"{"type":"refresh_search"}"#,
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(DELETED_JSON));
+
+            // `id` is optional on selectFolder: omitted and explicit null both
+            // mean "all favorites". A blank id normalizes to the same.
+            let f2 = dispatch(handle, r#"{"type":"selectFolder","id":"f2"}"#).unwrap();
+            assert_eq!(
+                f2,
+                r#"{"query":"needle","folderFilter":"f2","searchGeneration":3}"#
+            );
+            let all = dispatch(handle, r#"{"type":"selectFolder"}"#);
+            assert_eq!(all.as_deref(), Some(DELETED_JSON));
+            let all_null = dispatch(handle, r#"{"type":"selectFolder","id":null}"#);
+            assert_eq!(all_null.as_deref(), Some(DELETED_JSON));
+            dispatch(handle, r#"{"type":"selectFolder","id":"f2"}"#).unwrap();
+            let blank = dispatch(handle, r#"{"type":"selectFolder","id":"   "}"#);
+            assert_eq!(blank.as_deref(), Some(DELETED_JSON));
+
+            // Same raw query is not a no-op for favorites: it starts another
+            // search and bumps the generation.
+            let same = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
+            assert_eq!(
+                same.as_deref(),
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":4}"#)
+            );
+
+            // Clearing the query is an event, not a close: the handle stays
+            // live and the generation advances once more.
+            let cleared = dispatch(handle, r#"{"type":"updateQuery","value":""}"#);
+            assert_eq!(
+                cleared.as_deref(),
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":5}"#)
+            );
+            assert_eq!(snapshot(handle), cleared);
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(
+                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#),
+                None
+            );
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let saved = r#"{"query":"needle","folderFilter":"f1","searchGeneration":5}"#;
+            let handle = create(Some(saved));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(saved));
+            // A restored handle is a live state machine on its own.
+            let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#).unwrap();
+            assert_eq!(
+                refreshed,
+                r#"{"query":"needle","folderFilter":"f1","searchGeneration":6}"#
+            );
+            let deleted = dispatch(handle, r#"{"type":"folderDeleted","id":"f1"}"#).unwrap();
+            assert_eq!(
+                deleted,
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":7}"#
+            );
+            assert!(free(handle));
+
+            // Blank, malformed and wrong-shape snapshots all start clean.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                "null",
+                r#"{"query":1}"#,
+                r#"{"folderFilter":1}"#,
+                r#"{"searchGeneration":"5"}"#,
+                r#"{"searchGeneration":-1}"#,
+                r#"{"searchGeneration":1.5}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(
+                    handle, 0,
+                    "restore fallback must still create a handle: {bad}"
+                );
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Inconsistent but well-typed JSON is repaired on the way in:
+            // blank filters become "all", raw queries and non-blank filters
+            // are preserved verbatim, and the generation is kept.
+            let blank_filter = create(Some(
+                r#"{"query":"needle","folderFilter":"   ","searchGeneration":7}"#,
+            ));
+            assert_eq!(
+                snapshot(blank_filter).as_deref(),
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":7}"#)
+            );
+            assert!(free(blank_filter));
+
+            let verbatim = create(Some(
+                r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2}"#,
+            ));
+            assert_eq!(
+                snapshot(verbatim).as_deref(),
+                Some(r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2}"#)
+            );
+            assert!(free(verbatim));
+
+            let partial = create(Some(r#"{"query":"needle","futureField":{"nested":true}}"#));
+            assert_eq!(
+                snapshot(partial).as_deref(),
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":0}"#)
+            );
+            assert!(free(partial));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+
+            let a_next = dispatch(a, r#"{"type":"updateQuery","value":"alpha"}"#).unwrap();
+            assert_eq!(
+                a_next,
+                r#"{"query":"alpha","folderFilter":null,"searchGeneration":1}"#
+            );
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+
+            // Filtering one controller is local and does not bump its
+            // generation or touch the other controller.
+            let b_filtered = dispatch(b, r#"{"type":"selectFolder","id":"fb"}"#).unwrap();
+            assert_eq!(
+                b_filtered,
+                r#"{"query":"","folderFilter":"fb","searchGeneration":0}"#
+            );
+            assert_eq!(
+                snapshot(a).as_deref(),
+                Some(r#"{"query":"alpha","folderFilter":null,"searchGeneration":1}"#)
+            );
+
+            let b_next = dispatch(b, r#"{"type":"updateQuery","value":"beta"}"#).unwrap();
+            assert_eq!(
+                b_next,
+                r#"{"query":"beta","folderFilter":"fb","searchGeneration":1}"#
+            );
+            let a_refreshed = dispatch(a, r#"{"type":"refreshSearch"}"#).unwrap();
+            assert_eq!(
+                a_refreshed,
+                r#"{"query":"alpha","folderFilter":null,"searchGeneration":2}"#
+            );
+            assert_eq!(
+                snapshot(b).as_deref(),
+                Some(r#"{"query":"beta","folderFilter":"fb","searchGeneration":1}"#)
+            );
+
+            // Closing one handle never invalidates the other.
+            assert!(free(a));
+            assert_eq!(snapshot(a), None);
+            let b_refreshed = dispatch(b, r#"{"type":"refreshSearch"}"#).unwrap();
+            assert_eq!(
+                b_refreshed,
+                r#"{"query":"beta","folderFilter":"fb","searchGeneration":2}"#
+            );
+            assert!(free(b));
+        }
+
+        #[test]
+        fn favorites_ui_registry_does_not_alias_other_registries() {
+            let favorites = create(None);
+            let history = super::super::history_search::create(None);
+            let selection = super::super::selection::create(None);
+            let share = super::super::share_selection::create(None);
+            let shell = super::super::shell::create(None);
+            let composer = super::super::composer_ui::create(None);
+            assert_ne!(favorites, 0);
+            assert_ne!(history, 0);
+            assert_ne!(selection, 0);
+            assert_ne!(share, 0);
+            assert_ne!(shell, 0);
+            assert_ne!(composer, 0);
+
+            // Events through the favorites handle never change another state.
+            let searching =
+                dispatch(favorites, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
+            assert_eq!(searching, SEARCHING_JSON);
+            assert_eq!(
+                super::super::history_search::snapshot(history).as_deref(),
+                Some(
+                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
+                )
+            );
+            assert_eq!(
+                super::super::selection::snapshot(selection).as_deref(),
+                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
+            );
+            assert_eq!(
+                super::super::share_selection::snapshot(share).as_deref(),
+                Some(r#"{"active":false,"selectedIds":[]}"#)
+            );
+            let shell_json = super::super::shell::snapshot(shell).unwrap();
+            assert!(shell_json.contains(r#""route":"chat""#));
+            assert!(!shell_json.contains("searchGeneration"));
+            let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
+            assert!(composer_json.contains(r#""panel":"none""#));
+            assert!(!composer_json.contains("needle"));
+
+            // Even though every registry starts numbering at 1, a handle is
+            // only meaningful to the family that issued it: ids never issued
+            // by the favorites registry are rejected.
+            let foreign_id = history + 10_000_000;
+            assert_eq!(snapshot(foreign_id), None);
+            assert!(!free(foreign_id));
+
+            // Events in the other families do not touch the favorites state.
+            super::super::history_search::dispatch(
+                history,
+                r#"{"type":"updateQuery","value":"other"}"#,
+            )
+            .unwrap();
+            super::super::selection::dispatch(
+                selection,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            super::super::share_selection::dispatch(
+                share,
+                &format!(r#"{{"type":"begin","messageId":"m1","groups":{GROUPS_JSON}}}"#),
+            )
+            .unwrap();
+            super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
+            super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
+            assert_eq!(snapshot(favorites).as_deref(), Some(SEARCHING_JSON));
+
+            // Freeing the favorites handle does not invalidate the live others.
+            assert!(free(favorites));
+            assert!(super::super::history_search::snapshot(history)
+                .unwrap()
+                .contains(r#""query":"other""#));
+            assert!(super::super::selection::snapshot(selection)
+                .unwrap()
+                .contains(r#""selectedIds":["a"]"#));
+            assert!(super::super::share_selection::snapshot(share)
+                .unwrap()
+                .contains(r#""selectedIds":["g1"]"#));
+            assert!(super::super::shell::snapshot(shell)
+                .unwrap()
+                .contains(r#""route":"favorites""#));
+            assert!(super::super::composer_ui::snapshot(composer)
+                .unwrap()
+                .contains(r#""composerExpanded":true"#));
+            assert!(super::super::history_search::free(history));
+            assert!(super::super::selection::free(selection));
+            assert!(super::super::share_selection::free(share));
+            assert!(super::super::shell::free(shell));
+            assert!(super::super::composer_ui::free(composer));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            // Every worker performs one refresh and one same-value updateQuery:
+            // both always bump the generation, so whatever the interleaving the
+            // final generation is exactly 4 * 25 * 2 = 200, and the last event
+            // any worker sends is updateQuery("needle").
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..25 {
+                            let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#)
+                                .expect("refreshSearch must succeed");
+                            let parsed: FavoritesUiState =
+                                serde_json::from_str(&refreshed).expect("valid snapshot");
+                            assert!(parsed.invariants_hold());
+                            let next =
+                                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#)
+                                    .expect("updateQuery must succeed");
+                            let parsed: FavoritesUiState =
+                                serde_json::from_str(&next).expect("valid snapshot");
+                            assert_eq!(parsed.query, "needle");
+                            assert!(parsed.invariants_hold());
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":200}"#)
+            );
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            let handle = create(None);
+
+            // updateQuery("needle") -> selectFolder -> same updateQuery (still
+            // bumps) -> refresh -> folderDeleted -> selectFolder -> blank
+            // selectFolder -> folderDeleted(other) -> blank updateQuery ->
+            // blank refresh -> raw updateQuery -> selectFolder, comparing every
+            // snapshot with the direct Rust transition.
+            let mut expected = FavoritesUiState::default();
+            let steps: Vec<(&str, FavoritesUiEvent)> = vec![
+                (
+                    r#"{"type":"updateQuery","value":"needle"}"#,
+                    FavoritesUiEvent::UpdateQuery {
+                        value: "needle".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"selectFolder","id":"f1"}"#,
+                    FavoritesUiEvent::SelectFolder {
+                        id: Some("f1".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"updateQuery","value":"needle"}"#,
+                    FavoritesUiEvent::UpdateQuery {
+                        value: "needle".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"refreshSearch"}"#,
+                    FavoritesUiEvent::RefreshSearch,
+                ),
+                (
+                    r#"{"type":"folderDeleted","id":"f1"}"#,
+                    FavoritesUiEvent::FolderDeleted { id: "f1".into() },
+                ),
+                (
+                    r#"{"type":"selectFolder","id":"f2"}"#,
+                    FavoritesUiEvent::SelectFolder {
+                        id: Some("f2".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"selectFolder","id":"   "}"#,
+                    FavoritesUiEvent::SelectFolder {
+                        id: Some("   ".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"folderDeleted","id":"f2"}"#,
+                    FavoritesUiEvent::FolderDeleted { id: "f2".into() },
+                ),
+                (
+                    r#"{"type":"updateQuery","value":""}"#,
+                    FavoritesUiEvent::UpdateQuery { value: "".into() },
+                ),
+                (
+                    r#"{"type":"refreshSearch"}"#,
+                    FavoritesUiEvent::RefreshSearch,
+                ),
+                (
+                    r#"{"type":"updateQuery","value":"  raw  "}"#,
+                    FavoritesUiEvent::UpdateQuery {
+                        value: "  raw  ".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"selectFolder","id":"f9"}"#,
+                    FavoritesUiEvent::SelectFolder {
+                        id: Some("f9".into()),
+                    },
+                ),
+            ];
+            for (json, event) in steps {
+                let actual = dispatch(handle, json).expect("well-formed event");
+                expected = expected.apply(&event);
+                assert!(expected.invariants_hold());
+                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
+                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":8}"#)
+            );
+
+            // Selecting the same folder is a true no-op on the wire (same
+            // snapshot, same generation); updating with the same raw query
+            // still bumps the generation.
+            let same_folder = dispatch(handle, r#"{"type":"selectFolder","id":"f9"}"#).unwrap();
+            assert_eq!(same_folder, expected.to_json().unwrap());
+            let same_query =
+                dispatch(handle, r#"{"type":"updateQuery","value":"  raw  "}"#).unwrap();
+            assert_eq!(
+                same_query,
+                r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":9}"#
+            );
+            assert_eq!(snapshot(handle).as_deref(), Some(same_query.as_str()));
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    favorites_ui::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        favorites_ui::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = favorites_ui::guarded(false, || favorites_ui::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    favorites_ui::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = favorites_ui::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    favorites_ui::guarded(null_mut(), || {
+        let Some(snapshot) = favorites_ui::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
