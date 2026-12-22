@@ -59,6 +59,7 @@ class DeviceRegression : Instrumentation() {
     private var serviceTests = false
     private var mathTests = false
     private var composerTests = false
+    private var onboardingUiTests = false
     private var themeInteractionTests = false
     private var codeFoldTests = false
     private var markdownCardTests = false
@@ -102,6 +103,7 @@ class DeviceRegression : Instrumentation() {
         serviceTests = arguments?.getString("services") == "true"
         mathTests = arguments?.getString("math") == "true"
         composerTests = arguments?.getString("composer") == "true"
+        onboardingUiTests = arguments?.getString("onboardingUi") == "true"
         themeInteractionTests = arguments?.getString("themeInteractions") == "true"
         codeFoldTests = arguments?.getString("codeFold") == "true"
         markdownCardTests = arguments?.getString("markdownCard") == "true"
@@ -160,6 +162,7 @@ class DeviceRegression : Instrumentation() {
                 else if (agentSwitchTests) AgentSwitchRegression.run(this@DeviceRegression, ::passed)
                 else if (historyScrollTests) HistoryScrollRegression.run(this@DeviceRegression, ::passed)
                 else if (composerTests) ComposerRegression.run(this@DeviceRegression, ::passed)
+                else if (onboardingUiTests) OnboardingUiRegression.run(this@DeviceRegression, ::passed)
                 else if (themeInteractionTests) ThemeInteractionRegression.run(this@DeviceRegression, ::passed)
                 else if (markdownCardTests) MarkdownCardRegression.run(this@DeviceRegression, ::passed)
                 else if (codeFoldTests) CodeFoldRegression.run(this@DeviceRegression, ::passed)
