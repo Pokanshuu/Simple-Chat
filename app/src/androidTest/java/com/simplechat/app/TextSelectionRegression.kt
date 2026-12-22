@@ -109,7 +109,7 @@ internal object TextSelectionRegression {
         suspend fun enter(text: String = "Anchor") {
             val rect = Rect().also { findText(text).getBoundsInScreen(it) }
             // Hit the first word, including in a multi-line user bubble.
-            press(rect.left + 35f, rect.top + 25f, holdMillis)
+            press(rect.left + 12f * activity.resources.displayMetrics.density, rect.top + 10f * activity.resources.displayMetrics.density, holdMillis)
             tapText(instrumentation.targetContext.getString(R.string.action_select_text))
             check(withTimeoutOrNull(5000) { while (selected().isEmpty()) delay(30); true } == true) {
                 "Initial selection missing: active=${withContext(Dispatchers.Main) { selection.isActive }}, nodes=${nodes().map { it.text ?: it.contentDescription }}"
@@ -155,8 +155,8 @@ internal object TextSelectionRegression {
             reset(MessageRole.ASSISTANT, richText)
             val doubleRect = Rect().also { findText("Anchor").getBoundsInScreen(it) }
             val tappedAt = SystemClock.uptimeMillis()
-            val dx = doubleRect.left + 35f
-            val dy = doubleRect.top + 25f
+            val dx = doubleRect.left + 12f * activity.resources.displayMetrics.density
+            val dy = doubleRect.top + 10f * activity.resources.displayMetrics.density
             send(MotionEvent.ACTION_DOWN, dx, dy, tappedAt)
             delay(40); send(MotionEvent.ACTION_UP, dx, dy, tappedAt)
             delay(65)
@@ -282,7 +282,11 @@ internal object TextSelectionRegression {
                 enter()
                 if (name == "expanded-user") {
                     withContext(Dispatchers.Main) { selection.nativeState!!.selectAll() }
-                    check(selected().size > 1 && selected().joinToString("") == body) {
+                    val chunks = selected()
+                    // The renderer removes the one newline accounted for by
+                    // the boundary between two Text nodes. Native copy inserts
+                    // that separator again; raw selectable fragments do not.
+                    check(chunks.size > 1 && chunks.joinToString("\n") == body) {
                         "Expanded user chunks overlapped or copied out of order"
                     }
                 }

@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -10,14 +9,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -33,8 +30,12 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.*
 import com.simplechat.app.data.InterfaceControl
-import com.simplechat.app.ui.common.simpleRowClick
-import androidx.compose.ui.draw.shadow
+import dev.simpleui.android.styledIconAction
+import dev.simpleui.android.FusedIconPair
+import dev.simpleui.android.FusedAction
+import dev.simpleui.android.LiquidGrid
+import com.simplechat.app.ui.common.PageHeaderAction
+import androidx.compose.ui.platform.testTag
 
 private val TopBarActionSize = 48.dp
 
@@ -51,6 +52,8 @@ fun ChatTopBar(
     readAloudAvailable: Boolean = true,
     onToggleAutoReadAloud: () -> Unit = {},
 ) {
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val iconSize = if (liquid) LiquidGrid.headerIcon else 24.dp
     Row(
         modifier = modifier
             .pointerInput(onDoubleTap) {
@@ -87,34 +90,44 @@ fun ChatTopBar(
             }
             .fillMaxWidth()
             .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
-            .heightIn(min = TopBarActionSize)
-            .padding(horizontal = Space.Gap),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+            .heightIn(min = if (liquid) LiquidGrid.headerHeight else TopBarActionSize)
+            .testTag("chat-header-row")
+            .padding(horizontal = if (liquid) LiquidGrid.headerTargetInset else Space.Gap),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (liquid) LiquidGrid.titleGap else 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TopBarAction(ImageVector.vectorResource(R.drawable.ic_lucide_menu), stringResource(R.string.topbar_history), onMenu)
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier
                 .weight(1f)
-                .padding(start = Space.Gap),
+                .padding(start = if (liquid) 0.dp else Space.Gap),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (readAloudAvailable) {
             val label = stringResource(if (autoReadAloud) R.string.auto_read_aloud_on else R.string.auto_read_aloud_off)
-            TopBarAction(
-                if (autoReadAloud) ImageVector.vectorResource(R.drawable.ic_lucide_volume_2) else ImageVector.vectorResource(R.drawable.ic_lucide_volume_x),
-                label, onToggleAutoReadAloud,
-                tint = if (autoReadAloud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                state = label,
+            val newChatLabel = stringResource(R.string.topbar_new_chat)
+            val soundIcon = if (autoReadAloud) R.drawable.ic_lucide_volume_2 else R.drawable.ic_lucide_volume_x
+            val soundTint = if (autoReadAloud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
+            val defaultTint = MaterialTheme.colorScheme.onBackground
+            FusedIconPair(
+                color = if (liquid) LocalChatColors.current.card.copy(alpha = LiquidGrid.headerTintAlpha) else floatingPanelSurface(InterfaceControl.INPUT_PANEL),
+                scene = LocalBackdropSource.current?.scene,
+                surfaceSize = if (liquid) LiquidGrid.headerSurface else TopBarActionSize,
+                first = FusedAction(onToggleAutoReadAloud, label) {
+                    Icon(ImageVector.vectorResource(soundIcon), label, Modifier.size(iconSize), tint = soundTint)
+                },
+                second = FusedAction(onNewChat) {
+                    Icon(ImageVector.vectorResource(R.drawable.ic_lucide_message_square_plus), newChatLabel,
+                        Modifier.size(iconSize), tint = defaultTint)
+                },
             )
+        } else {
+            TopBarAction(ImageVector.vectorResource(R.drawable.ic_lucide_message_square_plus), stringResource(R.string.topbar_new_chat), onNewChat)
         }
-        // 与长按菜单的「从这里新建对话」同一个图标 —— 同一个动作，同一个符号。
-        // 圆圈加号留给输入栏的附件按钮（⊕ 加图片/文件），两者别混用。
-        TopBarAction(ImageVector.vectorResource(R.drawable.ic_lucide_message_square_plus), stringResource(R.string.topbar_new_chat), onNewChat)
     }
 }
 
@@ -127,19 +140,18 @@ private fun TopBarAction(
     tint: Color = MaterialTheme.colorScheme.onBackground,
     state: String? = null,
 ) {
+    if (LocalUiStyle.current == UiStylePreset.LIQUID) {
+        PageHeaderAction(icon, contentDescription, onClick)
+        return
+    }
     Box(
         modifier = Modifier
             .size(TopBarActionSize)
-            .clip(CircleShape)
-            .then(if (LocalUiStyle.current == UiStylePreset.LIQUID) {
-                Modifier.liquidSurface(
-                    floatingPanelSurface(InterfaceControl.INPUT_PANEL),
-                    cornerDp = 24f,
-                    scene = LocalBackdropSource.current?.scene,
-                    clarityOverride = .84f,
-                    frostOverride = .14f,
-                ).then(Modifier.simpleRowClick(tint, onClick))
-            } else Modifier.clickable(onClick = onClick))
+            .styledIconAction(
+                color = floatingPanelSurface(InterfaceControl.INPUT_PANEL),
+                scene = LocalBackdropSource.current?.scene,
+                onClick = onClick,
+            )
             .semantics { if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {

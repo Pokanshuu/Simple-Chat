@@ -31,41 +31,13 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_switchPosition(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_liquidGlassOptics(
-    env: JNIEnv,
-    _: JObject,
-    dark: jboolean,
-    strength: jfloat,
-) -> jfloatArray {
-    let optics = chat_ui::liquid::LiquidGlassOptics::resolve(dark != 0, strength);
-    let values = [
-        optics.frost,
-        optics.opacity,
-        optics.refraction,
-        optics.rim,
-        optics.bevel,
-        optics.power,
-        optics.dispersion,
-        optics.saturation,
-        optics.response_ms as f32,
-    ];
-    let Ok(out) = env.new_float_array(values.len() as i32) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_float_array_region(&out, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    out.into_raw()
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_fluentAcrylicRecipe(
     env: JNIEnv,
     _: JObject,
     dark: jboolean,
     strength: jfloat,
 ) -> jfloatArray {
-    let values = chat_ui::liquid::LiquidGlassOptics::fluent_acrylic(dark != 0, strength);
+    let values = chat_ui::liquid::fluent_acrylic(dark != 0, strength);
     let Ok(out) = env.new_float_array(values.len() as i32) else {
         return std::ptr::null_mut();
     };
@@ -111,72 +83,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_followDecision(
         chat_ui::FollowAction::JumpToEnd => -1.0,
         chat_ui::FollowAction::ScrollBy(value) => value,
     }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerLayout(
-    env: JNIEnv,
-    _: JObject,
-    style: jint,
-    width_dp: jfloat,
-    lines: jint,
-    expanded: jboolean,
-    panel: jint,
-    attachments: jboolean,
-    generating: jboolean,
-) -> jfloatArray {
-    use chat_ui::{ComposerLayoutInput, ComposerPanel, InputStyle};
-    let style = match style {
-        1 => InputStyle::DeepSeek,
-        2 => InputStyle::ChatGpt,
-        3 => InputStyle::Claude,
-        _ => InputStyle::Simple,
-    };
-    let panel = match panel {
-        1 => ComposerPanel::Tools,
-        2 => ComposerPanel::Thinking,
-        3 => ComposerPanel::Attachments,
-        4 => ComposerPanel::Settings,
-        5 => ComposerPanel::Statistics,
-        _ => ComposerPanel::None,
-    };
-    let layout = ComposerLayoutInput {
-        style,
-        width_dp,
-        text_lines: lines.max(0) as u32,
-        expanded: expanded != 0,
-        panel,
-        has_attachments: attachments != 0,
-        generating: generating != 0,
-    }
-    .resolve();
-    use chat_ui::composer_layout::ComposerAction;
-    let mut values = [0.0; 12];
-    values[..7].copy_from_slice(&[
-        layout.horizontal_padding_dp,
-        layout.vertical_padding_dp,
-        layout.corner_radius_dp,
-        layout.min_editor_height_dp,
-        layout.max_editor_height_dp,
-        layout.toolbar_height_dp,
-        layout.panel_gap_dp,
-    ]);
-    for (slot, action) in values[7..].iter_mut().zip(layout.toolbar) {
-        *slot = match action {
-            ComposerAction::Settings => 0.,
-            ComposerAction::Thinking => 1.,
-            ComposerAction::Statistics => 2.,
-            ComposerAction::Spacer => 3.,
-            ComposerAction::Attach => 4.,
-        };
-    }
-    let Ok(out) = env.new_float_array(values.len() as i32) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_float_array_region(&out, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    out.into_raw()
 }
 
 /// Shared popup placement and animation pivot. The host keeps its popup

@@ -9,8 +9,9 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import com.simplechat.app.ui.chat.preferHorizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,9 +66,7 @@ import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownDivider
 import com.mikepenz.markdown.compose.elements.MarkdownText as LibraryMarkdownText
-import com.mikepenz.markdown.compose.elements.highlightedCodeBlock
-import com.mikepenz.markdown.compose.elements.highlightedCodeFence
-import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
+import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
 import com.mikepenz.markdown.compose.extendedspans.ExtendedSpans
 import com.mikepenz.markdown.compose.extendedspans.RoundedCornerSpanPainter
 import com.mikepenz.markdown.m3.Markdown
@@ -89,10 +87,13 @@ import com.simplechat.app.ui.theme.markdownBodyStyle
 import com.simplechat.app.ui.theme.MarkdownHeadingStyles
 import com.simplechat.app.ui.theme.MarkdownInlineCodeStyle
 import com.simplechat.app.ui.theme.MarkdownTableStyle
+import com.simplechat.app.ui.theme.tokens.AppTheme
+import dev.simpleui.android.styledClickable
 import com.simplechat.app.ui.theme.SimpleChatTypography
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.ast.findChildOfType
 import org.intellij.markdown.flavours.gfm.GFMElementTypes.HEADER
@@ -423,7 +424,7 @@ private fun MarkdownBlockView(math: InlineMathDocument, isTail: Boolean) {
                 listItemTop = 0.dp,
                 listItemBottom = 0.dp,
                 listIndent = 0.dp,
-                codeBlock = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                codeBlock = PaddingValues(start = AppTheme.tokens.space.card, end = AppTheme.tokens.space.card, top = 8.dp, bottom = 12.dp),
                 // 引用：官方 border-left 2px + padding-left 14px，没有额外上下内边距
                 blockQuote = PaddingValues(start = 16.dp),
                 blockQuoteText = PaddingValues(0.dp),
@@ -431,7 +432,7 @@ private fun MarkdownBlockView(math: InlineMathDocument, isTail: Boolean) {
             ),
             dimens = markdownDimens(
                 dividerThickness = 1.dp,
-                codeBackgroundCornerSize = CodeBlockCornerRadius,
+                codeBackgroundCornerSize = AppTheme.tokens.shapes.soft,
                 blockQuoteThickness = 2.dp,
                 // 官方单元格 10/16 的内边距；库只支持统一值，取中间 12dp 近似
                 tableCellPadding = 12.dp,
@@ -467,7 +468,7 @@ private fun MarkdownBlockView(math: InlineMathDocument, isTail: Boolean) {
             ),
             components = selectionMeasuredComponents(rememberSearchableMarkdownComponents(widthAwareMathComponents(markdownComponents(
                 codeFence = collapsibleCodeFence,
-                codeBlock = highlightedCodeBlock,
+                codeBlock = indentedCodeBlock,
                 table = adaptiveTable,
                 blockQuote = continuousMarkdownQuote,
                 unorderedList = markdownBulletList,
@@ -552,22 +553,6 @@ private const val CollapseLineThreshold = 20
 /** 收起时代码区保留的高度（约 12 行等宽文字）。 */
 private val CollapsedCodeHeight = 300.dp
 
-/**
- * 自绘顶栏 + 库自带的高亮渲染。
- *
- * 库的 `highlightedCodeFence` 插槽没打开它内部的 `showHeader`
- * （源码里那个参数确实存在，但插槽传的是关），所以语言标签与复制按钮
- * 一个都不显示。与其去凑它的内部状态，不如自己拼一条顶栏 ——
- * 两块用**同一个**背景色，接缝看不出来。
- *
- * ### ⚠️ 代码文本必须从 AST 节点里取
- *
- * `MarkdownComponentModel.content` 是**整篇文档**，不是这一段代码 ——
- * 库内部是 `getTextInNode(node, content)` 才切出代码的。
- * 早先直接 `splitFence(model.content)`，于是"行数"数的是全文行数：
- * 一段 5 行的代码显示成「共 24 行」，还错误地判定为"需要折叠" ——
- * 表现就是**展开/收起点了没反应**（本来就没被裁掉，展开自然没变化）。
- */
 /**
  * 水平分割线：官方 `margin: 32px 0`。
  *
@@ -681,7 +666,7 @@ private fun TableCellText(content: String, cell: ASTNode, style: TextStyle) {
  * 横向位置与对齐由自绘列表的符号列给定（见 [MarkdownListLayout]），这里只画方框本身。
  */
 private val taskCheckbox: MarkdownComponent = { model ->
-    TaskCheckBox(checked = fenceTextOf(model).trim().contains('x', ignoreCase = true))
+    TaskCheckBox(checked = model.nodeText(model.node).contains('x', ignoreCase = true))
 }
 
 @Composable
@@ -706,108 +691,71 @@ private fun TaskCheckBox(checked: Boolean) {
 
 private val TaskBoxShape = RoundedCornerShape(4.dp)
 
-private val collapsibleCodeFence: @Composable (MarkdownComponentModel) -> Unit = { model ->
-    val fenceText = remember(model.content, model.node) { fenceTextOf(model) }
-    val (language, code) = splitFence(fenceText)
-    val lineCount = code.count { it == '\n' } + 1
-    val collapsible = lineCount > CollapseLineThreshold
-
-    /*
-     * ```mermaid 不走代码块，走图表卡片。
-     *
-     * 判据是**语言标记**而不是去猜内容：猜错的下场是一段普通代码被执行成图，
-     * 那比不渲染糟得多。
-     */
-    if (language.equals("mermaid", ignoreCase = true) && LocalMarkdownExport.current == null) {
-        MermaidBlock(code = code.trim(), modifier = Modifier.fillMaxWidth())
+private val collapsibleCodeFence: MarkdownComponent = { model ->
+    val language = remember(model.content, model.node) {
+        model.node.findChildOfType(MarkdownTokenTypes.FENCE_LANG)?.let { model.nodeText(it).trim() }?.takeIf { it.isNotEmpty() }
+    }
+    val code = remember(model.content, model.node) {
+        // A streaming fence has no end marker. The library renderer assumes
+        // the last child is the closer, dropping the last line in that case.
+        // Use the actual content tokens for the body, copy and fold count.
+        val children = model.node.children
+        val openingEnd = children.indexOfFirst { it.type == MarkdownTokenTypes.EOL }
+        if (openingEnd < 0) "" else buildString {
+            for (index in openingEnd + 1 until children.size) {
+                val child = children[index]
+                when (child.type) {
+                    MarkdownTokenTypes.CODE_FENCE_END -> break
+                    MarkdownTokenTypes.CODE_FENCE_CONTENT, MarkdownTokenTypes.EOL -> append(model.nodeText(child))
+                }
+            }
+        }.replaceIndent()
+    }
+    if (language?.substringBefore(' ').equals("mermaid", ignoreCase = true) && LocalMarkdownExport.current == null) {
+        MermaidBlock(code = code.trim())
     } else {
-        CodeFenceCard(model = model, language = language, code = code, lineCount = lineCount, collapsible = collapsible)
+        CodeFenceCard(code, language, model.typography.code, stateKey = model.content)
     }
 }
 
-/** 代码块圆角：官方 12px。 */
-private val CodeBlockCornerRadius = 12.dp
+private fun MarkdownComponentModel.nodeText(node: ASTNode): String {
+    val start = node.startOffset.coerceIn(0, content.length)
+    val end = node.endOffset.coerceIn(start, content.length)
+    return content.substring(start, end)
+}
 
-/** 普通代码块卡片（渲染 / 高亮 / 超长折叠）。 */
+private val indentedCodeBlock: MarkdownComponent = { model ->
+    MarkdownCodeBlock(content = model.content, node = model.node) { code, language, style ->
+        CodeFenceCard(code, language, style, stateKey = model.content)
+    }
+}
+
+/** Fenced and indented code share their frame, copy text and folding rules. */
 @Composable
-private fun CodeFenceCard(
-    model: MarkdownComponentModel,
-    language: String?,
-    code: String,
-    lineCount: Int,
-    collapsible: Boolean,
-) {
+private fun CodeFenceCard(code: String, language: String?, style: TextStyle, stateKey: String) {
     val exporting = LocalMarkdownExport.current != null
-    // 内容一变（换版本 / 重新生成）就重新收起，免得上一条的展开状态串到这一条
-    var expanded by remember(model.content) { mutableStateOf(false) }
+    val lineCount = remember(code) { code.count { it == '\n' } + 1 }
+    val collapsible = !exporting && lineCount > CollapseLineThreshold
+    var expanded by remember(stateKey) { mutableStateOf(false) }
     val search = LocalSearchHighlight.current
     LaunchedEffect(search?.request) {
         if (search != null && code.contains(search.query, ignoreCase = true)) expanded = true
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            /*
-             * 官方的代码块是"浅灰底 + 12 圆角 + 顶部语言条"，底色与条同色，
-             * 所以看上去只有一块圆角面板。我们用独立 token 而不是输入框那种
-             * `fieldBackground` —— 后者深一档，整段代码会显得发灰、压页面。
-             *
-             * ⚠️ 不用 `clip`：代码块展开后可能很长，带裁剪的图形层会让下半部分点不动（§31）
-             */
-            .background(LocalChatColors.current.markdownCodeBlock, RoundedCornerShape(CodeBlockCornerRadius)),
-    ) {
+    MarkdownBlockCard {
         if (!exporting) DisableSelection {
             CodeHeader(language = language.orEmpty(), code = code, lineCount = lineCount)
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (!exporting && collapsible && !expanded) Modifier.heightIn(max = CollapsedCodeHeight)
-                    else Modifier,
-                )
-                .clipToBounds(),
-        ) {
-            /*
-             * 围栏解析仍然交给库 —— `MarkdownCodeFence` 会做 `replaceIndent()`
-             * （去掉公共缩进），与改造前逐字一致。换掉的只是**正文怎么渲染**：
-             * 增量高亮 + 收起态只排版看得见的行，见 [CodeFenceText]。
-             */
-            MarkdownCodeFence(content = model.content, node = model.node) { fenceCode, fenceLanguage, style ->
-                CodeFenceText(
-                    code = fenceCode,
-                    language = fenceLanguage,
-                    style = style,
-                    truncated = !exporting && collapsible && !expanded,
-                )
-            }
+        Box(Modifier.fillMaxWidth().then(
+            if (collapsible && !expanded) Modifier.heightIn(max = CollapsedCodeHeight).clipToBounds()
+            else Modifier,
+        )) {
+            CodeFenceText(code, language, style, truncated = collapsible && !expanded)
         }
-
-        if (collapsible && !exporting) {
-            DisableSelection {
-                CodeExpandToggle(
-                    lineCount = lineCount,
-                    expanded = expanded,
-                    onToggle = { expanded = !expanded },
-                )
-            }
+        if (collapsible) DisableSelection {
+            CodeExpandToggle(lineCount, expanded, onToggle = { expanded = !expanded })
         }
     }
-}
-
-/**
- * 从 AST 节点切出这一段围栏代码。
- *
- * 节点偏移是相对**整篇文档**的，所以用 `content.substring(...)` 一定对；
- * 各种偏移越界都钳一下（数据异常时宁可退化成空，也不要崩在渲染里）。
- */
-private fun fenceTextOf(model: MarkdownComponentModel): String {
-    val text = model.content
-    val start = model.node.startOffset.coerceIn(0, text.length)
-    val end = model.node.endOffset.coerceIn(start, text.length)
-    return text.substring(start, end)
 }
 
 /** 语言标签 + 行数（左），复制（右）。 */
@@ -815,30 +763,28 @@ private fun fenceTextOf(model: MarkdownComponentModel): String {
 private fun CodeHeader(language: String, code: String, lineCount: Int) {
     val colors = LocalChatColors.current
     val context = LocalContext.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // 官方 banner：13/20 字号、左右 16、上 8
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = language.ifBlank { stringResource(R.string.md_code_label) },
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.processText,
-            maxLines = 1,
-        )
-        // 行数**总是**显示 —— 它同时是"这段有多长"和"折叠了多少"的答案
-        Text(
-            text = stringResource(R.string.md_line_count, lineCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.placeholder,
-            maxLines = 1,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 6.dp),
-        )
-        CopyIconButton(28.dp, 14.dp, colors.processText, stringResource(R.string.md_copy_code)) {
+    MarkdownBlockHeader {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = language.ifBlank { stringResource(R.string.md_code_label) },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.processText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = stringResource(R.string.md_line_count, lineCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.placeholder,
+                maxLines = 1,
+            )
+        }
+        CopyIconButton(32.dp, 16.dp, colors.processText, stringResource(R.string.md_copy_code)) {
             copyToClipboard(context, code)
         }
     }
@@ -853,35 +799,19 @@ private fun CodeExpandToggle(
 ) {
     val colors = LocalChatColors.current
 
-    Spacer(Modifier.size(6.dp))
-    Text(
-        text = if (expanded) stringResource(R.string.md_collapse) else stringResource(R.string.md_expand_all, lineCount),
-        style = MaterialTheme.typography.labelMedium,
-        color = colors.processText,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 8.dp),
-    )
-}
-
-/**
- * 拆开围栏代码块，得到语言与正文。
- *
- * 刻意对「已去掉围栏」和「还带着围栏」两种输入都成立 ——
- * 库在不同版本里对 `MarkdownComponentModel.content` 的裁剪程度不一样，
- * 这里不做假设，谁来了都能处理。
- */
-private fun splitFence(raw: String): Pair<String, String> {
-    val lines = raw.trim('\n').lines()
-    val first = lines.firstOrNull().orEmpty()
-
-    if (!first.trimStart().startsWith("```")) return "" to raw.trim('\n')
-
-    val language = first.trimStart().removePrefix("```").trim()
-    val body = lines.drop(1).dropLastWhile { it.trimStart().startsWith("```") }
-    return language to body.joinToString("\n")
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp)
+            .styledClickable(colors.processText, onClick = onToggle)
+            .padding(horizontal = AppTheme.tokens.space.card, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (expanded) stringResource(R.string.md_collapse) else stringResource(R.string.md_expand_all, lineCount),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.processText,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 /** 复制到系统剪贴板。用平台 API —— Compose 的剪贴板封装近年改过两轮签名。 */

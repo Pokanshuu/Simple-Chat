@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,6 +49,16 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.rememberLiquidControlPress
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.controlSurface
+import dev.simpleui.android.CornerGeometry
+import dev.simpleui.android.controlThumb
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.MenuBackdropHost
+import com.simplechat.app.ui.common.simpleRowClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -56,6 +67,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,6 +80,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
@@ -86,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.simplechat.app.R
+import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentFiles
 import com.simplechat.app.data.Attachments
@@ -97,7 +112,6 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.ContainerShape
-import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.CancellationException
@@ -173,6 +187,16 @@ private fun decodeSampled(bytes: ByteArray, targetPx: Int): ImageBitmap? = runCa
 //  待发送区（输入栏上方）
 // ══════════════════════════════════════════════════════════
 
+/** 图片、文件卡片等内容项用平面点击：Liquid 不叠旧 ripple，也不把整块内容卡片做成按压玻璃。 */
+@Composable
+private fun Modifier.flatContentClick(
+    ink: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier =
+    if (LocalVisualStyle.current == VisualStyle.LIQUID) simpleRowClick(ink, onClick, enabled)
+    else clickable(enabled = enabled, onClick = onClick)
+
 /** 待发送附件。图片是缩略图，文本文件是一条小卡片。 */
 @Composable
 fun PendingAttachment(spec: Attachment, onRemove: () -> Unit, onOpen: () -> Unit) {
@@ -187,7 +211,7 @@ fun PendingAttachment(spec: Attachment, onRemove: () -> Unit, onOpen: () -> Unit
     }
 }
 
-/** 输入栏上方那一排：横向可滚，附件多了也不会把输入栏撑高。 */
+/** One horizontally scrolling row inside the input surface. */
 @Composable
 fun PendingAttachmentsRow(
     attachments: List<Attachment>,
@@ -199,8 +223,9 @@ fun PendingAttachmentsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
+            .testTag("chat-composer-attachments")
+            .clipToBounds()
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         attachments.forEach { spec ->
@@ -216,13 +241,22 @@ fun PendingAttachmentsRow(
 /** 右上角的小 ✕。深色圆底 + 白叉，压在任何底图上都看得清。 */
 @Composable
 private fun RemoveBadge(onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    val glassPress = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
+    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.66f)
     Box(
         modifier = modifier
             .padding(2.dp)
             .size(18.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.66f))
-            .clickable(onClick = onRemove),
+            .controlPress(glassPress)
+            .then(
+                if (glassPress != null) Modifier.controlThumb(scrim, scene, glassPress)
+                else Modifier.clip(CircleShape).background(scrim),
+            )
+            .then(
+                if (glassPress != null) Modifier.simpleRowClick(Color.White, onRemove)
+                else Modifier.clickable(onClick = onRemove),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -248,7 +282,7 @@ private fun ImageThumb(spec: Attachment, size: Dp, onClick: () -> Unit) {
             .clip(SoftShape)
             .background(surface.background)
             .border(1.dp, surface.border, SoftShape)
-            .clickable(onClick = onClick),
+            .flatContentClick(MaterialTheme.colorScheme.onSurface, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
@@ -280,7 +314,7 @@ private fun FileChip(spec: Attachment, onClick: () -> Unit) {
             .clip(SoftShape)
             .background(surface.background)
             .border(1.dp, surface.border, SoftShape)
-            .clickable(onClick = onClick)
+            .flatContentClick(MaterialTheme.colorScheme.onSurface, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -397,7 +431,7 @@ private fun BubbleImage(spec: Attachment, onClick: () -> Unit) {
             .aspectRatio(ratio)
             .clip(SoftShape)
             .background(surface.background)
-            .clickable(onClick = onClick),
+            .flatContentClick(MaterialTheme.colorScheme.onSurface, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
@@ -466,7 +500,8 @@ internal fun ImageOptionRows(
         Row(
             Modifier.fillMaxWidth().clip(SoftShape)
                 .background(if (current) LocalChatColors.current.capsuleSelected else Color.Transparent)
-                .clickable { onSelect(id) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                .flatContentClick(MaterialTheme.colorScheme.onSurface) { onSelect(id) }
+                .padding(horizontal = 10.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val tint = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -522,7 +557,10 @@ internal fun GeneratedImageContent(
             if (image == null) {
                 ImageGenerationGrid(running = !stopped && !failed)
             } else {
-                Image(image, attachment?.name, Modifier.fillMaxSize().clickable { attachment?.let(onOpen) },
+                Image(image, attachment?.name,
+                    Modifier.fillMaxSize().flatContentClick(MaterialTheme.colorScheme.onSurface) {
+                        attachment?.let(onOpen)
+                    },
                     contentScale = ContentScale.Fit)
             }
         }
@@ -536,11 +574,36 @@ internal fun GeneratedImageContent(
                 else -> R.string.image_generating
             }), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             if (failed || stopped) {
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.image_generate_retry)) }
+                ImageGenerationTextButton(stringResource(R.string.image_generate_retry), onRetry)
             } else {
-                TextButton(onClick = onStop) { Text(stringResource(R.string.image_generate_stop)) }
+                ImageGenerationTextButton(stringResource(R.string.image_generate_stop), onStop)
             }
         }
+    }
+}
+
+/** 生成图的重试/停止是消息里的动作按钮；Simple 保留原 TextButton，Liquid 用独立瞬时玻璃。 */
+@Composable
+private fun ImageGenerationTextButton(text: String, onClick: () -> Unit) {
+    if (LocalVisualStyle.current != VisualStyle.LIQUID) {
+        TextButton(onClick = onClick) { Text(text) }
+        return
+    }
+    val glassPress = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
+    val ink = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .widthIn(min = 58.dp)
+            .heightIn(min = 48.dp)
+            .controlPress(glassPress)
+            .then(if (glassPress != null) Modifier.controlThumb(Color.Transparent, scene, glassPress) else Modifier)
+            .semantics { role = Role.Button }
+            .simpleRowClick(ink, onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, style = MaterialTheme.typography.labelLarge, color = ink)
     }
 }
 
@@ -578,11 +641,16 @@ private fun AttachmentTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
+    val press = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
+    val corner = CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, InputPanelContentInset)
+    val shape = RoundedCornerShape(corner)
     Column(
         modifier = modifier
-            .clip(SoftShape)
-            .background(colors.fieldBackground)
-            .clickable(onClick = onClick)
+            .controlPress(press)
+            .then(if (press != null) Modifier.controlSurface(colors.fieldBackground, scene, press, corner = corner)
+                else Modifier.clip(shape).background(colors.fieldBackground))
+            .simpleRowClick(MaterialTheme.colorScheme.onSurface, onClick)
             .padding(vertical = 12.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -700,105 +768,112 @@ fun AttachmentViewerDialog(
                     }
                 },
         ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                val attachment = pages[page]
-                // 每页各解各的：Pager 只组合当前页与左右邻页，不会把整组图读进内存
-                val pageBitmap = rememberAttachmentImage(attachment, target)
-                var zoom by remember(page) { mutableStateOf(1f) }
-                var pan by remember(page) { mutableStateOf(Offset.Zero) }
-                Box(
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (pageBitmap != null) {
-                        Image(
-                            bitmap = pageBitmap,
-                            contentDescription = attachment.name,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 8.dp)
-                                // Keep pointer coordinates in the stationary viewport.
-                                .pointerInput(page, pageBitmap) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        var transforming = false
-                                        do {
-                                            val event = awaitPointerEvent()
-                                            if (event.changes.any { it.isConsumed }) break
-                                            val twoFingers = event.changes.count { it.pressed } >= 2
-                                            val movement = event.calculatePan()
-                                            if (twoFingers || (zoom > 1f && movement != Offset.Zero)) {
-                                                transforming = true
+            // A Dialog lives in a different Window. The menu must only sample
+            // the current image and viewer background, not the chat underneath.
+            MenuBackdropHost {
+                Box(Modifier.fillMaxSize().background(ViewerBackground)) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        val attachment = pages[page]
+                        // 每页各解各的：Pager 只组合当前页与左右邻页，不会把整组图读进内存
+                        val pageBitmap = rememberAttachmentImage(attachment, target)
+                        var zoom by remember(page) { mutableStateOf(1f) }
+                        var pan by remember(page) { mutableStateOf(Offset.Zero) }
+                        Box(
+                            modifier = Modifier.fillMaxSize().clipToBounds(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (pageBitmap != null) {
+                                Image(
+                                    bitmap = pageBitmap,
+                                    contentDescription = attachment.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 8.dp)
+                                        // Keep pointer coordinates in the stationary viewport.
+                                        .pointerInput(page, pageBitmap) {
+                                            awaitEachGesture {
+                                                awaitFirstDown(requireUnconsumed = false)
+                                                var transforming = false
+                                                do {
+                                                    val event = awaitPointerEvent()
+                                                    if (event.changes.any { it.isConsumed }) break
+                                                    val twoFingers = event.changes.count { it.pressed } >= 2
+                                                    val movement = event.calculatePan()
+                                                    if (twoFingers || (zoom > 1f && movement != Offset.Zero)) {
+                                                        transforming = true
+                                                    }
+                                                    if (transforming) {
+                                                        val nextZoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
+                                                        val ratio = nextZoom / zoom
+                                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                                        val focus = event.calculateCentroid(useCurrent = false)
+                                                        if (focus != Offset.Unspecified) {
+                                                            val fit = minOf(
+                                                                size.width.toFloat() / pageBitmap.width,
+                                                                size.height.toFloat() / pageBitmap.height,
+                                                            )
+                                                            val maxX = ((pageBitmap.width * fit * nextZoom - size.width) / 2f).coerceAtLeast(0f)
+                                                            val maxY = ((pageBitmap.height * fit * nextZoom - size.height) / 2f).coerceAtLeast(0f)
+                                                            val nextPan = pan * ratio + (focus - center) * (1f - ratio) + movement
+                                                            zoom = nextZoom
+                                                            pan = Offset(nextPan.x.coerceIn(-maxX, maxX), nextPan.y.coerceIn(-maxY, maxY))
+                                                        }
+                                                        event.changes.forEach { it.consume() }
+                                                    }
+                                                } while (event.changes.any { it.pressed })
                                             }
-                                            if (transforming) {
-                                                val nextZoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
-                                                val ratio = nextZoom / zoom
-                                                val center = Offset(size.width / 2f, size.height / 2f)
-                                                val focus = event.calculateCentroid(useCurrent = false)
-                                                if (focus != Offset.Unspecified) {
-                                                    val fit = minOf(
-                                                        size.width.toFloat() / pageBitmap.width,
-                                                        size.height.toFloat() / pageBitmap.height,
-                                                    )
-                                                    val maxX = ((pageBitmap.width * fit * nextZoom - size.width) / 2f).coerceAtLeast(0f)
-                                                    val maxY = ((pageBitmap.height * fit * nextZoom - size.height) / 2f).coerceAtLeast(0f)
-                                                    val nextPan = pan * ratio + (focus - center) * (1f - ratio) + movement
-                                                    zoom = nextZoom
-                                                    pan = Offset(nextPan.x.coerceIn(-maxX, maxX), nextPan.y.coerceIn(-maxY, maxY))
-                                                }
-                                                event.changes.forEach { it.consume() }
-                                            }
-                                        } while (event.changes.any { it.pressed })
-                                    }
-                                }
-                                .graphicsLayer {
-                                    scaleX = zoom
-                                    scaleY = zoom
-                                    translationX = pan.x
-                                    translationY = pan.y
-                                },
-                        )
-                    } else {
-                        Icon(
-                            imageVector = AppIcons.Image,
-                            contentDescription = null,
-                            tint = ViewerTextDim,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                }
-            }
-
-            AppMenu(
-                expanded = menuImage != null,
-                onDismissRequest = { menuImage = null },
-                touchPoint = menuPoint,
-            ) {
-                AppMenuItem(label = saveLabel, icon = AppIcons.Download) {
-                    val attachment = menuImage
-                    menuImage = null
-                    if (attachment != null && !saving && pendingExport == null) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) save(attachment)
-                        else {
-                            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                                addCategory(Intent.CATEGORY_OPENABLE)
-                                type = attachment.originalImageMime()
-                                putExtra(Intent.EXTRA_TITLE, attachment.originalImageName())
+                                        }
+                                        .graphicsLayer {
+                                            scaleX = zoom
+                                            scaleY = zoom
+                                            translationX = pan.x
+                                            translationY = pan.y
+                                        },
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.Image,
+                                    contentDescription = null,
+                                    tint = ViewerTextDim,
+                                    modifier = Modifier.size(28.dp),
+                                )
                             }
-                            pendingExport = attachment
-                            try {
-                                export.launch(intent)
-                            } catch (_: android.content.ActivityNotFoundException) {
-                                pendingExport = null
-                                Toast.makeText(context, R.string.image_original_save_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                }
+                AppMenu(
+                    expanded = menuImage != null,
+                    onDismissRequest = { menuImage = null },
+                    touchPoint = menuPoint,
+                ) {
+                    AppMenuItem(label = saveLabel, icon = AppIcons.Download) {
+                        val attachment = menuImage
+                        menuImage = null
+                        if (attachment != null && !saving && pendingExport == null) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) save(attachment)
+                            else {
+                                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = attachment.originalImageMime()
+                                    putExtra(Intent.EXTRA_TITLE, attachment.originalImageName())
+                                }
+                                pendingExport = attachment
+                                try {
+                                    export.launch(intent)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    pendingExport = null
+                                    Toast.makeText(context, R.string.image_original_save_failed, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
                 }
+
             }
 
             // ── 顶栏：关闭 + 计数 ──────────────────────────
@@ -872,7 +947,7 @@ fun AttachmentViewerDialog(
 }
 
 /** 全屏看图的底色：近黑。图片可能是浅底，深底才看得清边界。 */
-private val ViewerBackground = Color(0xF2000000)
+private val ViewerBackground = Color.Black
 
 /** 顶栏 / 底栏文字。 */
 private val ViewerText = Color(0xFFEDEDED)

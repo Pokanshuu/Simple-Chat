@@ -1,5 +1,14 @@
 package com.simplechat.app.ui.chat
 
+import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.RevealScaffold
+import dev.simpleui.android.ViewportEdge
+import dev.simpleui.android.progressiveGlassEdge
+import dev.simpleui.android.RevealSide
+import dev.simpleui.android.RevealState
+import dev.simpleui.android.rememberRevealState
+import com.simplechat.app.ui.theme.LocalInputStyle
+import com.simplechat.app.ui.theme.InputStylePreset
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -40,6 +49,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -52,10 +62,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.simplechat.app.ui.theme.LocalBubbleBackdrop
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
+import com.simplechat.app.ui.theme.recordBubbleBackdrop
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
 import com.simplechat.app.ui.theme.GlassForeground
-import com.simplechat.app.ui.theme.liquidSky
 import com.simplechat.app.ui.theme.LocalUiStyle
 import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.recordBackdrop
@@ -68,6 +78,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +89,9 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.asImageBitmap
@@ -95,7 +109,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.translate
@@ -112,7 +126,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.hazeSource
 import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
@@ -153,9 +166,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxHeight
+import kotlin.math.roundToInt
 
 /** 输入栏下方最多同时展开一个面板。 */
-private enum class InputPanelState { NONE, THINKING, STATS, SETTINGS, ATTACH, IMAGE_MODELS, IMAGE_RATIOS }
+internal enum class InputPanelState { NONE, THINKING, STATS, SETTINGS, ATTACH, IMAGE_MODELS, IMAGE_RATIOS }
 
 private data class MessagePathAnchor(val messageId: String, val offset: Int, val headRoom: Int)
 
@@ -194,6 +208,17 @@ private const val DraftSaveDelayMs = 400L
  */
 private val BottomFadeHeight = 64.dp
 
+/** Shrink only the visible bottom blur band; the sampling layer still covers the composer. */
+private const val BottomEdgeRangeScale = 0.80f
+private const val BottomEdgeHardCap = 144
+private const val BottomEdgeSoftPad = 22
+
+/** Smooth start/stop for edge coverage so scrolling never jumps at either boundary. */
+private fun smoothEdgeCoverage(value: Float): Float {
+    val x = value.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
+
 /**
  * 淡出带整体下移量：正文多留一点实字，贴着输入栏才淡完（尾段落在输入栏背后）。
  *
@@ -215,6 +240,9 @@ fun ChatScreen(
     onConfigureImageApi: () -> Unit = {},
     onConfigureApi: () -> Unit = {},
     constrainContentWidth: Boolean = false,
+    reveal: RevealState = rememberRevealState(),
+    historyFraction: Float = .78f,
+    historyUnderlay: (@Composable () -> Unit)? = null,
     /**
      * 宽屏时的壁纸参考坐标系（px，0 = 不启用）：
      * 壁纸按整个窗口适配，[wallpaperFrameLeftPx] 是本区左边缘在窗口里的位置。
@@ -462,11 +490,13 @@ fun ChatScreen(
      * App 就直接没了。抽屉那边是同一个坑（见 `RootScreen` 的注释）。
      */
     /** 消息索引的手势状态（§34）—— 左滑跟手，从右侧滑出。 */
-    val messageIndex = rememberMessageIndexDragState()
     BackHandler(enabled = imageMode && panel == InputPanelState.NONE && !composerExpanded) { imageMode = false }
-    BackHandler(enabled = panel != InputPanelState.NONE) { panel = InputPanelState.NONE }
-    BackHandler(enabled = messageIndex.isOpen) { messageIndex.collapse() }
-    BackHandler(enabled = editingMessage != null) { cancelEdit() }
+    val gptTools = LocalInputStyle.current == InputStylePreset.CHATGPT && !imageMode
+    BackHandler(enabled = panel != InputPanelState.NONE) {
+        panel = panel.back(gptTools)
+    }
+    BackHandler(enabled = reveal.target == RevealSide.END) { reveal.close() }
+    BackHandler(enabled = editingMessage != null && panel == InputPanelState.NONE) { cancelEdit() }
     BackHandler(enabled = composerExpanded && panel == InputPanelState.NONE) { composerExpanded = false }
     BackHandler(enabled = aiEditTarget != null) { aiEditTarget = null }
     BackHandler(enabled = voice.state.active) {
@@ -749,10 +779,11 @@ fun ChatScreen(
 
     val density = LocalDensity.current
     val inputAreaHeight = remember { mutableStateOf(0) }
+    val headerInset = remember { mutableStateOf(0) }
     val anchorTopSpace = remember(listState) { mutableStateOf(0) }
-    val messagePadding = remember(density, inputAreaHeight, anchorTopSpace) {
+    val messagePadding = remember(density, inputAreaHeight, anchorTopSpace, headerInset) {
         object : PaddingValues by PaddingValues(horizontal = 16.dp, vertical = 12.dp) {
-            override fun calculateTopPadding() = with(density) { anchorTopSpace.value.toDp() } + 12.dp
+            override fun calculateTopPadding() = with(density) { (anchorTopSpace.value + headerInset.value).toDp() } + 12.dp
             override fun calculateBottomPadding() = with(density) { inputAreaHeight.value.toDp() } + 12.dp
         }
     }
@@ -1057,9 +1088,16 @@ fun ChatScreen(
     }
 
     /** 收起键盘与焦点。 */
-    fun dismissInput() {
+    fun dismissInput(preserveSelection: TextFieldState? = null) {
+        val selection = preserveSelection?.selection
         focusManager.clearFocus()
         keyboard?.hide()
+        // Compose collapses a selected range on focus loss. Opening tools is
+        // temporary UI, not an editor action: leave the original range intact.
+        if (selection != null && selection != preserveSelection.selection &&
+            selection.max <= preserveSelection.text.length) {
+            preserveSelection.edit { this.selection = selection }
+        }
     }
 
     // 编辑结束（取消按钮 / 返回键）时收起键盘：cancelEdit 定义在 dismissInput 之前，
@@ -1110,7 +1148,7 @@ fun ChatScreen(
     /** 展开面板时收起键盘 —— 键盘与面板同时占屏会让输入区几乎没有空间。 */
     fun openPanel(target: InputPanelState) {
         composerExpanded = false
-        dismissInput()
+        dismissInput(preserveSelection = if (imageMode) imageFieldState else inputState)
         panel = if (panel == target) InputPanelState.NONE else target
     }
 
@@ -1146,7 +1184,7 @@ fun ChatScreen(
         textSelection.dismiss()
         dismissInput()
         panel = InputPanelState.NONE
-        messageIndex.collapse()
+        if (reveal.side == RevealSide.END) reveal.close()
         detached = true
         vm.dismissSearch()
         deleteSelectionMode = forDeletion
@@ -1173,36 +1211,87 @@ fun ChatScreen(
      * 否则输入栏里透出来的壁纸会和屏幕上的错位。
      */
     val liveBlur = com.simplechat.app.ui.theme.rememberLiveBlurAvailable()
-    val outlineVisible by remember(messageIndex) { derivedStateOf { messageIndex.revealed > 0f } }
-    val glassSource = com.simplechat.app.ui.theme.rememberBackdropSource(
-        liveBlur && (needsLiveSurface(InterfaceControl.INPUT, InterfaceControl.INPUT_PANEL, InterfaceControl.SCROLL_BUTTON) ||
-            (outlineVisible && needsLiveSurface(InterfaceControl.MESSAGE_INDEX))),
-    )
     val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    val sky = liquid && wallpaper.file == null
+    val glassSource = com.simplechat.app.ui.theme.rememberBackdropSource(
+        liveBlur && (liquid || needsLiveSurface(InterfaceControl.INPUT, InterfaceControl.INPUT_PANEL, InterfaceControl.SCROLL_BUTTON)),
+    )
+    val topGlassSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && glassSource?.scene != null)
+    val bottomGlassSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && glassSource?.scene != null)
     val night = AppTheme.tokens.dark
-    val headerSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && liveBlur && needsLiveSurface(InterfaceControl.INPUT_PANEL))
-    val wallpaperLayer = if (wallpaperBitmap != null || sky) rememberGraphicsLayer() else null
-    val bubbleBackdrop = rememberBubbleBackdrop(!liquid && wallpaperLayer != null)
+    val wallpaperLayer = if (wallpaperBitmap != null) rememberGraphicsLayer() else null
+    // Message descendants must not sample the composite that records them.
+    // In-row lenses see only the wallpaper/page layer behind the message list.
+    val messageControlsSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && liveBlur)
+    val bubbleBackdrop = rememberBubbleBackdrop(wallpaperLayer != null)
     val wallpaperFade = remember(wallpaper.file) { Animatable(0f) }
     LaunchedEffect(wallpaper.file, wallpaperBitmap) {
         if (wallpaperBitmap != null) wallpaperFade.animateTo(1f, tween(280, easing = MotionEasing))
     }
-    val pageFrame = remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val wallpaperCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var revealWidth by remember { mutableIntStateOf(0) }
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     // Haze 源里壁纸层的对齐起点（ backdrop Box 在 root 的位置，坐标变化只重绘不重组）
-    val backdropOrigin = remember { mutableStateOf(Offset.Zero) }
+    val backdropCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val inputTouchBounds = remember(shareSelection.active) { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     // Limit the reading column without shrinking the wallpaper or its acrylic sampling layer.
     val contentWidth = if (constrainContentWidth) Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 10.dp) else Modifier
-    Box(modifier = modifier.fillMaxSize()) {
+    RevealScaffold(
+        state = reveal,
+        pageColor = colors.pageBackground,
+        closeLabel = stringResource(R.string.action_close),
+        modifier = modifier.onSizeChanged { revealWidth = it.width },
+        startFraction = historyFraction,
+        canStart = historyFraction < .99f,
+        canDrag = { !shareSelection.active && !textSelection.isActive && !voice.state.active },
+        // Editing or dragging a control starts inside the composer and must
+        // not be redirected into the conversation's horizontal reveal.
+        yieldAt = { point -> inputTouchBounds.value.contains(point) || HorizontalScrollRegions.any { it.contains(point) } },
+        onDragCaptured = {
+            panel = InputPanelState.NONE
+            dismissInput()
+        },
+        start = historyUnderlay,
+        end = {
+            val surface = floatingPanelSurface(InterfaceControl.MESSAGE_INDEX)
+            val indexSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && liveBlur && needsLiveSurface(InterfaceControl.MESSAGE_INDEX))
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.matchParentSize().recordBackdrop(indexSource).drawBehind {
+                    drawRect(colors.pageBackground)
+                    wallpaperBitmap?.takeIf { liquid }?.let { image ->
+                        val pageWidth = revealWidth.toFloat().coerceAtLeast(size.width)
+                        val frameWidth = if (wallpaperFrameWidthPx > 0) wallpaperFrameWidthPx.toFloat() else pageWidth
+                        val offset = wallpaperFrameLeftPx + if (ltr) pageWidth - size.width else 0f
+                        clipRect { translate(-offset, 0f) {
+                            drawWallpaper(image, wallpaper, colors.pageBackground, area = Size(frameWidth, size.height))
+                        } }
+                    }
+                })
+                Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.MESSAGE_INDEX, surface, indexSource)
+                    .statusBarsPadding().navigationBarsPadding()) {
+                    GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
+                        MessageIndexContent(messageIndexEntries, listState, messageRows) { entry ->
+                            reveal.close()
+                            scope.launch {
+                                val rowIndex = messageRows.indexOfFirst { it.key == entry.id }
+                                if (rowIndex < 0) return@launch
+                                listState.scrollToItem(rowIndex, 0)
+                                if (!listState.isAtBottom()) detached = true
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         // 背景 + 壁纸独立成一层：它既是屏幕上的底，也是气泡玻璃「只取壁纸」的 Haze 源。
         Box(
             Modifier
                 .matchParentSize()
-                .recordBackdrop(headerSource)
+                .recordBackdrop(messageControlsSource)
                 .background(colors.pageBackground)
-                .then(if (bubbleBackdrop != null) Modifier.hazeSource(bubbleBackdrop.haze) else Modifier)
-                .sharedSceneBackground(wallpaperLayer, alpha = { if (sky) 1f else wallpaperFade.value }) {
-                if (sky) liquidSky(night)
+                .recordBubbleBackdrop(bubbleBackdrop)
+                .sharedSceneBackground(wallpaperLayer, alpha = { wallpaperFade.value }) {
                 wallpaperBitmap?.let { image ->
                     if (wallpaperFrameWidthPx > 0) {
                         // 宽屏：和侧栏共用一张按整窗适配的壁纸，这里只画自己那一段。
@@ -1223,13 +1312,14 @@ fun ChatScreen(
                 }
                 }
                 .then(
-                    if (glassSource != null) Modifier.onGloballyPositioned { pageFrame.value = it.boundsInRoot() } else Modifier,
+                    if (wallpaperLayer != null && glassSource != null) Modifier.onGloballyPositioned { wallpaperCoordinates.value = it } else Modifier,
                 ),
         )
         Column(
             modifier = Modifier.fillMaxSize().dismissMessageSelectionOnTap(textSelection),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+        val header: @Composable () -> Unit = {
         if (shareSelection.active) {
             Box(contentWidth) {
                 MessageShareTopBar(
@@ -1242,7 +1332,9 @@ fun ChatScreen(
                     showClose = !deleteSelectionMode,
                 )
             }
-        } else androidx.compose.runtime.CompositionLocalProvider(com.simplechat.app.ui.theme.LocalBackdropSource provides headerSource) {
+        } else androidx.compose.runtime.CompositionLocalProvider(
+            com.simplechat.app.ui.theme.LocalBackdropSource provides (topGlassSource ?: glassSource),
+        ) {
         ChatTopBar(
             title = vm.conversationTitle(),
             autoReadAloud = vm.autoReadAloud,
@@ -1274,19 +1366,60 @@ fun ChatScreen(
         )
 
         }
+        }
+        val topEdge: @Composable () -> Unit = {
+            Box(Modifier.progressiveGlassEdge(glassSource?.scene, ViewportEdge.TOP, colors.pageBackground, topGlassSource?.scene) {
+                if (listState.firstVisibleItemIndex > 0) 1f
+                else smoothEdgeCoverage((listState.firstVisibleItemScrollOffset / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f))
+            })
+        }
+        val bottomEdge: @Composable () -> Unit = {
+            val bottomStripCapPx = with(density) {
+                ((BottomEdgeHardCap.dp.roundToPx() + BottomEdgeSoftPad.dp.roundToPx()) * BottomEdgeRangeScale)
+                    .roundToInt()
+            }
+            Box(
+                Modifier.progressiveGlassEdge(
+                    scene = glassSource?.scene,
+                    edge = ViewportEdge.BOTTOM,
+                    canvas = colors.pageBackground,
+                    opticalScene = bottomGlassSource?.scene,
+                    // The optical layer normally reaches 72dp above the strip.
+                    // Extend only over the measured composer when it is taller,
+                    // without changing the visible blur band or allocating screen-sized layers.
+                    opticalReachTop = {
+                        val composer = inputAreaHeight.value
+                        if (composer > bottomStripCapPx) {
+                            with(density) { (composer - bottomStripCapPx).toDp() + 48.dp }
+                        } else {
+                            0.dp
+                        }
+                    },
+                ) {
+                    val raw = if (!shareSelection.active) {
+                        (listState.distanceToBottom() / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f)
+                    } else 0f
+                    smoothEdgeCoverage(raw)
+                },
+            )
+        }
         val backdrop: @Composable () -> Unit = {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .onGloballyPositioned { backdropOrigin.value = it.positionInRoot() }
+                    .then(if (wallpaperLayer != null) Modifier.onGloballyPositioned { backdropCoordinates.value = it } else Modifier)
                     .then(
                         Modifier.backdropSource(glassSource) {
                                 drawRect(colors.pageBackground)
-                                val frame = pageFrame.value
                                 if (wallpaperLayer != null && glassSource != null) {
-                                    val dx = frame.left - backdropOrigin.value.x
-                                    val dy = frame.top - backdropOrigin.value.y
-                                    translate(dx, dy) { drawLayer(wallpaperLayer) }
+                                    val wall = wallpaperCoordinates.value
+                                    val recording = backdropCoordinates.value
+                                    if (wall?.isAttached == true && recording?.isAttached == true) {
+                                        // boundsInRoot clips a sliding page at
+                                        // the viewport edge; it is not an origin.
+                                        val offset = recording.localPositionOf(wall, Offset.Zero)
+                                        translate(offset.x, offset.y) { drawLayer(wallpaperLayer) }
+                                    }
                                 }
                         },
                     ),
@@ -1379,7 +1512,7 @@ fun ChatScreen(
                                 .drawWithContent {
                                     val inset = stickyClipPx
                                     if (inset > 0f) {
-                                        clipRect(top = inset) { this@drawWithContent.drawContent() }
+                                        clipRect(top = inset + headerInset.value) { this@drawWithContent.drawContent() }
                                     } else {
                                         drawContent()
                                     }
@@ -1477,7 +1610,7 @@ fun ChatScreen(
                     StickyThinkingHeader(
                         rows = messageRows,
                         thinkingBounds = thinkingPanelBounds,
-                        viewportTop = messageAreaTopPx,
+                        viewportTop = messageAreaTopPx + headerInset.value,
                         firstVisibleMessageId = firstVisibleMessageId,
                         policy = vm.thinkingDisplay,
                         overrides = vm.thinkingOverrides,
@@ -1486,8 +1619,8 @@ fun ChatScreen(
                             detached = true
                         },
                         onClipInsetChange = { stickyClipPx = it },
-                        enabled = !shareSelection.active && !textSelection.isActive && !messageIndex.isOpen,
-                        modifier = Modifier.align(Alignment.TopStart),
+                        enabled = !shareSelection.active && !textSelection.isActive && !reveal.active,
+                        modifier = Modifier.align(Alignment.TopStart).offset { IntOffset(0, headerInset.value) },
                     )
                 }
 
@@ -1520,12 +1653,12 @@ fun ChatScreen(
                  * 滚动时先细后粗；粗态右侧 32dp 是拖动命中带，拖动时跟一枚显示目标消息
                  * 首行的胶囊。这一层只画不拦事件 —— 手势挂在下方 Layout 父节点上。
                  */
-                ChatScrollBar(
+                ChatScrollBarSlot(
                     state = scrollBarState,
                     listState = listState,
                     modifier = Modifier.align(Alignment.CenterEnd),
                     // 轨道/胶囊到输入栏上沿为止，避免被输入栏和其他浮层盖住
-                    bottomInsetPx = inputAreaHeight.value,
+                    bottomInsetPx = { inputAreaHeight.value },
                     // 换会话时丢掉上一条会话的条目高度样本（滚动条长度估计用）
                     contentKey = vm.currentConversationId,
                 )
@@ -1558,7 +1691,7 @@ fun ChatScreen(
                  * 输入栏的边，然后被输入栏自己盖住。
                  */
                     // 有壁纸时不铺：渐变终点是实色页面底，会在屏幕最底部压出一条白 / 黑带（docs/32 A5）
-                    if (wallpaper.file == null) Box(
+                    if (!liquid && wallpaper.file == null) Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -1654,17 +1787,6 @@ fun ChatScreen(
                     BannerBar(message = message, onDismiss = { speechError = null })
                 }
 
-                // 待发送附件排在输入栏**上面**：先看到"我挂了什么"，再看到输入框
-                if (!imageMode) PendingAttachmentsRow(
-                    attachments = pending,
-                    onRemove = { spec -> pending = pending - spec },
-                    onOpen = { spec ->
-                        val images = pending.filter { it.isImage }
-                        viewingPending = true
-                        viewingImage = Triple(images, spec, images.indexOf(spec))
-                    },
-                )
-
                 fun submitComposer() {
                     val draftKey = composerOwner ?: return
                     if (draftKey != vm.currentConversationId.orEmpty()) return
@@ -1725,11 +1847,21 @@ fun ChatScreen(
                 val imageAdapter = if (imageConfig.enabled) imageConfig.adapter else imageModel?.let { imageRoute.nativeImageAdapter(it.first) }
                 val imageRatios = imageAspectRatios(imageAdapter, imageModel?.first)
                 val imageReferences = referenceImages[composerKey].orEmpty()
-                if (imageMode) PendingAttachmentsRow(
-                    attachments = imageReferences,
-                    onRemove = { referenceImages[composerKey] = imageReferences - it },
-                    onOpen = { viewingImage = Triple(imageReferences, it, imageReferences.indexOf(it)) },
-                )
+                val composerAttachments = if (imageMode) imageReferences else pending
+                val attachmentContent: (@Composable () -> Unit)? = if (composerAttachments.isEmpty()) null else ({
+                    PendingAttachmentsRow(
+                        attachments = composerAttachments,
+                        onRemove = { spec ->
+                            if (imageMode) referenceImages[composerKey] = imageReferences - spec
+                            else pending = pending - spec
+                        },
+                        onOpen = { spec ->
+                            val images = composerAttachments.filter { it.isImage }
+                            if (!imageMode) viewingPending = true
+                            viewingImage = Triple(images, spec, images.indexOf(spec))
+                        },
+                    )
+                })
                 val canSubmitImage = imageModel != null && (imageConfig.enabled || imageRoute.hasKey)
                 fun submitImage(prompt: String) {
                     val owner = composerOwner ?: return
@@ -1792,6 +1924,7 @@ fun ChatScreen(
                 }
 
                 InputBar(
+                    modifier = Modifier.onGloballyPositioned { inputTouchBounds.value = it.boundsInRoot() },
                     fieldState = if (imageMode) imageFieldState else inputState,
                     imageMode = imageMode,
                     sendAllowed = !imageMode || canSubmitImage,
@@ -1872,149 +2005,151 @@ fun ChatScreen(
                             referencePickerOwner = composerKey
                             panel = InputPanelState.NONE
                             referencePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } else if (gptTools && panel != InputPanelState.NONE) {
+                            panel = InputPanelState.NONE
                         } else openPanel(InputPanelState.ATTACH)
                     },
-                    attachPanelOpen = panel == InputPanelState.ATTACH,
+                    attachPanelOpen = if (gptTools) panel != InputPanelState.NONE else panel == InputPanelState.ATTACH,
                     pendingCount = if (imageMode) 0 else pending.size,
+                    attachmentContent = attachmentContent,
                     onTextFieldFocused = { panel = InputPanelState.NONE },
                 )
 
-                // ── 面板零：附件 ────────────────────────────────
-                // 与下面三个面板**同一个容器**（浮在输入栏上方的卡片），
-                // 不是 Material 的 ModalBottomSheet —— 那个满宽、自带蒙版，
-                // 摆在应用里和输入栏对不齐，是另一套语言。
-                InputPanel(visible = panel == InputPanelState.ATTACH) {
-                    AttachmentPanelContent(
-                        onCapture = {
-                            // 先收面板再拉起相机，否则拍完回来它还挂着
-                            panel = InputPanelState.NONE
-                            pickCamera()
-                        },
-                        onPickImage = {
-                            // 先收面板再拉起系统选择器，否则选完回来它还挂着
-                            panel = InputPanelState.NONE
-                            imagePicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                ComposerToolPanel(
+                    panel = panel,
+                    gpt = gptTools,
+                    onNavigate = ::openPanel,
+                    onDismiss = { panel = InputPanelState.NONE },
+                ) { page ->
+                    when (page) {
+                        InputPanelState.NONE -> Unit
+                        InputPanelState.ATTACH -> {
+                            AttachmentPanelContent(
+                                onCapture = {
+                                    // 先收面板再拉起相机，否则拍完回来它还挂着
+                                    panel = InputPanelState.NONE
+                                    pickCamera()
+                                },
+                                onPickImage = {
+                                    // 先收面板再拉起系统选择器，否则选完回来它还挂着
+                                    panel = InputPanelState.NONE
+                                    imagePicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                                onPickFile = {
+                                    panel = InputPanelState.NONE
+                                    pickFile()
+                                },
+                                onGenerateImage = if (showImageEntry) ({
+                                    panel = InputPanelState.NONE
+                                    textSelection.dismiss()
+                                    if (imageFieldState.text.isBlank() && editingMessage == null && inputState.text.isNotBlank()) {
+                                        imageFieldState.setTextAndPlaceCursorAtEnd(inputState.text.toString())
+                                    }
+                                    imageMode = true
+                                }) else null,
                             )
-                        },
-                        onPickFile = {
-                            panel = InputPanelState.NONE
-                            pickFile()
-                        },
-                        onGenerateImage = if (showImageEntry) ({
-                            panel = InputPanelState.NONE
-                            textSelection.dismiss()
-                            if (imageFieldState.text.isBlank() && editingMessage == null && inputState.text.isNotBlank()) {
-                                imageFieldState.setTextAndPlaceCursorAtEnd(inputState.text.toString())
+                        }
+                        InputPanelState.IMAGE_MODELS -> {
+                            ImageOptionRows(
+                                title = stringResource(R.string.image_api_pick_model),
+                                options = imageModels,
+                                selected = imageModel?.first,
+                                onSelect = { pickedImageModel = it; panel = InputPanelState.NONE },
+                            )
+                            if (imageConfig.enabled || imageModels.isEmpty()) {
+                                CapsuleButton(
+                                    stringResource(R.string.image_configure),
+                                    onClick = onConfigureImageApi,
+                                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
+                                )
                             }
-                            imageMode = true
-                        }) else null,
-                    )
-                }
-
-                InputPanel(imageMode && panel == InputPanelState.IMAGE_MODELS) {
-                    ImageOptionRows(
-                        title = stringResource(R.string.image_api_pick_model),
-                        options = imageModels,
-                        selected = imageModel?.first,
-                        onSelect = { pickedImageModel = it; panel = InputPanelState.NONE },
-                    )
-                    if (imageConfig.enabled || imageModels.isEmpty()) {
-                        CapsuleButton(
-                            stringResource(R.string.image_configure),
-                            onClick = onConfigureImageApi,
-                            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
-                        )
+                        }
+                        InputPanelState.IMAGE_RATIOS -> {
+                            ImageOptionRows(
+                                title = stringResource(R.string.image_aspect_ratio_label),
+                                options = listOf("" to stringResource(R.string.image_size_default)) + imageRatios.map { it to it },
+                                selected = imageAspectRatio?.takeIf { it in imageRatios }.orEmpty(),
+                                showAspectRatioIcons = true,
+                                onSelect = { imageAspectRatio = it.ifEmpty { null }; panel = InputPanelState.NONE },
+                            )
+                        }
+                        InputPanelState.THINKING -> {
+                            ThinkingPanelContent(
+                                settings = vm.settings,
+                                onSettingsChange = { vm.updateSettings(it) },
+                                models = vm.models,
+                                onRefreshModels = { vm.refreshModels() },
+                                refreshing = vm.refreshingModels,
+                                hint = vm.modelHint,
+                                showWebSearch = vm.supportsWebSearch,
+                                webSearchEnabled = vm.webSearch,
+                                toolsFrozen = vm.toolsFrozen,
+                                automaticWebSearch = vm.automaticWebSearch,
+                                onConfigureApi = { panel = InputPanelState.NONE; onConfigureApi() },
+                                onToggleWebSearch = { vm.toggleWebSearch() },
+                                supportsExplicitThinkingOff = vm.apiStyle == ApiStyle.ANTHROPIC &&
+                                    com.simplechat.app.net.claudeAdaptiveModel(vm.settings.model.id)?.canDisableThinking != false,
+                            )
+                        }
+                        InputPanelState.STATS -> {
+                            ContextPanelContent(
+                                stats = vm.contextStats,
+                                usage = vm.lastUsage,
+                                showUsageCost = com.simplechat.app.net.isOfficialDeepSeekEndpoint(vm.attachmentSettings.baseUrl),
+                                compaction = vm.activeCompaction,
+                                compacting = vm.compacting,
+                                compactionStatus = vm.compactionStatus,
+                                onCompact = { vm.compactContext() },
+                                onCompactWithDetail = { vm.compactContext(it) },
+                                onCancelCompact = { vm.cancelCompaction() },
+                                onClearCompaction = { vm.clearCompaction() },
+                                onUpdateSummary = { vm.updateCompactionSummary(it) },
+                            )
+                        }
+                        InputPanelState.SETTINGS -> {
+                            ConversationSettingsPanelContent(
+                                settings = vm.settings,
+                                officialPro = vm.settings.model.id == com.simplechat.app.net.DEEPSEEK_PRO &&
+                                    com.simplechat.app.net.isOfficialDeepSeekEndpoint(vm.attachmentSettings.baseUrl),
+                                onSettingsChange = { vm.updateSettings(it) },
+                                presets = vm.presets,
+                                conversationId = vm.currentConversationId,
+                                title = vm.conversationTitle(),
+                                /*
+                                 * 「新对话」也**可以**起名 —— 名字先当待用标题记下（§35），
+                                 * 建会话时一并落库，AI 起名那条路不再覆盖它。
+                                 */
+                                onTitleChange = { vm.renameCurrentConversation(it) },
+                                memoryEnabled = vm.conversationMemoryEnabled.takeIf { vm.showConversationMemorySetting },
+                                memoryToggleEnabled = !vm.switching,
+                                onMemoryChange = vm::setConversationMemoryEnabled,
+                                onWallpaperClick = if (conversationId == null || vm.switching) null else ({
+                                    dismissInput()
+                                    panel = InputPanelState.NONE
+                                    showWallpaperEditor = true
+                                }),
+                                onExportMarkdown = if (vm.currentConversationId != null) {
+                                    {
+                                        exportHint = null
+                                        exportMarkdownLauncher.launch(exportFileName("md"))
+                                    }
+                                } else {
+                                    null
+                                },
+                                onExportJson = if (vm.currentConversationId != null) {
+                                    {
+                                        exportHint = null
+                                        exportJsonLauncher.launch(exportFileName("json"))
+                                    }
+                                } else {
+                                    null
+                                },
+                                exportHint = exportHint,
+                            )
+                        }
                     }
-                }
-                InputPanel(imageMode && panel == InputPanelState.IMAGE_RATIOS) {
-                    ImageOptionRows(
-                        title = stringResource(R.string.image_aspect_ratio_label),
-                        options = listOf("" to stringResource(R.string.image_size_default)) + imageRatios.map { it to it },
-                        selected = imageAspectRatio?.takeIf { it in imageRatios }.orEmpty(),
-                        showAspectRatioIcons = true,
-                        onSelect = { imageAspectRatio = it.ifEmpty { null }; panel = InputPanelState.NONE },
-                    )
-                }
-
-                // ── 面板一：思考档位 + 模型 ─────────────────────
-                InputPanel(visible = panel == InputPanelState.THINKING) {
-                    ThinkingPanelContent(
-                        settings = vm.settings,
-                        onSettingsChange = { vm.updateSettings(it) },
-                        models = vm.models,
-                        onRefreshModels = { vm.refreshModels() },
-                        refreshing = vm.refreshingModels,
-                        hint = vm.modelHint,
-                        showWebSearch = vm.supportsWebSearch,
-                        webSearchEnabled = vm.webSearch,
-                        toolsFrozen = vm.toolsFrozen,
-                        automaticWebSearch = vm.automaticWebSearch,
-                        onConfigureApi = { panel = InputPanelState.NONE; onConfigureApi() },
-                        onToggleWebSearch = { vm.toggleWebSearch() },
-                        supportsExplicitThinkingOff = vm.apiStyle == ApiStyle.ANTHROPIC &&
-                            com.simplechat.app.net.claudeAdaptiveModel(vm.settings.model.id)?.canDisableThinking != false,
-                    )
-                }
-
-                // ── 面板二：统计 + 上下文压缩 ───────────────────
-                InputPanel(visible = panel == InputPanelState.STATS) {
-                    ContextPanelContent(
-                        stats = vm.contextStats,
-                        usage = vm.lastUsage,
-                        showUsageCost = com.simplechat.app.net.isOfficialDeepSeekEndpoint(vm.attachmentSettings.baseUrl),
-                        compaction = vm.activeCompaction,
-                        compacting = vm.compacting,
-                        compactionStatus = vm.compactionStatus,
-                        onCompact = { vm.compactContext() },
-                        onCompactWithDetail = { vm.compactContext(it) },
-                        onCancelCompact = { vm.cancelCompaction() },
-                        onClearCompaction = { vm.clearCompaction() },
-                        onUpdateSummary = { vm.updateCompactionSummary(it) },
-                    )
-                }
-
-                // ── 面板三：对话设置 ────────────────────────────
-                InputPanel(visible = panel == InputPanelState.SETTINGS) {
-                    ConversationSettingsPanelContent(
-                        settings = vm.settings,
-                        officialPro = vm.settings.model.id == com.simplechat.app.net.DEEPSEEK_PRO &&
-                            com.simplechat.app.net.isOfficialDeepSeekEndpoint(vm.attachmentSettings.baseUrl),
-                        onSettingsChange = { vm.updateSettings(it) },
-                        presets = vm.presets,
-                        conversationId = vm.currentConversationId,
-                        title = vm.conversationTitle(),
-                        /*
-                         * 「新对话」也**可以**起名 —— 名字先当待用标题记下（§35），
-                         * 建会话时一并落库，AI 起名那条路不再覆盖它。
-                         */
-                        onTitleChange = { vm.renameCurrentConversation(it) },
-                        memoryEnabled = vm.conversationMemoryEnabled.takeIf { vm.showConversationMemorySetting },
-                        memoryToggleEnabled = !vm.switching,
-                        onMemoryChange = vm::setConversationMemoryEnabled,
-                        onWallpaperClick = if (conversationId == null || vm.switching) null else ({
-                            dismissInput()
-                            panel = InputPanelState.NONE
-                            showWallpaperEditor = true
-                        }),
-                        onExportMarkdown = if (vm.currentConversationId != null) {
-                            {
-                                exportHint = null
-                                exportMarkdownLauncher.launch(exportFileName("md"))
-                            }
-                        } else {
-                            null
-                        },
-                        onExportJson = if (vm.currentConversationId != null) {
-                            {
-                                exportHint = null
-                                exportJsonLauncher.launch(exportFileName("json"))
-                            }
-                        } else {
-                            null
-                        },
-                        exportHint = exportHint,
-                    )
                 }
 
                 Spacer(Modifier.size(8.dp))
@@ -2056,43 +2191,8 @@ fun ChatScreen(
                 )
             }
         }
-        val overlay: @Composable () -> Unit = {
-            Box(Modifier.fillMaxSize()) {
-                /*
-                 * 消息索引（§34）—— **盖在最上面**：索引开着的时候输入栏、回到底部、
-                 * 面板统统按不动，用户就是在找路。点遮罩即收。
-                 */
-                MessageIndexOverlay(
-                    state = messageIndex,
-                    entries = messageIndexEntries,
-                    rows = messageRows,
-                    listState = listState,
-                    onJump = { entry ->
-                        messageIndex.collapse()
-                        scope.launch {
-                            /*
-                             * 跳转落点对齐**视口顶部**（§34.4）。
-                             *
-                             * 这里刻意**不走** §25.3 那套锚点：那套是给"列表被整份重建"
-                             * 用的（切版本 / 删除），而跳转时列表没动，`scrollToItem` 就是
-                             * 确定性的 —— 再套一层锚点反而是白绕。
-                             */
-                            val rowIndex = messageRows.indexOfFirst { it.key == entry.id }
-                            if (rowIndex < 0) return@launch
-                            listState.scrollToItem(rowIndex, 0)
-                            /*
-                             * 跳走 = "我在读已经有的东西"，跟底要停（§34.4）。
-                             * 但只在**真的离开底部**时停；跳到底部那条不该把跟随断掉。
-                             */
-                            if (!listState.isAtBottom()) detached = true
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
         androidx.compose.runtime.CompositionLocalProvider(
-            com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
+            com.simplechat.app.ui.theme.LocalBackdropSource provides (if (liquid) messageControlsSource else glassSource),
             LocalBubbleBackdrop provides bubbleBackdrop,
         ) {
         Layout(
@@ -2118,12 +2218,28 @@ fun ChatScreen(
                     onDetent = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                     // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
                     onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                    enabled = !shareSelection.active && !textSelection.isActive && !messageIndex.isOpen,
-                )
-                .then(if (shareSelection.active) Modifier else Modifier.messageIndexDrag(messageIndex)),
-            contents = listOf(backdrop, backToBottom, composer, overlay),
-        ) { (backdrop, backToBottom, composer, overlay), constraints ->
-            val input = composer.single().measure(constraints.copy(minHeight = 0))
+                    enabled = !shareSelection.active && !textSelection.isActive && !reveal.active,
+                ),
+            contents = listOf(backdrop, {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.simplechat.app.ui.theme.LocalBackdropSource provides (bottomGlassSource ?: glassSource),
+                ) { backToBottom() }
+            }, {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.simplechat.app.ui.theme.LocalBackdropSource provides (bottomGlassSource ?: glassSource),
+                ) { composer() }
+            }, header, topEdge, bottomEdge),
+        ) { slots, constraints ->
+            val (backdrop, backToBottom, composer, header, topEdge) = slots
+            val bottomEdge = slots[5]
+            val toolbar = header.single().measure(constraints.copy(minHeight = 0))
+            // Only Liquid draws beneath the toolbar. Simple keeps its original
+            // reserved toolbar region, with identical list/composer geometry.
+            val reserved = if (liquid) 0 else toolbar.height
+            val inset = if (liquid) toolbar.height else 0
+            if (headerInset.value != inset) headerInset.value = inset
+            val body = constraints.copy(minHeight = 0, maxHeight = (constraints.maxHeight - reserved).coerceAtLeast(0))
+            val input = composer.single().measure(body)
             val height = input.height
             val previousHeight = Snapshot.withoutReadObservation {
                 inputAreaHeight.value
@@ -2141,18 +2257,32 @@ fun ChatScreen(
                 }
                 inputAreaHeight.value = height
             }
-            val background = backdrop.single().measure(constraints)
-            val scrollButton = backToBottom.single().measure(constraints)
-            val foreground = overlay.single().measure(constraints)
-            layout(background.width, background.height) {
-                background.placeRelative(0, 0)
-                scrollButton.placeRelative(0, 0)
-                input.placeRelative(0, background.height - height)
-                foreground.placeRelative(0, 0)
+            val width = constraints.maxWidth
+            val bodyHeight = body.maxHeight
+            val viewport = androidx.compose.ui.unit.Constraints.fixed(width, bodyHeight)
+            val background = backdrop.single().measure(viewport)
+            val scrollButton = backToBottom.single().measure(viewport)
+            val topSize = if (liquid) (toolbar.height + 20.dp.roundToPx()).coerceAtMost(bodyHeight) else 0
+            val bottomSize = if (liquid) {
+                ((minOf(height, BottomEdgeHardCap.dp.roundToPx()) + BottomEdgeSoftPad.dp.roundToPx()) *
+                    BottomEdgeRangeScale).roundToInt().coerceAtMost(bodyHeight)
+            } else {
+                0
+            }
+            val top = topEdge.single().measure(androidx.compose.ui.unit.Constraints.fixed(width, topSize))
+            val bottom = bottomEdge.single().measure(androidx.compose.ui.unit.Constraints.fixed(width, bottomSize))
+            layout(width, constraints.maxHeight) {
+                background.placeRelative(0, reserved)
+                if (topSize > 0) top.placeRelative(0, 0)
+                if (bottomSize > 0) bottom.placeRelative(0, constraints.maxHeight - bottomSize)
+                toolbar.placeRelative((width - toolbar.width) / 2, 0)
+                scrollButton.placeRelative(0, reserved)
+                input.placeRelative(0, constraints.maxHeight - height)
             }
         }
         }
         }
+    }
     }
     if (showWallpaperEditor && conversationId != null) {
         ConversationWallpaperEditor(
@@ -2294,6 +2424,7 @@ fun ChatScreen(
             .filter { it.favoriteId == favoriteId }
             .map { it.folderId }
         FavoriteFoldersSheet(
+            backdrop = glassSource,
             folders = favoriteFolders,
             counts = favoriteMemberships.groupingBy { it.folderId }.eachCount(),
             selected = selectedFolders,
@@ -2307,6 +2438,28 @@ fun ChatScreen(
             onCreate = { name, done -> vm.createFavoriteFolder(name, done) },
         )
     }
+}
+
+/**
+ * Isolate the composer-height read from the large recorded message subtree.
+ * Expanding the composer then recomposes only the scroll-bar overlay instead
+ * of the message viewport behind it.
+ */
+@Composable
+private fun ChatScrollBarSlot(
+    state: ChatScrollBarState,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    bottomInsetPx: () -> Int,
+    contentKey: Any? = null,
+) {
+    ChatScrollBar(
+        state = state,
+        listState = listState,
+        modifier = modifier,
+        bottomInsetPx = bottomInsetPx(),
+        contentKey = contentKey,
+    )
 }
 
 /**
@@ -2326,6 +2479,7 @@ internal fun BackToBottomButton(
     GlassForeground(InterfaceControl.SCROLL_BUTTON) {
         val colors = LocalChatColors.current
         val surface = floatingPanelSurface(InterfaceControl.SCROLL_BUTTON)
+        val dynamicGlass = LocalUiStyle.current == UiStylePreset.LIQUID && surface.alpha < 1f
 
         AnimatedVisibility(
             visible = visible,
@@ -2343,14 +2497,14 @@ internal fun BackToBottomButton(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .surfaceShadow(
+                        .then(if (dynamicGlass) Modifier else Modifier.surfaceShadow(
                             shape = CircleShape,
                             spec = AppTheme.tokens.shadow.floating,
                             opacity = surface.alpha,
-                        )
-                        .clip(CircleShape)
+                        ))
+                        .restingSurfaceClip(CircleShape, surface)
                         .floatingGlassBackground(colors.card, InterfaceControl.SCROLL_BUTTON, surface)
-                        .border(1.dp, colors.outline, CircleShape)
+                        .then(if (dynamicGlass) Modifier else Modifier.border(1.dp, colors.outline, CircleShape))
                         .clickable(onClick = onClick),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2480,5 +2634,3 @@ internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: ((
         )
     }
 }
-
-

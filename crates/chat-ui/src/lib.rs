@@ -227,7 +227,7 @@ pub mod motion;
 pub mod outline;
 pub mod product;
 pub mod ripple;
-pub use composer_layout::{ComposerLayout, ComposerLayoutInput, ComposerPanel, InputStyle};
+pub use composer_layout::InputStyle;
 pub use controls::{
     ButtonActivation, ButtonFrame, ButtonShape, ButtonSpec, ButtonState, ButtonVisualState,
     MenuConfig, MenuLayout, MenuMove, MenuState, Point, PopupAlign, PopupConfig, PopupLayout,

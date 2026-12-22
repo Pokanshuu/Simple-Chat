@@ -178,9 +178,9 @@ data class StoredSettings(
     val maxTokens: Int = 0,
     /** 外观：SYSTEM / LIGHT / DARK。 */
     val themeModeId: String = "SYSTEM",
-    /** 2.0 visual recipe: SIMPLE / LIQUID / FLUENT / STUDIO. */
+    /** 2.0 visual recipe: SIMPLE / LIQUID. Older IDs are resolved to Simple by Simple UI. */
     val uiStyleId: String = "SIMPLE",
-    /** Composer chrome recipe: SIMPLE / DEEPSEEK / CHATGPT / CLAUDE. */
+    /** Composer layout: SIMPLE / CHATGPT. Legacy DeepSeek and Claude IDs resolve to Simple. */
     val inputStyleId: String = "SIMPLE",
     val useSimpleCatIcon: Boolean = true,
     /** 主题色：AccentColor.name，见 ui/theme/Theme.kt。 */
@@ -479,8 +479,13 @@ class SettingsStore(
             wallpaperFlipH = prefs[Keys.WALLPAPER_FLIP_H] ?: StoredSettings().wallpaperFlipH,
             wallpaperCustomCrop = prefs[Keys.WALLPAPER_CUSTOM_CROP] ?: StoredSettings().wallpaperCustomCrop,
             wallpaperPanelRadius = prefs[Keys.WALLPAPER_PANEL_RADIUS] ?: StoredSettings().wallpaperPanelRadius,
-            // 旧开关关闭时实际使用实色。读取旧配置时折算成不透明度 100%。
-            wallpaperPanelAlpha = if (prefs[Keys.WALLPAPER_GLASS_PANEL] == false) 1f else
+            // Both styles use the existing interface sliders. The old 100% Simple
+            // default must not disable every lens on the first switch to Liquid.
+            wallpaperPanelAlpha = if (prefs[Keys.UI_STYLE] == "LIQUID") {
+                val min = dev.simpleui.android.LiquidSettings.MinPanelOpacity
+                (prefs[Keys.LIQUID_PANEL_ALPHA] ?: prefs[Keys.WALLPAPER_PANEL_ALPHA]?.takeIf { it < 1f } ?: min)
+                    .coerceIn(min, 1f)
+            } else if (prefs[Keys.WALLPAPER_GLASS_PANEL] == false) 1f else
                 (prefs[Keys.WALLPAPER_PANEL_ALPHA] ?: StoredSettings().wallpaperPanelAlpha).coerceIn(0f, 1f),
             controlEffects = ControlEffects(
                 prefs[Keys.ACRYLIC_EXCLUDED].orEmpty(), prefs[Keys.ACCENT_EXCLUDED].orEmpty(),
@@ -951,8 +956,12 @@ class SettingsStore(
             }
             prefs[Keys.ACRYLIC_ENABLED] = panels.acrylicEnabled
             prefs[Keys.FLOATING_GLASS] = panels.floatingGlass.coerceIn(0f, 1f)
-            prefs.remove(Keys.WALLPAPER_GLASS_PANEL)
-            prefs[Keys.WALLPAPER_PANEL_ALPHA] = panels.opacity.coerceIn(0f, 1f)
+            if (prefs[Keys.UI_STYLE] == "LIQUID") {
+                prefs[Keys.LIQUID_PANEL_ALPHA] = panels.opacity.coerceIn(dev.simpleui.android.LiquidSettings.MinPanelOpacity, 1f)
+            } else {
+                prefs.remove(Keys.WALLPAPER_GLASS_PANEL)
+                prefs[Keys.WALLPAPER_PANEL_ALPHA] = panels.opacity.coerceIn(0f, 1f)
+            }
             prefs[Keys.ACRYLIC_EXCLUDED] = panels.controlEffects.acrylicExcluded
             prefs[Keys.ACCENT_EXCLUDED] = panels.controlEffects.accentExcluded
             prefs[Keys.OPACITY_EXCLUDED] = panels.controlEffects.opacityExcluded
@@ -1326,6 +1335,7 @@ class SettingsStore(
         val WALLPAPER_DIM = floatPreferencesKey("wallpaper_dim")
         val WALLPAPER_PANEL_RADIUS = floatPreferencesKey("wallpaper_panel_radius")
         val WALLPAPER_PANEL_ALPHA = floatPreferencesKey("wallpaper_panel_alpha")
+        val LIQUID_PANEL_ALPHA = floatPreferencesKey("liquid_panel_alpha")
         val ACRYLIC_EXCLUDED = stringSetPreferencesKey("interface_acrylic_excluded")
         val ACCENT_EXCLUDED = stringSetPreferencesKey("interface_accent_excluded")
         val OPACITY_EXCLUDED = stringSetPreferencesKey("interface_opacity_excluded")

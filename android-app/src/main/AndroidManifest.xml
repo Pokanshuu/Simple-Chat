@@ -43,9 +43,9 @@
         android:name=".App"
         android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_rust_launcher"
+        android:icon="@drawable/simple_chat_logo"
         android:label="Simple Chat R"
-        android:roundIcon="@mipmap/ic_rust_launcher"
+        android:roundIcon="@drawable/simple_chat_logo"
         android:supportsRtl="true"
         android:theme="@style/Theme.SimpleChat">
 
@@ -76,7 +76,7 @@
             android:name=".SimpleCatLauncher"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_rust_launcher"
+            android:icon="@drawable/simple_chat_logo"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

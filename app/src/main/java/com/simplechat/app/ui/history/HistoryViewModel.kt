@@ -148,9 +148,9 @@ class HistoryViewModel(
 
     // ── 多选 ──────────────────────────────────────────────
 
-    fun enterSelection(initialId: String) {
+    fun enterSelection(initialId: String? = null) {
         selectionMode = true
-        if (initialId !in selectedIds) selectedIds.add(initialId)
+        if (initialId != null && initialId !in selectedIds) selectedIds.add(initialId)
     }
 
     fun toggleSelection(id: String) {

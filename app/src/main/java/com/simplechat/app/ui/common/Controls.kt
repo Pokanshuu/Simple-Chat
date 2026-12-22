@@ -1,11 +1,32 @@
 package com.simplechat.app.ui.common
 
+import dev.simpleui.android.CornerGeometry
+
+import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.LiquidGrid
+import dev.simpleui.android.SimpleGrid
+import dev.simpleui.android.UiGrid
+import dev.simpleui.android.SimpleMenuMotion
+import dev.simpleui.android.LiquidMenuMotion
+import dev.simpleui.android.liquidMenuContent
+import dev.simpleui.android.rememberLiquidControlPress
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.styledIconAction
+import dev.simpleui.android.controlThumb
+import dev.simpleui.android.whiteControlThumb
+import dev.simpleui.android.recordControlScene
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.rememberBackdropSource
+import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
+import androidx.compose.animation.core.spring
 import com.simplechat.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -21,6 +42,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -35,6 +57,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +89,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
@@ -102,19 +130,19 @@ import androidx.compose.runtime.withFrameNanos
  */
 object Space {
     /** 屏幕左右安全内边距。所有页面的一级内容都从这里开始。 */
-    val Screen = 16.dp
+    val Screen = SimpleGrid.screen
 
     /** 卡片 / 浮层 / 面板的内部内边距。 */
-    val Card = 16.dp
+    val Card = SimpleGrid.card
 
     /** 行内元素之间（图标与文字、相邻按钮）。 */
-    val Inline = 12.dp
+    val Inline = SimpleGrid.inline
 
     /** 组内元素的纵向间距。 */
-    val Gap = 8.dp
+    val Gap = SimpleGrid.gap
 
     /** 分组之间的纵向间距。 */
-    val Section = 24.dp
+    val Section = SimpleGrid.section
 
     /**
      * 单行条目的统一行高：抽屉会话行、设置里的每一行、菜单项**同一个数**。
@@ -123,16 +151,16 @@ object Space {
      * 对齐 DeepSeek 官方栅格：参考截图行距约 100px（≈2.19px/dp）→ 46dp，
      * 即「图标 + 22dp 文字 + 上下各 12dp」。抽屉、设置、菜单仍共用这一个数。
      */
-    val Row = 46.dp
+    val Row = SimpleGrid.row
 
     /** 单行条目的上下内边距。与 [Row] 配对使用。 */
-    val RowPadY = 12.dp
+    val RowPadY = SimpleGrid.rowPadY
 
     /** 抽屉、设置和菜单的行首图标尺寸。 */
-    val Icon = 18.dp
+    val Icon = SimpleGrid.icon
 
     /** 行首图标与文字的间距。 */
-    val IconGap = 12.dp
+    val IconGap = SimpleGrid.iconGap
 }
 
 // ══════════════════════════════════════════════════════════
@@ -152,17 +180,22 @@ val PillShape = RoundedCornerShape(percent = 50)
 val FieldThickness = 12.dp
 
 /** 列表行、小卡片。 */
-val SoftShape = RoundedCornerShape(14.dp)
+val SoftShape
+    @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.softShape
 
 /** 大卡片与浮层菜单。 */
-val MenuShape = RoundedCornerShape(18.dp)
+val MenuShape
+    @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.menuShape
 
 /** 多行容器（输入栏、输入面板）。 */
-val ContainerShape = RoundedCornerShape(24.dp)
+val ContainerShape
+    @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.containerShape
 
 /** 消息气泡：靠近发出侧的一角收紧，给内容一个方向感。 */
-val BubbleShapeOut = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)
-val BubbleShapeIn = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
+val BubbleShapeOut
+    @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.bubbleOut
+val BubbleShapeIn
+    @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.bubbleIn
 
 // ══════════════════════════════════════════════════════════
 //  滑块
@@ -177,7 +210,7 @@ val BubbleShapeIn = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
  *   离散档位下点轨道只走一格，甚至没反应；
  * - 刻度线画在轨道上下两侧，一眼能看出有几档。
  *
- * @param intervals 档位间隔数；0 表示连续无刻度。实际取值由调用方自行吸附。
+ * @param intervals 档位间隔数；0 表示连续无刻度。每个端点和刻度均可选。
  */
 @Composable
 fun AppSlider(
@@ -206,9 +239,13 @@ fun AppSlider(
     tickPositions: List<Float>? = null,
 ) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
+    val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
+    val parentScene = LocalBackdropSource.current?.scene
     val density = LocalDensity.current
 
     var pressed by remember { mutableStateOf(false) }
+    var steppedDrag by remember { mutableStateOf<Float?>(null) }
     var width by remember { mutableStateOf(0f) }
     // pointerInput 的 block 只在 key 变化时重建，直接闭包捕获会拿到旧 lambda
     val changeCallback by rememberUpdatedState(onValueChange)
@@ -216,8 +253,8 @@ fun AppSlider(
 
     val thumbIdle = with(density) { 9.dp.toPx() }
     val thumbActive = with(density) { 13.dp.toPx() }
-    val trackThin = with(density) { 3.dp.toPx() }
-    val trackThick = with(density) { 5.dp.toPx() }
+    val trackThin = with(density) { (if (glassPress != null) 2.dp else 3.dp).toPx() }
+    val trackThick = with(density) { (if (glassPress != null) 2.dp else 5.dp).toPx() }
     val tickHeight = with(density) { 7.dp.toPx() }
     val edge = with(density) { 16.dp.toPx() }
 
@@ -228,6 +265,11 @@ fun AppSlider(
 
     val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    fun steppedValue(f: Float): Float = valueRange.start +
+        (f * intervals).roundToInt().toFloat() / intervals * span
+    val opticalPosition = if (glassPress != null) {
+        animateFloatAsState(steppedDrag ?: fraction, spring(1f, 1764f), label = "liquidSliderPosition")
+    } else null
 
     val detentValues = (detents + listOfNotNull(detent)).filter { it in valueRange }.distinct().sorted()
     val detentFractions = detentValues.map { (it - valueRange.start) / span }
@@ -238,48 +280,77 @@ fun AppSlider(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
+                .controlPress(glassPress)
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(valueRange), valueRange, (intervals - 1).coerceAtLeast(0))
+                    if (!enabled) disabled() else setProgress { requested ->
+                        val next = requested.coerceIn(valueRange)
+                        onValueChange(if (intervals > 0) steppedValue((next - valueRange.start) / span) else next)
+                        onValueChangeFinished?.invoke()
+                        true
+                    }
+                }
                 .onSizeChanged { width = it.width.toFloat() }
-                .pointerInput(enabled, valueRange, width, edge, detentFractions, haptics) {
+                .pointerInput(enabled, valueRange, width, edge, intervals, detentFractions, haptics) {
                     if (!enabled || width <= 0f) return@pointerInput
                     val usable = (width - edge * 2f).coerceAtLeast(1f)
                     awaitEachGesture {
                         var snappedTo: Float? = null
+                        var lastStep: Int? = null
                         fun emitAt(x: Float) {
                             val f = ((x - edge) / usable).coerceIn(0f, 1f)
+                            if (intervals > 0) {
+                                val grid = f * intervals
+                                val lower = grid.toInt()
+                                val local = grid - lower
+                                // Keep the lens moving between thresholds, but
+                                // reduce its movement near each magnetic stop.
+                                steppedDrag = (lower + local * local * (3f - 2f * local)) / intervals
+                                val step = grid.roundToInt()
+                                if (lastStep != null && lastStep != step) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastStep = step
+                                changeCallback(if (NativeCore.enabled) {
+                                    NativeCore.sliderValue(valueRange.start, valueRange.endInclusive, span / intervals, x, edge, edge + usable)
+                                } else steppedValue(f))
+                                return
+                            }
                             val snapRadius = if (snappedTo != null) 11.dp.toPx() else 7.dp.toPx()
                             val nearest = detentFractions.minByOrNull { abs(f - it) }
                             val nextSnapped = nearest != null && f > 0f && f < 1f && abs(f - nearest) * usable <= snapRadius
                             if (nextSnapped && snappedTo == null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             snappedTo = nearest?.takeIf { nextSnapped }
-                            val value = if (NativeCore.enabled && intervals > 0 && detentValues.isEmpty()) {
-                                NativeCore.sliderValue(valueRange.start, valueRange.endInclusive, span / intervals, x, edge, edge + usable)
-                            } else {
-                                if (snappedTo != null) valueRange.start + checkNotNull(snappedTo) * span else valueRange.start + f * span
-                            }
-                            changeCallback(value)
+                            changeCallback(valueRange.start + (snappedTo ?: f) * span)
                         }
                         val down = awaitFirstDown()
                         pressed = true
-                        emitAt(down.position.x)
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            emitAt(change.position.x)
-                            change.consume()
+                        try {
+                            emitAt(down.position.x)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                emitAt(change.position.x)
+                                change.consume()
+                            }
+                        } finally {
+                            pressed = false
+                            steppedDrag = null
+                            finishedCallback?.invoke()
                         }
-                        pressed = false
-                        finishedCallback?.invoke()
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(44.dp).then(
+                glassTrack?.scene?.let { Modifier.recordControlScene(it, parentScene) } ?: Modifier,
+            )) {
             val cy = size.height / 2f
             val startX = edge
             val endX = size.width - edge
             val radius = if (pressed) thumbActive else thumbIdle
-            val thumbX = startX + (endX - startX) * fraction
+            val thumbX = startX + (endX - startX) * (opticalPosition?.value ?: fraction)
             val lineWidth = if (pressed) trackThick else trackThin
 
             // 刻度：先画，被轨道覆盖中段，两端露出来当"齿"
@@ -315,13 +386,17 @@ fun AppSlider(
                 val x = startX + (endX - startX) * fraction
                 drawCircle(tickColor, radius = 2.dp.toPx(), center = Offset(x, cy + 7.dp.toPx()))
             }
-            drawCircle(color = thumbFill, radius = radius, center = Offset(thumbX, cy))
-            drawCircle(
-                color = if (enabled) activeColor else idleColor,
-                radius = radius,
-                center = Offset(thumbX, cy),
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
+            if (glassPress == null) {
+                drawCircle(color = thumbFill, radius = radius, center = Offset(thumbX, cy))
+                drawCircle(color = if (enabled) activeColor else idleColor, radius = radius,
+                    center = Offset(thumbX, cy), style = Stroke(width = 1.5.dp.toPx()))
+            }
+            }
+            if (glassPress != null && opticalPosition != null) {
+                Box(Modifier.align(Alignment.CenterStart)
+                    .offset { IntOffset((edge + (width - edge * 2f) * opticalPosition.value - thumbIdle).roundToInt(), 0) }
+                    .size(18.dp)
+                    .whiteControlThumb(glassTrack?.scene ?: parentScene, glassPress, shadow = true))
             }
         }
 
@@ -460,6 +535,10 @@ fun AppSwitch(
     enabled: Boolean = true,
 ) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
+    val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
+    val parentScene = LocalBackdropSource.current?.scene
+    val density = LocalDensity.current
     val trackWidth = 38.dp
     val trackHeight = 22.dp
     val thumbSize = 16.dp
@@ -472,7 +551,7 @@ fun AppSwitch(
     var drag by remember { mutableStateOf<Float?>(null) }
     val fraction by animateFloatAsState(
         targetValue = drag ?: if (checked) 1f else 0f,
-        animationSpec = if (drag != null) snap() else tween(SwitchThumbMs, easing = MotionEasing),
+        animationSpec = if (glassPress != null) spring(1f, 1764f) else if (drag != null) snap() else tween(SwitchThumbMs, easing = MotionEasing),
         label = "switchThumb",
     )
     val thumbOffset = padding + travel * fraction
@@ -483,8 +562,8 @@ fun AppSwitch(
     Box(
         modifier = modifier
             .size(trackWidth, trackHeight)
-            .clip(PillShape)
-            .background(trackColor)
+            .controlPress(glassPress)
+            .then(if (glassPress == null) Modifier.clip(PillShape).background(trackColor) else Modifier)
             .pointerInput(enabled, checked, rtl) {
                 if (!enabled) return@pointerInput
                 val span = travel.toPx() * (if (rtl) -1 else 1)
@@ -526,17 +605,20 @@ fun AppSwitch(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
+                interactionSource = null,
+                indication = dev.simpleui.android.styledIndication(MaterialTheme.colorScheme.onSurface),
                 onValueChange = onCheckedChange,
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(
-            modifier = Modifier
-                .padding(start = thumbOffset)
-                .size(thumbSize)
-                .clip(CircleShape)
-                .background(if (enabled) Color.White else colors.placeholder),
-        )
+        if (glassPress != null) Box(Modifier.matchParentSize()
+            .then(glassTrack?.scene?.let { Modifier.recordControlScene(it, parentScene) } ?: Modifier)
+            .background(trackColor, PillShape))
+        Box(Modifier.offset { IntOffset(with(density) { thumbOffset.roundToPx() }, 0) }
+            .size(thumbSize).then(if (glassPress != null)
+                if (enabled) Modifier.whiteControlThumb(glassTrack?.scene ?: parentScene, glassPress)
+                else Modifier.controlThumb(colors.placeholder, glassTrack?.scene ?: parentScene, glassPress)
+            else Modifier.clip(CircleShape).background(if (enabled) Color.White else colors.placeholder)))
     }
 }
 
@@ -546,6 +628,31 @@ private const val SwitchThumbMs = 160
 // ══════════════════════════════════════════════════════════
 //  按钮：只有两种形状
 // ══════════════════════════════════════════════════════════
+
+/** Compact visible circle within a 48dp pointer/touch area. Shared by page headers. */
+@Composable
+fun PageHeaderAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalChatColors.current
+    val liquid = dev.simpleui.android.LocalVisualStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID
+    Box(modifier.size(UiGrid.touchTarget), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(if (liquid) LiquidGrid.headerSurface else 32.dp)
+                .then(if (liquid) Modifier.styledIconAction(colors.card.copy(alpha = LiquidGrid.headerTintAlpha), LocalBackdropSource.current?.scene, onClick = onClick)
+                    else Modifier.clip(CircleShape).background(colors.fieldBackground).clickable(onClick = onClick)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.fillMaxSize().then(if (liquid) Modifier.testTag("liquid-header-action-surface") else Modifier),
+                contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(LiquidGrid.headerIcon))
+            }
+        }
+    }
+}
 
 /**
  * **纯图标按钮 = 圆形。**
@@ -579,6 +686,8 @@ fun IconCircleButton(
     onLongClickLabel: String? = null,
 ) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
     val resolvedTint = tint ?: when {
         !enabled -> colors.placeholder
         else -> MaterialTheme.colorScheme.onSurface
@@ -587,10 +696,11 @@ fun IconCircleButton(
         modifier = modifier
             .width(width)
             .height(size)
-            .clip(shape)
-            .then(if (background != null) Modifier.background(background) else Modifier)
+            .controlPress(glassPress)
+            .then(if (glassPress != null) Modifier.controlThumb(background ?: Color.Transparent, scene, glassPress)
+                else Modifier.clip(shape).then(if (background != null) Modifier.background(background) else Modifier))
             .then(
-                if (outlined) {
+                if (outlined && glassPress == null) {
                     Modifier.border(
                         width = 1.dp,
                         color = outlineColor ?: colors.outline,
@@ -601,21 +711,14 @@ fun IconCircleButton(
                 },
             )
             .then(
-                if (onLongClick != null && NativeCore.enabled) {
+                if (onLongClick != null) {
                     Modifier.combinedClickable(
                         interactionSource = null,
-                        indication = if (com.simplechat.app.ui.theme.LocalUiStyle.current ==
-                            com.simplechat.app.ui.theme.UiStylePreset.LIQUID) null
-                        else SimpleFeedback(resolvedTint),
+                        indication = dev.simpleui.android.styledIndication(
+                            resolvedTint, nativeRippleSampler.takeIf { NativeCore.enabled },
+                        ),
                         enabled = enabled, onClick = onClick,
                         onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
-                    )
-                } else if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        enabled = enabled,
-                        onClick = onClick,
-                        onLongClick = onLongClick,
-                        onLongClickLabel = onLongClickLabel,
                     )
                 } else {
                     Modifier.simpleRowClick(resolvedTint, onClick, enabled)
@@ -680,6 +783,7 @@ fun CapsuleButton(
     outlined: Boolean = true,
 ) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
     val contentColor = when {
         !enabled -> colors.placeholder
         selected -> MaterialTheme.colorScheme.primary
@@ -690,10 +794,12 @@ fun CapsuleButton(
 
     Row(
         modifier = modifier
-            .clip(PillShape)
-            .background(if (selected) colors.capsuleSelected else Color.Transparent)
+            .controlPress(glassPress)
+            .then(if (glassPress != null) Modifier.controlThumb(
+                if (selected) colors.capsuleSelected else Color.Transparent, LocalBackdropSource.current?.scene, glassPress)
+                else Modifier.clip(PillShape).background(if (selected) colors.capsuleSelected else Color.Transparent))
             .then(
-                if (outlined) {
+                if (outlined && glassPress == null) {
                     Modifier.border(
                         width = 1.dp,
                         color = if (enabled) borderColor else colors.divider,
@@ -740,13 +846,13 @@ fun CapsuleButton(
 // ══════════════════════════════════════════════════════════
 
 /** 菜单宽度。**固定值** —— 宽度随内容浮动会让同一组件在每处长不一样。 */
-val MenuWidth = 208.dp
+val MenuWidth = SimpleGrid.menuWidth
 
 /** 菜单项固定行高。46dp：离 48dp 的触控下限只差一点，视觉上又不至于太松散。 */
 private val MenuItemHeight = Space.Row
 
 /** 菜单与锚点的间隙。 */
-private val MenuGap = 8.dp
+private val MenuGap = SimpleGrid.menuAnchorGap
 
 /**
  * 为阴影预留的绘制空间。
@@ -774,6 +880,7 @@ private class AppMenuPositionProvider(
     private val touchPoint: IntOffset?,
     /** 右对齐锚点右边缘。 */
     private val alignEnd: Boolean,
+    private val cornerOrigin: Boolean,
     /** 回报菜单最终落在落点的**哪一侧**（true = 被翻到了上方），用于选缩放支点。 */
     private val onSide: (above: Boolean) -> Unit = {},
     /** 回报相对 Popup 内容（含 bleed）的归一化缩放支点；fallback 时传 null。 */
@@ -790,6 +897,15 @@ private class AppMenuPositionProvider(
         val cardWidth = popupContentSize.width - bleedPx * 2
         val cardHeight = popupContentSize.height - bleedPx * 2
         onPivot(null, null)
+        val pointX = anchorBounds.left + (touchPoint?.x ?: 0)
+        val pointOpensLeft = cornerOrigin && touchPoint != null &&
+            pointX + cardWidth * 1.08f + bleedPx > windowSize.width && pointX > windowSize.width / 2
+        val alignment = when {
+            cornerOrigin && touchPoint != null -> if (pointOpensLeft) 2 else 0
+            touchPoint != null -> 1
+            alignEnd -> 2
+            else -> 0
+        }
 
         if (NativeCore.enabled) {
             val anchorX = if (touchPoint != null) anchorBounds.left + touchPoint.x else anchorBounds.left
@@ -800,7 +916,7 @@ private class AppMenuPositionProvider(
                 anchorX.toFloat(), anchorY.toFloat(), anchorWidth.toFloat(), anchorHeight.toFloat(),
                 windowSize.width.toFloat(), windowSize.height.toFloat(),
                 cardWidth.toFloat(), cardHeight.toFloat(), 0,
-                if (touchPoint != null) 1 else if (alignEnd) 2 else 0,
+                alignment,
                 gapPx.toFloat(), bleedPx.toFloat(),
             )
             if (layout != null && layout.size >= 6) {
@@ -810,7 +926,10 @@ private class AppMenuPositionProvider(
                 // the whole Popup, which also contains the shadow bleed around the card.
                 val popupWidth = popupContentSize.width.toFloat().coerceAtLeast(1f)
                 val popupHeight = popupContentSize.height.toFloat().coerceAtLeast(1f)
-                val pivotX = (bleedPx + layout[2] * cardWidth) / popupWidth
+                val pivot = if (cornerOrigin && touchPoint != null) {
+                    if (pointOpensLeft) 1f else 0f
+                } else layout[2]
+                val pivotX = (bleedPx + pivot * cardWidth) / popupWidth
                 val pivotY = (bleedPx + layout[3] * cardHeight) / popupHeight
                 onPivot(pivotX.coerceIn(0f, 1f), pivotY.coerceIn(0f, 1f))
                 return IntOffset(
@@ -826,16 +945,10 @@ private class AppMenuPositionProvider(
         val minY = bleedPx
         val maxY = (windowSize.height - cardHeight - bleedPx).coerceAtLeast(minY)
 
-        // ── 横向 ───────────────────────────────────────────
-        /*
-         * 长按跟手时**以落点为水平中心**。
-         *
-         * 早先是"左边缘对齐落点"，于是菜单整个挂在手指右边，
-         * 而缩放的支点又取自身中线 —— 两个"中心"差着半个菜单宽，
-         * 看起来就像"从菜单左边长出来"。居中之后，菜单中线 = 落点 = 支点。
-         */
+        // A Liquid context menu keeps its opening corner at the press point.
         val desiredX = when {
-            touchPoint != null -> anchorBounds.left + touchPoint.x - cardWidth / 2
+            touchPoint != null && cornerOrigin -> pointX - (if (pointOpensLeft) cardWidth else 0)
+            touchPoint != null -> pointX - cardWidth / 2
             alignEnd -> anchorBounds.right - cardWidth
             else -> anchorBounds.left
         }
@@ -859,6 +972,12 @@ private class AppMenuPositionProvider(
         // 根据菜单在锚点的上方还是下方选择缩放支点。
         onSide(cardY != belowY)
         val clampedY = cardY.coerceIn(minY, maxY)
+        if (cornerOrigin && touchPoint != null) {
+            onPivot(
+                (bleedPx + if (pointOpensLeft) cardWidth.toFloat() else 0f) / popupContentSize.width,
+                (bleedPx + if (cardY != belowY) cardHeight.toFloat() else 0f) / popupContentSize.height,
+            )
+        }
 
         return IntOffset(cardX - bleedPx, clampedY - bleedPx)
     }
@@ -968,9 +1087,6 @@ fun rememberPressWindowPosition(): Pair<() -> IntOffset?, Modifier> {
     return ({ position.value }) to listener
 }
 
-/** 菜单弹出 / 收起的时长。快 —— 菜单是"点一下就该出现"的东西，不能有等待感。 */
-private const val MenuAnimMs = 140
-
 /**
  * 圆角卡片菜单 —— **全应用唯一的菜单实现**。
  *
@@ -983,6 +1099,9 @@ private const val MenuAnimMs = 140
  *
  * `focusable = true` 换来了「点外部关闭」与「返回键关闭」——
  * 这两件事必须自己接回来，否则菜单会关不掉。
+ *
+ * Liquid 下由菜单表面统一处理按下滑动：选中遮罩按实际条目边界移动，
+ * 松手时才提交；Simple 与单独使用的 [AppMenuItem] 保留原有 clickable。
  *
  * ### 为什么需要一个 `mounted`
  *
@@ -1003,11 +1122,12 @@ fun AppMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val liquid = com.simplechat.app.ui.theme.LocalUiStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID
-    val menuShape = if (liquid) AppTheme.tokens.shapes.menuShape else MenuShape
-    val duration = if (liquid) com.simplechat.app.ui.theme.liquidRecipe().responseMs else MenuAnimMs
+    val menuShape = MenuShape
     val density = LocalDensity.current
-    val gapPx = with(density) { MenuGap.roundToPx() }
+    val gapPx = with(density) { (if (liquid) LiquidGrid.menuAnchorGap else MenuGap).roundToPx() }
     val bleedPx = with(density) { MenuShadowBleed.roundToPx() }
+    // One parent-owned selection gesture for the whole Liquid popup.
+    val menuInteraction = remember { LiquidMenuState() }
 
     /*
      * 支点的 y 要跟着"菜单落在落点上方还是下方"走 —— 位置提供者才知道，
@@ -1020,9 +1140,9 @@ fun AppMenu(
     val aboveAnchor = remember { booleanArrayOf(false) }
     val nativePivot = remember { floatArrayOf(Float.NaN, Float.NaN) }
 
-    val positionProvider = remember(gapPx, bleedPx, touchPoint, alignEnd, aboveAnchor, nativePivot) {
+    val positionProvider = remember(gapPx, bleedPx, touchPoint, alignEnd, liquid, aboveAnchor, nativePivot) {
         AppMenuPositionProvider(
-            gapPx, bleedPx, touchPoint, alignEnd,
+            gapPx, bleedPx, touchPoint, alignEnd, cornerOrigin = liquid,
             onSide = { above -> aboveAnchor[0] = above },
             onPivot = { x, y ->
                 nativePivot[0] = x ?: Float.NaN
@@ -1033,23 +1153,41 @@ fun AppMenu(
 
     var mounted by remember { mutableStateOf(expanded) }
     val progress = remember { Animatable(0f) }
+    // Animatable clears its internal velocity on cancellation. Capture the last
+    // frame so reversing this LaunchedEffect does not arrest the Liquid spring.
+    val velocity = remember(liquid) { FloatArray(1) }
 
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, liquid) {
         if (expanded) {
+            val attaching = !mounted || progress.value == 0f
             mounted = true
             /*
              * ⚠️ 等两帧再起动画。`Popup` 是**新建一个窗口**，从 `mounted = true`
              * 到它真正上屏要一两帧；不等的话 140ms 的动画已经跑掉一截，
              * 看起来就"没有从手指处放大"这一步，只剩淡入。
              */
-            withFrameNanos { }
-            withFrameNanos { }
-            progress.animateTo(1f, tween(duration, easing = MotionEasing))
+            if (attaching || !liquid) {
+                withFrameNanos { }
+                withFrameNanos { }
+            }
+            if (liquid) {
+                progress.animateTo(1f, LiquidMenuMotion.opening, initialVelocity = velocity[0]) {
+                    velocity[0] = this.velocity
+                }
+                velocity[0] = 0f
+            } else progress.animateTo(1f, SimpleMenuMotion.transition)
         } else {
-            progress.animateTo(0f, tween(duration, easing = MotionEasing))
+            menuInteraction.reset()
+            if (liquid) {
+                progress.animateTo(0f, LiquidMenuMotion.closing, initialVelocity = velocity[0]) {
+                    velocity[0] = this.velocity
+                }
+                velocity[0] = 0f
+            } else progress.animateTo(0f, SimpleMenuMotion.transition)
             mounted = false
         }
     }
+    LaunchedEffect(liquid) { if (!liquid) menuInteraction.reset() }
 
     if (!mounted) return
 
@@ -1063,46 +1201,66 @@ fun AppMenu(
             val surface = floatingPanelSurface(InterfaceControl.MENU)
             // 所有弹出菜单共用一档，和输入栏同宽而柔的投影；面积差异交给面积系数。
             val shadow = AppTheme.tokens.shadow.panel
-            Column(
-                modifier = modifier
-                    // 淡入时 graphicsLayer 会按自身尺寸合成，所以阴影留白也要包含在该图层内。
-                    .graphicsLayer {
-                        val scale = 0.6f + 0.4f * progress.value
-                        scaleX = scale
-                        scaleY = if (liquid) .34f + .66f * progress.value else scale
-                        alpha = progress.value
+            CompositionLocalProvider(LocalLiquidMenuState provides menuInteraction.takeIf { liquid }) {
+                Column(
+                    modifier = modifier
+                        // 淡入时 graphicsLayer 会按自身尺寸合成，所以阴影留白也要包含在该图层内。
+                        .graphicsLayer {
+                            val phase = progress.value
+                            if (liquid) {
+                                scaleX = LiquidMenuMotion.scale(phase, (size.width - 2f * bleedPx).coerceAtLeast(1f) / density.density)
+                                scaleY = LiquidMenuMotion.scale(phase, (size.height - 2f * bleedPx).coerceAtLeast(1f) / density.density)
+                                alpha = (phase * 3f).coerceIn(0f, 1f)
+                            } else {
+                                scaleX = SimpleMenuMotion.scale(phase)
+                                scaleY = scaleX
+                                alpha = phase
+                            }
 
-                        // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
-                        val insetX = bleedPx / size.width.coerceAtLeast(1f)
-                        val insetY = bleedPx / size.height.coerceAtLeast(1f)
-                        val pivotX = nativePivot[0].takeUnless { it.isNaN() }
-                            ?: if (touchPoint != null) 0.5f else 1f - insetX
-                        val pivotY = nativePivot[1].takeUnless { it.isNaN() }
-                            ?: if (aboveAnchor[0]) 1f - insetY else insetY
-                        transformOrigin = TransformOrigin(
-                            pivotX,
-                            pivotY,
+                            // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
+                            val insetX = bleedPx / size.width.coerceAtLeast(1f)
+                            val insetY = bleedPx / size.height.coerceAtLeast(1f)
+                            val pivotX = nativePivot[0].takeUnless { it.isNaN() }
+                                ?: if (touchPoint != null) 0.5f else 1f - insetX
+                            val pivotY = nativePivot[1].takeUnless { it.isNaN() }
+                                ?: if (aboveAnchor[0]) 1f - insetY else insetY
+                            transformOrigin = TransformOrigin(
+                                pivotX,
+                                pivotY,
+                            )
+                        }
+                        .padding(MenuShadowBleed)
+                        .width(if (liquid && width == MenuWidth) LiquidGrid.menuWidth else width)
+                        .then(if (liquid) Modifier.semantics { testTagsAsResourceId = true }.testTag("liquid-menu-surface") else Modifier)
+                        .surfaceShadow(
+                            shape = menuShape,
+                            spec = shadow,
+                            opacity = surface.alpha,
                         )
-                    }
-                    .padding(MenuShadowBleed)
-                    .width(width)
-                    .surfaceShadow(
-                        shape = menuShape,
-                        spec = shadow,
-                        opacity = surface.alpha,
+                        // Liquid 的半透明动态玻璃不叠固定 clip；只有 Simple 或实色回退才裁切。
+                        .restingSurfaceClip(menuShape, surface)
+                        .menuGlassBackground(colors.menuBackground)
+                        .then(if (liquid) Modifier else Modifier.border(1.dp, colors.outline, menuShape)),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .then(if (liquid) Modifier.liquidMenuContent { progress.value } else Modifier)
+                            .then(if (liquid) Modifier.liquidMenuInteraction(menuInteraction, neutralSelectionFill()) else Modifier)
+                            .padding(vertical = if (liquid) LiquidGrid.menuInset else SimpleGrid.menuInset - SimpleGrid.menuItemGap),
+                        content = content,
                     )
-                    .clip(menuShape)
-                    .menuGlassBackground(colors.menuBackground)
-                    .border(1.dp, colors.outline, menuShape)
-                    // 总上下内边距只有 4dp，之前是 6 + Material 的 8
-                    .padding(vertical = 4.dp),
-                content = content,
-            )
+                }
+            }
         }
     }
 }
 
-/** 菜单项：图标 + 文字，固定 [MenuItemHeight] 行高。 */
+/**
+ * 菜单项：图标 + 文字，固定 [MenuItemHeight] 行高。
+ *
+ * Liquid 下由外层 [AppMenu] 统一接管按压拖动选中，条目只画内容；不再给
+ * 单行加液态玻璃或形变。脱离 AppMenu 单独使用时仍保留普通点击。
+ */
 @Composable
 fun AppMenuItem(
     label: String,
@@ -1110,22 +1268,32 @@ fun AppMenuItem(
     destructive: Boolean = false,
     /** 单选菜单里的选中态：右侧显示品牌色勾。 */
     selected: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val contentColor = if (destructive) colors.danger else MaterialTheme.colorScheme.onSurface
+    val liquidMenu = LocalLiquidMenuState.current
+    val contentColor = when {
+        !enabled -> colors.placeholder
+        destructive -> colors.danger
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val itemInteraction = Modifier.liquidMenuItemInteraction(liquidMenu, enabled, onClick)
 
-    // 左右各留 4dp，水波纹才是圆角块而不是顶到卡片圆角上
-    Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)) {
+    val itemInset = if (liquidMenu != null) LiquidGrid.menuInset else SimpleGrid.menuInset
+    val itemShape = RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.menu, itemInset))
+    Box(modifier = Modifier.padding(horizontal = itemInset, vertical = if (liquidMenu != null) 0.dp else SimpleGrid.menuItemGap)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(MenuItemHeight)
-                .clip(SoftShape)
-                .simpleRowClick(contentColor, onClick)
-                .padding(horizontal = 10.dp),
+                .then(if (liquidMenu != null) Modifier.testTag("liquid-menu-item") else Modifier)
+                .clip(itemShape)
+                .then(itemInteraction)
+                .then(if (liquidMenu == null) Modifier.simpleRowClick(contentColor, onClick, enabled) else Modifier)
+                .padding(horizontal = if (liquidMenu != null) LiquidGrid.menuItemInset else SimpleGrid.menuItemInset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (liquidMenu != null) LiquidGrid.menuItemGap else SimpleGrid.iconGap),
         ) {
             if (icon != null) {
                 Icon(
@@ -1144,7 +1312,7 @@ fun AppMenuItem(
                 // fill = true：文字吃掉剩余空间，勾才会被顶到最右边
                 modifier = Modifier.weight(1f),
             )
-            AppMenuCheck(selected = selected)
+            AppMenuCheck(selected = selected, enabled = enabled)
         }
     }
 }
@@ -1169,15 +1337,17 @@ fun AppMenuDivider() {
 
 /** 菜单里的选中勾（用于外观 / 模型等单选菜单）。 */
 @Composable
-fun AppMenuCheck(selected: Boolean) {
+fun AppMenuCheck(selected: Boolean, enabled: Boolean = true) {
     Box(modifier = Modifier.size(19.dp), contentAlignment = Alignment.Center) {
         Icon(
             imageVector = AppIcons.Check,
             contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            tint = when {
+                !enabled -> LocalChatColors.current.placeholder
+                selected -> MaterialTheme.colorScheme.primary
+                else -> Color.Transparent
+            },
             modifier = Modifier.size(17.dp),
         )
     }
 }
-
-

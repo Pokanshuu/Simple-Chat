@@ -1,5 +1,19 @@
 package com.simplechat.app.ui.chat
 
+import dev.simpleui.android.LiquidShape
+
+import dev.simpleui.android.LiquidGrid
+
+import com.simplechat.app.ui.theme.rememberGlassPlate
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.controlThumb
+import dev.simpleui.android.rememberLiquidControlPress
+import dev.simpleui.android.styledIconAction
+import com.simplechat.app.ui.theme.LocalUiStyle
+import com.simplechat.app.ui.theme.UiStylePreset
+import com.simplechat.app.ui.theme.LocalBackdropSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -46,9 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -78,7 +92,7 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.ProgressRing
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.LocalUiStyle
+import dev.simpleui.android.PromptComposer
 import com.simplechat.app.ui.theme.LocalInputStyle
 import com.simplechat.app.ui.theme.InputStylePreset
 import com.simplechat.app.ui.theme.floatingGlassBackground
@@ -126,6 +140,8 @@ internal fun InputBar(
     attachPanelOpen: Boolean = false,
     /** 已挂上的附件数量。>0 时即使没打字也允许发送。 */
     pendingCount: Int = 0,
+    /** Pending previews belong to the INPUT surface, above the stable editor slot. */
+    attachmentContent: (@Composable () -> Unit)? = null,
     onTextFieldFocused: () -> Unit = {},
     /** 非空即处于「修改输入」态：顶部显示该标题 + 取消按钮。 */
     editingLabel: String? = null,
@@ -153,31 +169,19 @@ internal fun InputBar(
 ) {
     val text = fieldState.text
     val density = LocalDensity.current
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
     var textLayout by remember(fieldState) { mutableStateOf<TextLayoutResult?>(null) }
     val visualLines = textLayout?.lineCount ?: 0
-    val inputStyle = LocalInputStyle.current
-    val composerRecipe = remember(inputStyle, screenWidthDp, visualLines, expanded, thinkingPanelOpen, settingsPanelOpen, statsPanelOpen, attachPanelOpen, pendingCount, streaming) {
-        if (NativeCore.enabled) NativeCore.composerLayout(
-            when (inputStyle) { InputStylePreset.SIMPLE -> 0; InputStylePreset.DEEPSEEK -> 1; InputStylePreset.CHATGPT -> 2; InputStylePreset.CLAUDE -> 3 }, screenWidthDp, visualLines, expanded,
-            when { thinkingPanelOpen -> 2; settingsPanelOpen -> 4; statsPanelOpen -> 5; attachPanelOpen -> 3; else -> 0 },
-            pendingCount > 0, streaming,
-        ) else null
-    }
-    val recipeHorizontalPadding = composerRecipe?.get(0)?.dp ?: 16.dp
-    val recipeVerticalPadding = composerRecipe?.get(1)?.dp ?: 12.dp
-    // The original composer inherits the theme's shape, including custom themes.
-    val shape = if (inputStyle == InputStylePreset.SIMPLE || LocalUiStyle.current != com.simplechat.app.ui.theme.UiStylePreset.SIMPLE || composerRecipe == null) {
-        RoundedCornerShape(AppTheme.tokens.shapes.container)
-    } else RoundedCornerShape(composerRecipe[2].dp)
-    val editorMin = composerRecipe?.get(3)?.dp ?: 26.dp
-    val editorMax = composerRecipe?.get(4)?.dp ?: 160.dp
-    val toolbarHeight = composerRecipe?.get(5)?.dp ?: RowButtonSize
-    val toolGap = (composerRecipe?.get(6)?.dp ?: 6.dp) + 2.dp
-    val actions = remember(composerRecipe) {
-        if (composerRecipe == null) ToolbarAction.entries.toList()
-        else (7..11).map { ToolbarAction.entries[composerRecipe[it].toInt()] }
-    }
+    val inputStyle = if (imageMode) InputStylePreset.SIMPLE else LocalInputStyle.current
+    val gpt = inputStyle == InputStylePreset.CHATGPT
+    val metrics = inputStyle.metrics
+    val occupied = text.isNotEmpty() || expanded || pendingCount > 0 || attachmentContent != null || editingLabel != null
+    val shape = RoundedCornerShape(if (gpt) LiquidShape.panel else AppTheme.tokens.shapes.container)
+    val editorMin = metrics.editorMin.dp
+    val editorMax = metrics.editorMax.dp
+    val toolbarHeight = metrics.row.dp
+    val actions = if (gpt) GptToolbar else ToolbarAction.entries
+    val inset by animateFloatAsState(if (gpt && occupied) 10f else 16f, label = "composerInset")
     val expansion = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(FoldAnimMs, easing = MotionEasing),
@@ -226,10 +230,13 @@ internal fun InputBar(
     val finishVoice by rememberUpdatedState(onVoiceHoldFinish)
     val slideVoice by rememberUpdatedState(onVoiceSlide)
     val composerBase = floatingPanelSurface(InterfaceControl.INPUT)
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    // 语音态只是换色调，仍监听同一份面板填充（含角色下限与用户的 opacity 开关）。
+    val voiceGlassAlpha = if (liquid) composerBase.alpha else 1f
     val background by animateColorAsState(
         targetValue = when {
-            voiceCancelling && voiceState.holding -> MaterialTheme.colorScheme.error
-            voiceState.active -> MaterialTheme.colorScheme.primary
+            voiceCancelling && voiceState.holding -> MaterialTheme.colorScheme.error.copy(alpha = voiceGlassAlpha)
+            voiceState.active -> MaterialTheme.colorScheme.primary.copy(alpha = voiceGlassAlpha)
             else -> composerBase
         },
         animationSpec = tween(if (voiceState.active) 140 else FoldAnimMs, easing = MotionEasing),
@@ -272,252 +279,275 @@ internal fun InputBar(
         }
     }
 
+    val parent = LocalBackdropSource.current
+    val plate = rememberGlassPlate(background.alpha < 1f)
     GlassForeground(InterfaceControl.INPUT, background) {
         val colors = LocalChatColors.current
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = inset.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 与菜单同一个投影族：先 shadow 再 clip，投影才不会被自家圆角裁掉。
-                    // 双层（宽 + 贴边）—— 单层只有一种扩散，大面板的边缘会发虚。
-                    .surfaceShadow(
-                        shape = shape,
-                        spec = AppTheme.tokens.shadow.panel,
-                        opacity = background.alpha * shadowStrength,
-                    )
-                    .clip(shape)
-                    // 语音态是实心主色 / 错误色，不参与玻璃
-                    .then(
-                        if (voiceState.active) Modifier.background(background)
-                        else Modifier.floatingGlassBackground(colors.card, InterfaceControl.INPUT, background),
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (voiceState.active) Color.Transparent else colors.outline.copy(
-                            alpha = colors.outline.alpha * composerReveal * InputBorderAlpha,
-                        ),
-                        shape = shape,
-                    )
-                    .padding(horizontal = recipeHorizontalPadding, vertical = recipeVerticalPadding)
-                    // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
-                    .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
-            ) {
-                // ── 「修改输入」标题行 ─────────────────────────
-                if (editingLabel != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(editingLabel, modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium, color = colors.placeholder)
-                        IconCircleButton(
-                            icon = AppIcons.Close,
-                            contentDescription = stringResource(if (imageMode) R.string.image_exit_mode else R.string.input_cancel_edit),
-                            onClick = onCancelEdit,
-                            size = 26.dp,
-                            iconSize = 14.dp,
-                            tint = colors.processText,
+            CompositionLocalProvider(LocalBackdropSource provides (plate ?: parent)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chat-composer-surface")
+                        // 与菜单同一个投影族：先 shadow 再 clip，投影才不会被自家圆角裁掉。
+                        // 双层（宽 + 贴边）—— 单层只有一种扩散，大面板的边缘会发虚。
+                        .surfaceShadow(
+                            shape = shape,
+                            spec = AppTheme.tokens.shadow.panel,
+                            opacity = background.alpha * shadowStrength,
                         )
-                    }
-                }
-
-                Box(Modifier.fillMaxWidth()) {
-                    if (voiceState.active) {
-                        /*
-                         * 用正常态量到的高度当最小高：语音 UI 的中心内容对齐，
-                         * 卡片高度和平时一致，按住说话不会"缩一下"（docs/47 §47.11）。
-                         */
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (restingContentHeight > 0) {
-                                        Modifier.heightIn(min = with(density) { restingContentHeight.toDp() })
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            VoiceComposer(voiceState, voiceLevel, voiceCancelling, voiceTapMode, onVoiceTap)
-                        }
-                    } else {
-                        val startLabel = stringResource(R.string.voice_tap_to_start)
-                        BasicTextField(
-                            state = fieldState,
-                            onTextLayout = { textLayout = it() },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .layout { measurable, constraints ->
-                                    // Measure the viewport without recomposing the editor or toolbar each frame.
-                                    val available = (constraints.maxHeight - (toolbarHeight + 12.dp).roundToPx()).coerceAtLeast(0)
-                                    val collapsedMax = compactMax.roundToPx().coerceAtMost(available)
-                                    val collapsedMin = editorMin.roundToPx().coerceAtMost(collapsedMax)
-                                    val expandedHeight = maxOf(compactHeight.roundToPx(), available - 20.dp.roundToPx())
-                                        .coerceAtMost(available)
-                                    val fraction = expansion.value
-                                    val placeable = measurable.measure(constraints.copy(
-                                        minHeight = lerp(collapsedMin, expandedHeight, fraction),
-                                        maxHeight = lerp(collapsedMax, expandedHeight, fraction),
-                                    ))
-                                    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
-                                }
-                                .graphicsLayer { alpha = composerReveal }
-                                .focusRequester(focusRequester)
-                                .onFocusChanged {
-                                    fieldFocused = it.isFocused
-                                    if (it.isFocused) onTextFieldFocused()
-                                }
-                                .then(if (holdToTalkActive) Modifier.semantics {
-                                    customActions = listOf(CustomAccessibilityAction("$startLabel · $voiceSourceLabel") {
-                                        onVoiceTap()
-                                        true
-                                    })
-                                } else Modifier),
-                            textStyle = LocalTextStyle.current.merge(
-                                MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            decorator = { inner ->
-                                Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-                                    if (text.isEmpty()) Text(
-                                        text = stringResource(when {
-                                            imageMode -> R.string.image_prompt_label
-                                            holdToTalkActive -> R.string.input_hint_hold_to_talk
-                                            else -> R.string.input_hint
-                                        }),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.placeholder,
-                                    )
-                                    inner()
-                                }
+                        .restingSurfaceClip(shape, background)
+                        // Liquid 语音态使用主题色玻璃，沿用同一个跟手轮廓。
+                        .then(
+                            when {
+                                voiceState.active && !liquid -> Modifier.background(background)
+                                else -> Modifier.floatingGlassBackground(colors.card, InterfaceControl.INPUT, background, source = parent, plate = plate)
                             },
                         )
-                    }
-
-                    // Overlay above the text. This control never changes the wrapping width or
-                    // takes keyboard focus away from the text field.
-                    if (showExpand && onToggleExpanded != null) {
-                        IconCircleButton(
-                            icon = if (expanded) AppIcons.CollapseComposer else AppIcons.ExpandComposer,
-                            contentDescription = stringResource(if (expanded) R.string.composer_collapse else R.string.composer_expand),
-                            onClick = onToggleExpanded,
-                            modifier = Modifier.align(Alignment.TopEnd)
-                                .focusProperties { canFocus = false }
-                                .graphicsLayer { alpha = composerReveal },
-                            size = 28.dp,
-                            iconSize = 16.dp,
-                            background = colors.card.copy(alpha = 0.8f),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        )
-                    }
-
-                    // Keep this touch target above both states so an empty-field hold never
-                    // reaches the text field's selection or paste gesture detector.
-                    if (holdToTalkActive && !voiceTapMode) {
-                        Box(
-                            Modifier.matchParentSize().holdToSpeak(
-                                onTap = { focusOnTap() },
-                                start = { startVoice() },
-                                finish = { finishVoice(it) },
-                                onSlide = { slideVoice(it) },
+                        // Liquid 的输入框轮廓由 liquidSurface 自己绘制；Simple 才保留原来的静态淡描边。
+                        .then(
+                            if (liquid || voiceState.active) Modifier
+                            else Modifier.border(
+                                width = 1.dp,
+                                color = colors.outline.copy(
+                                    alpha = colors.outline.alpha * composerReveal * InputBorderAlpha,
+                                ),
+                                shape = shape,
                             ),
                         )
-                    }
-                }
-
-                if (voiceState.active) return@Column
-
-                Spacer(Modifier.size(12.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = toolbarHeight).graphicsLayer {
-                        alpha = composerReveal
-                        translationY = 4.dp.toPx() * (1f - composerReveal)
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(toolGap),
+                        .padding(horizontal = metrics.inset.dp, vertical = metrics.vertical.dp)
+                        // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
+                        .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
                 ) {
-                    if (imageMode) {
+                    // ── 「修改输入」标题行 ─────────────────────────
+                    if (editingLabel != null) {
                         Row(
-                            Modifier.weight(1f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) { imageControls?.invoke(this) }
-                    }
-                    val order = if (imageMode) ImageToolbar else actions
-                    for (action in order) key(action) {
-                        when (action) {
-                            ToolbarAction.Settings -> IconCircleButton(
-                                icon = ImageVector.vectorResource(R.drawable.ic_lucide_settings),
-                                contentDescription = stringResource(R.string.input_settings),
-                                onClick = onOpenSettingsPanel,
-                                size = RowButtonSize,
-                                iconSize = 18.dp,
-                                background = if (settingsPanelOpen) colors.capsuleSelected else null,
-                                tint = if (settingsPanelOpen) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    // 未激活也画**黑**（原来是灰的）—— 与 ⊕ / 发送键统一，对齐官方
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                /*
-                                 * 描边**常驻**，激活时换成品牌色。
-                                 *
-                                 * 官方那套激活样式是「淡底 + 同色描边 + 同色内容」；
-                                 * 原来激活态把描边去掉只铺底，在并排的几个按钮里会显得"矮一层"。
-                                 */
-                                outlined = true,
-                                outlineColor = if (settingsPanelOpen) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    null
-                                },
+                        ) {
+                            Text(editingLabel, modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium, color = colors.placeholder)
+                            IconCircleButton(
+                                icon = AppIcons.Close,
+                                contentDescription = stringResource(if (imageMode) R.string.image_exit_mode else R.string.input_cancel_edit),
+                                onClick = onCancelEdit,
+                                size = 26.dp,
+                                iconSize = 14.dp,
+                                tint = colors.processText,
                             )
-                            ToolbarAction.Thinking -> ThinkingToggle(
-                                enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
-                                expanded = thinkingPanelOpen,
-                                onClick = onOpenThinkingPanel,
-                            )
-                            ToolbarAction.Statistics -> ContextMeterPill(
-                                stats = contextStats,
-                                expanded = statsPanelOpen,
-                                onClick = onOpenStatsPanel,
-                            )
-                            ToolbarAction.Spacer -> Spacer(Modifier.weight(1f))
-                            ToolbarAction.Attach -> if (canAttach) {
-                                val spin by animateFloatAsState(
-                                    targetValue = if (attachPanelOpen) 45f else 0f,
-                                    animationSpec = tween(200, easing = MotionEasing),
-                                    label = "attachSpin",
-                                )
-                                IconCircleButton(
-                                    icon = ImageVector.vectorResource(R.drawable.ic_lucide_circle_plus),
-                                    contentDescription = if (attachPanelOpen) {
-                                        stringResource(R.string.input_attach_collapse)
-                                    } else {
-                                        stringResource(R.string.input_attach_add)
-                                    },
-                                    onClick = onAttachClick,
-                                    size = RowButtonSize,
-                                    iconSize = 24.dp,
-                                    modifier = Modifier.graphicsLayer { rotationZ = spin },
-                                )
-                            }
                         }
                     }
 
-                    SendButton(
-                        streaming = stopAction,
-                        enabled = controls?.enabled ?: (streaming || (sendAllowed && (text.isNotBlank() || pendingCount > 0))),
-                        imageMode = imageMode,
-                        onClick = { if (stopAction) onStop() else onSend() },
+                    PromptComposer(
+                        style = inputStyle,
+                        occupied = occupied,
+                        showActions = !voiceState.active,
+                        topContent = attachmentContent.takeUnless { voiceState.active },
+                        editor = {
+                            Box(Modifier.fillMaxWidth()) {
+                                if (voiceState.active) {
+                                    /*
+                                     * 用正常态量到的高度当最小高：语音 UI 的中心内容对齐，
+                                     * 卡片高度和平时一致，按住说话不会"缩一下"（docs/47 §47.11）。
+                                     */
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (restingContentHeight > 0) {
+                                                    Modifier.heightIn(min = with(density) { restingContentHeight.toDp() })
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        VoiceComposer(voiceState, voiceLevel, voiceCancelling, voiceTapMode, onVoiceTap)
+                                    }
+                                } else {
+                                    val startLabel = stringResource(R.string.voice_tap_to_start)
+                                    BasicTextField(
+                                        state = fieldState,
+                                        onTextLayout = { textLayout = it() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .layout { measurable, constraints ->
+                                                // Measure the viewport without recomposing the editor or toolbar each frame.
+                                                val available = if (constraints.hasBoundedHeight) constraints.maxHeight else screenHeight.roundToPx()
+                                                val collapsedMax = compactMax.roundToPx().coerceAtMost(available)
+                                                val collapsedMin = editorMin.roundToPx().coerceAtMost(collapsedMax)
+                                                val expandedHeight = maxOf(compactHeight.roundToPx(), available - 20.dp.roundToPx())
+                                                    .coerceAtMost(available)
+                                                val fraction = expansion.value
+                                                val placeable = measurable.measure(constraints.copy(
+                                                    minHeight = lerp(collapsedMin, expandedHeight, fraction),
+                                                    maxHeight = lerp(collapsedMax, expandedHeight, fraction),
+                                                ))
+                                                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                                            }
+                                            .graphicsLayer { alpha = composerReveal }
+                                            .focusRequester(focusRequester)
+                                            .onFocusChanged {
+                                                fieldFocused = it.isFocused
+                                                if (it.isFocused) onTextFieldFocused()
+                                            }
+                                            .then(if (holdToTalkActive) Modifier.semantics {
+                                                customActions = listOf(CustomAccessibilityAction("$startLabel · $voiceSourceLabel") {
+                                                    onVoiceTap()
+                                                    true
+                                                })
+                                            } else Modifier),
+                                        textStyle = LocalTextStyle.current.merge(
+                                            MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                                        ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        decorator = { inner ->
+                                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
+                                                if (text.isEmpty()) Text(
+                                                    text = stringResource(when {
+                                                        imageMode -> R.string.image_prompt_label
+                                                        holdToTalkActive -> R.string.input_hint_hold_to_talk
+                                                        else -> R.string.input_hint
+                                                    }),
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = colors.placeholder,
+                                                )
+                                                inner()
+                                            }
+                                        },
+                                    )
+                                }
+
+                                // Overlay above the text. This control never changes the wrapping width or
+                                // takes keyboard focus away from the text field.
+                                if (showExpand && onToggleExpanded != null) {
+                                    IconCircleButton(
+                                        icon = if (expanded) AppIcons.CollapseComposer else AppIcons.ExpandComposer,
+                                        contentDescription = stringResource(if (expanded) R.string.composer_collapse else R.string.composer_expand),
+                                        onClick = onToggleExpanded,
+                                        modifier = Modifier.align(Alignment.TopEnd)
+                                            .focusProperties { canFocus = false }
+                                            .graphicsLayer { alpha = composerReveal },
+                                        size = 28.dp,
+                                        iconSize = 16.dp,
+                                        background = colors.card.copy(alpha = 0.8f),
+                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                    )
+                                }
+
+                                // Keep this touch target above both states so an empty-field hold never
+                                // reaches the text field's selection or paste gesture detector.
+                                if (holdToTalkActive && !voiceTapMode) {
+                                    Box(
+                                        Modifier.matchParentSize().holdToSpeak(
+                                            onTap = { focusOnTap() },
+                                            start = { startVoice() },
+                                            finish = { finishVoice(it) },
+                                            onSlide = { slideVoice(it) },
+                                        ),
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = toolbarHeight).graphicsLayer {
+                                    alpha = composerReveal
+                                    translationY = 4.dp.toPx() * (1f - composerReveal)
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (imageMode) {
+                                    Row(
+                                        Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) { imageControls?.invoke(this) }
+                                }
+                                val order = if (imageMode) ImageToolbar else actions
+                                for (action in order) key(action) {
+                                    when (action) {
+                                        ToolbarAction.Settings -> IconCircleButton(
+                                            icon = ImageVector.vectorResource(R.drawable.ic_lucide_settings),
+                                            contentDescription = stringResource(R.string.input_settings),
+                                            onClick = onOpenSettingsPanel,
+                                            size = RowButtonSize,
+                                            iconSize = LiquidGrid.inlineIcon,
+                                            background = if (settingsPanelOpen) colors.capsuleSelected else null,
+                                            tint = if (settingsPanelOpen) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                // 未激活也画**黑**（原来是灰的）—— 与 ⊕ / 发送键统一，对齐官方
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            /*
+                                             * 描边**常驻**，激活时换成品牌色。
+                                             *
+                                             * 官方那套激活样式是「淡底 + 同色描边 + 同色内容」；
+                                             * 原来激活态把描边去掉只铺底，在并排的几个按钮里会显得"矮一层"。
+                                             */
+                                            outlined = true,
+                                            outlineColor = if (settingsPanelOpen) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                null
+                                            },
+                                        )
+                                        ToolbarAction.Thinking -> ThinkingToggle(
+                                            enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
+                                            expanded = thinkingPanelOpen,
+                                            onClick = onOpenThinkingPanel,
+                                        )
+                                        ToolbarAction.Statistics -> ContextMeterPill(
+                                            stats = contextStats,
+                                            expanded = statsPanelOpen,
+                                            onClick = onOpenStatsPanel,
+                                        )
+                                        ToolbarAction.Spacer -> Spacer(Modifier.weight(1f))
+                                        ToolbarAction.Attach -> if (canAttach || gpt) {
+                                            val spin by animateFloatAsState(
+                                                targetValue = if (attachPanelOpen) 45f else 0f,
+                                                animationSpec = tween(200, easing = MotionEasing),
+                                                label = "attachSpin",
+                                            )
+                                            val icon = ImageVector.vectorResource(if (gpt) R.drawable.ic_lucide_plus else R.drawable.ic_lucide_circle_plus)
+                                            val label = stringResource(when {
+                                                attachPanelOpen -> R.string.input_attach_collapse
+                                                gpt -> R.string.input_tools
+                                                else -> R.string.input_attach_add
+                                            })
+                                            Box(
+                                                Modifier.size(if (gpt) 44.dp else RowButtonSize).styledIconAction(
+                                                    Color.Transparent,
+                                                    LocalBackdropSource.current?.scene,
+                                                    glassOnPress = true,
+                                                    onClick = onAttachClick,
+                                                ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(icon, label, Modifier.size(24.dp).rotate(spin),
+                                                    tint = MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                SendButton(
+                                    streaming = stopAction,
+                                    large = gpt,
+                                    enabled = controls?.enabled ?: (streaming || (sendAllowed && (text.isNotBlank() || pendingCount > 0))),
+                                    imageMode = imageMode,
+                                    onClick = { if (stopAction) onStop() else onSend() },
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -525,8 +555,9 @@ internal fun InputBar(
     }
 }
 
-// Wire order in android-bridge::composerLayout. Image editing has its own controls.
+// The primary action stays at the end in both layouts.
 private enum class ToolbarAction { Settings, Thinking, Statistics, Spacer, Attach }
+private val GptToolbar = listOf(ToolbarAction.Attach, ToolbarAction.Spacer)
 private val ImageToolbar = listOf(ToolbarAction.Attach)
 
 private const val ComposerRevealDelayMs = 40
@@ -536,7 +567,7 @@ private const val InputBorderAlpha = 0.60f
 private const val ExpandAtVisualLines = 4
 
 /** 输入栏第二行的统一控件高度。 */
-private val RowButtonSize = 32.dp
+private val RowButtonSize = LiquidGrid.inlineSurface
 
 /**
  * 思考档位入口。
@@ -554,23 +585,31 @@ private fun ThinkingToggle(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
     // 未开启也画**黑**（原来是灰的），与 ⊕ / 发送键统一
     val content = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
 
     Row(
         modifier = Modifier
             .height(RowButtonSize)
-            .clip(PillShape)
-            .background(if (enabled) colors.capsuleSelected else Color.Transparent)
-            /*
-             * 开启态**保留描边**，只换成品牌色 —— 官方那套激活样式是
-             * 「淡底 + 同色描边 + 同色内容」。原来激活时把描边设成透明，
-             * 并排看会比旁边几个"矮一层"。
-             */
-            .border(
-                width = 1.dp,
-                color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
-                shape = PillShape,
+            .controlPress(glassPress)
+            .then(
+                if (glassPress != null) {
+                    // Liquid：静息只画选中 tint；按下才由这一颗 thumb 瞬时变成玻璃，不贴静态描边。
+                    Modifier.controlThumb(if (enabled) colors.capsuleSelected else Color.Transparent, scene, glassPress)
+                } else {
+                    /*
+                     * Simple 保持不变：开启态保留品牌色描边，用「淡底 + 同色描边 + 同色内容」。
+                     */
+                    Modifier.clip(PillShape)
+                        .background(if (enabled) colors.capsuleSelected else Color.Transparent)
+                        .border(
+                            width = 1.dp,
+                            color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
+                            shape = PillShape,
+                        )
+                },
             )
             .simpleRowClick(content, onClick)
             .padding(horizontal = 9.dp),
@@ -601,24 +640,34 @@ private fun ThinkingToggle(
  * 与 [ThinkingToggle] 同一套视觉（同高、同圆角、同激活样式），
  * 但**没有箭头**：它是个开关，不是面板入口 —— 点了就开/关，没有下一层。
  *
- * 开启态用「淡底 + 品牌色描边 + 品牌色图标」，与旁边的思考档位一致；
- * 关闭态用描边 + 黑色图标，与 ⊕ / 发送键一致。
+ * Simple 的开启态用「淡底 + 品牌色描边 + 品牌色图标」，与旁边的思考档位一致；
+ * 关闭态用描边 + 黑色图标，与 ⊕ / 发送键一致。Liquid 静息只保留选中 tint，
+ * 按下时才由 controlThumb 转成玻璃，不叠固定描边。
  */
 @Composable
 private fun WebSearchToggle(enabled: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
     val content = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val label = stringResource(R.string.web_search)
 
     Row(
         modifier = Modifier
             .height(RowButtonSize)
-            .clip(PillShape)
-            .background(if (enabled) colors.capsuleSelected else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
-                shape = PillShape,
+            .controlPress(glassPress)
+            .then(
+                if (glassPress != null) {
+                    Modifier.controlThumb(if (enabled) colors.capsuleSelected else Color.Transparent, scene, glassPress)
+                } else {
+                    Modifier.clip(PillShape)
+                        .background(if (enabled) colors.capsuleSelected else Color.Transparent)
+                        .border(
+                            width = 1.dp,
+                            color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
+                            shape = PillShape,
+                        )
+                },
             )
             .simpleRowClick(content, onClick)
             .semantics {
@@ -657,6 +706,8 @@ private fun ContextMeterPill(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val glassPress = rememberLiquidControlPress()
+    val scene = LocalBackdropSource.current?.scene
     val accent = when {
         stats.ratio >= stats.dangerRatio -> colors.danger
         stats.ratio >= stats.warningRatio -> colors.warning
@@ -674,13 +725,20 @@ private fun ContextMeterPill(
     Row(
         modifier = Modifier
             .height(RowButtonSize)
-            .clip(PillShape)
-            .background(if (expanded) colors.capsuleSelected else Color.Transparent)
-            // 展开时描边换成品牌色（与 ⚙ / ✧ 同一套激活样式）
-            .border(
-                width = 1.dp,
-                color = if (expanded) MaterialTheme.colorScheme.primary else colors.outline,
-                shape = PillShape,
+            .controlPress(glassPress)
+            .then(
+                if (glassPress != null) {
+                    Modifier.controlThumb(if (expanded) colors.capsuleSelected else Color.Transparent, scene, glassPress)
+                } else {
+                    // Simple：展开时描边换成品牌色（与 ⚙ / ✧ 同一套激活样式）。
+                    Modifier.clip(PillShape)
+                        .background(if (expanded) colors.capsuleSelected else Color.Transparent)
+                        .border(
+                            width = 1.dp,
+                            color = if (expanded) MaterialTheme.colorScheme.primary else colors.outline,
+                            shape = PillShape,
+                        )
+                },
             )
             .simpleRowClick(content, onClick)
             .semantics {
@@ -724,6 +782,7 @@ private fun ContextMeterPill(
 @Composable
 private fun SendButton(
     streaming: Boolean,
+    large: Boolean,
     imageMode: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -734,10 +793,9 @@ private fun SendButton(
 
     Box(
         modifier = Modifier
-            .size(RowButtonSize)
-            .clip(CircleShape)
-            .background(background)
-            .simpleRowClick(content, onClick, enabled),
+            .size(if (large) LiquidGrid.compactSurface else RowButtonSize)
+            .styledIconAction(background, LocalBackdropSource.current?.scene,
+                enabled = enabled, glassOnPress = true, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

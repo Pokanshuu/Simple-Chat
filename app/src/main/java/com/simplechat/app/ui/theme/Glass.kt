@@ -1,7 +1,6 @@
 package com.simplechat.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.compositeOver
@@ -57,12 +56,10 @@ internal fun GlassForeground(
     )) {
         CompositionLocalProvider(
             LocalPanelBasePalette provides base,
-            LocalContentColor provides foreground,
             LocalChatColors provides if (!adapted) colors else colors.copy(
                 placeholder = secondary, processText = secondary, processBar = outline, outline = outline, divider = outline,
             ),
-            content = content,
-        )
+        ) { ThemeContent(foreground, content) }
     }
 }
 

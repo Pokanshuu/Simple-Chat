@@ -1,9 +1,14 @@
 package com.simplechat.app.ui.common
 
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import dev.simpleui.android.layeredPageTransform
+import dev.simpleui.android.layeredPageShade
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
+import dev.simpleui.android.UiMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -26,7 +31,7 @@ import androidx.compose.ui.unit.IntOffset
  *
  * 抽屉展开成搜索页也用它，两处节奏才是一致的。
  */
-const val MotionDurationMs = 300
+const val MotionDurationMs = UiMotion.pageDurationMillis
 
 /**
  * 折叠 / 展开的时长 220ms。
@@ -34,10 +39,10 @@ const val MotionDurationMs = 300
  * 比转场快一档 —— 折叠的距离往往很大（一条几万像素的消息），拖久了会像在等它。
  * **用户气泡与思考面板共用这一个数**：两处都是"折叠"，节奏不一致会很明显。
  */
-const val FoldAnimMs = 220
+const val FoldAnimMs = UiMotion.foldDurationMillis
 
 /** 缓动：平台标准的先快后慢。 */
-val MotionEasing: Easing = FastOutSlowInEasing
+val MotionEasing: Easing = UiMotion.standardEasing
 
 /**
  * 页面转场。
@@ -59,7 +64,8 @@ val MotionEasing: Easing = FastOutSlowInEasing
  * @param forward 目标页比当前页**更深**（往栈里压）时为 true。
  *   同级之间互不跳转，所以只判深度就够。
  */
-fun AnimatedContentTransitionScope<*>.screenTransform(forward: Boolean): ContentTransform {
+fun AnimatedContentTransitionScope<*>.screenTransform(forward: Boolean, liquid: Boolean = false, direction: Int = 1): ContentTransform {
+    if (liquid) return layeredPageTransform(forward, MotionDurationMs, MotionEasing, direction)
     val slide = tween<IntOffset>(MotionDurationMs, easing = MotionEasing)
 
     val enter = slideInHorizontally(slide) { width -> if (forward) width else -width }
@@ -67,3 +73,7 @@ fun AnimatedContentTransitionScope<*>.screenTransform(forward: Boolean): Content
 
     return enter togetherWith exit
 }
+
+@Composable
+internal fun AnimatedVisibilityScope.pageUnderlay(liquid: Boolean, isUnderlay: Boolean): Modifier =
+    if (liquid) layeredPageShade(isUnderlay, MotionDurationMs, MotionEasing) else Modifier

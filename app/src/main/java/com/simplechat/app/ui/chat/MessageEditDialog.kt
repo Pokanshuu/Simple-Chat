@@ -1,5 +1,13 @@
 package com.simplechat.app.ui.chat
 
+import dev.simpleui.android.CornerGeometry
+import com.simplechat.app.ui.theme.UiStylePreset
+
+import com.simplechat.app.ui.theme.LocalUiStyle
+
+import com.simplechat.app.ui.theme.tokens.AppTheme
+
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,7 +102,10 @@ fun AiEditDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clip(RoundedCornerShape(
+                        topStart = AppTheme.tokens.shapes.container,
+                        topEnd = AppTheme.tokens.shapes.container,
+                    ))
                     .background(colors.card)
                     // 吞掉卡片内的点击，避免落到外面的关闭层上
                     .clickable(enabled = false) {}
@@ -129,7 +140,10 @@ fun AiEditDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(MenuShape)
+                        .clip(if (LocalUiStyle.current == UiStylePreset.LIQUID)
+                            RoundedCornerShape(CornerGeometry.insetRadius(
+                                AppTheme.tokens.shapes.container, 16.dp,
+                            )) else MenuShape)
                         .background(colors.fieldBackground)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {

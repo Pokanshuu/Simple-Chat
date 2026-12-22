@@ -1,0 +1,25 @@
+[package]
+name = "liquid-button-lab"
+version = "0.1.0"
+edition = "2024"
+default-run = "liquid-gallery"
+autobins = false
+
+[[bin]]
+name = "liquid-button-lab"
+path = "../../../Simple_UI/oc-ui-liquid/src/main.rs"
+
+[[bin]]
+name = "liquid-gallery"
+path = "../../../Simple_UI/oc-ui-liquid/src/gallery.rs"
+
+[dependencies]
+oc-ui-liquid = { path="../../../Simple_UI/oc-ui-liquid" }
+arboard = { version = "3.7", default-features = false }
+plico = { path = "../../../Simple_UI/artifacts/plico-ref/crates/plico" }
+plico-tree = { path = "../../../Simple_UI/artifacts/plico-ref/crates/plico-tree" }
+plico-desktop = { path = "../../../Simple_UI/artifacts/plico-ref/crates/plico-desktop", default-features = false, features = ["wgpu"] }
+# Enable portable segmentation for the Chinese control labels.
+plico-renderer = { path = "../../../Simple_UI/artifacts/plico-ref/crates/plico-renderer" }
+
+[workspace]

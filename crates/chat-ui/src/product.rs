@@ -949,13 +949,8 @@ mod tests {
     }
 
     #[test]
-    fn composer_supports_the_three_product_input_recipes() {
-        for input_style in [
-            InputStyle::Simple,
-            InputStyle::DeepSeek,
-            InputStyle::ChatGpt,
-            InputStyle::Claude,
-        ] {
+    fn composer_supports_both_input_layouts() {
+        for input_style in [InputStyle::Simple, InputStyle::ChatGpt] {
             assert!(ComposerConfig {
                 input_style,
                 ..ComposerConfig::default()

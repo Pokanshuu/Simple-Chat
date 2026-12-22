@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.ui.theme.tokens.AppTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -83,7 +85,10 @@ fun SourceSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clip(RoundedCornerShape(
+                        topStart = AppTheme.tokens.shapes.container,
+                        topEnd = AppTheme.tokens.shapes.container,
+                    ))
                     .background(colors.card)
                     // 吞掉卡片内的点击，避免落到外面的关闭层上
                     .clickable(

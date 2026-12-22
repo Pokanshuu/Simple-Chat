@@ -1,11 +1,28 @@
 package com.simplechat.app.ui.history
 
+import dev.simpleui.android.styledIconAction
+import dev.simpleui.android.LiquidGrid
+import com.simplechat.app.ui.common.neutralSelectionFill
+import androidx.compose.ui.platform.testTag
+import dev.simpleui.android.styledSurface
+import dev.simpleui.android.SurfaceRole
+import dev.simpleui.android.ViewportEdge
+import dev.simpleui.android.progressiveGlassEdge
+import dev.simpleui.android.fadeTopContent
+import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.styledClickable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,20 +37,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,6 +77,8 @@ import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.MotionDurationMs
+import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SelectionAction
 import com.simplechat.app.ui.common.SelectionActionBar
@@ -63,6 +88,12 @@ import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.rememberPressPosition
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.recordBackdrop
+import com.simplechat.app.ui.theme.rememberBackdropSource
+import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.LocalUiStyle
+import com.simplechat.app.ui.theme.UiStylePreset
 
 /**
  * 抽屉内**所有全宽元素**共用的左右内边距。
@@ -71,9 +102,17 @@ import com.simplechat.app.ui.theme.LocalChatColors
  * （16 / 16 / 8dp），高亮块和搜索框左右对不齐，很显眼。
  */
 private val DrawerInset = Space.Screen
+private val FooterActionSize = 48.dp
+private val FooterGap = 8.dp
 
 /** 块内文字的左边界（搜索框占位符、分组标题、会话标题共用，保证一条竖线对齐）。 */
 private val DrawerTextInset = Space.Screen + Space.Inline
+
+/** Gentle start/stop for an edge veil; avoids a derivative jump at 0 and 1. */
+private fun smoothCoverage(value: Float): Float {
+    val x = value.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
 
 /**
  * 侧拉会话列表。
@@ -108,50 +147,75 @@ fun HistoryDrawerContent(
     onPinSelected: (Boolean) -> Unit,
     onDeleteSelected: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onManageSelection: () -> Unit,
+    onNewConversation: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: @Composable BoxScope.() -> Unit = {},
+    /** Narrow drawers crossfade this content inside the one recorded plate. */
+    showingSearch: Boolean = false,
+    search: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val live = liquid && rememberLiveBlurAvailable()
+    val historyScene = rememberBackdropSource(live)
+    val footerScene = rememberBackdropSource(live)
+    val titleScene = rememberBackdropSource(live)
+    val searchBase = rememberBackdropSource(live && search != null && showingSearch)
+    val historyList = rememberLazyListState()
+    val density = LocalDensity.current
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val headerInset = with(density) { headerHeight.toDp() }
+    var footerHeight by remember { mutableIntStateOf(0) }
+    val measuredFooter = with(density) { footerHeight.toDp() }
+    // Liquid 的底栏尺寸统一取公共网格；Simple 仍用原来的 48 / 8 / 16 / 19 档位。
+    val footerSize = if (liquid) LiquidGrid.footerSurface else FooterActionSize
+    val footerGap = if (liquid) LiquidGrid.footerGap else FooterGap
+    val footerInset = if (liquid) LiquidGrid.footerInset else DrawerInset
+    val footerClearance = maxOf(measuredFooter, footerSize + footerGap * 2)
+    val searchOverlay = search
+    val searchShown = showingSearch && searchOverlay != null
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-    ) {
-        Spacer(Modifier.statusBarsPadding())
-
-        // ── 搜索框：点击进入全屏搜索页 ────────────────────
-        SearchBox(onClick = onSearchClick)
-
-        if (selectionMode) {
-            SelectionHeader(count = selectedIds.size)
-        }
-
-        // ── 列表 ─────────────────────────────────────────
+    val historyBody: @Composable () -> Unit = {
         val grouped = remember(conversations) { groupConversations(conversations) }
-
+        val noPinned = grouped.none { (group, _) -> group == HistoryGroup.PINNED }
         if (conversations.isEmpty()) {
-            EmptyPlaceholder(
-                icon = AppIcons.MessageSquare,
-                text = stringResource(R.string.hist_empty),
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            Column(Modifier.fillMaxSize().padding(top = headerInset)) {
+                if (selectionMode) SelectionHeader(count = selectedIds.size)
+                if (noPinned) {
+                    PinnedGroupHeader(pinnedGroupExpanded, false, onTogglePinnedGroup, onManageSelection.takeUnless { selectionMode })
+                }
+                EmptyPlaceholder(
+                    icon = AppIcons.MessageSquare,
+                    text = stringResource(R.string.hist_empty),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
+                modifier = Modifier.fillMaxSize()
+                    .then(if (liquid) Modifier else Modifier.padding(top = headerInset)
+                        .fadeTopContent(SimpleSearchFadeHeight) { historyList.searchFadeCoverage(density) }),
+                state = historyList,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    top = 2.dp,
-                    bottom = 8.dp,
+                    top = if (liquid) headerInset + 2.dp else 2.dp,
+                    bottom = footerClearance + footerGap,
                 ),
             ) {
+                if (selectionMode) item(key = "selection-header") { SelectionHeader(count = selectedIds.size) }
+                if (noPinned) item(key = "pinned-header") {
+                    PinnedGroupHeader(pinnedGroupExpanded, false, onTogglePinnedGroup, onManageSelection.takeUnless { selectionMode })
+                }
                 grouped.forEach { (group, items) ->
                     val isPinnedGroup = group == HistoryGroup.PINNED
                     item(key = "header-${group.name}") {
                         if (isPinnedGroup) {
                             PinnedGroupHeader(
                                 expanded = pinnedGroupExpanded,
+                                hasPinned = true,
                                 onClick = onTogglePinnedGroup,
+                                onManage = onManageSelection.takeUnless { selectionMode },
                             )
                         } else {
                             GroupHeader(label = group.label)
@@ -180,126 +244,199 @@ fun HistoryDrawerContent(
                 }
             }
         }
+    }
 
-        // ── 底部：多选操作栏 / 总设置入口 ──────────────────
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.divider),
-        )
-
-        if (selectionMode) {
-            SelectionActionBar(
-                actions = listOf(
-                    SelectionAction(
-                        label = stringResource(R.string.action_pin),
-                        icon = AppIcons.Pin,
-                        onClick = { onPinSelected(true) },
-                        enabled = selectedIds.isNotEmpty(),
-                    ),
-                    SelectionAction(
-                        label = stringResource(R.string.action_delete),
-                        icon = AppIcons.Trash,
-                        onClick = onDeleteSelected,
-                        enabled = selectedIds.isNotEmpty(),
-                        destructive = true,
-                    ),
-                    SelectionAction(
-                        label = stringResource(R.string.action_cancel),
-                        icon = AppIcons.Close,
-                        onClick = onExitSelection,
-                    ),
-                ),
-            )
-        } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DrawerFooterAction(
-                    icon = AppIcons.Star,
-                    label = stringResource(R.string.favorites_title),
-                    onClick = onOpenFavorites,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    Modifier.width(1.dp).height(Space.Icon).background(colors.divider),
-                )
-                DrawerFooterAction(
-                    icon = AppIcons.Settings,
-                    label = stringResource(R.string.settings_title),
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f),
-                )
+    Box(modifier.fillMaxSize()) {
+        // Capture the whole rendered plate and its rows, never the overlay.
+        Box(Modifier.matchParentSize().recordBackdrop(historyScene)) {
+            Box(Modifier.matchParentSize().recordBackdrop(searchBase), content = backdrop)
+            if (searchOverlay == null) {
+                historyBody()
+            } else {
+                Crossfade(
+                    targetState = showingSearch,
+                    modifier = Modifier.fillMaxSize(),
+                    animationSpec = tween(MotionDurationMs, easing = MotionEasing),
+                    label = "historySearchContent",
+                ) { searching ->
+                    if (searching) {
+                        CompositionLocalProvider(LocalBackdropSource provides (searchBase ?: LocalBackdropSource.current)) {
+                            Box(Modifier.fillMaxSize()) { searchOverlay() }
+                        }
+                    } else {
+                        historyBody()
+                    }
+                }
             }
         }
 
-        // 手势条（"小白条"）不遮挡设置入口 —— 抽屉自己铺满整屏，底部必须自己让位
-        Spacer(Modifier.navigationBarsPadding())
-        Spacer(Modifier.height(2.dp))
+        val topCoverage = {
+            val raw = if (historyList.firstVisibleItemIndex > 0) 1f
+            else (historyList.firstVisibleItemScrollOffset / with(density) { LiquidGrid.dockEdgeRamp.toPx() }).coerceIn(0f, 1f)
+            smoothCoverage(raw)
+        }
+        val topEdge = if (liquid) {
+            Modifier.progressiveGlassEdge(
+                scene = historyScene?.scene,
+                edge = ViewportEdge.TOP,
+                canvas = colors.card.copy(alpha = LiquidGrid.dockEdgeTintAlpha),
+                opticalScene = titleScene?.scene,
+                maxBlur = LiquidGrid.dockEdgeBlur,
+                coverage = topCoverage,
+            )
+        } else Modifier
+        AnimatedVisibility(
+            visible = !searchShown,
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+            enter = fadeIn(tween(MotionDurationMs, easing = MotionEasing)),
+            exit = fadeOut(tween(MotionDurationMs, easing = MotionEasing)),
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                if (liquid && headerHeight > 0) {
+                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(headerInset + LiquidGrid.headerInset).then(topEdge))
+                }
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .onSizeChanged { headerHeight = it.height }
+                        .statusBarsPadding(),
+                ) {
+                    // The fixed search field samples the recorded list + top
+                    // blur composite; it is outside that recorded scene.
+                    CompositionLocalProvider(LocalBackdropSource provides titleScene) {
+                        SearchBox(onClick = onSearchClick)
+                    }
+                }
+            }
+        }
+
+        val edge = if (liquid) {
+            Modifier.progressiveGlassEdge(historyScene?.scene, ViewportEdge.BOTTOM,
+                colors.card.copy(alpha = LiquidGrid.dockEdgeTintAlpha), footerScene?.scene, maxBlur = LiquidGrid.dockEdgeBlur) { 1f }
+        } else {
+            Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))
+        }
+        AnimatedVisibility(
+            visible = !searchShown,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            enter = fadeIn(tween(MotionDurationMs, easing = MotionEasing)),
+            exit = fadeOut(tween(MotionDurationMs, easing = MotionEasing)),
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footerClearance + 28.dp).then(edge))
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footerHeight = it.height }
+                    .navigationBarsPadding()) {
+                    val scene = footerScene?.scene ?: LocalBackdropSource.current?.scene
+                    if (selectionMode) {
+                        SelectionActionBar(
+                            actions = listOf(
+                                SelectionAction(
+                                    label = stringResource(R.string.action_pin),
+                                    icon = AppIcons.Pin,
+                                    onClick = { onPinSelected(true) },
+                                    enabled = selectedIds.isNotEmpty(),
+                                ),
+                                SelectionAction(
+                                    label = stringResource(R.string.action_delete),
+                                    icon = AppIcons.Trash,
+                                    onClick = onDeleteSelected,
+                                    enabled = selectedIds.isNotEmpty(),
+                                    destructive = true,
+                                ),
+                                SelectionAction(
+                                    label = stringResource(R.string.action_cancel),
+                                    icon = AppIcons.Close,
+                                    onClick = onExitSelection,
+                                ),
+                            ),
+                        )
+                    } else {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = footerInset, vertical = footerGap),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            // Mode-owned neutral surface, same as the header actions:
+                            // dark card + light icon in dark mode, white card + dark icon in light mode.
+                            val footerTint = if (liquid) colors.card.copy(alpha = LiquidGrid.headerTintAlpha) else colors.card
+                            Row(Modifier.height(footerSize)
+                                .restingSurfaceClip(PillShape, footerTint)
+                                // ActionGroup 是一块共享背景：两个入口仍是独立点击，不再各自叠第二层玻璃。
+                                .then(if (liquid) Modifier.styledSurface(footerTint, SurfaceRole.ACTION_GROUP, scene) else Modifier.background(footerTint))) {
+                                DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
+                                DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
+                            }
+                            Box(Modifier.size(footerSize)
+                                .styledIconAction(footerTint, scene,
+                                    glassOnPress = !liquid, onClick = onNewConversation),
+                                contentAlignment = Alignment.Center) {
+                                Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
+                                    Modifier.size(if (liquid) LiquidGrid.footerIcon else 19.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-/** 多选模式下的底部操作栏。 */
 @Composable
-private fun DrawerFooterAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(Space.Icon),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        )
+private fun DrawerFooterAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val style = LocalUiStyle.current
+    val liquid = style == UiStylePreset.LIQUID
+    val size = if (liquid) LiquidGrid.footerSurface else FooterActionSize
+    val iconSize = if (liquid) LiquidGrid.footerIcon else 19.dp
+    Box(Modifier.size(size).then(if (liquid)
+        Modifier.styledClickable(ink, onClick = onClick)
+        else Modifier.clip(CircleShape).styledClickable(ink, onClick = onClick)),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(iconSize), tint = ink)
     }
 }
-
-
-// ══════════════════════════════════════════════════════════
-//  子组件
-// ══════════════════════════════════════════════════════════
 
 @Composable
 private fun SearchBox(onClick: () -> Unit) {
     val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = DrawerInset, vertical = 8.dp)
-            .clip(PillShape)
-            .background(colors.fieldBackground)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = FieldThickness),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = AppIcons.Search,
-            contentDescription = null,
-            tint = colors.placeholder,
-            modifier = Modifier.size(17.dp),
-        )
-        Text(
-            text = stringResource(R.string.search_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.placeholder,
-        )
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    val scene = LocalBackdropSource.current?.scene
+    @Composable fun Field(modifier: Modifier, surface: Modifier) {
+        Row(
+            modifier = modifier.then(surface),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (liquid) LiquidGrid.searchTextGap else 8.dp),
+        ) {
+            Icon(AppIcons.Search, contentDescription = null, tint = colors.placeholder,
+                modifier = Modifier.size(if (liquid) LiquidGrid.headerIcon else 17.dp))
+            Text(
+                text = stringResource(R.string.search_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.placeholder,
+                maxLines = if (liquid) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (liquid) {
+        Box(Modifier.fillMaxWidth().height(LiquidGrid.headerHeight).testTag("history-search-row")
+            .padding(horizontal = LiquidGrid.headerInset), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth().height(LiquidGrid.headerTarget)
+                    .testTag("history-search-hit")
+                    .styledClickable(colors.placeholder, onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Field(
+                    Modifier.fillMaxWidth().height(LiquidGrid.headerSurface).testTag("history-search-surface"),
+                    Modifier.styledSurface(colors.card.copy(alpha = LiquidGrid.headerTintAlpha), SurfaceRole.SEARCH, scene)
+                        .padding(horizontal = LiquidGrid.searchInset),
+                )
+            }
+        }
+    } else {
+        Field(Modifier.fillMaxWidth().padding(horizontal = DrawerInset, vertical = 8.dp),
+            Modifier.clip(PillShape).background(colors.fieldBackground)
+                .styledClickable(colors.placeholder, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = FieldThickness))
     }
 }
 
@@ -327,41 +464,23 @@ private fun GroupHeader(label: String) {
 }
 
 @Composable
-private fun PinnedGroupHeader(expanded: Boolean, onClick: () -> Unit) {
-    val contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val stateLabel = stringResource(
-        if (expanded) R.string.hist_pinned_expanded else R.string.hist_pinned_collapsed,
-    )
-    val actionLabel = stringResource(
-        if (expanded) R.string.hist_pinned_collapse else R.string.hist_pinned_expand,
-    )
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = DrawerInset)
-            .clip(SoftShape)
-            .clickable(role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
-            .semantics {
-                heading()
-                stateDescription = stateLabel
+private fun PinnedGroupHeader(expanded: Boolean, hasPinned: Boolean, onClick: () -> Unit, onManage: (() -> Unit)?) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val stateLabel = stringResource(if (expanded) R.string.hist_pinned_expanded else R.string.hist_pinned_collapsed)
+    Row(Modifier.fillMaxWidth().padding(horizontal = DrawerInset),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(SoftShape).styledClickable(ink, enabled = hasPinned, onClick = onClick)
+            .semantics { heading(); stateDescription = stateLabel }
+            .heightIn(min = 48.dp).padding(horizontal = Space.Inline),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.group_pinned), style = MaterialTheme.typography.labelMedium, color = ink)
+            Icon(if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown, null, Modifier.size(14.dp), tint = ink)
+        }
+        if (onManage != null) {
+            Box(Modifier.size(48.dp).clip(CircleShape).styledClickable(ink, onClick = onManage), contentAlignment = Alignment.Center) {
+                Icon(AppIcons.ListChecks, stringResource(R.string.history_manage_selection), Modifier.size(17.dp), tint = ink)
             }
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Inline),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
-    ) {
-        Text(
-            text = stringResource(R.string.group_pinned),
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            imageVector = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(Space.Icon),
-        )
+        }
     }
 }
 
@@ -391,6 +510,7 @@ internal fun ConversationRow(
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     // 高亮跟着主题色（Material 的 primary 就是设置页里选的品牌色）
     val highlightColor = MaterialTheme.colorScheme.primary
+    val currentFill = if (LocalUiStyle.current == UiStylePreset.LIQUID) neutralSelectionFill() else colors.capsuleSelected
     var menuOpen by remember { mutableStateOf(false) }
 
     // 长按落点：菜单跟手从这里弹出，而不是贴到行边缘
@@ -415,7 +535,7 @@ internal fun ConversationRow(
                          * 当前 / 选中靠选中色区分。选中色本身已是「主色 × alpha」，玻璃下不再额外处理。
                          */
                         when {
-                            current -> colors.capsuleSelected
+                            current -> currentFill
                             selected -> colors.fieldBackground
                             else -> androidx.compose.ui.graphics.Color.Transparent
                         }
@@ -483,7 +603,7 @@ internal fun ConversationRow(
                     .padding(top = if (searchDate != null) 8.dp else 10.dp, end = 9.dp)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(colors.capsuleSelected),
+                    .background(currentFill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

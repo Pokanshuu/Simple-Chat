@@ -195,9 +195,7 @@
     <string name="ui_style_fluent">Fluent</string>
     <string name="ui_style_studio">Studio</string>
     <string name="input_style_simple">Simple</string>
-    <string name="input_style_deepseek">DeepSeek</string>
-    <string name="input_style_chatgpt">ChatGPT</string>
-    <string name="input_style_claude">Claude</string>
+    <string name="input_style_chatgpt">GPT</string>
     <string name="settings_group_text">文字</string>
     <string name="settings_loading_words">加载词</string>
     <string name="loading_words_default">默认</string>
@@ -260,6 +258,8 @@
     <string name="theme_opacity_column">不透明度</string>
     <string name="theme_message_index">对话大纲</string>
     <string name="theme_scroll_bottom_button">回到底部按钮</string>
+    <string name="theme_liquid_blur">玻璃模糊程度</string>
+    <string name="theme_liquid_radius">%1$.1f px</string>
     <string name="theme_acrylic_strength">亚克力强度</string>
     <string name="theme_wallpaper_overlay">不透明度</string>
     <string name="theme_glass_and_panels">界面</string>
@@ -1232,6 +1232,8 @@
     <string name="theme_text_switch_to_light">切换至浅色预览</string>
     <string name="theme_text_switch_to_dark">切换至深色预览</string>
     <string name="theme_text_color_value">当前预览文字色</string>
+    <string name="input_tools">添加与工具</string>
+    <string name="history_manage_selection">多选管理</string>
 </resources>
 
 

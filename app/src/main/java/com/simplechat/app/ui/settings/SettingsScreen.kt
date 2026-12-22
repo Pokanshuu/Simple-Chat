@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +38,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import com.simplechat.app.data.ChatRepository
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,14 +49,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Slider
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Tab
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -145,6 +149,7 @@ import com.simplechat.app.ui.chat.autoCompactThresholdTokensForSetting
 import com.simplechat.app.ui.chat.autoCompactThresholdTokensForPercent
 import com.simplechat.app.ui.chat.loadSpeechVoices
 import com.simplechat.app.ui.chat.rememberSpeechOutput
+import com.simplechat.app.ui.common.PageHeaderAction
 import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.CloudSyncEnabled
@@ -153,6 +158,23 @@ import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
+import com.simplechat.app.ui.common.pageUnderlay
+import androidx.compose.ui.draw.clipToBounds
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.styledClickable
+import dev.simpleui.android.progressiveGlassEdge
+import dev.simpleui.android.LiquidGrid
+import androidx.compose.ui.platform.testTag
+import dev.simpleui.android.ViewportEdge
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.LocalWallpaper
+import com.simplechat.app.ui.theme.rememberWallpaperBitmap
+import com.simplechat.app.ui.theme.drawWallpaper
+import androidx.compose.ui.draw.drawBehind
+import com.simplechat.app.ui.theme.rememberBackdropSource
+import com.simplechat.app.ui.theme.recordBackdrop
+import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
+import androidx.compose.ui.layout.onSizeChanged
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
@@ -309,12 +331,14 @@ internal fun SettingsScreen(
     startAtImageApi: Boolean = false,
     startAtApiProfiles: Boolean = false,
     onMessagesRestored: (String) -> Unit = {},
+    repository: ChatRepository = (LocalContext.current.applicationContext as App).container.chatRepository,
 ) {
     val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == UiStylePreset.LIQUID
+    val direction = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr) 1 else -1
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
-    val repository = container.chatRepository
 
     /*
      * 回收站的 15 天自动清理：放在这里而不是 Application/WorkManager ——
@@ -739,45 +763,49 @@ internal fun SettingsScreen(
             .fillMaxSize()
             .background(colors.settingsBackground)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .navigationBarsPadding()
             .imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SettingsTopBar(
-            modifier = Modifier.widthIn(max = 640.dp),
-            title = when (page) {
-                SettingsPage.ROOT -> stringResource(R.string.settings_title)
-                SettingsPage.DATA -> stringResource(R.string.settings_data)
-                SettingsPage.API_PROFILES -> stringResource(R.string.settings_api)
-                SettingsPage.API_PROFILE -> editingProfile?.name
-                    ?: stringResource(R.string.settings_api)
-                SettingsPage.SEARCH_API -> stringResource(R.string.service_search_title)
-                SettingsPage.FILES_API -> stringResource(R.string.service_files_title)
-                SettingsPage.IMAGE_API -> stringResource(R.string.image_api_title)
-                SettingsPage.PRESETS -> stringResource(R.string.settings_presets)
-                SettingsPage.MEMORY -> stringResource(R.string.settings_group_memory)
-                SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance)
-                SettingsPage.CHAT -> stringResource(R.string.settings_chat_behavior)
-                SettingsPage.AUTO_COMPACT -> stringResource(R.string.settings_auto_compact)
-                SettingsPage.THINKING -> stringResource(R.string.settings_thinking_title)
-                SettingsPage.SEARCH_SETTINGS -> stringResource(R.string.settings_search_options)
-                SettingsPage.LOADING_WORDS -> stringResource(R.string.settings_loading_words)
-                SettingsPage.VOICE -> stringResource(R.string.settings_read_aloud)
-                SettingsPage.VOICE_API -> stringResource(R.string.tts_third_party_api)
-                SettingsPage.TRASH -> stringResource(R.string.trash_title)
-                SettingsPage.SYNC -> stringResource(R.string.settings_group_sync)
-                SettingsPage.USAGE -> stringResource(
-                    if (isOfficialDeepSeekEndpoint(stored.baseUrl)) R.string.settings_usage_title else R.string.settings_usage_only,
-                )
-                SettingsPage.ABOUT -> stringResource(R.string.settings_about)
-                SettingsPage.LICENSES -> stringResource(R.string.about_licenses)
-                SettingsPage.DIAGNOSTICS -> stringResource(R.string.about_diagnostics_group)
-            },
-            onBack = {
-                if (archiveProgress.value == null && importProgress.value == null && !importReading) {
-                    requestBack()
-                }
-            },
-        )
+        val header: @Composable (SettingsPage) -> Unit = { titlePage ->
+            SettingsTopBar(
+                modifier = Modifier.widthIn(max = 640.dp),
+                title = when (titlePage) {
+                    SettingsPage.ROOT -> stringResource(R.string.settings_title)
+                    SettingsPage.DATA -> stringResource(R.string.settings_data)
+                    SettingsPage.API_PROFILES -> stringResource(R.string.settings_api)
+                    SettingsPage.API_PROFILE -> editingProfile?.name
+                        ?: stringResource(R.string.settings_api)
+                    SettingsPage.SEARCH_API -> stringResource(R.string.service_search_title)
+                    SettingsPage.FILES_API -> stringResource(R.string.service_files_title)
+                    SettingsPage.IMAGE_API -> stringResource(R.string.image_api_title)
+                    SettingsPage.PRESETS -> stringResource(R.string.settings_presets)
+                    SettingsPage.MEMORY -> stringResource(R.string.settings_group_memory)
+                    SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance)
+                    SettingsPage.CHAT -> stringResource(R.string.settings_chat_behavior)
+                    SettingsPage.AUTO_COMPACT -> stringResource(R.string.settings_auto_compact)
+                    SettingsPage.THINKING -> stringResource(R.string.settings_thinking_title)
+                    SettingsPage.SEARCH_SETTINGS -> stringResource(R.string.settings_search_options)
+                    SettingsPage.LOADING_WORDS -> stringResource(R.string.settings_loading_words)
+                    SettingsPage.VOICE -> stringResource(R.string.settings_read_aloud)
+                    SettingsPage.VOICE_API -> stringResource(R.string.tts_third_party_api)
+                    SettingsPage.TRASH -> stringResource(R.string.trash_title)
+                    SettingsPage.SYNC -> stringResource(R.string.settings_group_sync)
+                    SettingsPage.USAGE -> stringResource(
+                        if (isOfficialDeepSeekEndpoint(stored.baseUrl)) R.string.settings_usage_title else R.string.settings_usage_only,
+                    )
+                    SettingsPage.ABOUT -> stringResource(R.string.settings_about)
+                    SettingsPage.LICENSES -> stringResource(R.string.about_licenses)
+                    SettingsPage.DIAGNOSTICS -> stringResource(R.string.about_diagnostics_group)
+                },
+                onBack = {
+                    if (archiveProgress.value == null && importProgress.value == null && !importReading) {
+                        requestBack()
+                    }
+                },
+            )
+        }
+        if (!liquid) header(page)
         BackHandler(enabled = archivePercent != null || importPercent != null || importReading) { }
 
         /*
@@ -791,24 +819,52 @@ internal fun SettingsScreen(
          */
         val pageStates = rememberSaveableStateHolder()
 
-        AnimatedContent(
-            targetState = page,
+        val navigation = updateTransition(page, label = "settingsNavigation")
+        navigation.AnimatedContent(
             transitionSpec = {
-                screenTransform(forward = targetState.depth > initialState.depth)
+                screenTransform(forward = targetState.depth > initialState.depth, liquid = liquid, direction = direction)
             },
             modifier = Modifier
                 .widthIn(max = 640.dp)
                 .fillMaxWidth()
-                .weight(1f),
-            label = "settingsPage",
+                .weight(1f)
+                .clipToBounds(),
         ) { target ->
             pageStates.SaveableStateProvider(target) {
+                val scrolling = rememberScrollState()
+                val opticalHeader = liquid
+                val trashPager = if (target == SettingsPage.TRASH) rememberPagerState { 2 } else null
+                val trashScrolls = if (trashPager != null) listOf(rememberScrollState(), rememberScrollState()) else emptyList()
+                val activeScroll = if (trashPager != null) trashScrolls[trashPager.currentPage] else scrolling
+                val live = liquid && rememberLiveBlurAvailable()
+                val scene = rememberBackdropSource(live)
+                val wallSource = rememberBackdropSource(live)
+                val wallpaper = LocalWallpaper.current
+                val bitmap = rememberWallpaperBitmap(wallpaper)
+                val titleScene = rememberBackdropSource(live && opticalHeader)
+                var titleHeight by remember { mutableIntStateOf(0) }
+                val titleInset = with(LocalDensity.current) { titleHeight.toDp() }
+                Box(Modifier.fillMaxSize().then(pageUnderlay(liquid,
+                    target.depth < maxOf(navigation.currentState.depth, navigation.targetState.depth)))
+                    .background(colors.settingsBackground)) {
+                Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                CompositionLocalProvider(LocalBackdropSource provides wallSource) {
+                // Record the wallpaper underlay with the page content for the top edge.
+                // Child controls keep sampling wallSource; the edge and header stay outside.
+                Box(Modifier.fillMaxSize().recordBackdrop(scene)) {
+                Box(Modifier.matchParentSize().recordBackdrop(wallSource).drawBehind {
+                    drawRect(colors.settingsBackground)
+                    if (liquid) bitmap?.let { drawWallpaper(it, wallpaper, colors.settingsBackground) }
+                })
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (target == SettingsPage.TRASH) Modifier.fillMaxSize() else Modifier.verticalScroll(rememberScrollState()))
+                        .fillMaxSize()
+                        .then(if (!liquid) Modifier.background(colors.settingsBackground) else Modifier)
+                        .then(if (target == SettingsPage.TRASH) Modifier else Modifier.verticalScroll(scrolling))
                         .padding(horizontal = Space.Screen),
                 ) {
+                    if (opticalHeader && trashPager == null) Spacer(Modifier.height(titleInset))
                     when (target) {
                         SettingsPage.ROOT -> RootPage(
                             stored = stored,
@@ -1108,6 +1164,10 @@ internal fun SettingsScreen(
                         )
 
                         SettingsPage.TRASH -> RecycleBinPages(
+                            pager = checkNotNull(trashPager),
+                            scrolls = trashScrolls,
+                            topInset = if (liquid) titleInset else 0.dp,
+                            showTabs = !liquid,
                             repository = repository,
                             onMessagesRestored = onMessagesRestored,
                             loadTrash = { repository.observeTrash() },
@@ -1116,8 +1176,24 @@ internal fun SettingsScreen(
                         )
                     }
 
-                    Spacer(Modifier.size(32.dp))
-                    Spacer(Modifier.navigationBarsPadding())
+                    if (trashPager == null) Spacer(Modifier.height(if (liquid) 24.dp else 32.dp))
+                }
+                }
+                }
+                if (opticalHeader && titleHeight > 0) Box(Modifier.fillMaxWidth().height(titleInset + 16.dp)
+                    .progressiveGlassEdge(scene?.scene, ViewportEdge.TOP, colors.settingsBackground, titleScene?.scene) {
+                        (activeScroll.value / 28f).coerceIn(0f, 1f)
+                    })
+                if (opticalHeader) Box(Modifier.fillMaxWidth().onSizeChanged { titleHeight = it.height }) {
+                    CompositionLocalProvider(LocalBackdropSource provides titleScene) {
+                        Column {
+                            header(target)
+                            if (trashPager != null) RecycleBinTabs(trashPager, Modifier.padding(horizontal = Space.Screen))
+                        }
+                    }
+                }
+                }
+                }
                 }
             }
         }
@@ -1701,8 +1777,7 @@ private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
 /**
  * 外观：主题模式、主题色、字体大小。
  *
- * 主题模式与主题色原来在一级页各弹一个菜单 —— 这两项本来就要「看着挑」，
- * 藏在菜单里每次都得点开才知道当前是哪个。现在平铺成单选行与一排色块，一眼可见。
+ * 显示模式保持平铺，界面风格与输入框风格是主题卡片中的两个独立下拉项。
  */
 @Composable
 private fun AppearancePage(
@@ -1718,49 +1793,15 @@ private fun AppearancePage(
     onIconChange: (Boolean) -> Unit,
     onOpenCustomTheme: () -> Unit,
 ) {
-    var iconMenuOpen by remember { mutableStateOf(false) }
-
     SettingsSectionLabel(stringResource(R.string.settings_theme_mode))
-
     SettingsCard {
         listOf(
             ThemeMode.SYSTEM to AppIcons.Monitor,
             ThemeMode.LIGHT to AppIcons.Sun,
             ThemeMode.DARK to AppIcons.Moon,
-        ).forEachIndexed { i, (mode, icon) ->
-            if (i > 0) RowDivider()
-            SettingsChoiceRow(
-                icon = icon,
-                label = themeModeLabel(mode),
-                selected = mode == themeMode,
-                onClick = { onThemeChange(mode) },
-            )
-        }
-    }
-
-    SettingsSectionLabel(stringResource(R.string.settings_ui_style))
-    SettingsCard {
-        UiStylePreset.entries.forEachIndexed { index, style ->
+        ).forEachIndexed { index, (mode, icon) ->
             if (index > 0) RowDivider()
-            SettingsChoiceRow(
-                icon = null,
-                label = uiStyleLabel(style),
-                selected = style == uiStyle,
-                onClick = { onUiStyleChange(style) },
-            )
-        }
-    }
-
-    SettingsSectionLabel(stringResource(R.string.settings_input_style))
-    SettingsCard {
-        InputStylePreset.entries.forEachIndexed { index, style ->
-            if (index > 0) RowDivider()
-            SettingsChoiceRow(
-                icon = null,
-                label = inputStyleLabel(style),
-                selected = style == inputStyle,
-                onClick = { onInputStyleChange(style) },
-            )
+            SettingsChoiceRow(icon, themeModeLabel(mode), mode == themeMode) { onThemeChange(mode) }
         }
     }
 
@@ -1783,25 +1824,33 @@ private fun AppearancePage(
             }
         }
         RowDivider(inset = Space.Screen)
-        val selectedIcon = stored.useSimpleCatIcon
-        val classicLabel = stringResource(R.string.settings_icon_classic)
-        val catLabel = stringResource(R.string.settings_icon_simple_cat)
-        Box {
-            SettingsNavRow(
-                icon = if (selectedIcon) AppIcons.SimpleCat else AppIcons.ClassicMessageSquare,
-                label = stringResource(R.string.settings_icon_style),
-                value = if (selectedIcon) catLabel else classicLabel,
-                onClick = { iconMenuOpen = true },
-            )
-            AppMenu(expanded = iconMenuOpen, onDismissRequest = { iconMenuOpen = false }) {
-                fun choose(useCat: Boolean) {
-                    iconMenuOpen = false
-                    if (useCat != selectedIcon) onIconChange(useCat)
-                }
-                AppMenuItem(classicLabel, AppIcons.ClassicMessageSquare, selected = !selectedIcon) { choose(false) }
-                AppMenuItem(catLabel, AppIcons.SimpleCat, selected = selectedIcon) { choose(true) }
-            }
-        }
+        SettingsDropdownRow(
+            icon = AppIcons.Palette,
+            title = stringResource(R.string.settings_ui_style),
+            options = UiStylePreset.entries,
+            selected = uiStyle,
+            optionLabel = { uiStyleLabel(it) },
+            onSelect = onUiStyleChange,
+        )
+        RowDivider(inset = Space.Screen)
+        SettingsDropdownRow(
+            icon = AppIcons.Edit,
+            title = stringResource(R.string.settings_input_style),
+            options = InputStylePreset.entries,
+            selected = inputStyle,
+            optionLabel = { inputStyleLabel(it) },
+            onSelect = onInputStyleChange,
+        )
+        RowDivider(inset = Space.Screen)
+        SettingsDropdownRow(
+            icon = if (stored.useSimpleCatIcon) AppIcons.SimpleCat else AppIcons.ClassicMessageSquare,
+            title = stringResource(R.string.settings_icon_style),
+            options = listOf(false, true),
+            selected = stored.useSimpleCatIcon,
+            optionLabel = { stringResource(if (it) R.string.settings_icon_simple_cat else R.string.settings_icon_classic) },
+            optionIcon = { if (it) AppIcons.SimpleCat else AppIcons.ClassicMessageSquare },
+            onSelect = onIconChange,
+        )
         RowDivider(inset = Space.Screen)
         SettingsNavRow(
             icon = AppIcons.Image,
@@ -1810,24 +1859,48 @@ private fun AppearancePage(
             onClick = onOpenCustomTheme,
         )
     }
+}
 
-
+@Composable
+private fun <T> SettingsDropdownRow(
+    icon: ImageVector?,
+    title: String,
+    options: List<T>,
+    selected: T,
+    optionLabel: @Composable (T) -> String,
+    optionIcon: (T) -> ImageVector? = { null },
+    onSelect: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        SettingsValueRow(
+            icon = icon,
+            label = title,
+            value = optionLabel(selected),
+            trailingIcon = if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+            onClick = { expanded = true },
+        )
+        AppMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                AppMenuItem(optionLabel(option), optionIcon(option), selected = option == selected) {
+                    expanded = false
+                    if (option != selected) onSelect(option)
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun uiStyleLabel(style: UiStylePreset): String = when (style) {
     UiStylePreset.SIMPLE -> stringResource(R.string.ui_style_simple)
     UiStylePreset.LIQUID -> stringResource(R.string.ui_style_liquid)
-    UiStylePreset.FLUENT -> stringResource(R.string.ui_style_fluent)
-    UiStylePreset.STUDIO -> stringResource(R.string.ui_style_studio)
 }
 
 @Composable
 private fun inputStyleLabel(style: InputStylePreset): String = when (style) {
     InputStylePreset.SIMPLE -> stringResource(R.string.input_style_simple)
-    InputStylePreset.DEEPSEEK -> stringResource(R.string.input_style_deepseek)
     InputStylePreset.CHATGPT -> stringResource(R.string.input_style_chatgpt)
-    InputStylePreset.CLAUDE -> stringResource(R.string.input_style_claude)
 }
 
 // ══════════════════════════════════════════════════════════
@@ -3506,36 +3579,28 @@ private fun LicenseDetailDialog(entry: LicenseEntry, onDismiss: () -> Unit) {
 
 @Composable
 fun SettingsTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == UiStylePreset.LIQUID
     Box(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .height(56.dp),
+            .height(if (liquid) LiquidGrid.headerHeight else 56.dp)
+            .testTag("settings-header-row"),
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 16.dp)
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(colors.fieldBackground)
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = AppIcons.ChevronLeft,
-                contentDescription = stringResource(R.string.action_back),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+        PageHeaderAction(
+            icon = AppIcons.ChevronLeft,
+            contentDescription = stringResource(R.string.action_back),
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = if (liquid) LiquidGrid.headerTargetInset else 10.dp),
+        )
 
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.Center),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.dp),
         )
     }
 }
@@ -3558,14 +3623,13 @@ fun SettingsSectionLabel(text: String) {
 @Composable
 fun SettingsCard(content: @Composable () -> Unit) {
     val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == UiStylePreset.LIQUID
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
+        Modifier.fillMaxWidth()
             .clip(MenuShape)
-            .background(colors.card),
-    ) {
-        content()
-    }
+            .background(colors.card)
+            .padding(vertical = if (liquid) 4.dp else 0.dp),
+    ) { content() }
 }
 
 @Composable
@@ -3736,11 +3800,22 @@ fun SettingsNavRow(
     value: String?,
     onClick: () -> Unit,
 ) {
+    SettingsValueRow(icon, label, value, AppIcons.ChevronRight, onClick)
+}
+
+@Composable
+private fun SettingsValueRow(
+    icon: ImageVector?,
+    label: String,
+    value: String?,
+    trailingIcon: ImageVector,
+    onClick: () -> Unit,
+) {
     val colors = LocalChatColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .styledClickable(MaterialTheme.colorScheme.onSurface, onClick = onClick)
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -3773,7 +3848,7 @@ fun SettingsNavRow(
             )
         }
         Icon(
-            imageVector = AppIcons.ChevronRight,
+            imageVector = trailingIcon,
             contentDescription = null,
             tint = colors.placeholder,
             modifier = Modifier.size(16.dp),
@@ -3796,7 +3871,7 @@ internal fun SettingsActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled, onClick = onClick)
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -3848,7 +3923,7 @@ internal fun SettingsSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled) { onCheckedChange(!checked) }
             .heightIn(min = Space.Row)
             .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
         verticalAlignment = Alignment.CenterVertically,
@@ -4987,19 +5062,43 @@ private fun VoiceApiPage(
  */
 @Composable
 private fun RecycleBinPages(
+    pager: PagerState,
+    scrolls: List<ScrollState>,
+    topInset: Dp,
+    showTabs: Boolean,
     repository: ChatRepository,
     onMessagesRestored: (String) -> Unit,
     loadTrash: () -> kotlinx.coroutines.flow.Flow<List<com.simplechat.app.db.ConversationEntity>>,
     onRestore: (List<String>) -> Unit,
     onPurge: (List<String>) -> Unit,
 ) {
-    val pager = rememberPagerState { 2 }
-    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
-        val labels = listOf(stringResource(R.string.trash_conversations_tab), stringResource(R.string.trash_messages_tab))
+        if (showTabs) RecycleBinTabs(pager)
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
+            if (page == 0) TrashPage(loadTrash, onRestore, onPurge, scrolls[0], topInset)
+            else MessageTrashPage(repository, onMessagesRestored, scrolls[1], topInset)
+        }
+    }
+}
+
+@Composable
+private fun RecycleBinTabs(pager: PagerState, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    val labels = listOf(stringResource(R.string.trash_conversations_tab), stringResource(R.string.trash_messages_tab))
+    if (LocalVisualStyle.current == UiStylePreset.LIQUID) {
+        SegmentedSwitch(
+            options = labels.indices.toList(),
+            selected = pager.settledPage,
+            onSelect = { target -> scope.launch { pager.animateScrollToPage(target) } },
+            label = labels::get,
+            modifier = modifier.padding(top = Space.Gap, bottom = Space.Inline).testTag("liquid-trash-tabs"),
+            compact = true,
+        )
+    } else {
         PrimaryTabRow(
             selectedTabIndex = pager.currentPage,
-            modifier = Modifier.fillMaxWidth().padding(top = Space.Gap, bottom = Space.Gap),
+            modifier = modifier.fillMaxWidth().padding(vertical = Space.Gap)
+                .testTag("simple-trash-tabs"),
             containerColor = Color.Transparent,
             divider = {},
         ) {
@@ -5011,15 +5110,16 @@ private fun RecycleBinPages(
                 )
             }
         }
-        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { page ->
-            if (page == 0) TrashPage(loadTrash, onRestore, onPurge)
-            else MessageTrashPage(repository, onMessagesRestored)
-        }
     }
 }
 
 @Composable
-private fun MessageTrashPage(repository: ChatRepository, onMessagesRestored: (String) -> Unit) {
+private fun MessageTrashPage(
+    repository: ChatRepository,
+    onMessagesRestored: (String) -> Unit,
+    scrolling: ScrollState,
+    topInset: Dp,
+) {
     val entries by remember(repository) { repository.observeMessageTrash() }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val colors = LocalChatColors.current
@@ -5045,13 +5145,12 @@ private fun MessageTrashPage(repository: ChatRepository, onMessagesRestored: (St
         }
     }
     if (rows.isEmpty()) {
-        EmptyPlaceholder(
-            icon = AppIcons.Trash,
-            text = stringResource(R.string.trash_messages_empty),
-        )
+        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+            EmptyPlaceholder(icon = AppIcons.Trash, text = stringResource(R.string.trash_messages_empty))
+        }
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().verticalScroll(scrolling).padding(top = topInset)) {
         if (failed) Text(stringResource(R.string.trash_message_failed), color = colors.danger)
         SettingsSectionLabel(stringResource(R.string.trash_messages_tab))
         SettingsCard {
@@ -5094,6 +5193,8 @@ private fun TrashPage(
     loadTrash: () -> kotlinx.coroutines.flow.Flow<List<com.simplechat.app.db.ConversationEntity>>,
     onRestore: (List<String>) -> Unit,
     onPurge: (List<String>) -> Unit,
+    scrolling: ScrollState,
+    topInset: Dp,
 ) {
     val trash by remember(loadTrash) { loadTrash() }.collectAsState(initial = null)
     var confirmPurge by remember { mutableStateOf<com.simplechat.app.db.ConversationEntity?>(null) }
@@ -5101,14 +5202,13 @@ private fun TrashPage(
     val list = trash ?: return
 
     if (list.isEmpty()) {
-        EmptyPlaceholder(
-            icon = AppIcons.Trash,
-            text = stringResource(R.string.trash_empty_hint),
-        )
+        Box(Modifier.fillMaxSize().padding(top = topInset)) {
+            EmptyPlaceholder(icon = AppIcons.Trash, text = stringResource(R.string.trash_empty_hint))
+        }
         return
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().verticalScroll(scrolling).padding(top = topInset)) {
         SettingsSectionLabel(stringResource(R.string.trash_group_items))
         SettingsCard {
             list.forEachIndexed { index, conversation ->

@@ -13,17 +13,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,15 +32,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import com.simplechat.app.ui.theme.CodeTextStyle
+import com.simplechat.app.ui.theme.tokens.AppTheme
+import dev.simpleui.android.styledClickable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
-import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
@@ -79,8 +75,7 @@ fun MermaidDiagram(
     code: String,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    var heightPx by remember { mutableIntStateOf(0) }
+    var heightCssPx by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
     var ready by remember { mutableStateOf(false) }
     var lastPushed by remember { mutableStateOf<String?>(null) }
@@ -128,8 +123,8 @@ fun MermaidDiagram(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (heightPx > 0) {
-                            Modifier.height(with(density) { heightPx.toDp() })
+                        if (heightCssPx > 0) {
+                            Modifier.height(heightCssPx.dp)
                         } else {
                             Modifier.heightIn(min = LoadingHeight)
                         },
@@ -183,7 +178,7 @@ fun MermaidDiagram(
                                 post = { block -> post(Runnable { block() }) },
                                 applyHeight = { px ->
                                     if (px > 0) {
-                                        heightPx = px
+                                        heightCssPx = px
                                         drawn = true
                                     }
                                 },
@@ -266,11 +261,7 @@ private fun MermaidLoading(modifier: Modifier = Modifier) {
 private fun MermaidFallback(code: String, reason: String?, modifier: Modifier = Modifier) {
     val colors = LocalChatColors.current
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(SoftShape)
-            .background(colors.fieldBackground)
-            .padding(12.dp),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Text(
             text = stringResource(R.string.mermaid_render_failed),
@@ -306,68 +297,47 @@ fun MermaidBlock(
     code: String,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalChatColors.current
+    val inset = AppTheme.tokens.space.card
     var showDiagram by remember(code) { mutableStateOf(true) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(SoftShape)
-            .background(colors.fieldBackground),
-    ) {
-        MermaidHeader(showDiagram = showDiagram, onToggle = { showDiagram = !showDiagram })
+    MarkdownBlockCard(modifier) {
+        DisableSelection {
+            MermaidHeader(showDiagram = showDiagram, onToggle = { showDiagram = !showDiagram })
+        }
         if (showDiagram) {
             MermaidDiagram(
                 code = code,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .padding(bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
             )
         } else {
-            Text(
-                text = code,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.processText,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            CodeFenceText(code, language = null, style = CodeTextStyle, truncated = false)
         }
     }
 }
 
-/** 图表 / 代码 两种形态的切换头（对齐官方的「图表 · 代码」）。 */
+/** 图表与代码共用同一张卡片，切换按钮不另套圆角底。 */
 @Composable
-fun MermaidHeader(
-    showDiagram: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+private fun MermaidHeader(showDiagram: Boolean, onToggle: () -> Unit) {
+    MarkdownBlockHeader {
         Text(
             text = stringResource(R.string.mermaid_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.processText,
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalChatColors.current.processText,
             modifier = Modifier.weight(1f),
+            maxLines = 1,
         )
-        Text(
-            text = stringResource(
-                if (showDiagram) R.string.mermaid_show_code else R.string.mermaid_show_diagram,
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        val tint = MaterialTheme.colorScheme.primary
+        Box(
+            Modifier.heightIn(min = 32.dp).styledClickable(tint, onClick = onToggle)
+                .padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(if (showDiagram) R.string.mermaid_show_code else R.string.mermaid_show_diagram),
+                style = MaterialTheme.typography.labelMedium,
+                color = tint,
+            )
+        }
     }
 }
 

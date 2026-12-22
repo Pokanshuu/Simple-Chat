@@ -1,5 +1,14 @@
 package com.simplechat.app.ui.theme
 
+import dev.simpleui.android.LiquidShape
+import dev.simpleui.android.LiquidSettings
+import dev.simpleui.android.NoInkIndication
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.LocalRippleConfiguration
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.SimpleUiStyle
+import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.material
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -29,16 +38,10 @@ import com.simplechat.app.data.Res
 /** 主题模式，对应设置页的「外观」三项。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** Shared 2.0 surface recipe. Components keep the same state contract. */
-enum class UiStylePreset {
-    SIMPLE, LIQUID, FLUENT, STUDIO;
-    companion object { fun fromId(id: String?): UiStylePreset = entries.firstOrNull { it.name == id } ?: SIMPLE }
-}
+// Compatibility names for existing app call sites; the style is owned by Simple UI.
+typealias UiStylePreset = VisualStyle
 
-enum class InputStylePreset {
-    SIMPLE, DEEPSEEK, CHATGPT, CLAUDE;
-    companion object { fun fromId(id: String?): InputStylePreset = entries.firstOrNull { it.name == id } ?: SIMPLE }
-}
+typealias InputStylePreset = dev.simpleui.android.ComposerStyle
 
 /**
  * 主题色。设置页「个性化 → 主题色」。
@@ -208,7 +211,7 @@ private fun chatColors(dark: Boolean, accent: AccentColor): ChatColors {
  */
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 val LocalAccentColor = staticCompositionLocalOf { AccentColor.BLUE }
-val LocalUiStyle = staticCompositionLocalOf { UiStylePreset.SIMPLE }
+val LocalUiStyle = LocalVisualStyle
 val LocalInputStyle = staticCompositionLocalOf { InputStylePreset.SIMPLE }
 
 /** Persisted typography settings. Null keeps the pre-category runtime exactly unchanged. */
@@ -253,6 +256,21 @@ fun bubbleThemeTextColor(accent: Color): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
     return Color.hsv(hsv[0], (hsv[1] * BubbleThemeChroma).coerceIn(0f, 1f), hsv[2])
+}
+
+// MaterialTheme installs a fresh indication, including inside typography scopes.
+// Override it *inside* both themes. Never move content to a different composition
+// branch when switching style with an active editor or IME session.
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ThemeContent(ink: Color, content: @Composable () -> Unit) {
+    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    CompositionLocalProvider(
+        LocalContentColor provides ink,
+        LocalIndication provides if (liquid) NoInkIndication else LocalIndication.current,
+        LocalRippleConfiguration provides if (liquid) null else LocalRippleConfiguration.current,
+        content = content,
+    )
 }
 
 /** Scope children to one typography category, applying its saved size and optional color. */
@@ -329,10 +347,7 @@ fun TypographyCategory(slot: FontSlot, content: @Composable () -> Unit) {
             }
         }
         MaterialTheme(colorScheme = effectiveScheme, typography = scopedTypography) {
-            CompositionLocalProvider(
-                LocalContentColor provides (effectiveColor ?: effectiveScheme.onBackground),
-                content = content,
-            )
+            ThemeContent(effectiveColor ?: effectiveScheme.onBackground, content)
         }
     }
 }
@@ -494,6 +509,7 @@ fun SimpleChatTheme(
      * 最后由 [com.simplechat.app.ui.theme.tokens.ThemeResolver] 做可读性兜底。
      */
     themeSpec: com.simplechat.app.ui.theme.tokens.ThemeSpec? = null,
+    liquidSettings: LiquidSettings = LiquidSettings(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -512,24 +528,15 @@ fun SimpleChatTheme(
         when (uiStyle) {
             UiStylePreset.SIMPLE -> resolved
             UiStylePreset.LIQUID -> resolved.copy(
-                shapes = resolved.shapes.copy(soft = 18.dp, menu = 22.dp, container = 28.dp, bubble = 20.dp),
-                surface = resolved.surface.copy(
-                    material = resolved.surface.material.copy(backdrop = 1f, opticalEdge = 1f),
-                    drawerFloor = 0.72f,
-                    userBubbleFloor = 0.70f,
+                shapes = resolved.shapes.copy(
+                    soft = LiquidShape.soft, menu = LiquidShape.menu, container = LiquidShape.panel,
+                    bubble = LiquidShape.bubble, bubbleTail = LiquidShape.bubble,
                 ),
-            )
-            UiStylePreset.FLUENT -> resolved.copy(
-                shapes = resolved.shapes.copy(soft = 8.dp, menu = 8.dp, container = 10.dp, bubble = 8.dp, bubbleTail = 4.dp),
-                space = resolved.space.copy(gap = 6.dp, row = 44.dp),
                 surface = resolved.surface.copy(
-                    material = resolved.surface.material.copy(backdrop = 1f, body = minOf(resolved.surface.material.body, .92f), interaction = minOf(resolved.surface.material.interaction, .82f)),
+                    material = uiStyle.material(resolved.surface.material),
+                    drawerFloor = LiquidShape.drawerOpacityFloor,
+                    userBubbleFloor = LiquidShape.userBubbleOpacityFloor,
                 ),
-            )
-            UiStylePreset.STUDIO -> resolved.copy(
-                shapes = resolved.shapes.copy(soft = 10.dp, menu = 10.dp, container = 12.dp, bubble = 10.dp),
-                space = resolved.space.copy(screen = 12.dp, gap = 6.dp, row = 42.dp),
-                surface = resolved.surface.copy(material = resolved.surface.material.copy(opticalEdge = maxOf(resolved.surface.material.opticalEdge, .35f))),
             )
         }
     }
@@ -546,7 +553,6 @@ fun SimpleChatTheme(
         LocalChatColors provides tokens.colors,
         LocalIsDarkTheme provides dark,
         LocalAccentColor provides accent,
-        LocalUiStyle provides uiStyle,
         LocalInputStyle provides inputStyle,
         LocalTypographySettings provides typographySettings,
         LocalTypographyFonts provides typographyFonts,
@@ -559,12 +565,14 @@ fun SimpleChatTheme(
             fontScale = baseDensity.fontScale * fontScale,
         ),
     ) {
-        MaterialTheme(
-            colorScheme = scheme,
-            typography = if (uiFontFamily != null) SimpleChatTypography.withFontFamily(uiFontFamily) else SimpleChatTypography,
-        ) {
-            CompositionLocalProvider(LocalContentColor provides scheme.onBackground) {
-                TypographyCategory(FontSlot.UI, content)
+        SimpleUiStyle(uiStyle, dark, tokens.surface.material, liquid = liquidSettings) {
+            MaterialTheme(
+                colorScheme = scheme,
+                typography = if (uiFontFamily != null) SimpleChatTypography.withFontFamily(uiFontFamily) else SimpleChatTypography,
+            ) {
+                ThemeContent(scheme.onBackground) {
+                    TypographyCategory(FontSlot.UI, content)
+                }
             }
         }
     }

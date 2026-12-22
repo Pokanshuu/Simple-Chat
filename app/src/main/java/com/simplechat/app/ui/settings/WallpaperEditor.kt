@@ -1,5 +1,13 @@
 package com.simplechat.app.ui.settings
 
+import com.simplechat.app.ui.theme.rememberGlassPlate
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.recordBackdrop
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.controlThumb
+import dev.simpleui.android.controlSurface
+import dev.simpleui.android.rememberLiquidControlPress
+import dev.simpleui.android.styledClickable
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
@@ -89,6 +97,11 @@ import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.SegmentedSwitch
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.LiquidSettings
+import dev.simpleui.android.LocalLiquidSettings
+import dev.simpleui.android.VisualStyle
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -221,7 +234,10 @@ internal fun ThemeEditorLayout(
         onDismissRequest = { if (!saving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val editorBase = rememberGlassPlate()
         CompositionLocalProvider(
+            LocalBackdropSource provides editorBase,
+            LocalLiquidSettings provides LiquidSettings.panels(panels.floatingGlass, panels.opacity),
             LocalControlEffects provides panels.controlEffects,
             LocalAcrylicEnabled provides panels.acrylicEnabled,
             LocalFloatingGlass provides panels.floatingGlass,
@@ -229,8 +245,9 @@ internal fun ThemeEditorLayout(
             LocalPanelAccentOpacity provides if (panels.accentEnabled) panels.accentOpacity else 0f,
         ) {
             MenuBackdropHost {
+                Box(Modifier.fillMaxSize().recordBackdrop(editorBase).background(colors.settingsBackground))
                 BoxWithConstraints(
-                    Modifier.fillMaxSize().background(colors.settingsBackground)
+                    Modifier.fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .statusBarsPadding().navigationBarsPadding(),
                 ) {
@@ -252,9 +269,8 @@ internal fun ThemeEditorLayout(
                                 modifier = Modifier.weight(1f),
                             )
                             Box(
-                                Modifier.clip(PillShape)
-                                    .background(if (canSave) MaterialTheme.colorScheme.primary else colors.card)
-                                    .clickable(enabled = canSave) { onSave(if (cropChanged) cropRect(frameSize) else null, edit, panels) }
+                                Modifier.editorAction(if (canSave) MaterialTheme.colorScheme.primary else colors.card,
+                                    enabled = canSave) { onSave(if (cropChanged) cropRect(frameSize) else null, edit, panels) }
                                     .padding(horizontal = 18.dp, vertical = 8.dp),
                             ) {
                                 Text(
@@ -421,22 +437,32 @@ internal fun ThemeEditorLayout(
                                 horizontalArrangement = Arrangement.spacedBy(Space.Gap),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    Row(
-                                        Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(Space.Gap),
-                                    ) {
-                                        listOf(EditTab.CROP, EditTab.ADJUST, EditTab.TEXT, EditTab.EFFECTS)
-                                            .filter { showInterfaceTab || it != EditTab.EFFECTS && it != EditTab.TEXT }
-                                            .forEach { item ->
-                                                val label = when (item) {
-                                                    EditTab.CROP -> R.string.wallpaper_editor_tab_crop
-                                                    EditTab.ADJUST -> R.string.wallpaper_editor_tab_adjust
-                                                    EditTab.EFFECTS -> R.string.theme_glass_and_panels
-                                                    EditTab.TEXT -> R.string.theme_text_tab
-                                                }
-                                                EditorPill(stringResource(label), selected = item == tab) { onTabChange(item) }
+                                val options = if (showInterfaceTab) EditTab.entries else listOf(EditTab.CROP, EditTab.ADJUST)
+                                val labels = options.associateWith { item ->
+                                    stringResource(when (item) {
+                                        EditTab.CROP -> R.string.wallpaper_editor_tab_crop
+                                        EditTab.ADJUST -> R.string.wallpaper_editor_tab_adjust
+                                        EditTab.TEXT -> R.string.theme_text_tab
+                                        EditTab.EFFECTS -> R.string.theme_glass_and_panels
+                                    })
+                                }
+                                if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+                                    SegmentedSwitch(
+                                        options = options,
+                                        selected = tab,
+                                        onSelect = onTabChange,
+                                        label = labels::getValue,
+                                        modifier = Modifier.weight(1f),
+                                        compact = true,
+                                    )
+                                } else {
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                        Row(Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
+                                            options.forEach { item ->
+                                                EditorPill(labels.getValue(item), selected = item == tab) { onTabChange(item) }
                                             }
+                                        }
                                     }
                                 }
                                 if (showInterfaceTab && textEditor != null) {
@@ -478,18 +504,28 @@ internal fun ThemeEditorLayout(
 
 @Composable
 private fun PanelControls(panels: PanelAppearance, liveBlur: Boolean, onChange: (PanelAppearance) -> Unit) {
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val minOpacity = if (liquid) LiquidSettings.MinPanelOpacity else 0f
     ThemeEffectSlider(
-        R.string.theme_base_opacity, panels.opacity, 0f..1f,
+        R.string.theme_base_opacity, panels.opacity.coerceAtLeast(minOpacity), minOpacity..1f,
         detentPercents = listOf(50, 85),
         detentLabels = listOf(stringResource(R.string.theme_acrylic_clear), stringResource(R.string.theme_acrylic_heavy)),
     ) {
         onChange(panels.copy(opacity = it))
     }
-    SettingsSwitchRow(stringResource(R.string.floating_glass_title) + " " + stringResource(R.string.theme_recommended), panels.acrylicEnabled, { onChange(panels.copy(acrylicEnabled = it)) })
-    ThemeEffectSlider(R.string.theme_acrylic_strength, panels.floatingGlass, 0f..1f, panels.acrylicEnabled, defaultPercent = 25, detentPercents = listOf(25, 75), detentLabels = listOf(stringResource(R.string.theme_acrylic_clear), stringResource(R.string.theme_acrylic_heavy))) {
-        onChange(panels.copy(floatingGlass = it))
+    if (liquid) {
+        val radius = LiquidSettings.panels(panels.floatingGlass, panels.opacity).blurDp
+        ThemeEffectSlider(R.string.theme_liquid_blur, panels.floatingGlass, 0f..1f,
+            displayValue = stringResource(R.string.theme_liquid_radius, radius)) {
+            onChange(panels.copy(floatingGlass = it))
+        }
+    } else {
+        SettingsSwitchRow(stringResource(R.string.floating_glass_title) + " " + stringResource(R.string.theme_recommended), panels.acrylicEnabled, { onChange(panels.copy(acrylicEnabled = it)) })
+        ThemeEffectSlider(R.string.theme_acrylic_strength, panels.floatingGlass, 0f..1f, panels.acrylicEnabled, defaultPercent = 25, detentPercents = listOf(25, 75), detentLabels = listOf(stringResource(R.string.theme_acrylic_clear), stringResource(R.string.theme_acrylic_heavy))) {
+            onChange(panels.copy(floatingGlass = it))
+        }
     }
-    if (panels.acrylicEnabled && !liveBlur) {
+    if ((liquid || panels.acrylicEnabled) && !liveBlur) {
         Text(
             stringResource(R.string.floating_glass_note_fallback),
             style = MaterialTheme.typography.labelSmall,
@@ -519,7 +555,8 @@ private fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelAppe
     AnimatedVisibility(expanded) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.Screen)) {
             val opacity = stringResource(R.string.theme_opacity_column)
-            val acrylic = stringResource(R.string.floating_glass_title)
+            val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+            val acrylic = stringResource(if (liquid) R.string.theme_liquid_blur else R.string.floating_glass_title)
             val accent = stringResource(R.string.theme_accent_column)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1.4f))
@@ -547,7 +584,7 @@ private fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelAppe
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Checkbox(effects.usesAcrylic(control), { onChange(panels.copy(controlEffects = effects.withAcrylic(control, it))) },
-                            Modifier.semantics { contentDescription = "$label · $acrylic" }, enabled = panels.acrylicEnabled)
+                            Modifier.semantics { contentDescription = "$label · $acrylic" }, enabled = liquid || panels.acrylicEnabled)
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Checkbox(effects.usesAccent(control), { onChange(panels.copy(controlEffects = effects.withAccent(control, it))) },
@@ -560,7 +597,7 @@ private fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelAppe
 }
 
 @Composable
-private fun ThemeEffectSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean = true, defaultPercent: Int? = null, detentPercents: List<Int> = emptyList(), detentLabels: List<String> = emptyList(), onChange: (Float) -> Unit) {
+private fun ThemeEffectSlider(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean = true, defaultPercent: Int? = null, detentPercents: List<Int> = emptyList(), detentLabels: List<String> = emptyList(), displayValue: String? = null, onChange: (Float) -> Unit) {
     val defaultValue = defaultPercent?.div(100f)
     Column(Modifier.fillMaxWidth().padding(horizontal = Space.Screen, vertical = Space.Gap)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -573,7 +610,7 @@ private fun ThemeEffectSlider(label: Int, value: Float, range: ClosedFloatingPoi
             val percent = (value * 100).roundToInt()
             val detentIndex = detentPercents.indexOfFirst { value == it / 100f }
             val namedStop = detentLabels.getOrNull(detentIndex)
-            val labelText = when {
+            val labelText = displayValue ?: when {
                 value == defaultValue -> stringResource(R.string.theme_slider_default)
                 namedStop != null -> "$namedStop $percent%"
                 else -> "$percent%"
@@ -584,7 +621,7 @@ private fun ThemeEffectSlider(label: Int, value: Float, range: ClosedFloatingPoi
             value, onChange, valueRange = range, enabled = enabled, detent = defaultValue,
             detents = detentPercents.map { it / 100f },
             tickLabels = detentLabels.takeIf { it.isNotEmpty() },
-            tickPositions = detentPercents.map { it / 100f },
+            tickPositions = detentPercents.map { (it / 100f - range.start) / (range.endInclusive - range.start) },
         )
     }
 }
@@ -657,6 +694,16 @@ private fun CompareButton(onComparing: (Boolean) -> Unit) {
 }
 
 @Composable
+private fun Modifier.editorAction(fill: Color, tile: Boolean = false, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val press = rememberLiquidControlPress()
+        ?: return clip(if (tile) SoftShape else PillShape).background(fill).clickable(enabled, onClick = onClick)
+    val scene = LocalBackdropSource.current?.scene
+    return controlPress(press)
+        .then(if (tile) Modifier.controlSurface(fill, scene, press) else Modifier.controlThumb(fill, scene, press))
+        .styledClickable(MaterialTheme.colorScheme.onSurface, enabled, onClick = onClick)
+}
+
+@Composable
 private fun ToolTile(label: String, value: String, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
     val fill = if (selected) MaterialTheme.colorScheme.primary else colors.card
@@ -664,9 +711,7 @@ private fun ToolTile(label: String, value: String, selected: Boolean, onClick: (
     Column(
         Modifier
             .widthIn(min = 76.dp)
-            .clip(SoftShape)
-            .background(fill)
-            .clickable(onClick = onClick)
+            .editorAction(fill, tile = true, onClick = onClick)
             .padding(horizontal = Space.Inline, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -695,9 +740,7 @@ private fun EditorPill(
     }
     Box(
         Modifier
-            .clip(PillShape)
-            .background(fill)
-            .clickable(onClick = onClick)
+            .editorAction(fill, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = content)

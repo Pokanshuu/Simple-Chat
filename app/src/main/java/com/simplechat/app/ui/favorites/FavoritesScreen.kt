@@ -1,12 +1,17 @@
 package com.simplechat.app.ui.favorites
 
+import dev.simpleui.android.CornerGeometry
+import com.simplechat.app.ui.theme.rememberGlassPlate
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -39,30 +45,66 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.LocalLiquidSettings
+import dev.simpleui.android.LiquidGrid
+import com.simplechat.app.ui.common.neutralSelectionFill
+import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.rememberLiquidControlPress
+import dev.simpleui.android.controlPress
+import dev.simpleui.android.controlThumb
+import dev.simpleui.android.SurfaceRole
+import dev.simpleui.android.styledSurface
+import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.liveWindowBackdrop
+import com.simplechat.app.ui.theme.LocalWallpaper
+import com.simplechat.app.ui.theme.rememberWallpaperBitmap
+import com.simplechat.app.ui.theme.drawWallpaper
+import androidx.compose.ui.draw.drawBehind
+import dev.simpleui.android.progressiveGlassEdge
+import dev.simpleui.android.ViewportEdge
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.rememberBackdropSource
+import com.simplechat.app.ui.theme.recordBackdrop
+import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -91,7 +133,11 @@ import com.simplechat.app.ui.common.AppTextInputDialog
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
+import com.simplechat.app.ui.common.FoldAnimMs
+import com.simplechat.app.ui.common.PageHeaderAction
 import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.MotionDurationMs
+import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SelectionAction
 import com.simplechat.app.ui.common.SelectionActionBar
@@ -100,10 +146,14 @@ import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.rememberPressPosition
+import com.simplechat.app.ui.common.simpleRowClick
+import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * 收藏页（docs/37 §48.10，本轮打磨见 docs/46）。
@@ -234,10 +284,20 @@ fun FavoritesScreen(
     }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
 
-    Column(
-        modifier.fillMaxSize().background(colors.pageBackground)
-            .statusBarsPadding().navigationBarsPadding(),
-    ) {
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val live = liquid && rememberLiveBlurAvailable()
+    val sheetBackdrop = rememberBackdropSource(live)
+    val scene = rememberBackdropSource(live)
+    val wallSource = rememberBackdropSource(live)
+    val wallpaper = LocalWallpaper.current
+    val bitmap = rememberWallpaperBitmap(wallpaper)
+    val titleScene = rememberBackdropSource(live)
+    val listState = rememberLazyListState()
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val headerInset = with(LocalDensity.current) { headerHeight.toDp() }
+    val header: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
+            .then(if (liquid) Modifier.statusBarsPadding() else Modifier)) {
         /*
          * 顶栏与设置页同一套骨架：返回在左、标题居中、动作在右（docs/47）。
          *
@@ -245,31 +305,16 @@ fun FavoritesScreen(
          * - 排序方式 + 分类方式 → 右侧「筛选」菜单；
          * - 新建收藏夹 / 管理收藏夹 → 收藏夹胶囊行右端。
          */
-        Box(Modifier.fillMaxWidth().height(56.dp)) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = Space.Screen)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(colors.fieldBackground)
-                    .clickable {
-                        if (selectionMode) {
-                            selectionMode = false
-                            selectedIds = emptySet()
-                        } else {
-                            onBack()
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = AppIcons.ChevronLeft,
-                    contentDescription = stringResource(R.string.action_back),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
-                )
+        Box(Modifier.fillMaxWidth().height(if (liquid) LiquidGrid.headerHeight else 56.dp)) {
+            val back = {
+                if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack()
             }
+            PageHeaderAction(
+                icon = AppIcons.ChevronLeft,
+                contentDescription = stringResource(R.string.action_back),
+                onClick = back,
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = if (liquid) LiquidGrid.headerTargetInset else 10.dp),
+            )
             Text(
                 text = stringResource(R.string.favorites_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -278,22 +323,12 @@ fun FavoritesScreen(
             )
             // 多选态下顶栏不放动作：进入多选只能从长按菜单来，退出靠返回 / 底栏「取消」。
             if (!selectionMode) {
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = Space.Screen)) {
-                    Box(
-                        Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(colors.fieldBackground)
-                            .clickable { filterMenuOpen = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.Filter,
-                            contentDescription = stringResource(R.string.favorites_filter),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = if (liquid) LiquidGrid.headerTargetInset else 10.dp)) {
+                    PageHeaderAction(
+                        icon = AppIcons.Filter,
+                        contentDescription = stringResource(R.string.favorites_filter),
+                        onClick = { filterMenuOpen = true },
+                    )
                     AppMenu(expanded = filterMenuOpen, onDismissRequest = { filterMenuOpen = false }) {
                         AppMenuItem(
                             label = stringResource(R.string.favorites_sort_newest),
@@ -346,20 +381,44 @@ fun FavoritesScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    // Liquid fades only this row's own pixels in an offscreen layer.
+                    // The real page/wallpaper underneath is never touched.
+                    .then(
+                        if (liquid) Modifier.graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        } else Modifier,
+                    )
                     .drawWithContent {
                         drawContent()
                         // 还能往右滑才画：到底之后不再挡最后一个胶囊。
                         if (chipListState.canScrollForward) {
                             val fadeWidth = 32.dp.toPx()
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.Transparent, colors.pageBackground),
-                                    startX = size.width - fadeWidth,
-                                    endX = size.width,
-                                ),
-                                topLeft = Offset(size.width - fadeWidth, 0f),
-                                size = Size(fadeWidth, size.height),
-                            )
+                            val topLeft = Offset(size.width - fadeWidth, 0f)
+                            val fadeSize = Size(fadeWidth, size.height)
+                            if (liquid) {
+                                // DstOut affects only the offscreen row content: it reveals the
+                                // recorded wallpaper/backdrop instead of painting pageBackground.
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black),
+                                        startX = size.width - fadeWidth,
+                                        endX = size.width,
+                                    ),
+                                    topLeft = topLeft,
+                                    size = fadeSize,
+                                    blendMode = BlendMode.DstOut,
+                                )
+                            } else {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, colors.pageBackground),
+                                        startX = size.width - fadeWidth,
+                                        endX = size.width,
+                                    ),
+                                    topLeft = topLeft,
+                                    size = fadeSize,
+                                )
+                            }
                         }
                     },
             ) {
@@ -408,15 +467,30 @@ fun FavoritesScreen(
             )
         }
 
+        }
+    }
+    Column(modifier.fillMaxSize().recordBackdrop(sheetBackdrop).background(colors.pageBackground)
+        .then(if (!liquid) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
+        if (!liquid) header()
         Box(Modifier.weight(1f)) {
+            CompositionLocalProvider(LocalBackdropSource provides wallSource) {
+            // Record the wallpaper underlay with the list content for the top edge.
+            // Child controls keep sampling wallSource; the edge, header and selection bar stay outside.
+            Box(Modifier.fillMaxSize().recordBackdrop(scene)) {
+                Box(Modifier.matchParentSize().recordBackdrop(wallSource).drawBehind {
+                    drawRect(colors.pageBackground)
+                    if (liquid) bitmap?.let { drawWallpaper(it, wallpaper, colors.pageBackground) }
+                })
+                Box(Modifier.fillMaxSize()
+                    .then(if (liquid) Modifier else Modifier.background(colors.pageBackground))) {
             if (favorites.isEmpty() && vm.query.isBlank()) {
                 FavoritesEmptyState(searching = false)
             } else if (visible.isEmpty()) {
                 FavoritesEmptyState(searching = vm.query.isNotBlank(), folderEmpty = vm.folderFilter != null)
             } else {
                 LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = if (selectionMode) 96.dp else 24.dp),
+                    Modifier.fillMaxSize(), state = listState,
+                    contentPadding = PaddingValues(top = if (liquid) headerInset else 0.dp, bottom = if (selectionMode) 96.dp else 24.dp),
                 ) {
                     groups.forEach { group ->
                         val expanded = collapsed["${groupMode.id}:${group.key}"] ?: true
@@ -465,6 +539,14 @@ fun FavoritesScreen(
                     }
                 }
             }
+            }
+            }
+            }
+            if (liquid && headerHeight > 0) Box(Modifier.fillMaxWidth().height(headerInset + LiquidGrid.headerInset)
+                .progressiveGlassEdge(scene?.scene, ViewportEdge.TOP, colors.pageBackground, titleScene?.scene) {
+                    if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 28f).coerceIn(0f, 1f)
+                })
+            if (liquid) CompositionLocalProvider(LocalBackdropSource provides titleScene) { header() }
             if (selectionMode) {
                 Column(Modifier.align(Alignment.BottomCenter)) {
                     HorizontalDivider(color = colors.divider)
@@ -523,6 +605,10 @@ fun FavoritesScreen(
             onCreate = { name, done -> vm.createFolder(name, done) },
             onRename = { id, name, done -> vm.renameFolder(id, name, done) },
             onDelete = vm::deleteFolder,
+            // 面板在独立 Dialog 窗口里，不继承内容区的 CompositionLocal。显式传收藏页
+            // 自己的页面背景源（底色 + 壁纸，不透明；那块只含列表文字的透明 scene 层
+            // 不足以做玻璃底），它只录页面背景，不含 Dialog，因此不会自取样。
+            backdrop = sheetBackdrop,
         )
     }
     noteTarget?.let { favorite ->
@@ -666,13 +752,99 @@ private fun FavoritesEmptyState(searching: Boolean, folderEmpty: Boolean = false
 /**
  * 收藏页搜索框。
  *
- * 规格（§48.10.3）：`PillShape` + `colors.fieldBackground` + 纵向 [FieldThickness]（12dp）
- * + 左右 14dp，与全屏搜索页同一套。**不要换回 Material 的 `OutlinedTextField`** ——
+ * Simple 保留 §48.10.3：`PillShape` + `colors.fieldBackground` + 纵向 [FieldThickness]（12dp）
+ * + 左右 14dp。Liquid 用 [LiquidGrid] 的 48dp 命中层包住 36dp SEARCH 玻璃，图标和
+ * 清除区也取公共尺寸。**不要换回 Material 的 `OutlinedTextField`** ——
  * 它自带 56dp 高度和 16dp 图标槽，会让搜索框比胶囊高一截、文字左边界也对不上栅格。
  */
 @Composable
 private fun FavoriteSearchField(query: String, onQueryChange: (String) -> Unit) {
     val colors = LocalChatColors.current
+    val source = LocalBackdropSource.current?.scene
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun focusInput() {
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
+
+    if (liquid) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = LiquidGrid.headerInset,
+                    end = LiquidGrid.headerInset,
+                    top = 2.dp,
+                    bottom = Space.Gap,
+                )
+                .height(LiquidGrid.headerTarget)
+                .testTag("favorites-search-target")
+                // Do not wrap the editable field in a clickable semantics node: taps on
+                // the 48dp padding focus it without replacing the text-field semantics.
+                .pointerInput(focusRequester) {
+                    detectTapGestures { focusInput() }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LiquidGrid.headerSurface)
+                    .testTag("favorites-search-surface")
+                    .styledSurface(
+                        colors.card.copy(alpha = LiquidGrid.headerTintAlpha),
+                        SurfaceRole.SEARCH,
+                        source,
+                    )
+                    .padding(horizontal = LiquidGrid.searchInset),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LiquidGrid.searchTextGap),
+            ) {
+                Icon(
+                    AppIcons.Search,
+                    contentDescription = null,
+                    tint = colors.placeholder,
+                    modifier = Modifier.size(LiquidGrid.headerIcon),
+                )
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.favorites_search_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.placeholder,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        modifier = Modifier.fillMaxWidth().testTag("favorites-search-editor").focusRequester(focusRequester),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        singleLine = true,
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    IconCircleButton(
+                        icon = AppIcons.Close,
+                        contentDescription = stringResource(R.string.action_clear),
+                        onClick = {
+                            onQueryChange("")
+                            focusInput()
+                        },
+                        size = LiquidGrid.searchAccessory,
+                        iconSize = LiquidGrid.searchAccessoryIcon,
+                        tint = colors.placeholder,
+                    )
+                }
+            }
+        }
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -752,6 +924,9 @@ private fun FavoriteRow(
     onOpenImages: (List<Attachment>, Attachment) -> Unit,
 ) {
     val colors = LocalChatColors.current
+    val previewBadgeShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.soft, 4.dp))
+    } else RoundedCornerShape(6.dp)
     val density = LocalDensity.current
     var menuOpen by remember { mutableStateOf(false) }
     val (pressPosition, pressListener) = rememberPressPosition()
@@ -798,7 +973,8 @@ private fun FavoriteRow(
                 .fillMaxWidth()
                 .background(if (selected) colors.fieldBackground else Color.Transparent)
                 .combinedClickable(
-                    role = Role.Button,
+                    interactionSource = null,
+                    indication = dev.simpleui.android.styledIndication(MaterialTheme.colorScheme.onSurface),
                     onClickLabel = stringResource(R.string.favorites_open_original),
                     onClick = onClick,
                     onLongClick = {
@@ -884,7 +1060,7 @@ private fun FavoriteRow(
                         if (favorite.imageCount > 1) {
                             Box(
                                 Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                                    .clip(RoundedCornerShape(6.dp)).background(colors.scrim)
+                                    .clip(previewBadgeShape).background(colors.scrim)
                                     .padding(horizontal = 4.dp, vertical = 1.dp),
                             ) {
                                 Text(
@@ -938,6 +1114,11 @@ private fun FavoriteRow(
  * 图标 `Space.Icon`、图标与文字 `Space.IconGap` —— 和抽屉、设置页同一把尺子。
  * 勾选态用 `CircleCheck` / `Circle`（不再是 Material 的 48dp `Checkbox`，
  * 它会把文字挤到 48dp 之外，整列对不上）。
+ *
+ * Liquid 下改走 `SurfaceRole.PANEL` 的实时玻璃：轮廓取 role 的共用圆角 token，
+ * 取样源来自面板之外（收藏页显式传完整页面源）；内部圆钮与底部按钮保留
+ * ControlGlass 的按压形变 / 指针面光，行保持静态，不做嵌套的整行玻璃。
+ * Simple 仍是原来的实色面板、裁切与 Material 按钮反馈。
  */
 @Composable
 internal fun FavoriteFoldersSheet(
@@ -952,8 +1133,20 @@ internal fun FavoriteFoldersSheet(
     onCreate: ((String, (Boolean) -> Unit) -> Unit)? = null,
     onRename: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
     onDelete: ((String) -> Unit)? = null,
+    /**
+     * 面板玻璃的独立取样源，来自面板下方的真实页面。收藏页与聊天页显式传入。
+     * 面板与内部控件始终排除在这个场景之外。
+     */
+    backdrop: BackdropSource? = LocalBackdropSource.current,
 ) {
     val colors = LocalChatColors.current
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
+    val panelFill = LocalLiquidSettings.current.fillPercent * .01f
+    val sheetFallbackShape = RoundedCornerShape(
+        topStart = AppTheme.tokens.shapes.container,
+        topEnd = AppTheme.tokens.shapes.container,
+    )
+    val liquidSheetShape = RoundedCornerShape(SurfaceRole.PANEL.cornerDp.dp)
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
     var checked by remember(selected) { mutableStateOf(selected.toSet()) }
     var creating by remember { mutableStateOf(false) }
@@ -961,34 +1154,90 @@ internal fun FavoriteFoldersSheet(
     var deleteTarget by remember { mutableStateOf<FavoriteFolderEntity?>(null) }
     var error by remember { mutableStateOf(false) }
 
+    // The source is the page below this Dialog, never its scrim or contents.
+    val surfaceBackdrop = backdrop
+    val backdropScene = surfaceBackdrop?.scene
+
+    /*
+     * Liquid 的进场 / 退场沿用输入工具面板的时长与缓动（进入 MotionDurationMs，
+     * 退出 FoldAnimMs）。退场必须在本组件里播完再通知调用方，否则父级一置 null
+     * Dialog 就瞬消。Simple 的 progress 固定为 1、closeThen 直接回调，语义与原先一致。
+     */
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(if (liquid) 0f else 1f) }
+    var closing by remember { mutableStateOf(false) }
+    fun closeThen(action: () -> Unit) {
+        if (closing) return
+        closing = true
+        if (!liquid) {
+            action()
+            return
+        }
+        scope.launch {
+            progress.animateTo(0f, tween(FoldAnimMs, easing = MotionEasing))
+            action()
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (liquid) {
+            // 新建的 Dialog 窗口要一两帧才上屏；不等的话进场动画会在不可见时跑掉一截。
+            withFrameNanos { }
+            withFrameNanos { }
+            if (!closing) progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
+        }
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closeThen(onDismiss) },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            // 遮罩：点一下关面板（卡片自己吞掉点击）
-            Box(
-                Modifier.fillMaxSize()
-                    .background(colors.scrim)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = maxHeight)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                    .background(colors.card)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .navigationBarsPadding()
-                    .padding(top = Space.Gap, bottom = Space.Gap),
-            ) {
+        val plate = rememberGlassPlate()
+        CompositionLocalProvider(LocalBackdropSource provides (plate ?: surfaceBackdrop)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                // 遮罩：点一下关面板（卡片自己吞掉点击）
+                Box(
+                    Modifier.fillMaxSize()
+                        .graphicsLayer { alpha = if (liquid) progress.value else 1f }
+                        .background(colors.scrim)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { closeThen(onDismiss) },
+                        ),
+                )
+                Column(
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = maxHeight)
+                        .then(
+                            if (liquid) {
+                                // Liquid 圆角由 SurfaceRole.PANEL 的共用 token 接管（与 Liquid 主题
+                                // 的 container 同值），不再提前 clip 死；半透明底色才走玻璃路径。
+                                Modifier
+                                    .graphicsLayer {
+                                        val phase = progress.value
+                                        translationY = (1f - phase) * size.height
+                                        alpha = phase
+                                    }
+                                    .liveWindowBackdrop(backdropScene)
+                                    // styledSurface uses the same role radius; when the user
+                                    // selects full opacity it falls back to a plain background,
+                                    // so retain the shared role shape for that solid path too.
+                                    .restingSurfaceClip(liquidSheetShape, colors.card.copy(alpha = panelFill))
+                                    .styledSurface(colors.card.copy(alpha = panelFill), SurfaceRole.PANEL, backdropScene, plate?.scene)
+                            } else {
+                                Modifier
+                                    .clip(sheetFallbackShape)
+                                    .background(colors.card)
+                            },
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .navigationBarsPadding()
+                        .padding(top = Space.Gap, bottom = Space.Gap),
+                ) {
                 Row(
                     Modifier.fillMaxWidth()
                         .heightIn(min = Space.Row)
@@ -1005,7 +1254,7 @@ internal fun FavoriteFoldersSheet(
                         IconCircleButton(
                             AppIcons.PlusCircle,
                             stringResource(R.string.favorites_new_folder),
-                            onClick = { creating = true },
+                            onClick = { if (!closing) creating = true },
                             size = 30.dp,
                             iconSize = 16.dp,
                         )
@@ -1013,7 +1262,7 @@ internal fun FavoriteFoldersSheet(
                     IconCircleButton(
                         AppIcons.Close,
                         stringResource(R.string.action_close),
-                        onDismiss,
+                        onClick = { closeThen(onDismiss) },
                         size = 30.dp,
                         iconSize = 16.dp,
                     )
@@ -1037,12 +1286,13 @@ internal fun FavoriteFoldersSheet(
                             count = counts[folder.id] ?: 0,
                             manageOnly = manageOnly,
                             checked = folder.id in checked,
+                            enabled = !closing,
                             onClick = {
                                 if (manageOnly) return@FolderSheetRow
                                 checked = if (folder.id in checked) checked - folder.id else checked + folder.id
                             },
-                            onRename = onRename?.let { { renameTarget = folder } },
-                            onDelete = onDelete?.let { { deleteTarget = folder } },
+                            onRename = onRename?.let { { if (!closing) renameTarget = folder } },
+                            onDelete = onDelete?.let { { if (!closing) deleteTarget = folder } },
                         )
                     }
                 }
@@ -1058,23 +1308,21 @@ internal fun FavoriteFoldersSheet(
                 ) {
                     Spacer(Modifier.weight(1f))
                     if (!manageOnly) {
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.heightIn(min = Space.Row),
-                        ) { Text(stringResource(R.string.action_cancel)) }
-                        Button(
-                            onClick = { onApply(checked.toList()) },
-                            shape = PillShape,
-                            modifier = Modifier.heightIn(min = Space.Row),
-                        ) { Text(confirmText) }
+                        SheetTextButton(stringResource(R.string.action_cancel)) {
+                            closeThen(onDismiss)
+                        }
+                        SheetPrimaryButton(confirmText) {
+                            val ids = checked.toList()
+                            closeThen { onApply(ids) }
+                        }
                     } else {
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.heightIn(min = Space.Row),
-                        ) { Text(stringResource(R.string.favorites_done)) }
+                        SheetTextButton(stringResource(R.string.favorites_done)) {
+                            closeThen(onDismiss)
+                        }
                     }
                 }
             }
+        }
         }
     }
 
@@ -1107,6 +1355,72 @@ internal fun FavoriteFoldersSheet(
 }
 
 /**
+ * 面板底部的文字动作。
+ *
+ * Simple 仍是原来的 Material [TextButton]（水波纹、配色、最小高度都不动）；
+ * Liquid 换成 ControlGlass 的按压胶囊：静止只有主色文字，按住才出现透镜形变与面光，
+ * 不在面板玻璃上再常驻一层玻璃。
+ */
+@Composable
+private fun SheetTextButton(text: String, onClick: () -> Unit) {
+    if (LocalVisualStyle.current != VisualStyle.LIQUID) {
+        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = Space.Row)) { Text(text) }
+        return
+    }
+    val ink = MaterialTheme.colorScheme.primary
+    val glassPress = rememberLiquidControlPress()
+    val backdrop = LocalBackdropSource.current?.scene
+    Box(
+        modifier = Modifier
+            .widthIn(min = 58.dp)
+            .heightIn(min = Space.Row)
+            .controlPress(glassPress)
+            .then(if (glassPress != null) Modifier.controlThumb(Color.Transparent, backdrop, glassPress) else Modifier)
+            .semantics { role = Role.Button }
+            .simpleRowClick(ink, onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink)
+    }
+}
+
+/**
+ * 面板底部的主按钮。
+ *
+ * Simple 保留原 Material [Button] + [PillShape]；Liquid 静息是实心主色胶囊，
+ * 按住由 [controlThumb] 过渡成玻璃（面光、折射、轻微放大），松手回到实心。
+ */
+@Composable
+private fun SheetPrimaryButton(text: String, onClick: () -> Unit) {
+    if (LocalVisualStyle.current != VisualStyle.LIQUID) {
+        Button(
+            onClick = onClick,
+            shape = PillShape,
+            modifier = Modifier.heightIn(min = Space.Row),
+        ) { Text(text) }
+        return
+    }
+    val container = MaterialTheme.colorScheme.primary
+    val content = MaterialTheme.colorScheme.onPrimary
+    val glassPress = rememberLiquidControlPress()
+    val backdrop = LocalBackdropSource.current?.scene
+    Box(
+        modifier = Modifier
+            .widthIn(min = 58.dp)
+            .heightIn(min = Space.Row)
+            .controlPress(glassPress)
+            .then(if (glassPress != null) Modifier.controlThumb(container, backdrop, glassPress) else Modifier)
+            .semantics { role = Role.Button }
+            .simpleRowClick(content, onClick)
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = content)
+    }
+}
+
+/**
  * 面板里的一行收藏夹。
  *
  * - 选择模式：点按切换归属；管理模式下点按直接弹出管理菜单（长按同样弹出）。
@@ -1119,11 +1433,15 @@ private fun FolderSheetRow(
     count: Int,
     manageOnly: Boolean,
     checked: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
     onRename: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ) {
     val colors = LocalChatColors.current
+    val rowShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, Space.Gap))
+    } else SoftShape
     var menuOpen by remember { mutableStateOf(false) }
     val (pressPosition, pressListener) = rememberPressPosition()
     val stateLabel = stringResource(
@@ -1132,15 +1450,22 @@ private fun FolderSheetRow(
     val isDefault = folder.id == com.simplechat.app.data.FavoriteFolders.DefaultId
     // 没有管理回调（对话页里"收藏到收藏夹"面板）时，这一行不弹菜单。
     val manageable = onRename != null || onDelete != null
+    val fill = when {
+        manageOnly || !checked -> Color.Transparent
+        LocalVisualStyle.current == VisualStyle.LIQUID -> neutralSelectionFill()
+        else -> colors.capsuleSelected
+    }
 
     Box(Modifier.fillMaxWidth().then(pressListener)) {
         Row(
             Modifier.fillMaxWidth()
                 .padding(horizontal = Space.Gap)
-                .clip(SoftShape)
-                .background(if (!manageOnly && checked) colors.capsuleSelected else Color.Transparent)
+                .clip(rowShape).background(fill)
                 .combinedClickable(
-                    role = if (manageOnly) Role.Button else Role.Checkbox,
+                    interactionSource = null,
+                    indication = dev.simpleui.android.styledIndication(MaterialTheme.colorScheme.onSurface),
+                    enabled = enabled,
+                    role = if (manageOnly) null else Role.Checkbox,
                     onClickLabel = if (manageOnly) {
                         stringResource(R.string.favorites_manage)
                     } else {

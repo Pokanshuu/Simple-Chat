@@ -1,10 +1,10 @@
 package com.simplechat.app.ui
 
 import androidx.activity.compose.BackHandler
+import dev.simpleui.android.RevealSide
+import dev.simpleui.android.rememberRevealState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -12,29 +12,20 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -57,27 +49,16 @@ import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.LocalUiStyle
 import com.simplechat.app.ui.theme.UiStylePreset
-import com.simplechat.app.ui.theme.liquidSky
-import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.LocalWallpaper
+import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.drawWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
@@ -92,14 +73,12 @@ import com.simplechat.app.R
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.ui.chat.ChatScreen
 import com.simplechat.app.ui.chat.ChatViewModel
-import com.simplechat.app.ui.chat.HorizontalScrollRegions
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.surfaceShadow
-import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.ui.common.AppTextInputDialog
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.screenTransform
+import com.simplechat.app.ui.common.pageUnderlay
 import com.simplechat.app.ui.history.ConversationSearchPage
 import com.simplechat.app.ui.history.HistoryDrawerContent
 import com.simplechat.app.ui.favorites.FavoritesScreen
@@ -131,9 +110,6 @@ private const val DrawerWidthFraction = 0.78f
 private const val WideChatMinWidthDp = 720
 private val WideSidebarWidth = 256.dp
 
-/** 抽屉圆角。撑满时必须收成 0，否则全屏面板会在四角露出底下的内容。 */
-private val DrawerCorner = 16.dp
-
 /**
  * 顶层路由与侧拉抽屉。
  *
@@ -162,9 +138,6 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
         )
         return
     }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-
     val chatViewModel: ChatViewModel = chat ?: viewModel(
         factory = ChatViewModel.factory(
             chatApi = container.chatApi,
@@ -180,16 +153,36 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
         factory = FavoritesViewModel.factory(container.chatRepository, container.settingsStore),
     )
 
+    ChatRootContent(chatViewModel, historyViewModel, favoritesViewModel) { target, onBack ->
+        SettingsScreen(onBack = onBack, startAtImageApi = target == SettingsEntry.IMAGE_API,
+            startAtApiProfiles = target == SettingsEntry.API_PROFILES,
+            onMessagesRestored = chatViewModel::refreshRestoredMessages)
+    }
+}
+
+internal enum class SettingsEntry { ROOT, IMAGE_API, API_PROFILES }
+
+/** Shared application shell after onboarding. Settings is a separate retained
+ * route; the connection to its stores is supplied by the host. */
+@Composable
+internal fun ChatRootContent(
+    chatViewModel: ChatViewModel,
+    historyViewModel: HistoryViewModel,
+    favoritesViewModel: FavoritesViewModel,
+    settings: @Composable (SettingsEntry, onBack: () -> Unit) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val conversations by historyViewModel.conversations.collectAsStateWithLifecycle()
     val searchPage by historyViewModel.searchPage.collectAsStateWithLifecycle()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val reveal = rememberRevealState()
     val configuration = LocalConfiguration.current
     val wideChatLayout = configuration.screenWidthDp >= WideChatMinWidthDp &&
         (configuration.screenWidthDp > configuration.screenHeightDp || configuration.screenWidthDp >= 1000)
     var wideSidebarVisible by rememberSaveable { mutableStateOf(true) }
     var searchWasDocked by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(wideChatLayout) {
-        if (wideChatLayout && drawerState.targetValue == DrawerValue.Open) drawerState.close()
+        if (wideChatLayout && reveal.side == RevealSide.START) reveal.close()
     }
 
     /*
@@ -207,8 +200,6 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     var openingSearchResult by remember { mutableStateOf(false) }
     var selectedSearchResultKey by rememberSaveable { mutableStateOf<String?>(null) }
     val searchListState = rememberLazyListState()
-    var horizontalRegionPressed by remember { mutableStateOf(false) }
-    var drawerOrigin by remember { mutableStateOf(Offset.Zero) }
 
     var renameTarget by remember { mutableStateOf<ConversationEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<ConversationEntity?>(null) }
@@ -220,7 +211,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     /** 关抽屉时顺带退出多选，避免下次打开还停在选择态。 */
     fun closeDrawer() {
         historyViewModel.exitSelection()
-        scope.launch { drawerState.close() }
+        if (reveal.side == RevealSide.START) reveal.close()
     }
 
     /*
@@ -246,96 +237,109 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     }
 
     BackHandler(enabled = route == Route.FAVORITES) { route = Route.CHAT }
-    BackHandler(enabled = !wideChatLayout && route == Route.CHAT && readingSearchResult && !drawerState.isOpen) {
-        scope.launch { drawerState.open() }
+    BackHandler(enabled = !wideChatLayout && route == Route.CHAT && readingSearchResult && reveal.side == null) {
+        reveal.open(RevealSide.START)
     }
-    BackHandler(enabled = !wideChatLayout && drawerState.isOpen) { closeDrawer() }
+    BackHandler(enabled = !wideChatLayout && reveal.side == RevealSide.START) {
+        if (historyViewModel.selectionMode) historyViewModel.exitSelection() else closeDrawer()
+    }
+    androidx.compose.runtime.LaunchedEffect(reveal.side) {
+        if (reveal.side != RevealSide.START && !wideChatLayout) historyViewModel.exitSelection()
+    }
     BackHandler(enabled = wideChatLayout && route == Route.CHAT && wideSidebarVisible && historyViewModel.selectionMode) {
         historyViewModel.exitSelection()
     }
     BackHandler(enabled = route == Route.CHAT && searchMode &&
-        (if (wideChatLayout) (wideSidebarVisible || searchWasDocked) else drawerState.isOpen)) {
+        (if (wideChatLayout) (wideSidebarVisible || searchWasDocked) else (reveal.target == RevealSide.START))) {
         exitSearch()
     }
 
-    val sidebarContent: @Composable (Boolean) -> Unit = { docked ->
-        Crossfade(
-            targetState = searchMode,
-            modifier = Modifier.fillMaxSize(),
-            animationSpec = tween(MotionDurationMs, easing = MotionEasing),
-            label = "historySearch",
-        ) { searching ->
-            if (searching) {
-                val displayedPage = searchPage
-                ConversationSearchPage(
-                    hits = displayedPage.hits,
-                    isLoading = displayedPage.isLoading,
-                    failed = displayedPage.failed,
-                    hasMore = displayedPage.hasMore,
-                    onLoadMore = historyViewModel::loadMoreSearchResults,
-                    listState = searchListState,
-                    autoFocus = !readingSearchResult && (docked || drawerState.targetValue == DrawerValue.Open),
-                    selectedResultKey = selectedSearchResultKey,
-                    query = displayedPage.query,
-                    onQueryChange = { selectedSearchResultKey = null; historyViewModel.updateQuery(it) },
-                    onBack = { exitSearch() },
-                    onClick = { hit ->
-                        if (!openingSearchResult && displayedPage.query == historyViewModel.query) {
-                            openingSearchResult = true
-                            selectedSearchResultKey = hit.searchResultKey
-                            readingSearchResult = true
-                            historyViewModel.exitSelection()
-                            scope.launch {
-                                try {
-                                    if (!docked) drawerState.close()
-                                    chatViewModel.openConversation(hit.conversation.id, hit.messageId, displayedPage.query.trim(), hit.reasoningMatch)
-                                } finally {
-                                    openingSearchResult = false
-                                }
-                            }
+    // Narrow drawer search content. The wide dock still uses SearchContent
+    // above with its own wallpaper-slice source.
+    val searchUi: @Composable () -> Unit = {
+        val displayedPage = searchPage
+        ConversationSearchPage(
+            hits = displayedPage.hits,
+            isLoading = displayedPage.isLoading,
+            failed = displayedPage.failed,
+            hasMore = displayedPage.hasMore,
+            onLoadMore = historyViewModel::loadMoreSearchResults,
+            listState = searchListState,
+            autoFocus = !readingSearchResult && reveal.target == RevealSide.START,
+            selectedResultKey = selectedSearchResultKey,
+            query = displayedPage.query,
+            onQueryChange = { selectedSearchResultKey = null; historyViewModel.updateQuery(it) },
+            onBack = { exitSearch() },
+            onClick = { hit ->
+                if (!openingSearchResult && displayedPage.query == historyViewModel.query) {
+                    openingSearchResult = true
+                    selectedSearchResultKey = hit.searchResultKey
+                    readingSearchResult = true
+                    historyViewModel.exitSelection()
+                    scope.launch {
+                        try {
+                            reveal.close()
+                            chatViewModel.openConversation(hit.conversation.id, hit.messageId, displayedPage.query.trim(), hit.reasoningMatch)
+                        } finally {
+                            openingSearchResult = false
                         }
-                    },
-                    onRename = { renameTarget = it },
-                    onTogglePin = historyViewModel::togglePin,
-                    onDelete = { deleteTarget = it },
-                )
-            } else {
-                HistoryDrawerContent(
-                    conversations = conversations,
-                    currentConversationId = chatViewModel.currentConversationId,
-                    selectionMode = historyViewModel.selectionMode,
-                    selectedIds = historyViewModel.selectedIds.toList(),
-                    pinnedGroupExpanded = pinnedGroupExpanded,
-                    onTogglePinnedGroup = { pinnedGroupExpanded = !pinnedGroupExpanded },
-                    onSearchClick = {
-                        readingSearchResult = false
-                        searchWasDocked = docked
-                        searchMode = true
-                    },
-                    onClick = { conversation ->
-                        if (!docked) closeDrawer()
-                        else if (searchMode) exitSearch()
-                        chatViewModel.openConversation(conversation.id)
-                    },
-                    onEnterSelection = { historyViewModel.enterSelection(it.id) },
-                    onToggleSelection = historyViewModel::toggleSelection,
-                    onRename = { renameTarget = it },
-                    onTogglePin = historyViewModel::togglePin,
-                    onDelete = { deleteTarget = it },
-                    onExitSelection = historyViewModel::exitSelection,
-                    onPinSelected = historyViewModel::pinSelected,
-                    onDeleteSelected = { confirmBatchDelete = true },
-                    onOpenFavorites = {
-                        if (!docked) closeDrawer()
-                        route = Route.FAVORITES
-                    },
-                    onOpenSettings = {
-                        closeDrawer()
-                        route = Route.SETTINGS
-                    },
-                )
-            }
-        }
+                    }
+                }
+            },
+            onRename = { renameTarget = it },
+            onTogglePin = historyViewModel::togglePin,
+            onDelete = { deleteTarget = it },
+        )
+    }
+
+    // Narrow drawers keep one material plate inside HistoryDrawerContent and
+    // crossfade only the content. Wide docks keep their own wallpaper-slice
+    // source and render the search branch above without sharing a scene.
+    val drawerSearch: @Composable () -> Unit = { searchUi() }
+    val drawer: @Composable (Boolean, @Composable BoxScope.() -> Unit) -> Unit = { docked, backdrop ->
+        HistoryDrawerContent(
+            backdrop = backdrop,
+            showingSearch = !docked && searchMode,
+            search = if (docked) null else drawerSearch,
+            conversations = conversations,
+            currentConversationId = chatViewModel.currentConversationId,
+            selectionMode = historyViewModel.selectionMode,
+            selectedIds = historyViewModel.selectedIds.toList(),
+            pinnedGroupExpanded = pinnedGroupExpanded,
+            onTogglePinnedGroup = { pinnedGroupExpanded = !pinnedGroupExpanded },
+            onSearchClick = {
+                readingSearchResult = false
+                searchWasDocked = docked
+                searchMode = true
+            },
+            onClick = { conversation ->
+                if (!docked) closeDrawer()
+                else if (searchMode) exitSearch()
+                chatViewModel.openConversation(conversation.id)
+            },
+            onEnterSelection = { historyViewModel.enterSelection(it.id) },
+            onToggleSelection = historyViewModel::toggleSelection,
+            onRename = { renameTarget = it },
+            onTogglePin = historyViewModel::togglePin,
+            onDelete = { deleteTarget = it },
+            onExitSelection = historyViewModel::exitSelection,
+            onPinSelected = historyViewModel::pinSelected,
+            onDeleteSelected = { confirmBatchDelete = true },
+            onManageSelection = { historyViewModel.enterSelection() },
+            onNewConversation = {
+                if (!docked) closeDrawer()
+                exitSearch()
+                chatViewModel.newConversation()
+            },
+            onOpenFavorites = {
+                if (!docked) closeDrawer()
+                route = Route.FAVORITES
+            },
+            onOpenSettings = {
+                closeDrawer()
+                route = Route.SETTINGS
+            },
+        )
     }
 
     // ── 抽屉：搜索时把面板从 78% 撑满 ──────────────────────
@@ -344,14 +348,6 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
         animationSpec = tween(MotionDurationMs, easing = MotionEasing),
         label = "sheetFraction",
     )
-    val sheetCorner by animateDpAsState(
-        targetValue = if (searchMode) 0.dp else DrawerCorner,
-        animationSpec = tween(MotionDurationMs, easing = MotionEasing),
-        label = "sheetCorner",
-    )
-    val sheetShape = RoundedCornerShape(topEnd = sheetCorner, bottomEnd = sheetCorner)
-
-    var sheetWidth by remember { mutableIntStateOf(0) }
     // 宽屏常驻侧栏和聊天区共用一张壁纸：两个宽度决定各自画哪一段（见下方 drawWallpaper）。
     var rowWidth by remember { mutableIntStateOf(0) }
     var chatWidth by remember { mutableIntStateOf(0) }
@@ -367,75 +363,12 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     val rightSafeInset = if (safeInsetsApplied) {
         horizontalSafeInsets.getRight(LocalDensity.current, LocalLayoutDirection.current)
     } else 0
-    val drawerVisible by remember(drawerState) { derivedStateOf {
-        drawerState.isOpen || drawerState.targetValue == DrawerValue.Open || drawerState.currentOffset > -sheetWidth.toFloat()
-    } }
     val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    val night = LocalIsDarkTheme.current
-    val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && rememberLiveBlurAvailable()
-    val drawerSource = rememberBackdropSource(!wideChatLayout && drawerVisible && sidebarBlur)
-    val drawerSurface = floatingPanelSurface(InterfaceControl.SIDEBAR)
+    val navigationDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    val liveBlur = rememberLiveBlurAvailable()
+    val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && liveBlur
 
-    ModalNavigationDrawer(
-        modifier = Modifier.onGloballyPositioned { drawerOrigin = it.boundsInRoot().topLeft }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    horizontalRegionPressed = HorizontalScrollRegions.any { it.contains(drawerOrigin + down.position) }
-                    try {
-                        do { val event = awaitPointerEvent(PointerEventPass.Initial) }
-                        while (event.changes.any { it.pressed })
-                    } finally { horizontalRegionPressed = false }
-                }
-            },
-        drawerState = drawerState,
-        // 撑满时禁止拖动：那时它已经不是"抽屉"了，往左拖会把它拖成一个奇怪的宽度
-        gesturesEnabled = !wideChatLayout && !horizontalRegionPressed && route == Route.CHAT && (!searchMode || (readingSearchResult && !drawerState.isOpen)),
-        // 遮罩由下面 content 里的显式 scrim 画，内置 scrim 关掉，避免双层遮罩。
-        scrimColor = Color.Transparent,
-        drawerContent = {
-            ModalDrawerSheet(
-                modifier = Modifier
-                    .onSizeChanged { sheetWidth = it.width }
-                    .fillMaxWidth(if (wideChatLayout) 0f else sheetFraction)
-                    .fillMaxHeight()
-                    // 抽屉自己也要"浮起来"，否则右边缘是一道生硬的白灰交界。
-                    //
-                    // 但关闭后必须停画：抽屉收在屏幕外时，它的**右边缘**正好落在 x = 0，
-                    // 投影的右半侧会越过窗口边缘漏进屏幕，表现为所有页面左缘的一条竖影。
-                    // 只有抽屉真正被拖出/打开时才需要这层投影。
-                    .surfaceShadow(
-                        shape = sheetShape,
-                        spec = AppTheme.tokens.shadow.raised,
-                        opacity = if (drawerVisible) drawerSurface.alpha else 0f,
-                    ),
-                drawerShape = sheetShape,
-                // 面板底色由容器统一绘制一次，抽屉内容沿用这层底色。
-                drawerContainerColor = Color.Transparent,
-                /*
-                 * 系统栏内边距**由抽屉内容自己处理**（`HistoryDrawerContent` 里
-                 * 有 `statusBarsPadding` / `navigationBarsPadding`）。
-                 * 两边都加会得到双倍高度，顶部那一截还会是容器的底色 —— 实测就是
-                 * 抽屉顶上多出一条淡紫色带。
-                 */
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            ) {
-                if (!wideChatLayout) {
-                    val colors = LocalChatColors.current
-                    val navigationBars = WindowInsets.navigationBars
-                    val bottomInset = navigationBars.getBottom(LocalDensity.current)
-                    Box(
-                        Modifier.fillMaxSize()
-                            .floatingGlassBackground(
-                                colors.card, InterfaceControl.SIDEBAR, drawerSurface, drawerSource,
-                                extendIntoBottomInset = bottomInset,
-                            ),
-                    ) { GlassForeground(InterfaceControl.SIDEBAR, drawerSurface) { sidebarContent(false) } }
-                }
-            }
-        },
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
             /*
              * 底层内容：对话页 / 设置页。
              *
@@ -447,14 +380,17 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
             val pageStates = rememberSaveableStateHolder()
 
             AnimatedContent(
-                modifier = Modifier.recordBackdrop(drawerSource),
+                modifier = Modifier.fillMaxSize().clipToBounds(),
                 targetState = route,
                 transitionSpec = {
-                    screenTransform(forward = targetState.depth > initialState.depth)
+                    screenTransform(forward = targetState.depth > initialState.depth, liquid = liquid,
+                        direction = navigationDirection)
                 },
                 label = "route",
             ) { target ->
                 pageStates.SaveableStateProvider(target) {
+                    Box(Modifier.fillMaxSize().then(pageUnderlay(liquid, target == Route.CHAT))
+                        .background(LocalChatColors.current.pageBackground)) {
                     when (target) {
                         Route.CHAT -> Row(
                             modifier = Modifier.fillMaxSize()
@@ -488,7 +424,9 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current)
                                         ?: LocalWallpaper.current
                                     val bitmap = rememberWallpaperBitmap(wallpaper)
-                                    val source = rememberBackdropSource(sidebarBlur && (bitmap != null || liquid))
+                                    // Liquid keeps a scene source for the permanent SEARCH glass even
+                                    // when the user disables the drawer's own acrylic/opacity effect.
+                                    val source = rememberBackdropSource(if (liquid) liveBlur else sidebarBlur && bitmap != null)
                                     // Draw over the filled sidebar, not as a translucent strip above the window.
                                     Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).drawWithContent {
                                         drawContent()
@@ -498,7 +436,6 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                     }) {
                                         Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
                                             drawRect(colors.pageBackground)
-                                            if (liquid && wallpaper.file == null) liquidSky(night)
                                             /*
                                              * 侧栏和聊天区画的是**同一张**壁纸：按整窗宽度适配，
                                              * 各自只取自己那一段。各画各的（按自己宽度重新适配）
@@ -518,34 +455,43 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                                 }
                                             }
                                         })
-                                        Box(Modifier.fillMaxSize().floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source)) {
+                                        Box(Modifier.fillMaxSize()) {
                                         GlassForeground(InterfaceControl.SIDEBAR) {
                                         if (searchMode) {
-                                            SearchContent(
-                                                searchPage = searchPage,
-                                                listState = searchListState,
-                                                autoFocus = true,
-                                                selectedSearchResultKey = selectedSearchResultKey,
-                                                historyViewModel = historyViewModel,
-                                                onBack = { exitSearch() },
-                                                onOpenSearchResult = { hit, keyword ->
-                                                    if (!openingSearchResult) {
-                                                        openingSearchResult = true
-                                                        selectedSearchResultKey = hit.searchResultKey
-                                                        readingSearchResult = true
-                                                        scope.launch {
-                                                            try {
-                                                                chatViewModel.openConversation(hit.conversation.id, hit.messageId, keyword, hit.reasoningMatch)
-                                                                if (!searchWasDocked) exitSearch()
-                                                            } finally { openingSearchResult = false }
+                                            val searchBase = rememberBackdropSource(liquid && liveBlur)
+                                            Box(Modifier.matchParentSize().recordBackdrop(searchBase)
+                                                .floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source))
+                                            CompositionLocalProvider(LocalBackdropSource provides (searchBase ?: source)) {
+                                                SearchContent(
+                                                    searchPage = searchPage,
+                                                    listState = searchListState,
+                                                    autoFocus = true,
+                                                    selectedSearchResultKey = selectedSearchResultKey,
+                                                    historyViewModel = historyViewModel,
+                                                    onBack = { exitSearch() },
+                                                    onOpenSearchResult = { hit, keyword ->
+                                                        if (!openingSearchResult) {
+                                                            openingSearchResult = true
+                                                            selectedSearchResultKey = hit.searchResultKey
+                                                            readingSearchResult = true
+                                                            scope.launch {
+                                                                try {
+                                                                    chatViewModel.openConversation(hit.conversation.id, hit.messageId, keyword, hit.reasoningMatch)
+                                                                    if (!searchWasDocked) exitSearch()
+                                                                } finally { openingSearchResult = false }
+                                                            }
                                                         }
-                                                    }
-                                                },
-                                                onRename = { renameTarget = it },
-                                                onTogglePin = historyViewModel::togglePin,
-                                                onDelete = { deleteTarget = it },
-                                            )
-                                        } else sidebarContent(true)
+                                                    },
+                                                    onRename = { renameTarget = it },
+                                                    onTogglePin = historyViewModel::togglePin,
+                                                    onDelete = { deleteTarget = it },
+                                                )
+                                            }
+                                        } else CompositionLocalProvider(LocalBackdropSource provides source) {
+                                            drawer(true) {
+                                                Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source))
+                                            }
+                                        }
                                         }
                                         }
                                     }
@@ -561,8 +507,36 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                         if (wideChatLayout) {
                                             if (wideSidebarVisible) historyViewModel.exitSelection()
                                             wideSidebarVisible = !wideSidebarVisible
-                                        } else scope.launch { drawerState.open() }
+                                        } else reveal.open(RevealSide.START)
                                     },
+                                    reveal = reveal,
+                                    historyFraction = sheetFraction,
+                                    historyUnderlay = if (wideChatLayout) null else ({
+                                        val colors = LocalChatColors.current
+                                        val surface = floatingPanelSurface(InterfaceControl.SIDEBAR)
+                                        val conversationWallpaper = chatViewModel.currentConversationId?.let { id ->
+                                            remember(chatViewModel, id) { chatViewModel.observeConversationWallpaper(id) }
+                                                .collectAsStateWithLifecycle(initialValue = null).value
+                                        }
+                                        val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
+                                        val bitmap = rememberWallpaperBitmap(wallpaper)
+                                        val source = rememberBackdropSource(if (liquid) liveBlur else sidebarBlur && bitmap != null)
+                                        Box(Modifier.fillMaxSize()) {
+                                            Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
+                                                drawRect(colors.pageBackground)
+                                                bitmap?.let { drawWallpaper(it, wallpaper, colors.pageBackground) }
+                                            })
+                                            Box(Modifier.fillMaxSize()) {
+                                                GlassForeground(InterfaceControl.SIDEBAR, surface) {
+                                                    CompositionLocalProvider(LocalBackdropSource provides source) {
+                                                        drawer(false) {
+                                                            Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, surface, source))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }),
                                     onConfigureApi = { route = Route.API_SETTINGS },
                                     onConfigureImageApi = { route = Route.IMAGE_SETTINGS },
                                     onNewConversation = {
@@ -599,87 +573,19 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                             },
                         )
 
-                        Route.SETTINGS, Route.IMAGE_SETTINGS, Route.API_SETTINGS -> SettingsScreen(
-                            onBack = { route = Route.CHAT }, startAtImageApi = target == Route.IMAGE_SETTINGS,
-                            startAtApiProfiles = target == Route.API_SETTINGS,
-                            onMessagesRestored = chatViewModel::refreshRestoredMessages,
+                        Route.SETTINGS, Route.IMAGE_SETTINGS, Route.API_SETTINGS -> settings(
+                            when (target) {
+                                Route.IMAGE_SETTINGS -> SettingsEntry.IMAGE_API
+                                Route.API_SETTINGS -> SettingsEntry.API_PROFILES
+                                else -> SettingsEntry.ROOT
+                            },
+                            { route = Route.CHAT },
                         )
+                    }
                     }
                 }
             }
 
-            /*
-             * 抽屉遮罩 —— 显式画，不依赖 Material 内置 scrim。
-             *
-             * 内置 scrim 在本项目的组合下（自定义抽屉宽度 + 搜索态撑满）表现不稳定，
-             * 用户反馈"遮罩只在点按钮时闪一下"。这里自己铺一层：抽屉一旦开始
-             * 打开/拖动就淡入，点遮罩即关抽屉，行为与官方一致。
-             */
-            val scrim = LocalChatColors.current.scrim
-            val drawerShown by remember(drawerState) {
-                derivedStateOf { drawerState.targetValue != DrawerValue.Closed }
-            }
-            AnimatedVisibility(
-                visible = !wideChatLayout && drawerShown,
-                enter = fadeIn(tween(MotionDurationMs, easing = MotionEasing)),
-                exit = fadeOut(tween(MotionDurationMs, easing = MotionEasing)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            /*
-                             * 只压暗露出来的对话区（抽屉半透明，压到它下面会透出一层灰）。
-                             *
-                             * 挖掉的部分必须跟着抽屉的**圆角**走：早先是从右边缘起刀的一整块矩形，
-                             * 圆角切掉的那两个小三角于是既没被面板盖住、也没被压暗 ——
-                             * 边缘上就看到一个"突出来"的亮角。这里用 even-odd 把抽屉形状挖成洞，
-                             * 遮罩边界和面板圆角严丝合缝，拖动时也一起移动。
-                             */
-                            val offset = drawerState.currentOffset
-                            val covered = if (offset.isFinite()) {
-                                (sheetWidth + offset).coerceIn(0f, size.width)
-                            } else 0f
-                            if (covered <= 0f) {
-                                drawRect(scrim)
-                            } else {
-                                val sheetLeft = if (layoutDirection == LayoutDirection.Ltr) {
-                                    covered - sheetWidth
-                                } else {
-                                    size.width - covered
-                                }
-                                val endCorner = CornerRadius(sheetCorner.toPx())
-                                val square = CornerRadius.Zero
-                                val (topLeft, topRight, bottomRight, bottomLeft) = if (layoutDirection == LayoutDirection.Ltr) {
-                                    listOf(square, endCorner, endCorner, square)
-                                } else {
-                                    listOf(endCorner, square, square, endCorner)
-                                }
-                                val path = Path().apply {
-                                    fillType = PathFillType.EvenOdd
-                                    addRect(Rect(0f, 0f, size.width, size.height))
-                                    addRoundRect(
-                                        RoundRect(
-                                            left = sheetLeft,
-                                            top = 0f,
-                                            right = sheetLeft + sheetWidth,
-                                            bottom = size.height,
-                                            topLeftCornerRadius = topLeft,
-                                            topRightCornerRadius = topRight,
-                                            bottomRightCornerRadius = bottomRight,
-                                            bottomLeftCornerRadius = bottomLeft,
-                                        ),
-                                    )
-                                }
-                                drawPath(path, scrim)
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            detectTapGestures { closeDrawer() }
-                        },
-                )
-            }
-        }
     }
 
     // ── 弹窗 ─────────────────────────────────────────────

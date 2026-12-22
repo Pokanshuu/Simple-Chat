@@ -28,6 +28,18 @@ class DeviceRegression : Instrumentation() {
     private var outlineTests = false
     private var liquidTests = false
     private var ui20Tests = false
+    private var appearanceMatrix = false
+    private var systemPicker = false
+    private var photoPicker = false
+    private var voiceGlass = false
+    private var rimReflection = false
+    private var liveScene = false
+    private var revealMotion = false
+    private var revealPerformance = false
+    private var liquidShellControls = false
+    private var menuMotion = false
+    private var historyShell: String? = null
+    private var wallpaperRegression = false
     private var rustFlow = false
     private var realArchive: String? = null
     private var uiOnly = false
@@ -47,6 +59,7 @@ class DeviceRegression : Instrumentation() {
     private var composerTests = false
     private var themeInteractionTests = false
     private var codeFoldTests = false
+    private var markdownCardTests = false
     private var historyScrollTests = false
     private var streamConcurrencyTests = false
     private var agentSwitchTests = false
@@ -56,6 +69,18 @@ class DeviceRegression : Instrumentation() {
         outlineTests = arguments?.getString("outline") == "true"
         liquidTests = arguments?.getString("liquid") == "true"
         ui20Tests = arguments?.getString("ui20") == "true"
+        appearanceMatrix = arguments?.getString("appearanceMatrix") == "true"
+        systemPicker = arguments?.getString("systemPicker") == "true"
+        photoPicker = arguments?.getString("photoPicker") == "true"
+        voiceGlass = arguments?.getString("voiceGlass") == "true"
+        rimReflection = arguments?.getString("rimReflection") == "true"
+        liveScene = arguments?.getString("liveScene") == "true"
+        revealMotion = arguments?.getString("revealMotion") == "true"
+        revealPerformance = arguments?.getString("revealPerformance") == "true"
+        liquidShellControls = arguments?.getString("liquidShellControls") == "true"
+        menuMotion = arguments?.getString("menuMotion") == "true"
+        historyShell = arguments?.getString("historyShell")
+        wallpaperRegression = arguments?.getString("wallpaper") == "true"
         rustFlow = arguments?.getString("rustFlow") == "true"
         realArchive = arguments?.getString("source")
         uiOnly = arguments?.getString("ui") == "true"
@@ -75,6 +100,7 @@ class DeviceRegression : Instrumentation() {
         composerTests = arguments?.getString("composer") == "true"
         themeInteractionTests = arguments?.getString("themeInteractions") == "true"
         codeFoldTests = arguments?.getString("codeFold") == "true"
+        markdownCardTests = arguments?.getString("markdownCard") == "true"
         historyScrollTests = arguments?.getString("historyScroll") == "true"
         streamConcurrencyTests = arguments?.getString("streamConcurrency") == "true"
         agentSwitchTests = arguments?.getString("agentSwitches") == "true"
@@ -88,7 +114,18 @@ class DeviceRegression : Instrumentation() {
         try {
             runBlocking {
                 val source = realArchive
-                if (liquidTests) LiquidRegression.run(this@DeviceRegression, ::passed)
+                if (menuMotion) MenuMotionRegression.run(this@DeviceRegression, ::passed)
+                else if (liquidShellControls) LiquidShellControlsRegression.run(this@DeviceRegression, ::passed)
+                else if (rimReflection) LiquidRimRegression.run(this@DeviceRegression, ::passed)
+                else if (voiceGlass) VoiceGlassRegression.run(this@DeviceRegression, ::passed)
+                else if (wallpaperRegression) LiquidRegression.wallpaper(this@DeviceRegression, ::passed)
+                else if (historyShell != null) HistoryShellRegression.run(this@DeviceRegression, ::passed, checkNotNull(historyShell))
+                else if (liquidTests) LiquidRegression.run(this@DeviceRegression, ::passed)
+                else if (appearanceMatrix || systemPicker || liveScene || revealMotion || revealPerformance || photoPicker) {
+                    AppearanceMatrixRegression.run(
+                        this@DeviceRegression, ::passed, systemPicker, liveScene, revealMotion, photoPicker, revealPerformance,
+                    )
+                }
                 else if (ui20Tests) Ui20Regression.run(this@DeviceRegression, ::passed)
                 else if (outlineTests) OutlineRegression.run(this@DeviceRegression, ::passed)
                 else if (rustFlow) RustFlowRegression.run(targetContext, ::passed)
@@ -103,6 +140,7 @@ class DeviceRegression : Instrumentation() {
                 else if (historyScrollTests) HistoryScrollRegression.run(this@DeviceRegression, ::passed)
                 else if (composerTests) ComposerRegression.run(this@DeviceRegression, ::passed)
                 else if (themeInteractionTests) ThemeInteractionRegression.run(this@DeviceRegression, ::passed)
+                else if (markdownCardTests) MarkdownCardRegression.run(this@DeviceRegression, ::passed)
                 else if (codeFoldTests) CodeFoldRegression.run(this@DeviceRegression, ::passed)
                 else if (mathTests) MathLayoutRegression.run(this@DeviceRegression, ::passed)
                 else if (serviceTests) {

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -23,10 +22,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.compose.LocalMarkdownColors
-import com.mikepenz.markdown.compose.LocalMarkdownDimens
 import com.mikepenz.markdown.compose.LocalMarkdownPadding
-import com.mikepenz.markdown.compose.elements.MarkdownCodeBackground
 import com.mikepenz.markdown.compose.elements.material.MarkdownBasicText
 import com.simplechat.app.ui.theme.LocalChatColors
 import dev.snipme.highlights.Highlights
@@ -65,9 +61,7 @@ import dev.snipme.highlights.model.SyntaxThemes
  *    结果没回来之前先显示纯文本。这里在组合期同步算（增量之后本来就只剩尾部），
  *    同一份内容连结果对象都是同一个，省掉一次全篇重排。
  *
- * ⚠️ 视觉结构与库的 `MarkdownHighlightedCode` **逐行一致**（同一个
- * [MarkdownCodeBackground] + 同一个 [MarkdownBasicText] + 同一套 locals +
- * 同一个 `codeBlockPadding`），换掉的只是"高亮结果从哪来"。
+ * 这里只铺正文、行号和滚动区；外层 `MarkdownBlockCard` 统一画底色和圆角。
  *
  * @param code 已由库解析并 `replaceIndent()` 过的围栏正文。
  * @param style 库传下来的代码样式（`typography.code`）。
@@ -81,8 +75,6 @@ internal fun CodeFenceText(
     truncated: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalMarkdownColors.current
-    val cornerSize = LocalMarkdownDimens.current.codeBackgroundCornerSize
     val blockPadding = LocalMarkdownPadding.current.codeBlock
 
     // 收起态只留看得见的部分；截断点落在行边界上，不会切出半行
@@ -139,48 +131,37 @@ internal fun CodeFenceText(
     val lines = remember(shown) { shown.count { it == '\n' } + 1 }
     val gutter = remember(lines) { (1..lines).joinToString("\n") }
 
-    MarkdownCodeBackground(
-        color = colors.codeBackground,
-        shape = RoundedCornerShape(cornerSize),
-        // 圆角与底色由外层的卡片给；这里不再加内边距 —— 官方代码区 padding 16 已由
-        // `padding.codeBlock`（16/12）统一给，再加 8dp 会把顶部顶出多余空隙
-        modifier = modifier.fillMaxWidth(),
-        showHeader = false,
-        language = language,
-        code = shown,
-    ) {
-        Row(modifier = Modifier.padding(blockPadding)) {
-            /*
-             * 行号栏。三件事是刻意的：
-             *
-             * 1. **一个 Text 装下所有行号**（`"1\n2\n3…"`），而不是每行一个 composable ——
-             *    既省组合，行高又天然等于"一行"；几百行也只是两个 Text 节点。
-             * 2. 放在横向滚动**外面** —— 代码左右滚动时行号不动，始终看得见。
-             * 3. 和代码用**同一个** `MarkdownBasicText` —— 连 font padding 都一致，
-             *    否则第一行基线就会差一点，越往下越明显。
-             */
-            if (lines > 1) {
-                MarkdownBasicText(
-                    text = AnnotatedString(gutter),
-                    style = style,
-                    color = LocalChatColors.current.placeholder,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.padding(end = GutterGap),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    // 横滚优先于消息索引的左滑（§34.4）
-                    .preferHorizontalScroll()
-                    .horizontalScroll(rememberScrollState()),
-            ) {
-                MarkdownBasicText(
-                    text = highlighted,
-                    style = style,
-                    modifier = Modifier.requiredWidth(codeWidth).then(searchModifier),
-                    onTextLayout = onSearchLayout,
-                )
-            }
+    Row(modifier = modifier.fillMaxWidth().padding(blockPadding)) {
+        /*
+         * 行号栏。三件事是刻意的：
+         *
+         * 1. **一个 Text 装下所有行号**（`"1\n2\n3…"`），而不是每行一个 composable ——
+         *    既省组合，行高又天然等于"一行"；几百行也只是两个 Text 节点。
+         * 2. 放在横向滚动**外面** —— 代码左右滚动时行号不动，始终看得见。
+         * 3. 和代码用**同一个** `MarkdownBasicText` —— 连 font padding 都一致，
+         *    否则第一行基线就会差一点，越往下越明显。
+         */
+        if (lines > 1) {
+            MarkdownBasicText(
+                text = AnnotatedString(gutter),
+                style = style,
+                color = LocalChatColors.current.placeholder,
+                textAlign = TextAlign.End,
+                modifier = Modifier.padding(end = GutterGap),
+            )
+        }
+        Box(
+            modifier = Modifier
+                // 横滚优先于消息索引的左滑（§34.4）
+                .preferHorizontalScroll()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            MarkdownBasicText(
+                text = highlighted,
+                style = style,
+                modifier = Modifier.requiredWidth(codeWidth).then(searchModifier),
+                onTextLayout = onSearchLayout,
+            )
         }
     }
 }

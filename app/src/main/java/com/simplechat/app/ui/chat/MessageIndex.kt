@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import dev.simpleui.android.CornerGeometry
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -70,6 +71,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.SurfaceRole
+import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.restingSurfaceClip
 import com.simplechat.app.R
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.GlassForeground
@@ -112,8 +117,11 @@ private val IndexFadeHeight = 20.dp
 /** 列表上下留白 —— 渐隐蒙在它上面，不留白会把第一行吃掉。 */
 private val IndexEdgePadding = 12.dp
 
-/** 面板贴着屏幕右缘，所以**左边**两角是圆的（抽屉是右边两角）。 */
-private val IndexPanelShape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+/** Simple／实色回退保留贴右缘的旧 docked 形状；Liquid 轮廓由 INDEX 角色绘制。 */
+private val IndexPanelShape = RoundedCornerShape(
+    topStart = SurfaceRole.INDEX.cornerDp.dp,
+    bottomStart = SurfaceRole.INDEX.cornerDp.dp,
+)
 
 // ── 横滚优先：能横滚的块登记自己 ──────────────────────────────
 
@@ -354,14 +362,11 @@ fun MessageIndexOverlay(
 ) {
     val colors = LocalChatColors.current
     val surface = floatingPanelSurface(InterfaceControl.MESSAGE_INDEX)
+    val liquidGlass = LocalVisualStyle.current == VisualStyle.LIQUID && surface.alpha < 1f
+    val shadowShape = if (liquidGlass) {
+        RoundedCornerShape(SurfaceRole.INDEX.cornerDp.dp)
+    } else IndexPanelShape
 
-    /*
-     * 面板自己的滚动位置。
-     *
-     * 必须与"当前那条"对齐：一滑出索引就从第 1 条开始排，而人在长会话的
-     * 中段，高亮那条往往在视野之外 —— 索引等于白开。
-     */
-    val indexListState = rememberLazyListState()
     // 只在可见性切换时重组。跟手坐标和遮罩透明度推迟到布局和绘制阶段读取。
     val visible by remember(state) { derivedStateOf { state.progress > 0f } }
 
@@ -373,15 +378,6 @@ fun MessageIndexOverlay(
         SideEffect { state.panelWidthPx = panelWidthPx }
 
         if (visible) {
-            // 版本切换器会单独占一行；先换算到消息路径，再查找所在章节。
-            val currentIndex by remember(entries, listState, rows) {
-                derivedStateOf {
-                    val first = listState.firstVisibleItemIndex
-                    val top = if (rows == null) first else rows.getOrNull(first)?.messageIndex ?: -1
-                    entries.currentSection(top)
-                }
-            }
-            val currentId = entries.getOrNull(currentIndex)?.id
             /*
              * 遮罩。透明度跟展开度走，写在 `graphicsLayer` 里 —— 拖动一帧改一次，
              * 写进组合状态会让这一层连带 LazyColumn 每帧重组。
@@ -402,49 +398,57 @@ fun MessageIndexOverlay(
                     // 跟手：露出多少就挪进来多少
                     .offset { IntOffset((panelWidthPx - state.revealed).roundToInt(), 0) }
                     .surfaceShadow(
-                        shape = IndexPanelShape,
+                        shape = shadowShape,
                         spec = AppTheme.tokens.shadow.raised,
                         opacity = surface.alpha,
                     )
-                    .clip(IndexPanelShape)
+                    // Liquid translucent glass owns its contour; Simple and the solid
+                    // opacity fallback retain the legacy docked clip.
+                    .restingSurfaceClip(IndexPanelShape, surface)
                     .floatingGlassBackground(colors.card, InterfaceControl.MESSAGE_INDEX, surface),
             ) {
                 GlassForeground(InterfaceControl.MESSAGE_INDEX) {
-                    if (entries.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.msg_index_no_messages),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = LocalChatColors.current.placeholder,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(Space.Inline),
-                        )
-                    } else {
-                        /*
-                         * 面板一露出就把列表滚到**当前那条**（§34.4）。
-                         *
-                         * 写在 `revealed > 0` 这一支里，效果就是"跟着面板一起出现" ——
-                         * 拖动跟手的第一帧就已经在正确的位置，而不是等松手落位才跳一下。
-                         * 面板开着时消息区被遮罩挡着滚不动，`currentId` 不会变，
-                         * 所以不需要跟着实时走。
-                         */
-                        LaunchedEffect(currentId, entries) {
-                            if (currentIndex >= 0) indexListState.scrollToItem(currentIndex)
-                        }
-                        LazyColumn(
-                            state = indexListState,
-                            contentPadding = PaddingValues(vertical = IndexEdgePadding),
-                            modifier = Modifier.fillMaxSize().fadeOutlineEdges(),
-                        ) {
-                            items(items = entries, key = { it.id }) { entry ->
-                                MessageIndexRow(
-                                    entry = entry,
-                                    current = entry.id == currentId,
-                                    onClick = { onJump(entry) },
-                                )
-                            }
-                        }
-                    }
+                    MessageIndexContent(entries, listState, rows, onJump)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MessageIndexContent(
+    entries: List<MessageIndexEntry>,
+    listState: LazyListState,
+    rows: List<MessageListEntry>?,
+    onJump: (MessageIndexEntry) -> Unit,
+) {
+    val indexListState = rememberLazyListState()
+    val currentIndex by remember(entries, listState, rows) {
+        derivedStateOf {
+            val first = listState.firstVisibleItemIndex
+            entries.currentSection(if (rows == null) first else rows.getOrNull(first)?.messageIndex ?: -1)
+        }
+    }
+    val currentId = entries.getOrNull(currentIndex)?.id
+    Box(Modifier.fillMaxSize()) {
+        if (entries.isEmpty()) {
+            Text(
+                stringResource(R.string.msg_index_no_messages),
+                style = MaterialTheme.typography.bodyLarge,
+                color = LocalChatColors.current.placeholder,
+                modifier = Modifier.align(Alignment.Center).padding(Space.Inline),
+            )
+        } else {
+            LaunchedEffect(currentId, entries) {
+                if (currentIndex >= 0) indexListState.scrollToItem(currentIndex)
+            }
+            LazyColumn(
+                state = indexListState,
+                contentPadding = PaddingValues(vertical = IndexEdgePadding),
+                modifier = Modifier.fillMaxSize().fadeOutlineEdges(),
+            ) {
+                items(items = entries, key = { it.id }) { entry ->
+                    MessageIndexRow(entry, entry.id == currentId, onClick = { onJump(entry) })
                 }
             }
         }
@@ -471,7 +475,8 @@ private fun Modifier.fadeOutlineEdges(): Modifier = graphicsLayer {
 /**
  * 索引的一行。
  *
- * 节奏与会话抽屉的行一致：[com.simplechat.app.ui.common.Space.Row]、[SoftShape]、当前条垫
+ * 节奏与会话抽屉的行一致：[com.simplechat.app.ui.common.Space.Row]；Simple 用 [SoftShape]，
+ * Liquid 按 INDEX 外圆角减行内缩计算同心圆角。当前条垫
  * [com.simplechat.app.ui.theme.ChatColors.fieldBackground]。**只放正文截断**，
  * 不带时间（§34.3）。
  */
@@ -481,11 +486,14 @@ private fun MessageIndexRow(
     current: Boolean,
     onClick: () -> Unit,
 ) {
+    val rowShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        RoundedCornerShape(CornerGeometry.insetRadius(SurfaceRole.INDEX.cornerDp.dp, Space.Gap))
+    } else SoftShape
     Box(
         modifier = Modifier
             .padding(horizontal = Space.Gap)
             .fillMaxWidth()
-            .clip(SoftShape)
+            .clip(rowShape)
             .background(if (current) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f) else Color.Transparent)
             .semantics { selected = current }
             .simpleRowClick(MaterialTheme.colorScheme.onSurface, onClick)

@@ -250,6 +250,8 @@
     <string name="theme_opacity_column">Opacity</string>
     <string name="theme_message_index">Conversation outline</string>
     <string name="theme_scroll_bottom_button">Scroll-to-bottom button</string>
+    <string name="theme_liquid_blur">Glass blur</string>
+    <string name="theme_liquid_radius">%1$.1f px</string>
     <string name="theme_acrylic_strength">Acrylic strength</string>
     <string name="theme_wallpaper_overlay">Opacity</string>
     <string name="theme_glass_and_panels">Interface</string>
@@ -1213,6 +1215,8 @@
     <string name="theme_text_switch_to_light">Switch to light preview</string>
     <string name="theme_text_switch_to_dark">Switch to dark preview</string>
     <string name="theme_text_color_value">Current preview text color</string>
+    <string name="input_tools">Add and tools</string>
+    <string name="history_manage_selection">Manage selection</string>
 </resources>
 
 

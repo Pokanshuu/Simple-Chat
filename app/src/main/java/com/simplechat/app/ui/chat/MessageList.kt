@@ -831,7 +831,8 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
                 // 按下时的浅色层：垫在正文**下面**，正文颜色不受影响
-                if (pressed) {
+                if (pressed && com.simplechat.app.ui.theme.LocalUiStyle.current !=
+                    com.simplechat.app.ui.theme.UiStylePreset.LIQUID) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()

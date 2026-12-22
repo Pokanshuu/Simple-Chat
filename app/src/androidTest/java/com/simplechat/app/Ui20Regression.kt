@@ -84,7 +84,7 @@ internal object Ui20Regression {
                 }
             }
             enterAppearance()
-            for (style in listOf("Liquid", "Fluent", "Studio", "Simple")) {
+            for (style in listOf("Liquid", "Simple")) {
                 click(style)
                 awaitSettings(
                     predicate = { it.uiStyleId == style.uppercase() },
@@ -92,13 +92,13 @@ internal object Ui20Regression {
                 )
                 passed("UI style $style selects and persists")
             }
-            click(context.getString(R.string.input_style_deepseek))
+            click(context.getString(R.string.input_style_chatgpt))
             awaitSettings(
-                predicate = { it.inputStyleId == "DEEPSEEK" },
-                description = "DeepSeek composer preset was not stored; current=${store.flow.first().inputStyleId}",
+                predicate = { it.inputStyleId == "CHATGPT" },
+                description = "GPT composer preset was not stored; current=${store.flow.first().inputStyleId}",
             )
-            val persisted = withTimeout(5_000) { store.flow.first { it.uiStyleId == "SIMPLE" && it.inputStyleId == "DEEPSEEK" } }
-            check(persisted.uiStyleId == "SIMPLE" && persisted.inputStyleId == "DEEPSEEK")
+            val persisted = withTimeout(5_000) { store.flow.first { it.uiStyleId == "SIMPLE" && it.inputStyleId == "CHATGPT" } }
+            check(persisted.uiStyleId == "SIMPLE" && persisted.inputStyleId == "CHATGPT")
             test.runOnMainSync { activity.finish() }
             val relaunched = test.startActivitySync(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -106,7 +106,7 @@ internal object Ui20Regression {
             check(relaunched !== activity && !relaunched.isFinishing)
             activity = relaunched
             awaitSettings(
-                predicate = { it.uiStyleId == "SIMPLE" && it.inputStyleId == "DEEPSEEK" },
+                predicate = { it.uiStyleId == "SIMPLE" && it.inputStyleId == "CHATGPT" },
                 description = "composer preset was not restored after relaunch",
             )
             passed("UI and composer presets survive Activity relaunch")
@@ -115,32 +115,44 @@ internal object Ui20Regression {
             val selection = TextRange(1, 3)
             val field = TextFieldState(draft, selection)
             val preset = mutableStateOf(InputStylePreset.SIMPLE)
+            val styleChoice = mutableStateOf(UiStylePreset.SIMPLE)
+            val seenStyle = AtomicReference<UiStylePreset>()
             val clicks = AtomicInteger()
             test.runOnMainSync {
                 activity.setContent {
-                    SimpleChatTheme(inputStyle = preset.value) {
+                    SimpleChatTheme(uiStyle = styleChoice.value, inputStyle = preset.value) {
+                        val activeStyle = dev.simpleui.android.LocalVisualStyle.current
+                        androidx.compose.runtime.SideEffect { seenStyle.set(activeStyle) }
                         InputBar(
                             fieldState = field, expanded = false, onToggleExpanded = {},
                             thinkingEnabled = false, thinkingPanelOpen = false,
                             onOpenThinkingPanel = { clicks.incrementAndGet() },
                             settingsPanelOpen = false, onOpenSettingsPanel = {},
-                            streaming = false, onSend = {}, onStop = {}, onAttachClick = {},
+                            streaming = false, onSend = {}, onStop = {}, onAttachClick = { clicks.incrementAndGet() },
                             contextStats = ContextStats(0, 0, 0, 0, 0, null, null, null, false),
                             statsPanelOpen = false, onOpenStatsPanel = {},
                         )
                     }
                 }
             }
+            for (style in listOf(UiStylePreset.LIQUID, UiStylePreset.SIMPLE)) {
+                test.runOnMainSync { styleChoice.value = style }
+                withTimeout(5_000) { while (seenStyle.get() != style) delay(30) }
+                test.runOnMainSync {
+                    check(field.text.toString() == draft && field.selection == selection) { "Lost draft in $style" }
+                }
+                passed("Simple UI applies $style without losing the composer text or selection")
+            }
             for (style in InputStylePreset.entries) {
                 test.runOnMainSync { preset.value = style }
                 test.waitForIdleSync()
                 val expected = clicks.get() + 1
-                click(context.getString(R.string.input_thinking))
+                click(context.getString(if (style == InputStylePreset.CHATGPT) R.string.input_tools else R.string.input_thinking))
                 withTimeout(5_000) { while (clicks.get() != expected) delay(30) }
                 test.runOnMainSync {
                     check(field.text.toString() == draft && field.selection == selection) { "Lost draft in $style" }
                 }
-                passed("$style preserves the selection and opens the thinking/search panel")
+                passed("$style preserves the selection and routes its tool action")
             }
             val bounds = AtomicReference(Rect.Zero)
             val checked = mutableStateOf(false)

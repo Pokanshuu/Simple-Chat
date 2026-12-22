@@ -1,5 +1,16 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.ui.theme.rememberGlassPlate
+import androidx.compose.runtime.CompositionLocalProvider
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.LocalVisualStyle
+import dev.simpleui.android.VisualStyle
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.runtime.rememberUpdatedState
+import com.simplechat.app.ui.common.simpleRowClick
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.GlassForeground
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -94,16 +106,29 @@ private val PanelOpenEasing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 
 /** 输入栏与面板之间的间距；它属于容器，不属于面板投影。 */
 private val PanelTopGap = 10.dp
+internal val InputPanelContentInset = dev.simpleui.android.UiGrid.spaceLg
+
+/** 面板里的行/列表项只做平面点击：Liquid 不画 ripple，也不给整行起玻璃。 */
+@Composable
+private fun Modifier.flatRowClick(
+    ink: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier =
+    if (LocalVisualStyle.current == VisualStyle.LIQUID) simpleRowClick(ink, onClick, enabled)
+    else clickable(enabled = enabled, onClick = onClick)
 
 /** 输入栏下方的面板容器。输入栏会上移，和选图面板一致。 */
 @Composable
 fun InputPanel(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    pageKey: Any = Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = AppTheme.tokens.shapes.containerShape
     val surface = floatingPanelSurface(InterfaceControl.INPUT_PANEL)
+    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
 
     // 面板自己的投影也做淡入，和输入栏投影的淡出对得上
     val shadowStrength by animateFloatAsState(
@@ -144,20 +169,92 @@ fun InputPanel(
                 fadeOut(tween(FoldAnimMs, easing = MotionEasing)),
         ) {
             GlassForeground(InterfaceControl.INPUT_PANEL) {
+                val parent = LocalBackdropSource.current
+                val plate = rememberGlassPlate(surface.alpha < 1f)
                 val colors = LocalChatColors.current
                 Column(Modifier.fillMaxWidth().padding(top = PanelTopGap)) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(shape)
+                            .restingSurfaceClip(shape, surface)
                             // 悬浮玻璃（docs/32 §32.3.3），与输入栏同一个值、同一套下限
-                            .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface)
-                            .border(1.dp, colors.outline, shape)
+                            .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface, plate = plate)
+                            // 半透明 Liquid 由玻璃 surface 自己负责轮廓；不能再叠一圈静止的 1dp border。
+                            // 实色回退（关闭透明度）仍保留原来的关键线。
+                            .then(
+                                if (liquid && surface.alpha < 1f) Modifier
+                                else Modifier.border(1.dp, colors.outline, shape),
+                            )
                             .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState())
-                            .padding(16.dp),
-                        content = content,
-                    )
+                            .verticalScroll(androidx.compose.runtime.key(pageKey) { rememberScrollState() })
+                            .padding(InputPanelContentInset),
+                    ) {
+                        CompositionLocalProvider(LocalBackdropSource provides (plate ?: parent)) { content() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun InputPanelState.back(gpt: Boolean): InputPanelState = when (this) {
+    InputPanelState.THINKING, InputPanelState.STATS, InputPanelState.SETTINGS ->
+        if (gpt) InputPanelState.ATTACH else InputPanelState.NONE
+    else -> InputPanelState.NONE
+}
+
+/** Keep a single scroll container and material while changing tools. The outgoing
+ * page survives the exit animation, but its scroll position does not leak into the next. */
+@Composable
+internal fun ComposerToolPanel(
+    panel: InputPanelState,
+    gpt: Boolean,
+    onNavigate: (InputPanelState) -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.(InputPanelState) -> Unit,
+) {
+    var previous by remember { mutableStateOf(panel) }
+    if (panel != InputPanelState.NONE) androidx.compose.runtime.SideEffect { previous = panel }
+    val page = if (panel == InputPanelState.NONE) previous else panel
+    val dismiss by rememberUpdatedState(onDismiss)
+    InputPanel(visible = panel != InputPanelState.NONE, pageKey = page) {
+        if (gpt) {
+            // Dismiss only from the grab handle; long settings lists retain native scroll.
+            Box(Modifier.fillMaxWidth().height(24.dp).pointerInput(Unit) {
+                var delta = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { delta = 0f },
+                    onVerticalDrag = { change, dy -> change.consume(); delta += dy },
+                    onDragEnd = { if (delta > 32.dp.toPx()) dismiss() },
+                )
+            }, contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.size(38.dp, 4.dp).clip(PillShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .22f)))
+            }
+            if (page.back(true) == InputPanelState.ATTACH) {
+                AppMenuItem(stringResource(R.string.action_back), AppIcons.ChevronLeft) {
+                    onNavigate(InputPanelState.ATTACH)
+                }
+            }
+        }
+        content(page)
+        if (gpt && page == InputPanelState.ATTACH) {
+            Spacer(Modifier.height(12.dp))
+            for ((next, label, icon) in listOf(
+                Triple(InputPanelState.THINKING, R.string.input_thinking, ImageVector.vectorResource(R.drawable.ic_lucide_sparkles)),
+                Triple(InputPanelState.SETTINGS, R.string.input_settings, ImageVector.vectorResource(R.drawable.ic_lucide_settings)),
+                Triple(InputPanelState.STATS, R.string.stats_context_usage, AppIcons.Info),
+            )) {
+                val ink = MaterialTheme.colorScheme.onSurface
+                // 这是面板里的导航行，不是按钮：只保留平面点击，不挂 controlPress/controlSurface。
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clip(SoftShape)
+                    .simpleRowClick(ink, { onNavigate(next) }).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(icon, null, Modifier.size(20.dp), tint = ink)
+                    Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Icon(AppIcons.ChevronRight, null, Modifier.size(16.dp), tint = ink.copy(alpha = .55f))
                 }
             }
         }
@@ -263,7 +360,11 @@ fun ThinkingPanelContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !automaticWebSearch && !toolsFrozen, onClick = onToggleWebSearch)
+                    .flatRowClick(
+                        MaterialTheme.colorScheme.onSurface,
+                        enabled = !automaticWebSearch && !toolsFrozen,
+                        onClick = onToggleWebSearch,
+                    )
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -395,7 +496,7 @@ private fun ModelRow(
             .then(
                 if (selected) Modifier.background(colors.capsuleSelected) else Modifier,
             )
-            .clickable(onClick = onClick)
+            .flatRowClick(MaterialTheme.colorScheme.onSurface, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -469,7 +570,7 @@ fun ContextPanelContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(SoftShape)
-                .clickable { legendExpanded = !legendExpanded }
+                .flatRowClick(MaterialTheme.colorScheme.onSurface) { legendExpanded = !legendExpanded }
                 .semantics {
                     contentDescription = if (legendExpanded) collapseLabel else expandLabel
                     stateDescription = if (legendExpanded) collapseLabel else expandLabel
@@ -1250,7 +1351,7 @@ fun ConversationSettingsPanelContent(
                     .fillMaxWidth()
                     .clip(shape)
                     .then(if (enabled) Modifier.background(colors.capsuleSelected) else Modifier)
-                    .clickable {
+                    .flatRowClick(MaterialTheme.colorScheme.onSurface) {
                         val next = if (enabled) {
                             settings.enabledPresetIds - preset.id
                         } else {
@@ -1329,7 +1430,7 @@ fun ConversationSettingsPanelContent(
         Row(
             modifier = Modifier
                 .clip(PillShape)
-                .clickable { promptPreviewExpanded = !promptPreviewExpanded }
+                .flatRowClick(MaterialTheme.colorScheme.primary) { promptPreviewExpanded = !promptPreviewExpanded }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),

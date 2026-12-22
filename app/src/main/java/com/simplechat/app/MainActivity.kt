@@ -168,6 +168,10 @@ class MainActivity : ComponentActivity() {
                 themeMode = themeMode,
                 accent = accent,
                 uiStyle = uiStyle,
+                liquidSettings = dev.simpleui.android.LiquidSettings.panels(
+                    current?.floatingGlass ?: 0f,
+                    current?.wallpaperPanelAlpha ?: dev.simpleui.android.LiquidSettings.MinPanelOpacity,
+                ),
                 inputStyle = inputStyle,
                 fontScale = fontScale,
                 uiFontFamily = uiFont,

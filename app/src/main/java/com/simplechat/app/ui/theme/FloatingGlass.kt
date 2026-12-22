@@ -6,9 +6,13 @@ import com.simplechat.app.data.DefaultPanelOpacity
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import dev.simpleui.android.LensScene
+import dev.simpleui.android.SurfaceRole
+import dev.simpleui.android.styledSurface
+import dev.simpleui.android.liveWindowBackdrop
+import dev.simpleui.android.recordScene
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.data.NativeCore
-import com.simplechat.app.ui.theme.tokens.AppTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -87,28 +91,22 @@ internal fun floatingPanelSurface(control: InterfaceControl): Color {
         else -> colors.card
     }
     val effects = LocalControlEffects.current
-    val style = LocalUiStyle.current
-    val liquid = style == UiStylePreset.LIQUID
-    val fluent = style == UiStylePreset.FLUENT
-    val material = AppTheme.tokens.surface.material
-    val opacity = when {
-        !effects.usesOpacity(control) -> 1f
-        !liquid && !fluent -> LocalFloatingBaseOpacity.current
-        fluent -> LocalFloatingBaseOpacity.current.coerceAtMost(material.body)
-        else -> {
-            val floor = when (control) {
-                InterfaceControl.SIDEBAR -> .72f
-                InterfaceControl.MESSAGE_INDEX, InterfaceControl.MENU -> .64f
-                InterfaceControl.USER_BUBBLE -> .78f
-                else -> .34f
-            }
-            val requested = LocalFloatingBaseOpacity.current
-            (if (requested < 1f) requested else liquidRecipe().opacity).coerceAtLeast(floor)
-        }
-    }
+    val opacity = control.surfaceRole.bodyOpacity(LocalFloatingBaseOpacity.current, effects.usesOpacity(control))
     val plain = base.copy(alpha = opacity)
     return if (effects.usesAccent(control)) panelTint(plain) else plain
 }
+
+private val InterfaceControl.surfaceRole: SurfaceRole
+    get() = when (this) {
+        InterfaceControl.INPUT -> SurfaceRole.COMPOSER
+        InterfaceControl.INPUT_PANEL -> SurfaceRole.COMPOSER_PANEL
+        InterfaceControl.USER_BUBBLE -> SurfaceRole.MESSAGE
+        InterfaceControl.SIDEBAR -> SurfaceRole.SIDEBAR
+        InterfaceControl.MESSAGE_INDEX -> SurfaceRole.INDEX
+        InterfaceControl.SCROLL_BUTTON -> SurfaceRole.SCROLL_ACTION
+        InterfaceControl.MENU -> SurfaceRole.MENU
+        else -> SurfaceRole.PANEL
+    }
 
 /** Live blur is supported from Android 12, including in Battery Saver. */
 fun rememberLiveBlurAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -124,7 +122,7 @@ class BackdropSource internal constructor(internal val haze: HazeState, internal
 internal fun needsLiveSurface(vararg controls: InterfaceControl): Boolean {
     val effects = LocalControlEffects.current
     val style = LocalUiStyle.current
-    val acrylic = LocalAcrylicEnabled.current || style == UiStylePreset.FLUENT
+    val acrylic = LocalAcrylicEnabled.current
     if (style == UiStylePreset.LIQUID) return controls.any { effects.usesOpacity(it) && effects.usesAcrylic(it) }
     return acrylic && controls.any { effects.usesOpacity(it) && effects.usesAcrylic(it) }
 }
@@ -135,7 +133,8 @@ fun rememberBackdropSource(enabled: Boolean): BackdropSource? {
     if (!enabled) return null
     val haze = rememberHazeState()
     val layer = if (LocalUiStyle.current == UiStylePreset.LIQUID) rememberGraphicsLayer() else null
-    return remember(haze, layer) { BackdropSource(haze, layer?.let(::LensScene)) }
+    val scene = layer?.let { dev.simpleui.android.rememberLensScene(it) }
+    return remember(haze, scene) { BackdropSource(haze, scene) }
 }
 
 /**
@@ -170,28 +169,30 @@ internal fun Modifier.sharedSceneBackground(
 }
 
 /** 用户气泡的玻璃源：只包含壁纸那一层，由聊天页/预览的独立壁纸 Box 用 hazeSource 登记。 */
-internal class BubbleBackdrop internal constructor(internal val haze: HazeState)
+internal class BubbleBackdrop internal constructor(internal val haze: HazeState, internal val scene: LensScene? = null)
 
 internal val LocalBubbleBackdrop = compositionLocalOf<BubbleBackdrop?> { null }
 
 @Composable
 internal fun rememberBubbleBackdrop(enabled: Boolean): BubbleBackdrop? {
     if (!enabled || !rememberLiveBlurAvailable() || !needsLiveSurface(InterfaceControl.USER_BUBBLE)) return null
-    val haze = rememberHazeState()
-    return remember(haze) { BubbleBackdrop(haze) }
+    val source = rememberBackdropSource(true) ?: return null
+    return remember(source) { BubbleBackdrop(source.haze, source.scene) }
+}
+
+internal fun Modifier.recordBubbleBackdrop(source: BubbleBackdrop?): Modifier = when {
+    source == null -> this
+    source.scene != null -> recordScene(source.scene)
+    else -> hazeSource(source.haze)
 }
 
 @Composable
 internal fun Modifier.userBubbleBackground(shape: Shape, surface: Color): Modifier {
     if (LocalUiStyle.current == UiStylePreset.LIQUID) {
-        // Avoid an off-screen layer for arbitrarily tall message bodies.
-        val rim = if (LocalIsDarkTheme.current) .15f else .65f
-        return background(surface, shape).drawWithCache {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            onDrawBehind { drawOutline(outline, Color.White.copy(alpha = rim), style = androidx.compose.ui.graphics.drawscope.Stroke(.85.dp.toPx())) }
-        }
+        if (surface.alpha >= 1f) return background(surface, shape)
+        return styledSurface(surface, SurfaceRole.MESSAGE, LocalBubbleBackdrop.current?.scene)
     }
-    val acrylic = LocalAcrylicEnabled.current || LocalUiStyle.current == UiStylePreset.FLUENT
+    val acrylic = LocalAcrylicEnabled.current
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(InterfaceControl.USER_BUBBLE) || surface.alpha >= 1f) {
         return background(surface, shape)
     }
@@ -235,16 +236,25 @@ internal fun MenuBackdropHost(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Dialog 的实时取样源：优先用调用处页面自己提供的 backdrop scene；没有时沿用
+ * [MenuBackdropHost] 记录的真实下层窗口场景。两者都只包含 Dialog 之外的内容，
+ * Dialog 不会录进自己的源，因此取样链保持无环。
+ */
+@Composable
+internal fun dialogBackdropScene(): LensScene? =
+    LocalBackdropSource.current?.scene ?: LocalMenuLensScene.current
+
 /** 菜单在独立窗口；Haze 的 Sources 支持跨窗口取源（快照变化后重采）。 */
 @Composable
 internal fun Modifier.menuGlassBackground(base: Color): Modifier {
     val strength = LocalFloatingGlass.current
     val surface = floatingPanelSurface(InterfaceControl.MENU)
     if (LocalUiStyle.current == UiStylePreset.LIQUID && surface.alpha < 1f) {
-        return liquidSurface(surface, 22f, scene = LocalMenuLensScene.current,
-            clarityOverride = .72f, frostOverride = .16f)
+        return liveWindowBackdrop(LocalMenuLensScene.current)
+            .styledSurface(surface, SurfaceRole.MENU, LocalMenuLensScene.current)
     }
-    val acrylic = LocalAcrylicEnabled.current || LocalUiStyle.current == UiStylePreset.FLUENT
+    val acrylic = LocalAcrylicEnabled.current
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(InterfaceControl.MENU) || surface.alpha == 1f) return background(surface)
     val mix = acrylicMixColor(base, strength)
     val recipe = fluentAcrylicRecipe(strength)
@@ -282,6 +292,11 @@ private fun Modifier.acrylicFallback(mix: Color, surface: Color, noise: Float): 
     }
 }
 
+/** Material-only source, never a capture of the composable subtree. */
+@Composable
+internal fun rememberGlassPlate(translucent: Boolean = true): BackdropSource? =
+    rememberBackdropSource(translucent && LocalUiStyle.current == UiStylePreset.LIQUID && rememberLiveBlurAvailable())
+
 /** 底色绘制在亚克力层之上；调底色 alpha 不会降低模糊图层的 alpha。 */
 @Composable
 internal fun Modifier.floatingGlassBackground(
@@ -290,27 +305,16 @@ internal fun Modifier.floatingGlassBackground(
     surface: Color = floatingPanelSurface(control),
     source: BackdropSource? = LocalBackdropSource.current,
     extendIntoBottomInset: Int = 0,
+    plate: BackdropSource? = null,
 ): Modifier {
     if (LocalUiStyle.current == UiStylePreset.LIQUID && surface.alpha < 1f) {
-        val radius = when (control) {
-            InterfaceControl.SCROLL_BUTTON, InterfaceControl.MESSAGE_INDEX -> 16f
-            InterfaceControl.SIDEBAR -> 0f
-            else -> 28f
-        }
-        val (clarity, frost) = when (control) {
-            InterfaceControl.INPUT -> .82f to .14f
-            InterfaceControl.INPUT_PANEL -> .68f to .18f
-            InterfaceControl.USER_BUBBLE -> .56f to .23f
-            InterfaceControl.SIDEBAR -> .44f to .28f
-            InterfaceControl.MESSAGE_INDEX -> .62f to .20f
-            InterfaceControl.SCROLL_BUTTON -> .80f to .14f
-            else -> .70f to .17f
-        }
-        return liquidSurface(surface, radius, source?.scene?.takeIf { LocalControlEffects.current.usesAcrylic(control) },
-            clarityOverride = clarity, frostOverride = frost,
-            interactive = control != InterfaceControl.SIDEBAR && control != InterfaceControl.MESSAGE_INDEX)
+        return styledSurface(
+            surface, control.surfaceRole,
+            source?.scene?.takeIf { LocalControlEffects.current.usesAcrylic(control) },
+            plate = plate?.scene,
+        )
     }
-    val acrylic = LocalAcrylicEnabled.current || LocalUiStyle.current == UiStylePreset.FLUENT
+    val acrylic = LocalAcrylicEnabled.current
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(control) || surface.alpha == 1f) return background(surface)
     val strength = LocalFloatingGlass.current
     val mix = acrylicMixColor(base, strength)
