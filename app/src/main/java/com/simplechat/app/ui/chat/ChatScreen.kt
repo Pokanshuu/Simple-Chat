@@ -163,6 +163,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -257,7 +258,6 @@ fun ChatScreen(
 
     val context = LocalContext.current
 
-    var panel by remember { mutableStateOf(InputPanelState.NONE) }
     val inputState = remember { TextFieldState() }
     val input by remember { derivedStateOf { inputState.text.toString() } }
     fun replaceInput(text: String) {
@@ -363,13 +363,29 @@ fun ChatScreen(
      * 输入状态在溶解动画开始前就已经换好了。
      */
     val composerKey = vm.currentConversationId.orEmpty()
-    var composerExpanded by remember(composerKey) { mutableStateOf(false) }
+    /*
+     * 输入面板 / 展开 / 图片模式的五个值归 Rust 所有（chat-ui::composer_ui）。
+     * Compose 只读 controller.state 的快照，所有变化都经 controller 派发事件；
+     * 这里不再留 Kotlin 的可变副本。rememberSaveable 保存的是 Rust 快照，
+     * 离开再回到聊天页会带回来（会话切换由下面 LaunchedEffect 里的
+     * switchConversation 重置）。
+     */
+    val composerUi = rememberSaveable(
+        saver = Saver<ComposerUiController, String>(
+            save = { it.saveJson() },
+            restore = { ComposerUiController.restore(it) },
+        ),
+    ) { ComposerUiController() }
+    DisposableEffect(composerUi) { onDispose { composerUi.close() } }
+    val composerState = composerUi.state
+    val composerExpanded = composerState.composerExpanded
+    val imageMode = composerState.imageMode
+    val imageAspectRatio = composerState.imageAspectRatio
+    val pickedImageModel = composerState.pickedImageModel
+    val panel = composerState.panel.toInputPanelState()
     val pendingByConversation = remember { mutableStateMapOf<String, List<Attachment>>() }
     val imagePromptByConversation = vm.imageDrafts
     val imageFieldState = remember { TextFieldState() }
-    var imageMode by rememberSaveable(composerKey) { mutableStateOf(false) }
-    var imageAspectRatio by rememberSaveable(composerKey) { mutableStateOf<String?>(null) }
-    var pickedImageModel by rememberSaveable(composerKey) { mutableStateOf<String?>(null) }
     val referenceImages = remember(vm) { mutableStateMapOf<String, List<Attachment>>() }
     var referencePickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
     data class ComposerEditDraft(val target: UiMessage, val text: String, val previousDraft: String)
@@ -385,6 +401,9 @@ fun ChatScreen(
     fun draftToPersist(): String = if (editingMessage != null) inputBeforeEdit else input
 
     LaunchedEffect(vm.currentConversationId) {
+        // 会话切换的 reset 必须在 effect 最前面：panel/expanded/imageMode/比例/模型
+        // 全归 Rust 的 controller 管。key 相同是 no-op（重新进入页面保留快照）。
+        composerUi.switchConversation(composerKey)
         voice.cancel()
         voiceCancelling = false
         voiceTapMode = false
@@ -415,7 +434,6 @@ fun ChatScreen(
         deleteTarget = null
         viewingImage = null
         attachError = null
-        panel = InputPanelState.NONE
     }
 
     LaunchedEffect(composerKey) {
@@ -490,14 +508,16 @@ fun ChatScreen(
      * App 就直接没了。抽屉那边是同一个坑（见 `RootScreen` 的注释）。
      */
     /** 消息索引的手势状态（§34）—— 左滑跟手，从右侧滑出。 */
-    BackHandler(enabled = imageMode && panel == InputPanelState.NONE && !composerExpanded) { imageMode = false }
+    BackHandler(enabled = imageMode && panel == InputPanelState.NONE && !composerExpanded) { composerUi.setImageMode(false) }
     val gptTools = LocalInputStyle.current == InputStylePreset.CHATGPT && !imageMode
     BackHandler(enabled = panel != InputPanelState.NONE) {
-        panel = panel.back(gptTools)
+        // 用 Rust 快照里的当前 panel 做返回映射（THINKING/STATS/SETTINGS → ATTACH
+        // if GPT else NONE；其余 → NONE），与 InputPanels.kt 的 InputPanelState.back 一致。
+        composerUi.backPanel(gptTools)
     }
     BackHandler(enabled = reveal.target == RevealSide.END) { reveal.close() }
     BackHandler(enabled = editingMessage != null && panel == InputPanelState.NONE) { cancelEdit() }
-    BackHandler(enabled = composerExpanded && panel == InputPanelState.NONE) { composerExpanded = false }
+    BackHandler(enabled = composerExpanded && panel == InputPanelState.NONE) { composerUi.setExpanded(false) }
     BackHandler(enabled = aiEditTarget != null) { aiEditTarget = null }
     BackHandler(enabled = voice.state.active) {
         voice.cancel()
@@ -1145,11 +1165,14 @@ fun ChatScreen(
         vm.editMessage(target, text, resend = true, attachments = attachments, onPersisted = onPersisted)
     }
 
-    /** 展开面板时收起键盘 —— 键盘与面板同时占屏会让输入区几乎没有空间。 */
+    /**
+     * 展开面板时收起键盘 —— 键盘与面板同时占屏会让输入区几乎没有空间。
+     * 面板开合（同 target 再点关闭、始终收起 expanded）与 GPT 工具样式由 Rust 管；
+     * 焦点/键盘/选区仍是 Kotlin 的副作用，先在这里做。
+     */
     fun openPanel(target: InputPanelState) {
-        composerExpanded = false
         dismissInput(preserveSelection = if (imageMode) imageFieldState else inputState)
-        panel = if (panel == target) InputPanelState.NONE else target
+        composerUi.openPanel(target.toComposerPanelDto(), gpt = gptTools)
     }
 
     var excerpt by remember(vm.currentConversationId) { mutableStateOf<MessageShareDocument?>(null) }
@@ -1183,7 +1206,7 @@ fun ChatScreen(
     fun beginSelection(message: UiMessage, forDeletion: Boolean) {
         textSelection.dismiss()
         dismissInput()
-        panel = InputPanelState.NONE
+        composerUi.closePanel()
         if (reveal.side == RevealSide.END) reveal.close()
         detached = true
         vm.dismissSearch()
@@ -1247,7 +1270,7 @@ fun ChatScreen(
         // not be redirected into the conversation's horizontal reveal.
         yieldAt = { point -> inputTouchBounds.value.contains(point) || HorizontalScrollRegions.any { it.contains(point) } },
         onDragCaptured = {
-            panel = InputPanelState.NONE
+            composerUi.closePanel()
             dismissInput()
         },
         start = historyUnderlay,
@@ -1353,7 +1376,7 @@ fun ChatScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 dismissInput()
                 onNewConversation()
-                panel = InputPanelState.NONE
+                composerUi.closePanel()
                 // 新对话 = "我要看新的"，恢复跟随
                 resumeFollowing()
             },
@@ -1562,7 +1585,7 @@ fun ChatScreen(
                                         replaceInput(message.content)
                                         // 附件跟着进输入栏 —— 改错别字不该顺手把图丢了
                                         pending = message.attachments
-                                        panel = InputPanelState.NONE
+                                        composerUi.closePanel()
                                         /*
                                          * 进入编辑会自动聚焦并拉起键盘（见 InputBar 的 LaunchedEffect）——
                                          * 点消息就是为了改字，不再要求"再点一下输入框"。
@@ -1678,7 +1701,7 @@ fun ChatScreen(
                                 indication = null,
                             ) {
                                 dismissInput()
-                                panel = InputPanelState.NONE
+                                composerUi.closePanel()
                             },
                     )
                 }
@@ -1798,7 +1821,7 @@ fun ChatScreen(
                         if (composerOwner == draftKey && editingMessage?.id == target?.id &&
                             inputState.text.toString() == submitted && pending == attached
                         ) {
-                            composerExpanded = false
+                            composerUi.setExpanded(false)
                             if (target != null) {
                                 cancelEdit()
                             } else {
@@ -1874,8 +1897,8 @@ fun ChatScreen(
                         if (imagePromptByConversation[owner] == prompt) imagePromptByConversation.remove(owner)
                         if (composerOwner == owner && imageFieldState.text.toString() == prompt) {
                             imageFieldState.setTextAndPlaceCursorAtEnd("")
-                            composerExpanded = false
-                            imageMode = false
+                            composerUi.setExpanded(false)
+                            composerUi.setImageMode(false)
                             dismissInput()
                         }
                     }
@@ -1918,7 +1941,7 @@ fun ChatScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         voiceTapMode = tapMode
                         dismissInput()
-                        panel = InputPanelState.NONE
+                        composerUi.closePanel()
                     }
                     return started
                 }
@@ -1947,9 +1970,8 @@ fun ChatScreen(
                     expanded = composerExpanded,
                     onToggleExpanded = if (composerOwner == composerKey) {
                         {
-                            panel = InputPanelState.NONE
                             textSelection.dismiss()
-                            composerExpanded = !composerExpanded
+                            composerUi.toggleExpanded()
                         }
                     } else null,
                     editingLabel = when {
@@ -1962,8 +1984,8 @@ fun ChatScreen(
                             voice.cancel()
                             voiceTapMode = false
                             voiceCancelling = false
-                            imageMode = false
-                            panel = InputPanelState.NONE
+                            composerUi.closePanel()
+                            composerUi.setImageMode(false)
                         } else cancelEdit()
                     },
                     // 面板展开时输入栏投影淡出，两块合看成一体
@@ -2003,23 +2025,23 @@ fun ChatScreen(
                     onAttachClick = {
                         if (imageMode) {
                             referencePickerOwner = composerKey
-                            panel = InputPanelState.NONE
+                            composerUi.closePanel()
                             referencePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         } else if (gptTools && panel != InputPanelState.NONE) {
-                            panel = InputPanelState.NONE
+                            composerUi.closePanel()
                         } else openPanel(InputPanelState.ATTACH)
                     },
                     attachPanelOpen = if (gptTools) panel != InputPanelState.NONE else panel == InputPanelState.ATTACH,
                     pendingCount = if (imageMode) 0 else pending.size,
                     attachmentContent = attachmentContent,
-                    onTextFieldFocused = { panel = InputPanelState.NONE },
+                    onTextFieldFocused = { composerUi.closePanel() },
                 )
 
                 ComposerToolPanel(
                     panel = panel,
                     gpt = gptTools,
                     onNavigate = ::openPanel,
-                    onDismiss = { panel = InputPanelState.NONE },
+                    onDismiss = { composerUi.closePanel() },
                 ) { page ->
                     when (page) {
                         InputPanelState.NONE -> Unit
@@ -2027,27 +2049,27 @@ fun ChatScreen(
                             AttachmentPanelContent(
                                 onCapture = {
                                     // 先收面板再拉起相机，否则拍完回来它还挂着
-                                    panel = InputPanelState.NONE
+                                    composerUi.closePanel()
                                     pickCamera()
                                 },
                                 onPickImage = {
                                     // 先收面板再拉起系统选择器，否则选完回来它还挂着
-                                    panel = InputPanelState.NONE
+                                    composerUi.closePanel()
                                     imagePicker.launch(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                     )
                                 },
                                 onPickFile = {
-                                    panel = InputPanelState.NONE
+                                    composerUi.closePanel()
                                     pickFile()
                                 },
                                 onGenerateImage = if (showImageEntry) ({
-                                    panel = InputPanelState.NONE
+                                    composerUi.closePanel()
                                     textSelection.dismiss()
                                     if (imageFieldState.text.isBlank() && editingMessage == null && inputState.text.isNotBlank()) {
                                         imageFieldState.setTextAndPlaceCursorAtEnd(inputState.text.toString())
                                     }
-                                    imageMode = true
+                                    composerUi.setImageMode(true)
                                 }) else null,
                             )
                         }
@@ -2056,7 +2078,7 @@ fun ChatScreen(
                                 title = stringResource(R.string.image_api_pick_model),
                                 options = imageModels,
                                 selected = imageModel?.first,
-                                onSelect = { pickedImageModel = it; panel = InputPanelState.NONE },
+                                onSelect = { composerUi.setPickedImageModel(it); composerUi.closePanel() },
                             )
                             if (imageConfig.enabled || imageModels.isEmpty()) {
                                 CapsuleButton(
@@ -2072,7 +2094,7 @@ fun ChatScreen(
                                 options = listOf("" to stringResource(R.string.image_size_default)) + imageRatios.map { it to it },
                                 selected = imageAspectRatio?.takeIf { it in imageRatios }.orEmpty(),
                                 showAspectRatioIcons = true,
-                                onSelect = { imageAspectRatio = it.ifEmpty { null }; panel = InputPanelState.NONE },
+                                onSelect = { composerUi.setImageAspectRatio(it.ifEmpty { null }); composerUi.closePanel() },
                             )
                         }
                         InputPanelState.THINKING -> {
@@ -2087,7 +2109,7 @@ fun ChatScreen(
                                 webSearchEnabled = vm.effectiveWebSearch,
                                 toolsFrozen = vm.toolsFrozen,
                                 automaticWebSearch = vm.automaticWebSearch,
-                                onConfigureApi = { panel = InputPanelState.NONE; onConfigureApi() },
+                                onConfigureApi = { composerUi.closePanel(); onConfigureApi() },
                                 onToggleWebSearch = { vm.toggleWebSearch() },
                                 supportsExplicitThinkingOff = vm.apiStyle == ApiStyle.ANTHROPIC &&
                                     com.simplechat.app.net.claudeAdaptiveModel(vm.settings.model.id)?.canDisableThinking != false,
@@ -2127,7 +2149,7 @@ fun ChatScreen(
                                 onMemoryChange = vm::setConversationMemoryEnabled,
                                 onWallpaperClick = if (conversationId == null || vm.switching) null else ({
                                     dismissInput()
-                                    panel = InputPanelState.NONE
+                                    composerUi.closePanel()
                                     showWallpaperEditor = true
                                 }),
                                 onExportMarkdown = if (vm.currentConversationId != null) {

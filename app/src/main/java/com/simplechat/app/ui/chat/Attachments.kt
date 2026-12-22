@@ -498,7 +498,9 @@ internal fun ImageOptionRows(
     options.forEach { (id, label) ->
         val current = id == selected
         Row(
-            Modifier.fillMaxWidth().clip(SoftShape)
+            // 选图模型 / 比例列表位于加号面板内容区（距外壳 16dp）；Liquid 下与
+            // InputPanels 的子卡片、导航行统一用同心内圆角 28 - 16 = 12dp。
+            Modifier.fillMaxWidth().clip(panelItemShape())
                 .background(if (current) LocalChatColors.current.capsuleSelected else Color.Transparent)
                 .flatContentClick(MaterialTheme.colorScheme.onSurface) { onSelect(id) }
                 .padding(horizontal = 10.dp, vertical = 12.dp),
@@ -643,6 +645,8 @@ private fun AttachmentTile(
     val colors = LocalChatColors.current
     val press = rememberLiquidControlPress()
     val scene = LocalBackdropSource.current?.scene
+    // 动作瓦片在面板内容区内缩 16dp：Liquid 为 28 - 16 = 12dp（与
+    // InputPanels.panelItemShape 的一致）；Simple 保持既有的 24 - 16 = 8dp。
     val corner = CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, InputPanelContentInset)
     val shape = RoundedCornerShape(corner)
     Column(

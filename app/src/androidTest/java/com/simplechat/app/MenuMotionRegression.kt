@@ -102,13 +102,35 @@ internal object MenuMotionRegression {
             }
         }
 
-        suspend fun tapFirstItemOnce(expectedBefore: Int, label: String) {
+        suspend fun tapFirstItemOnce(expectedBefore: Int, label: String, settled: MenuSnapshot? = null) {
             val item = awaitMenuItemBounds(automation)
             val downTime = SystemClock.uptimeMillis()
             inject(MotionEvent.ACTION_DOWN, downTime, item.exactCenterX(), item.exactCenterY())
             try {
                 delay(70)
                 check(clicks.get() == expectedBefore) { "$label: menu item committed on press instead of release" }
+                if (settled != null) {
+                    // New press spec: the shell, labels, icons and hover mask share
+                    // one outer graphics layer, so the menu surface itself grows as
+                    // one light group (~3.5%). Accessibility bounds include that
+                    // layer transform (the same reason opening frames are smaller).
+                    val targetWidth = settled.settled.width() + 2f
+                    val targetHeight = settled.settled.height() + 2f
+                    var pressed: AndroidRect? = null
+                    val pressDeadline = SystemClock.uptimeMillis() + 450
+                    while (SystemClock.uptimeMillis() < pressDeadline) {
+                        val frame = menuSurfaceBounds(automation)
+                        if (frame != null && frame.width() >= targetWidth && frame.height() >= targetHeight) {
+                            pressed = frame
+                            break
+                        }
+                        delay(8)
+                    }
+                    checkNotNull(pressed) {
+                        "$label: pressed menu did not grow as one group; settled=${settled.settled}, " +
+                            "pressed=${menuSurfaceBounds(automation)}"
+                    }
+                }
             } finally {
                 inject(MotionEvent.ACTION_UP, downTime, item.exactCenterX(), item.exactCenterY())
             }
@@ -116,6 +138,16 @@ internal object MenuMotionRegression {
             delay(180)
             check(clicks.get() == expectedBefore + 1) {
                 "$label: menu item action fired ${clicks.get() - expectedBefore} times for one release"
+            }
+            if (settled != null) {
+                // Release/cancel must restore the whole group to its settled size.
+                withTimeout(1_500) {
+                    while (true) {
+                        val restored = menuSurfaceBounds(automation)
+                        if (restored != null && sameBounds(restored, settled.settled, 2.5f)) break
+                        delay(16)
+                    }
+                }
             }
         }
 
@@ -158,7 +190,7 @@ internal object MenuMotionRegression {
             setExpanded(true)
             val dropdown = awaitStableMenuSurface(automation)
             checkOpeningAnimated(dropdown.frames, dropdown.settled, "dropdown")
-            tapFirstItemOnce(expectedBefore = 0, label = "dropdown")
+            tapFirstItemOnce(expectedBefore = 0, label = "dropdown", settled = dropdown)
             setExpanded(false)
             val dropdownClose = awaitMenuRemoved(automation)
             checkClosingAnimated(dropdownClose, dropdown.settled, "dropdown")
@@ -209,7 +241,7 @@ internal object MenuMotionRegression {
                 "Liquid menu changed its settled height after reverse: " +
                     "${reopened.settled.height()} vs ${dropdown.settled.height()}"
             }
-            tapFirstItemOnce(expectedBefore = 1, label = "touch-point")
+            tapFirstItemOnce(expectedBefore = 1, label = "touch-point", settled = reopened)
             setExpanded(false)
             val touchClose = awaitMenuRemoved(automation)
             checkClosingAnimated(touchClose, reopened.settled, "touch-point")

@@ -873,6 +873,9 @@ internal fun SettingsScreen(
                 val trashPager = if (target == SettingsPage.TRASH) rememberPagerState { 2 } else null
                 val trashScrolls = if (trashPager != null) listOf(rememberScrollState(), rememberScrollState()) else emptyList()
                 val activeScroll = if (trashPager != null) trashScrolls[trashPager.currentPage] else scrolling
+                val hasTopCoverage by remember(activeScroll) {
+                    androidx.compose.runtime.derivedStateOf { activeScroll.value > 0 }
+                }
                 val live = liquid && rememberLiveBlurAvailable()
                 val scene = rememberBackdropSource(live)
                 val wallSource = rememberBackdropSource(live)
@@ -1231,11 +1234,16 @@ internal fun SettingsScreen(
                 }
                 }
                 if (opticalHeader) Box(Modifier.fillMaxWidth().height(titleInset + 16.dp)
-                    .progressiveGlassEdge(scene?.scene, ViewportEdge.TOP, colors.settingsBackground, titleScene?.scene) {
+                    .progressiveGlassEdge(
+                        scene?.scene, ViewportEdge.TOP, colors.settingsBackground,
+                        if (hasTopCoverage) titleScene?.scene else null,
+                    ) {
                         (activeScroll.value / 28f).coerceIn(0f, 1f)
                     })
                 if (opticalHeader) Box(Modifier.fillMaxWidth()) {
-                    CompositionLocalProvider(LocalBackdropSource provides titleScene) {
+                    CompositionLocalProvider(
+                        LocalBackdropSource provides (if (hasTopCoverage) titleScene else scene),
+                    ) {
                         Column {
                             header(target)
                             if (trashPager != null) RecycleBinTabs(trashPager, Modifier.padding(horizontal = Space.Screen))

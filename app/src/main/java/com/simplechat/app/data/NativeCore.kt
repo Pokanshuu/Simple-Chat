@@ -40,4 +40,12 @@ internal object NativeCore {
     external fun shellFree(handle: Long)
     external fun shellDispatch(handle: Long, eventJson: String): String?
     external fun shellSnapshot(handle: Long): String?
+
+    // Rust-owned composer UI state machine (chat-ui::composer_ui): input panel,
+    // expanded composer, image mode/aspect/model. Same opaque process-local
+    // handle contract as shell; ids are scoped to the composer registry.
+    external fun composerUiNew(restoreJson: String?): Long
+    external fun composerUiFree(handle: Long)
+    external fun composerUiDispatch(handle: Long, eventJson: String): String?
+    external fun composerUiSnapshot(handle: Long): String?
 }

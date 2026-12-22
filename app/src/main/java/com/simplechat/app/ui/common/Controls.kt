@@ -67,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +99,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -689,41 +691,54 @@ fun IconCircleButton(
 ) {
     val colors = LocalChatColors.current
     val glassPress = rememberLiquidControlPress()
+    // Same idle-solid rule as CapsuleButton: mount the liquid lens only while
+    // actually pressed; idle icons stay lightweight solid/transparent hits.
+    val glassActive = glassPress?.pressed == true
     val scene = LocalBackdropSource.current?.scene
     val resolvedTint = tint ?: when {
         !enabled -> colors.placeholder
         else -> MaterialTheme.colorScheme.onSurface
     }
+    // Keep the interaction node stable while the pressed state swaps the
+    // surface implementation: installing it before the glass branch prevents
+    // the touch-up from being lost when recomposition adds the lens.
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = null,
+            indication = dev.simpleui.android.styledIndication(
+                resolvedTint, nativeRippleSampler.takeIf { NativeCore.enabled },
+            ),
+            enabled = enabled, onClick = onClick,
+            onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
+        )
+    } else {
+        Modifier.simpleRowClick(resolvedTint, onClick, enabled)
+    }
     Box(
         modifier = modifier
             .width(width)
             .height(size)
-            .controlPress(glassPress)
-            .then(if (glassPress != null) Modifier.controlThumb(background ?: Color.Transparent, scene, glassPress)
-                else Modifier.clip(shape).then(if (background != null) Modifier.background(background) else Modifier))
             .then(
-                if (outlined && glassPress == null) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = outlineColor ?: colors.outline,
-                        shape = shape,
-                    )
+                if (glassPress != null) {
+                    Modifier.controlPress(glassPress)
+                        .then(clickModifier)
+                        .then(if (glassActive) Modifier.controlThumb(background ?: Color.Transparent, scene, glassPress)
+                            else Modifier.clip(shape).then(if (background != null) Modifier.background(background) else Modifier))
                 } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        interactionSource = null,
-                        indication = dev.simpleui.android.styledIndication(
-                            resolvedTint, nativeRippleSampler.takeIf { NativeCore.enabled },
-                        ),
-                        enabled = enabled, onClick = onClick,
-                        onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
-                    )
-                } else {
-                    Modifier.simpleRowClick(resolvedTint, onClick, enabled)
+                    Modifier.clip(shape)
+                        .then(if (background != null) Modifier.background(background) else Modifier)
+                        .then(
+                            if (outlined) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = outlineColor ?: colors.outline,
+                                    shape = shape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .then(clickModifier)
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -786,6 +801,11 @@ fun CapsuleButton(
 ) {
     val colors = LocalChatColors.current
     val glassPress = rememberLiquidControlPress()
+    // Idle capsules are ordinary solid pills. The transient lens/render path
+    // is only mounted while pressed; leaving two liquidSurface nodes mounted
+    // in a scrolling folder row made a Favorites page transition draw ~12ms
+    // extra per frame on the API34 emulator even though nothing was pressed.
+    val glassActive = glassPress?.pressed == true
     val contentColor = when {
         !enabled -> colors.placeholder
         selected -> MaterialTheme.colorScheme.primary
@@ -796,22 +816,31 @@ fun CapsuleButton(
 
     Row(
         modifier = modifier
-            .controlPress(glassPress)
-            .then(if (glassPress != null) Modifier.controlThumb(
-                if (selected) colors.capsuleSelected else Color.Transparent, LocalBackdropSource.current?.scene, glassPress)
-                else Modifier.clip(PillShape).background(if (selected) colors.capsuleSelected else Color.Transparent))
             .then(
-                if (outlined && glassPress == null) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = if (enabled) borderColor else colors.divider,
-                        shape = PillShape,
-                    )
+                if (glassPress != null) {
+                    Modifier.controlPress(glassPress)
+                        .simpleRowClick(contentColor, onClick, enabled)
+                        .then(if (glassActive) Modifier.controlThumb(
+                            if (selected) colors.capsuleSelected else Color.Transparent,
+                            LocalBackdropSource.current?.scene, glassPress)
+                            else Modifier.clip(PillShape).background(if (selected) colors.capsuleSelected else Color.Transparent))
                 } else {
-                    Modifier
+                    Modifier.clip(PillShape)
+                        .background(if (selected) colors.capsuleSelected else Color.Transparent)
+                        .then(
+                            if (outlined) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = if (enabled) borderColor else colors.divider,
+                                    shape = PillShape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .simpleRowClick(contentColor, onClick, enabled)
                 },
             )
-            .simpleRowClick(contentColor, onClick, enabled)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1158,6 +1187,25 @@ fun AppMenu(
     // Animatable clears its internal velocity on cancellation. Capture the last
     // frame so reversing this LaunchedEffect does not arrest the Liquid spring.
     val velocity = remember(liquid) { FloatArray(1) }
+    /*
+     * 整组按压反馈：按压/拖动时只由下面外层唯一的 graphicsLayer 变换整张菜单
+     * （玻璃壳 + 文字 + 图标 + 选中遮罩）。menuInteraction.pressing 是快照状态，
+     * 这里用 snapshotFlow 驱动 0→1 的轻量弹簧，再在 graphicsLayer 的 lambda 里
+     * 读取，避免拖动每帧重组菜单行。松手/取消时 reset() 把 pressing 置回 false，
+     * 弹簧回 0，外层变换随之复位；开启/关闭仍沿用 progress 的既有弹簧。
+     * 玻璃壳本身在 Liquid 下不再单独按压形变（SurfaceRole.MENU 非 interactive）。
+     */
+    val press = remember { Animatable(0f) }
+    val pressSpec = remember { spring<Float>(dampingRatio = .84f, stiffness = 720f) }
+    LaunchedEffect(menuInteraction, liquid) {
+        if (!liquid) {
+            press.snapTo(0f)
+            return@LaunchedEffect
+        }
+        snapshotFlow { menuInteraction.pressing }.collectLatest { down ->
+            press.animateTo(if (down) 1f else 0f, pressSpec)
+        }
+    }
 
     LaunchedEffect(expanded, liquid) {
         if (expanded) {
@@ -1210,8 +1258,17 @@ fun AppMenu(
                         .graphicsLayer {
                             val phase = progress.value
                             if (liquid) {
-                                scaleX = LiquidMenuMotion.scale(phase, (size.width - 2f * bleedPx).coerceAtLeast(1f) / density.density)
-                                scaleY = LiquidMenuMotion.scale(phase, (size.height - 2f * bleedPx).coerceAtLeast(1f) / density.density)
+                                val openX = LiquidMenuMotion.scale(phase, (size.width - 2f * bleedPx).coerceAtLeast(1f) / density.density)
+                                val openY = LiquidMenuMotion.scale(phase, (size.height - 2f * bleedPx).coerceAtLeast(1f) / density.density)
+                                // 按压与拖拽共用同一个外层图层、同一个支点和同一个压力值：
+                                // 整张菜单一起放大 3.5% 并小幅跟随指针，壳/内容/遮罩绝不各变一套。
+                                val pressure = press.value
+                                val groupScale = LiquidMenuMotion.pressScale(pressure)
+                                scaleX = openX * groupScale
+                                scaleY = openY * groupScale
+                                val follow = LiquidMenuMotion.pressFollow(menuInteraction.drag, pressure, density.density)
+                                translationX = follow.x
+                                translationY = follow.y
                                 alpha = (phase * 3f).coerceIn(0f, 1f)
                             } else {
                                 scaleX = SimpleMenuMotion.scale(phase)

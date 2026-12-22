@@ -665,6 +665,391 @@ mod shell {
 
 }
 
+/// Opaque composer-UI handles for the JNI control surface.
+///
+/// The Kotlin `ComposerUiController` owns one `jlong` per instance. Handles are
+/// monotonically increasing ids into this process-local registry rather than
+/// raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `composerUiFree` are all rejected without dereferencing memory. Each state
+/// is a `Box<Mutex<ComposerUiState>>`; the registry lock is held while a state
+/// is used, so `composerUiFree` can never race a dispatch/snapshot on the same
+/// handle. No Android, Activity or Context object is retained here.
+///
+/// This registry is independent of `mod shell`: each starts its own id
+/// sequence at 1, and an id is only ever passed to the JNI family that issued
+/// it. The two state machines are separate values and cannot alias each other.
+/// The pattern is intentionally kept beside the shell registry instead of
+/// abstracting over both, so the already-shipped shell path stays byte-for-byte
+/// untouched.
+mod composer_ui {
+    use chat_ui::ComposerUiState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ComposerUiState>>>>> =
+        OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ComposerUiState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later composer call into a failure; the map is only touched
+            // by short, non-panicking insert/remove/lookup operations.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`.
+    /// Composer state is a rebuildable UI snapshot, so a corrupt saved state
+    /// must never block startup. Returns `0` only if a handle cannot be
+    /// allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ComposerUiState::restore(json).unwrap_or_default(),
+            None => ComposerUiState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or a dead handle returns `None` and leaves the state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::{ComposerPanel, ComposerUiEvent};
+
+        const DEFAULT_JSON: &str = concat!(
+            r#"{"conversationKey":"","panel":"none","composerExpanded":false,"#,
+            r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
+        );
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(dispatch(0, r#"{"type":"toggleExpanded"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"toggleExpanded"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let opened = dispatch(
+                handle,
+                r#"{"type":"switchConversation","key":"conv-1"}"#,
+            );
+            assert_eq!(
+                opened.as_deref(),
+                Some(concat!(
+                    r#"{"conversationKey":"conv-1","panel":"none","composerExpanded":false,"#,
+                    r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
+                ))
+            );
+            assert_eq!(snapshot(handle), opened);
+
+            let panel = dispatch(
+                handle,
+                r#"{"type":"openPanel","panel":"thinking","gpt":true}"#,
+            );
+            assert!(panel
+                .as_deref()
+                .unwrap()
+                .contains(r#""panel":"thinking","composerExpanded":false"#));
+            assert_eq!(snapshot(handle), panel);
+
+            let image = dispatch(handle, r#"{"type":"setImageMode","value":true}"#).unwrap();
+            let models = dispatch(
+                handle,
+                r#"{"type":"openPanel","panel":"image_models","gpt":false}"#,
+            )
+            .unwrap();
+            assert!(image.contains(r#""imageMode":true"#));
+            assert!(models.contains(r#""panel":"image_models""#));
+            let picked = dispatch(
+                handle,
+                r#"{"type":"setPickedImageModel","value":"gpt-image-1"}"#,
+            )
+            .unwrap();
+            assert!(picked.contains(r#""pickedImageModel":"gpt-image-1""#));
+            assert_eq!(snapshot(handle).as_deref(), Some(picked.as_str()));
+
+            // Malformed event: null result, state unchanged.
+            for bad in [
+                "not json",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"openPanel","panel":"thinking"}"#,
+                r#"{"type":"openPanel","panel":"imageModels","gpt":false}"#,
+                r#"{"type":"openPanel","panel":"thinking","gpt":"yes"}"#,
+                "",
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(picked.as_str()));
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"closePanel"}"#), None);
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let saved = concat!(
+                r#"{"conversationKey":"conv-1","panel":"image_ratios","composerExpanded":false,"#,
+                r#""imageMode":true,"imageAspectRatio":"16:9","pickedImageModel":"img-1"}"#
+            );
+            let handle = create(Some(saved));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(saved));
+            assert!(free(handle));
+
+            // Blank, malformed and unknown-panel snapshots all start clean.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                r#"{"panel":"nowhere"}"#,
+                r#"{"imageMode":"yes"}"#,
+                r#"{"panel":"image_models","imageMode":false}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Inconsistent but valid JSON is repaired on the way in: an open
+            // panel collapses a raised composer.
+            let repaired = create(Some(
+                r#"{"conversationKey":"conv-1","panel":"stats","composerExpanded":true}"#,
+            ));
+            let json = snapshot(repaired).unwrap();
+            assert!(json.contains(r#""panel":"stats","composerExpanded":false"#));
+            assert!(free(repaired));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+            let a_next = dispatch(
+                a,
+                r#"{"type":"openPanel","panel":"settings","gpt":false}"#,
+            )
+            .unwrap();
+            assert!(a_next.contains(r#""panel":"settings""#));
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(a));
+            let b_next = dispatch(b, r#"{"type":"toggleExpanded"}"#).unwrap();
+            assert!(b_next.contains(r#""composerExpanded":true"#));
+            assert!(free(b));
+        }
+
+        #[test]
+        fn composer_and_shell_registries_do_not_alias() {
+            let composer = create(None);
+            let shell = super::super::shell::create(None);
+            assert_ne!(composer, 0);
+            assert_ne!(shell, 0);
+
+            // Events through one family never change the other state.
+            let opened = dispatch(
+                composer,
+                r#"{"type":"openPanel","panel":"thinking","gpt":true}"#,
+            )
+            .unwrap();
+            assert!(opened.contains(r#""panel":"thinking""#));
+            let shell_json = super::super::shell::snapshot(shell).unwrap();
+            assert!(shell_json.contains(r#""route":"chat""#));
+            assert!(!shell_json.contains("panel"));
+
+            // Freeing the composer handle does not invalidate the live shell handle.
+            assert!(free(composer));
+            let shell_next = super::super::shell::dispatch(
+                shell,
+                r#"{"type":"openFavorites"}"#,
+            )
+            .unwrap();
+            assert!(shell_next.contains(r#""route":"favorites""#));
+            assert!(super::super::shell::free(shell));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            // Every worker toggles the expanded composer. An even total (4 * 25)
+            // returns to the default snapshot; a lost update would leave it open.
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..25 {
+                            let next = dispatch(handle, r#"{"type":"toggleExpanded"}"#)
+                                .expect("toggle must succeed");
+                            let parsed: ComposerUiState =
+                                serde_json::from_str(&next).expect("valid snapshot");
+                            assert!(parsed.invariants_hold());
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            let handle = create(None);
+            let switched = dispatch(
+                handle,
+                r#"{"type":"switchConversation","key":"conv-1"}"#,
+            )
+            .unwrap();
+            let parsed: ComposerUiState = serde_json::from_str(&switched).unwrap();
+            assert_eq!(parsed.conversation_key, "conv-1");
+
+            // Open thinking in GPT style, then go back: attach, then none.
+            dispatch(
+                handle,
+                r#"{"type":"openPanel","panel":"thinking","gpt":true}"#,
+            )
+            .unwrap();
+            let attach = dispatch(handle, r#"{"type":"backPanel","gpt":true}"#).unwrap();
+            let parsed: ComposerUiState = serde_json::from_str(&attach).unwrap();
+            assert_eq!(parsed.panel, ComposerPanel::Attach);
+            let none = dispatch(handle, r#"{"type":"backPanel","gpt":true}"#).unwrap();
+            let parsed: ComposerUiState = serde_json::from_str(&none).unwrap();
+            assert_eq!(parsed.panel, ComposerPanel::None);
+
+            // Image mode + image panel + selections, then a conversation switch:
+            // everything resets.
+            dispatch(handle, r#"{"type":"setImageMode","value":true}"#).unwrap();
+            dispatch(
+                handle,
+                r#"{"type":"openPanel","panel":"image_ratios","gpt":false}"#,
+            )
+            .unwrap();
+            dispatch(
+                handle,
+                r#"{"type":"setImageAspectRatio","value":"16:9"}"#,
+            )
+            .unwrap();
+            dispatch(
+                handle,
+                r#"{"type":"setPickedImageModel","value":"img-1"}"#,
+            )
+            .unwrap();
+            let reset = dispatch(
+                handle,
+                r#"{"type":"switchConversation","key":"conv-2"}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                reset,
+                concat!(
+                    r#"{"conversationKey":"conv-2","panel":"none","composerExpanded":false,"#,
+                    r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
+                )
+            );
+            // The parsed state agrees with the direct Rust transition.
+            let parsed: ComposerUiState = serde_json::from_str(&reset).unwrap();
+            assert_eq!(
+                parsed,
+                ComposerUiState::default().apply(&ComposerUiEvent::SwitchConversation {
+                    key: "conv-2".into()
+                })
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellNew(
     env: JNIEnv,
@@ -713,6 +1098,60 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellSnapshot(
 ) -> jstring {
     shell::guarded(null_mut(), || {
         let Some(snapshot) = shell::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerUiNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    composer_ui::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        composer_ui::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerUiFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = composer_ui::guarded(false, || composer_ui::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerUiDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    composer_ui::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = composer_ui::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerUiSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    composer_ui::guarded(null_mut(), || {
+        let Some(snapshot) = composer_ui::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)

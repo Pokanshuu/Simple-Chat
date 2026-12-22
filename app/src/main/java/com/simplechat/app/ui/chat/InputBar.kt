@@ -408,16 +408,49 @@ internal fun InputBar(
                                         ),
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                         decorator = { inner ->
-                                            Box(Modifier.fillMaxWidth(), propagateMinConstraints = true) {
-                                                if (text.isEmpty()) Text(
-                                                    text = stringResource(when {
+                                            // GPT 空态与左右操作按钮共用一条中心线。bodyLarge 的
+                                            // 28sp 行高盒里，字形贴在行盒上沿、额外行距留在下方，
+                                            // 直接顶对齐进 26dp 编辑器会让占位肉眼偏上约 3–4dp。
+                                            // 因此只有「GPT 且尚未被内容占用」时，把占位改回自然
+                                            // 行高、放进一个不向下传递 minHeight 的盒子里垂直居中；
+                                            // 外层 Box 仍然撑住编辑器，inner() 的位置/宽度不变。
+                                            // 一旦开始输入、展开、带附件或进入编辑态，立即回到原来的
+                                            // 顶对齐分支，多行与 Simple 布局均不受影响。
+                                            val centeredGptEmpty = gpt && !occupied
+                                            Box(
+                                                Modifier.fillMaxWidth(),
+                                                propagateMinConstraints = true,
+                                                contentAlignment = if (centeredGptEmpty) Alignment.CenterStart else Alignment.TopStart,
+                                            ) {
+                                                if (text.isEmpty()) {
+                                                    val hint = stringResource(when {
                                                         imageMode -> R.string.image_prompt_label
                                                         holdToTalkActive -> R.string.input_hint_hold_to_talk
                                                         else -> R.string.input_hint
-                                                    }),
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = colors.placeholder,
-                                                )
+                                                    })
+                                                    if (centeredGptEmpty) {
+                                                        // 该 Box 继承编辑器的 minHeight，但不向 Text 传递；
+                                                        // 自然行高的占位在盒内居中后，字形光学中心与按钮中心重合。
+                                                        Box(
+                                                            Modifier.fillMaxWidth(),
+                                                            contentAlignment = Alignment.CenterStart,
+                                                        ) {
+                                                            Text(
+                                                                text = hint,
+                                                                style = MaterialTheme.typography.bodyLarge.copy(
+                                                                    lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+                                                                ),
+                                                                color = colors.placeholder,
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Text(
+                                                            text = hint,
+                                                            style = MaterialTheme.typography.bodyLarge,
+                                                            color = colors.placeholder,
+                                                        )
+                                                    }
+                                                }
                                                 inner()
                                             }
                                         },

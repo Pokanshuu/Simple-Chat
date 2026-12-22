@@ -280,6 +280,27 @@ internal object ShellPerformanceRegression {
             text("Performance active thread")
             delay(500)
 
+            if (variant.contains("favoritesOnly")) {
+                // Profiling/sampling mode: keep only Favorites transitions hot.
+                repeat(6) { round ->
+                    drawer()
+                    val favoriteButton = action(named(R.string.favorites_title))
+                    measure("favorites_probe_open_r${round + 1}") {
+                        check(favoriteButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                        delay(520)
+                    }
+                    // Profiling mode may mount a reduced Favorites probe; do not
+                    // require its empty-state semantics here.
+                    measure("favorites_probe_close_r${round + 1}") {
+                        test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                        delay(520)
+                    }
+                    text("Performance active thread")
+                    delay(100)
+                }
+                return
+            }
+
             repeat(2) { round ->
                 drawer()
                 val settings = action(named(R.string.settings_title))

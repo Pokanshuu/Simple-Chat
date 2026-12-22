@@ -6,6 +6,7 @@ import com.simplechat.app.ui.theme.LocalBackdropSource
 import dev.simpleui.android.restingSurfaceClip
 import dev.simpleui.android.LocalVisualStyle
 import dev.simpleui.android.VisualStyle
+import dev.simpleui.android.CornerGeometry
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.vectorResource
@@ -49,12 +50,14 @@ import androidx.compose.material3.Text
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -107,6 +110,27 @@ private val PanelOpenEasing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 /** 输入栏与面板之间的间距；它属于容器，不属于面板投影。 */
 private val PanelTopGap = 10.dp
 internal val InputPanelContentInset = dev.simpleui.android.UiGrid.spaceLg
+
+/**
+ * 面板内容区里的子卡片 / 行 / 输入框 / 导航行共用的圆角。
+ *
+ * 嵌套圆角遵循同心公式 `inner = max(outer - inset, 0)`：这些元素距面板外壳
+ * 水平方向正好是 [InputPanelContentInset]（16dp），所以 Liquid 下取
+ * `LiquidShape.panel(28dp) - 16dp = 12dp`，而不是外层的 18dp 软角或胶囊。
+ * 这样 28dp 外角与 12dp 内角圆心重合，选中底色、按压遮罩和输入框边缘不会
+ * 在面板四角处显得「比外壳还圆」。
+ *
+ * Simple 视觉风格保持原有 [SoftShape]（14dp）不变；Simple 下 AttachmentTile
+ * 已另有 `container(24dp) - 16dp = 8dp` 的既有实现，也原样保留。
+ */
+@Composable
+@ReadOnlyComposable
+internal fun panelItemShape(): Shape =
+    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
+        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, InputPanelContentInset))
+    } else {
+        SoftShape
+    }
 
 /** 面板里的行/列表项只做平面点击：Liquid 不画 ripple，也不给整行起玻璃。 */
 @Composable
@@ -248,7 +272,7 @@ internal fun ComposerToolPanel(
                 val ink = MaterialTheme.colorScheme.onSurface
                 // 这是面板里的导航行，不是按钮：只保留平面点击，不挂 controlPress/controlSurface。
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clip(SoftShape)
+                    .clip(panelItemShape())
                     .simpleRowClick(ink, { onNavigate(next) }).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -485,7 +509,7 @@ private fun ModelRow(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val shape = SoftShape
+    val shape = panelItemShape()
     val tagVision = stringResource(R.string.model_tag_vision)
     val tagThinking = stringResource(R.string.model_tag_thinking)
 
@@ -569,7 +593,7 @@ fun ContextPanelContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(SoftShape)
+                .clip(panelItemShape())
                 .flatRowClick(MaterialTheme.colorScheme.onSurface) { legendExpanded = !legendExpanded }
                 .semantics {
                     contentDescription = if (legendExpanded) collapseLabel else expandLabel
@@ -972,7 +996,7 @@ internal fun CompactionSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(SoftShape)
+                        .clip(panelItemShape())
                         .background(colors.fieldBackground)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
@@ -1148,7 +1172,7 @@ private fun ReadOnlyBox(text: String, maxHeight: androidx.compose.ui.unit.Dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(SoftShape)
+            .clip(panelItemShape())
             .background(colors.fieldBackground)
             .heightIn(max = maxHeight)
             .verticalScroll(rememberScrollState())
@@ -1220,7 +1244,7 @@ private fun NameField(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(SoftShape)
+            .clip(panelItemShape())
             .background(colors.fieldBackground)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
@@ -1345,7 +1369,7 @@ fun ConversationSettingsPanelContent(
         // 预设：可多选、按序拼接（扮演模式下每张预设即一个角色）
         presets.forEach { preset ->
             val enabled = preset.id in settings.enabledPresetIds
-            val shape = SoftShape
+            val shape = panelItemShape()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1391,7 +1415,7 @@ fun ConversationSettingsPanelContent(
         PanelSectionTitle(text = stringResource(R.string.input_extra_prompt))
         Spacer(Modifier.size(8.dp))
 
-        val fieldShape = SoftShape
+        val fieldShape = panelItemShape()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1456,7 +1480,7 @@ fun ConversationSettingsPanelContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(SoftShape)
+                    .clip(panelItemShape())
                     .background(colors.fieldBackground)
                     .padding(12.dp),
             ) {

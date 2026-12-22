@@ -66,10 +66,22 @@ internal class LiquidMenuState {
     private var menuCoordinates: LayoutCoordinates? = null
     private var generation = 0
     private var highlightedId: Any? = null
-    private var pressing = false
+    private var downPosition: Offset = Offset.Zero
 
     /** Target bounds in the menu Column's coordinate space, or null outside an enabled item. */
     var highlightRect: Rect? by mutableStateOf(null)
+        private set
+
+    /**
+     * Snapshot state read by `AppMenu`'s single outer graphics layer. Together
+     * with [drag] it lets the whole popup (glass shell, labels, icons and the
+     * selection mask) move as one group without recomposing the menu rows.
+     */
+    var pressing: Boolean by mutableStateOf(false)
+        private set
+
+    /** Pointer travel from the down position, in menu coordinates. Zero when idle. */
+    var drag: Offset by mutableStateOf(Offset.Zero)
         private set
 
     fun register(id: Any, enabled: Boolean, action: () -> Unit) {
@@ -128,6 +140,8 @@ internal class LiquidMenuState {
         val hit = hitTest(positionInMenu) ?: return null
         generation += 1
         pressing = true
+        downPosition = positionInMenu
+        drag = Offset.Zero
         highlightedId = hit.id
         highlightRect = hit.boundsInMenu
         return generation
@@ -135,6 +149,8 @@ internal class LiquidMenuState {
 
     fun moveGesture(token: Int, positionInMenu: Offset) {
         if (token != generation) return
+        val nextDrag = positionInMenu - downPosition
+        if (drag != nextDrag) drag = nextDrag
         val hit = hitTest(positionInMenu)
         highlightedId = hit?.id
         val next = hit?.boundsInMenu
@@ -161,6 +177,8 @@ internal class LiquidMenuState {
     fun reset() {
         generation += 1
         pressing = false
+        downPosition = Offset.Zero
+        if (drag != Offset.Zero) drag = Offset.Zero
         highlightedId = null
         if (highlightRect != null) highlightRect = null
     }

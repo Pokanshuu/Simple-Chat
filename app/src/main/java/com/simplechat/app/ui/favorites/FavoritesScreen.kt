@@ -293,6 +293,14 @@ fun FavoritesScreen(
     val bitmap = rememberWallpaperBitmap(wallpaper)
     val titleScene = rememberBackdropSource(live)
     val listState = rememberLazyListState()
+    // Before the list has scrolled there is no veil to compose into titleScene:
+    // the header can sample the raw scene directly and the edge can skip its
+    // full-width optical record entirely.
+    val hasTopCoverage by remember(listState) {
+        androidx.compose.runtime.derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
     var headerHeight by remember { mutableIntStateOf(0) }
     val headerInset = with(LocalDensity.current) { headerHeight.toDp() }
     val header: @Composable () -> Unit = {
@@ -548,10 +556,15 @@ fun FavoritesScreen(
             }
             }
             if (liquid && headerHeight > 0) Box(Modifier.fillMaxWidth().height(headerInset + LiquidGrid.headerInset)
-                .progressiveGlassEdge(scene?.scene, ViewportEdge.TOP, colors.pageBackground, titleScene?.scene) {
+                .progressiveGlassEdge(
+                    scene?.scene, ViewportEdge.TOP, colors.pageBackground,
+                    if (hasTopCoverage) titleScene?.scene else null,
+                ) {
                     if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 28f).coerceIn(0f, 1f)
                 })
-            if (liquid) CompositionLocalProvider(LocalBackdropSource provides titleScene) { header() }
+            if (liquid) CompositionLocalProvider(
+                LocalBackdropSource provides (if (hasTopCoverage) titleScene else scene),
+            ) { header() }
             if (selectionMode) {
                 Column(Modifier.align(Alignment.BottomCenter)) {
                     HorizontalDivider(color = colors.divider)
