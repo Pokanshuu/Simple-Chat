@@ -1,9 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.simplechat.app.data.Attachment
 import java.io.Writer
 
@@ -62,37 +58,61 @@ internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<Stri
     return out
 }
 
-@Stable
-class MessageShareSelection {
-    var active by mutableStateOf(false)
-        private set
-    var selectedIds by mutableStateOf<Set<String>>(emptySet())
-        private set
+/**
+ * Compose-facing facade over the Rust-owned chat share / multi-select delete
+ * group selection (`chat_ui::share_selection::ShareSelectionState`, driven by
+ * [ShareSelectionController]).
+ *
+ * Keeps the public API that ChatScreen, MessageList, MessageShareControls and
+ * MessageShareTools already use. There is no Kotlin shadow state here: [active]
+ * and [selectedIds] read the native snapshot published by the controller, so
+ * reading them in composition subscribes to Rust state changes. [selected] is
+ * the old pure filter (`available && id in selectedIds`, group order preserved)
+ * — it derives a view and never owns state.
+ *
+ * [close] keeps its original meaning: leave selection mode by sending Rust's
+ * `close` event, and remain reusable for the next long-press. Releasing the
+ * native handle is [release], called from ChatScreen's `DisposableEffect`.
+ */
+class MessageShareSelection(restoreJson: String? = null) {
+    private val controller = ShareSelectionController(restoreJson)
+
+    val active: Boolean get() = controller.active
+    val selectedIds: Set<String> get() = controller.selectedIds.toSet()
 
     fun begin(messageId: String, groups: List<MessageShareGroup>) {
-        val group = groups.firstOrNull { it.available && it.messages.any { message -> message.id == messageId } } ?: return
-        selectedIds = setOf(group.id)
-        active = true
+        controller.begin(messageId, groups)
     }
 
     fun toggle(group: MessageShareGroup) {
-        if (!group.available) return
-        selectedIds = if (group.id in selectedIds) selectedIds - group.id else selectedIds + group.id
+        controller.toggle(group)
     }
 
     fun toggleAll(groups: List<MessageShareGroup>) {
-        val available = groups.filter { it.available }.map { it.id }.toSet()
-        selectedIds = if (selectedIds.containsAll(available)) emptySet() else available
+        controller.toggleAll(groups)
     }
 
     fun reconcile(groups: List<MessageShareGroup>) {
-        selectedIds = selectedIds.intersect(groups.filter { it.available }.map { it.id }.toSet())
+        controller.reconcile(groups)
     }
 
-    fun selected(groups: List<MessageShareGroup>): List<MessageShareGroup> =
-        groups.filter { it.available && it.id in selectedIds }
+    fun selected(groups: List<MessageShareGroup>): List<MessageShareGroup> {
+        val selected = selectedIds
+        return groups.filter { it.available && it.id in selected }
+    }
 
-    fun close() { active = false; selectedIds = emptySet() }
+    /** Leaves selection mode; the instance stays usable for a later [begin]. */
+    fun close() {
+        controller.exit()
+    }
+
+    /**
+     * Releases the native handle. Idempotent; called when the chat page leaves
+     * composition. The facade must not be used after this.
+     */
+    fun release() {
+        controller.close()
+    }
 }
 
 /** A fixed snapshot taken when an export action starts; streaming/branch changes cannot alter it. */

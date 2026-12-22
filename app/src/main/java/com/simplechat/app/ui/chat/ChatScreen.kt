@@ -819,6 +819,11 @@ fun ChatScreen(
 
     val textSelection = remember(vm) { MessageTextSelection() }
     val shareSelection = remember(vm) { MessageShareSelection() }
+    // Share/delete group selection lives in Rust. Existing `shareSelection.close()`
+    // calls only exit selection mode (the native `close` event); release the
+    // native handle when the remembered facade leaves composition. Keyed on the
+    // facade so replacing `vm` disposes the old handle, never the live one.
+    DisposableEffect(shareSelection) { onDispose { shareSelection.release() } }
     var deleteSelectionMode by remember(vm) { mutableStateOf(false) }
     val canDeleteMessages = !vm.isStreaming && !vm.switching
     // LazyColumn may measure its previous item provider before recomposition applies.

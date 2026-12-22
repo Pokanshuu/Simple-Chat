@@ -57,4 +57,15 @@ internal object NativeCore {
     external fun selectionFree(handle: Long)
     external fun selectionDispatch(handle: Long, eventJson: String): String?
     external fun selectionSnapshot(handle: Long): String?
+
+    // Rust-owned chat share / multi-select delete group selection
+    // (chat-ui::share_selection): active mode and selected share-group ids.
+    // Same opaque process-local handle contract as shell; ids are scoped to
+    // the share-selection registry and never alias the other three. The
+    // `close` event resets state without releasing the handle; `shareSelectionFree`
+    // releases it.
+    external fun shareSelectionNew(restoreJson: String?): Long
+    external fun shareSelectionFree(handle: Long)
+    external fun shareSelectionDispatch(handle: Long, eventJson: String): String?
+    external fun shareSelectionSnapshot(handle: Long): String?
 }

@@ -160,4 +160,35 @@ class MessageShareTest {
         assertFalse(shareSectionUsesMarkdown(user = true, excerpt = false, reasoning = false))
         assertFalse(shareSectionUsesMarkdown(user = false, excerpt = true, reasoning = true))
     }
+
+    @Test fun `closing selection mode keeps the remembered selection reusable and selected groups follow message order`() {
+        // Selection state lives in Rust behind MessageShareSelection. ChatScreen keeps one
+        // `remember(vm)` instance and calls close() on cancel/top-bar close/conversation switch,
+        // then long-presses again later; close() must only leave selection mode, not free the
+        // native handle that a DisposableEffect releases on leaving the page.
+        val groups = messageShareGroups(listOf(user("q1"), answer("a1"), user("q2"), answer("a2")))
+        val selection = MessageShareSelection()
+        try {
+            selection.begin("a2", groups)
+            assertTrue(selection.active)
+            assertEquals(setOf("q2"), selection.selectedIds)
+            // Insert q1 after q2: selectedIds holds {q1, q2}, but selected(groups) follows
+            // group/message order, not insertion order.
+            selection.toggle(groups.first())
+            assertEquals(setOf("q1", "q2"), selection.selectedIds)
+            assertEquals(listOf("q1", "q2"), selection.selected(groups).map { it.id })
+
+            selection.close()
+            assertFalse(selection.active)
+            assertTrue(selection.selectedIds.isEmpty())
+
+            // The next long-press reuses the same facade after close().
+            selection.begin("a1", groups)
+            assertTrue(selection.active)
+            assertEquals(setOf("q1"), selection.selectedIds)
+            assertEquals(listOf("q1"), selection.selected(groups).map { it.id })
+        } finally {
+            selection.release()
+        }
+    }
 }
