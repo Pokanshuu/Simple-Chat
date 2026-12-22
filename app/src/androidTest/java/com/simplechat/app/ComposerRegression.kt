@@ -113,9 +113,10 @@ internal object ComposerRegression {
             fun tap(x: Int, y: Int) {
                 val down = SystemClock.uptimeMillis()
                 for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    if (action == MotionEvent.ACTION_UP) SystemClock.sleep(70)
                     val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
                     event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                    try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+                    try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
                 }
             }
             fun imeVisible(): Boolean {
