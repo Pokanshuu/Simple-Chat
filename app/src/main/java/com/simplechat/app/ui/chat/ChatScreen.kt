@@ -109,6 +109,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.chrisbanes.haze.hazeSource
 import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
@@ -197,6 +198,9 @@ private val BottomFadeHeight = 64.dp
  * 取 0：羽化从**输入栏顶边**起算，不分走正文的可见高度。
  */
 private val BottomFadeDrop = 0.dp
+
+/** Keep the plain-drawn top bar above the Haze layered chat body. */
+private const val TopBarLayer = 1f
 
 /** 当前打开的 AI 回复编辑器；底部按钮选择保存或修改并续写。 */
 private data class AiEditRequest(val target: UiMessage)
@@ -1256,7 +1260,7 @@ fun ChatScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         if (shareSelection.active) {
-            Box(contentWidth) {
+            Box(contentWidth.zIndex(TopBarLayer)) {
                 MessageShareTopBar(
                     shareSelection,
                     shareGroups,
@@ -1294,7 +1298,14 @@ fun ChatScreen(
                 scope.launch { listState.scrollToItem(0) }
             },
             // 点顶栏任意处也收键盘
-            modifier = contentWidth.dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive }),
+            /*
+             * The top bar draws directly, while the message body uses Haze 2.2 source/effect
+             * layers. With acrylic enabled HWUI can composite those layers above earlier plain
+             * siblings, hiding the whole title row (layer-backed content like EmptyState stayed
+             * visible, and the editor preview never hit this custom Layout). Keep both top bar
+             * variants above the chat body explicitly.
+             */
+            modifier = contentWidth.zIndex(TopBarLayer).dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive }),
         )
 
         val backdrop: @Composable () -> Unit = {
