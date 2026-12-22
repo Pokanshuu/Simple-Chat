@@ -524,16 +524,17 @@ interface MessageDao {
      * `timeline` 必须一起写：扩展通道的界面与请求都读它（见 `rewriteTimelineText`），
      * 只改 `content` 会得到"保存了却没变"。
      *
-     * 状态 / 用时统计 / 思考内容都不动：保存改的是文字，不是这次请求的结果。
+     * 状态 / 用时统计不动：保存改的是文字与（可选）思维过程，不是重新请求的结果。
+     * 「纯编辑」允许直接修改思维链，所以 `reasoning` 也在这里一起落库。
      */
     @Query(
         """
         UPDATE messages
-        SET content = :content, attachments = :attachments, timeline = :timeline
+        SET content = :content, attachments = :attachments, timeline = :timeline, reasoning = :reasoning
         WHERE id = :id
         """,
     )
-    suspend fun editContent(id: String, content: String, attachments: String?, timeline: String?)
+    suspend fun editContent(id: String, content: String, attachments: String?, timeline: String?, reasoning: String?)
 
     /** 只回填附件元数据，不触碰正文、时间线或流式状态。 */
     @Query("UPDATE messages SET attachments = :attachments WHERE id = :id")

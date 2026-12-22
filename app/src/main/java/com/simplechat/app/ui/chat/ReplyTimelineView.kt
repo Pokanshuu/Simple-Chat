@@ -47,7 +47,13 @@ data class PatternRef(
 
 sealed interface TimelineStep {
     /** 思考片段。相邻思考块合并成一步（共用同一个圆点与竖线）。 */
-    data class Thinking(val key: String, val text: String, val active: Boolean) : TimelineStep
+    data class Thinking(
+        val key: String,
+        val text: String,
+        val active: Boolean,
+        /** 来自被编辑替换的旧回复：只展示，不是本轮模型正在/曾经产生的思考。 */
+        val inherited: Boolean = false,
+    ) : TimelineStep
 
     /** 工具调用之前的说明文字。 */
     data class Preamble(val key: String, val markdown: String) : TimelineStep
@@ -83,6 +89,14 @@ data class TimelineView(
 
     /** 有没有"过程"可展示（思考或工具）。 */
     val hasSteps: Boolean get() = steps.isNotEmpty()
+
+    /** 是否包含从原回复沿用来展示的思考过程。 */
+    val hasInheritedThinking: Boolean
+        get() = steps.any { it is TimelineStep.Thinking && it.inherited }
+
+    /** 是否有本轮新回复自己的思考过程。 */
+    val hasFreshThinking: Boolean
+        get() = steps.any { it is TimelineStep.Thinking && !it.inherited }
 
     /**
      * 思考用时（秒），至少 1 秒。
@@ -186,17 +200,22 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
             }
 
             is ReplyBlock.Thinking -> {
-                val active = streaming && block.endedAt == null
+                // 沿用的旧思考永远不是本轮"正在思考"，哪怕它的原始时间戳不完整。
+                val active = !block.inherited && streaming && block.endedAt == null
                 val current = pendingThinking
-                if (current != null) {
+                if (current != null && current.inherited == block.inherited) {
                     (combinedThinking ?: StringBuilder(current.text).also { combinedThinking = it }).append(block.thinking)
                     pendingThinking = current.copy(active = active)
                 } else if (block.thinking.isNotBlank()) {
+                    // 沿用与原回复合并，但沿用旧链和本轮新想的两段不合并：
+                    // 前者是原样搬来的旧过程，后者才是本次生成。
+                    flushThinking()
                     flushPreamble()
                     pendingThinking = TimelineStep.Thinking(
                         key = "thinking-${steps.size}",
                         text = block.thinking,
                         active = active,
+                        inherited = block.inherited,
                     )
                 }
             }

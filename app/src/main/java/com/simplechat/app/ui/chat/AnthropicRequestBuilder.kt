@@ -415,6 +415,8 @@ private fun assistantContent(
             is ReplyBlock.Text -> buffer.append(block.text)
 
             is ReplyBlock.Thinking -> {
+                // 沿用自旧回复的思考只用于本地展示，不属于本轮 assistant 输出；连同旧签名都不回传。
+                if (block.inherited) return@forEach
                 if (!keepThinking) return@forEach
                 // 空白思考不改变续写位置，也不该把两段正文隔开
                 if (block.thinking.isBlank()) return@forEach

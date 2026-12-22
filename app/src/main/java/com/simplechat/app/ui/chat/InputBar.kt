@@ -83,6 +83,7 @@ import com.simplechat.app.ui.common.simpleRowClick
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.Res
@@ -143,9 +144,13 @@ internal fun InputBar(
     /** Pending previews belong to the INPUT surface, above the stable editor slot. */
     attachmentContent: (@Composable () -> Unit)? = null,
     onTextFieldFocused: () -> Unit = {},
-    /** 非空即处于「修改输入」态：顶部显示该标题 + 取消按钮。 */
+    /** 非空即处于编辑态（仅保存或修改并发送）：顶部显示该标题 + 取消按钮。 */
     editingLabel: String? = null,
     onCancelEdit: () -> Unit = {},
+    /** 已发送用户消息的纯编辑态：右下角用对勾「保存修改」，而不是上箭头发送/触发生成。 */
+    editingUserMessage: Boolean = false,
+    /** 用户消息编辑器标题行的独立重发动作；右下角按钮始终只保存。 */
+    onEditAndSend: (() -> Unit)? = null,
     /** 下方有面板展开时，输入栏的投影淡出（两块合看成一体）。 */
     panelExpanded: Boolean = false,
     /** 上下文占用。圆环 + 长度，点开是统计面板。 */
@@ -503,8 +508,20 @@ internal fun InputBar(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) { imageControls?.invoke(this) }
+                                } else if (editingUserMessage) {
+                                    // 编辑已发送的用户消息：左下保留星星菜单，隐藏设置 / 上下文 / 附件；
+                                    // 右侧是「仅保存」胶囊 + 无文字发送箭头（重发），与 main 的编辑布局一致。
+                                    ThinkingToggle(
+                                        enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
+                                        expanded = thinkingPanelOpen,
+                                        onClick = onOpenThinkingPanel,
+                                    )
                                 }
-                                val order = if (imageMode) ImageToolbar else actions
+                                val order = when {
+                                    imageMode -> ImageToolbar
+                                    editingUserMessage -> EditToolbar
+                                    else -> actions
+                                }
                                 for (action in order) key(action) {
                                     when (action) {
                                         ToolbarAction.Settings -> IconCircleButton(
@@ -544,7 +561,7 @@ internal fun InputBar(
                                             onClick = onOpenStatsPanel,
                                         )
                                         ToolbarAction.Spacer -> Spacer(Modifier.weight(1f))
-                                        ToolbarAction.Attach -> if (canAttach || gpt) {
+                                        ToolbarAction.Attach -> if (!editingUserMessage && (canAttach || gpt)) {
                                             val spin by animateFloatAsState(
                                                 targetValue = if (attachPanelOpen) 45f else 0f,
                                                 animationSpec = tween(200, easing = MotionEasing),
@@ -572,12 +589,27 @@ internal fun InputBar(
                                     }
                                 }
 
+                                if (editingUserMessage) {
+                                    CapsuleButton(
+                                        text = stringResource(R.string.msg_edit_save_only),
+                                        leadingIcon = AppIcons.Check,
+                                        onClick = onSend,
+                                    )
+                                }
+
                                 SendButton(
                                     streaming = stopAction,
                                     large = gpt,
                                     enabled = controls?.enabled ?: (streaming || (sendAllowed && (text.isNotBlank() || pendingCount > 0))),
                                     imageMode = imageMode,
-                                    onClick = { if (stopAction) onStop() else onSend() },
+                                    editAndSend = editingUserMessage,
+                                    onClick = {
+                                        when {
+                                            stopAction -> onStop()
+                                            editingUserMessage -> onEditAndSend?.invoke()
+                                            else -> onSend()
+                                        }
+                                    },
                                 )
                             }
                         },
@@ -592,6 +624,8 @@ internal fun InputBar(
 private enum class ToolbarAction { Settings, Thinking, Statistics, Spacer, Attach }
 private val GptToolbar = listOf(ToolbarAction.Attach, ToolbarAction.Spacer)
 private val ImageToolbar = listOf(ToolbarAction.Attach)
+/** 编辑用户消息：左星标 + 弹性空隙 + 仅保存 + 重发箭头，不再显示设置 / 上下文 / 附件。 */
+private val EditToolbar = listOf(ToolbarAction.Spacer)
 
 private const val ComposerRevealDelayMs = 40
 
@@ -817,6 +851,7 @@ private fun SendButton(
     streaming: Boolean,
     large: Boolean,
     imageMode: Boolean,
+    editAndSend: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -836,6 +871,7 @@ private fun SendButton(
             contentDescription = stringResource(when {
                 streaming -> R.string.input_stop
                 imageMode -> R.string.image_generate_action
+                editAndSend -> R.string.msg_edit_and_send
                 else -> R.string.input_send
             }),
             tint = content,

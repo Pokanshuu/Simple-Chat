@@ -71,6 +71,40 @@ class ReplyTimelineViewTest {
     }
 
     @Test
+    fun `沿用的旧思考与本轮新思考分开显示且旧链永远不是进行态`() {
+        val inherited = ReplyBlock.Thinking("旧回复的推导", startedAt = 0, endedAt = 1_000, inherited = true)
+        val view = buildTimelineView(
+            listOf(inherited, thinking("本轮新推导", 0, 2_000), thinking("续写", 2_000, 3_000), text("新回答")),
+            streaming = true,
+        )
+        val thoughts = view.steps.filterIsInstance<TimelineStep.Thinking>()
+        assertEquals(2, thoughts.size)
+        assertEquals("旧回复的推导", thoughts[0].text)
+        assertTrue(thoughts[0].inherited)
+        assertEquals("本轮新推导续写", thoughts[1].text)
+        assertFalse(thoughts[1].inherited)
+        assertTrue(view.hasInheritedThinking)
+        assertTrue(view.hasFreshThinking)
+        assertEquals(4_000L, view.thinkingMillis)
+        assertEquals("新回答", view.answer)
+    }
+
+    @Test
+    fun `只有沿用旧思考时不算本轮产生过思考过程`() {
+        val blocks = listOf(
+            ReplyBlock.Thinking("旧回复的推导", startedAt = 0, endedAt = 1_000, inherited = true),
+            text("新回答"),
+        )
+        val view = buildTimelineView(blocks, streaming = false)
+        val step = view.steps.filterIsInstance<TimelineStep.Thinking>().single()
+        assertTrue(step.inherited)
+        assertFalse(step.active)
+        assertTrue(view.hasInheritedThinking)
+        assertFalse(view.hasFreshThinking)
+        assertEquals(1L, view.thinkingSeconds())
+    }
+
+    @Test
     fun `工具调用之前的文字成为过程说明`() {
         val view = buildTimelineView(
             listOf(text("我先查一下。"), searchUse(), searchResult(), text("查到了。")),

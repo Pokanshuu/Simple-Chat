@@ -372,5 +372,11 @@ data class UiMessage(
      * 而思维链结束得早得多。用错的后果：正文都快写完了，思考栏还挂在
      * 「正在思考」的尾巴模式上，看起来模型还在想。
      */
-    val reasoningStreaming: Boolean get() = hasReasoning && streaming && !reasoningDone
+    val reasoningStreaming: Boolean
+        get() = streaming && !reasoningDone && (
+            // 扩展通道：只有本轮新想出来的思考才算"还在思考"；沿用的旧思考早已结束。
+            timeline.any { it is com.simplechat.app.net.ReplyBlock.Thinking && !it.inherited } ||
+                // OpenAI 通道 / 还未产出块：沿用旧链时 timeline 非空且只有 inherited 块，不会被误判为仍在想。
+                (timeline.isEmpty() && hasReasoning)
+            )
 }
