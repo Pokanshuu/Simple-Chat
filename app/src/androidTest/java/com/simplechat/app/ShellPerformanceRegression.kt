@@ -219,6 +219,26 @@ internal object ShellPerformanceRegression {
             val over16 = total.count { it > 16_700_000L }
             val over33 = total.count { it > 33_000_000L }
             val over50 = total.count { it > 50_000_000L }
+            // Measured on API34 software-rendered 540x1200 emulator. These are
+            // regression ceilings, not the 16.7ms frame budget: Simple itself
+            // settles at ~20-45ms p50 there. A Liquid-only regression (the old
+            // 85-500ms single frames) must fail loudly.
+            if (!name.contains("probe")) {
+                val sortedTotal = total.sorted()
+                val p50 = percentile(sortedTotal, .50) / 1_000_000.0
+                val p90 = percentile(sortedTotal, .90) / 1_000_000.0
+                val p95 = percentile(sortedTotal, .95) / 1_000_000.0
+                val (maxP50, maxP90, maxP95) = if (name.startsWith("cold_")) {
+                    Triple(70.0, 110.0, 140.0)
+                } else {
+                    Triple(55.0, 95.0, 130.0)
+                }
+                check(p50 <= maxP50 && p90 <= maxP90 && p95 <= maxP95) {
+                    "SHELL_PERF gate failed for $name: p50/p90/p95=%.2f/%.2f/%.2f ms (limits %.0f/%.0f/%.0f)".format(
+                        Locale.US, p50, p90, p95, maxP50, maxP90, maxP95,
+                    )
+                }
+            }
             passed(
                 "SHELL_PERF $name frames=${slice.size} ms p50/p90/p95 TOTAL=${triplet(total)} " +
                     "DRAW=${triplet(slice.map { it.drawNs }.filter { it >= 0 })} " +

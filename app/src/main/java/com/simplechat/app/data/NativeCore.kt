@@ -68,4 +68,15 @@ internal object NativeCore {
     external fun shareSelectionFree(handle: Long)
     external fun shareSelectionDispatch(handle: Long, eventJson: String): String?
     external fun shareSelectionSnapshot(handle: Long): String?
+
+    // Rust-owned history-search page lifecycle (chat-ui::history_search):
+    // query, page limit, loading/hasMore/failed flags and the generation token
+    // that rejects stale database answers. Same opaque process-local handle
+    // contract as shell; ids are scoped to the history-search registry and
+    // never alias the other four. The hits payload and Room searches stay in
+    // Kotlin.
+    external fun historySearchNew(restoreJson: String?): Long
+    external fun historySearchFree(handle: Long)
+    external fun historySearchDispatch(handle: Long, eventJson: String): String?
+    external fun historySearchSnapshot(handle: Long): String?
 }

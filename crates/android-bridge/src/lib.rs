@@ -2121,3 +2121,578 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareSelectionSna
         output(&env, &snapshot)
     })
 }
+
+/// Opaque history-search lifecycle handles for the JNI control surface.
+///
+/// The Kotlin `HistorySearchController` owns one `jlong` per instance. Handles
+/// are monotonically increasing ids into this process-local registry rather
+/// than raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `historySearchFree` are all rejected without dereferencing memory. Each
+/// state is a `Box<Mutex<HistorySearchState>>`; the registry lock is held
+/// while a state is used, so `historySearchFree` can never race a dispatch or
+/// snapshot on the same handle. No Android, Activity or Context object is
+/// retained here.
+///
+/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
+/// selection` and `mod share_selection`: each starts its own id sequence at 1,
+/// and an id is only ever passed to the JNI family that issued it. The state
+/// machines are separate values and cannot alias each other. Closing the
+/// Kotlin controller releases the handle for good; there is no `close` event
+/// (a cleared search box is the `updateQuery` event with a blank value).
+mod history_search {
+    use chat_ui::HistorySearchState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<HistorySearchState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<HistorySearchState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later history-search call into a failure; the map is only
+            // touched by short, non-panicking insert/remove/lookup operations.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`.
+    /// Search page state is a rebuildable UI snapshot, so a corrupt saved state
+    /// must never block startup. Returns `0` only if a handle cannot be
+    /// allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => HistorySearchState::restore(json).unwrap_or_default(),
+            None => HistorySearchState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or a dead handle returns `None` and leaves the state untouched.
+    /// Stale-generation `results`/`failed` events are well-formed events that
+    /// Rust ignores: they return the unchanged current snapshot rather than
+    /// `None`, so the caller can compare `generation` and skip its hits commit.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::HistorySearchEvent;
+
+        const DEFAULT_JSON: &str = r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#;
+        const SEARCHING_JSON: &str = r#"{"query":"needle","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#;
+        const MORE_JSON: &str = r#"{"query":"needle","limit":100,"isLoading":false,"hasMore":true,"failed":false,"generation":1}"#;
+        const PAGING_JSON: &str = r#"{"query":"needle","limit":200,"isLoading":true,"hasMore":true,"failed":false,"generation":2}"#;
+        const FAILED_KEPT_JSON: &str = r#"{"query":"needle","limit":200,"isLoading":false,"hasMore":true,"failed":true,"generation":2}"#;
+        const GROUPS_JSON: &str = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(dispatch(0, r#"{"type":"updateQuery","value":"needle"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(
+                    dispatch(bad, r#"{"type":"updateQuery","value":"needle"}"#),
+                    None
+                );
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let searching = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
+            assert_eq!(searching.as_deref(), Some(SEARCHING_JSON));
+            assert_eq!(snapshot(handle), searching);
+
+            let more = dispatch(handle, r#"{"type":"results","generation":1,"received":101}"#);
+            assert_eq!(more.as_deref(), Some(MORE_JSON));
+            assert_eq!(snapshot(handle), more);
+
+            let paging = dispatch(handle, r#"{"type":"loadMore"}"#);
+            assert_eq!(paging.as_deref(), Some(PAGING_JSON));
+            assert_eq!(snapshot(handle), paging);
+
+            let kept = dispatch(
+                handle,
+                r#"{"type":"failed","generation":2,"keepHits":true}"#,
+            );
+            assert_eq!(kept.as_deref(), Some(FAILED_KEPT_JSON));
+            assert_eq!(snapshot(handle), kept);
+
+            // A stale generation is well-formed: the snapshot comes back
+            // unchanged instead of null, so the caller can notice and skip the
+            // hits commit.
+            let stale = dispatch(handle, r#"{"type":"results","generation":1,"received":5}"#);
+            assert_eq!(stale.as_deref(), Some(FAILED_KEPT_JSON));
+            let stale_failure = dispatch(handle, r#"{"type":"failed","generation":1}"#);
+            assert_eq!(stale_failure.as_deref(), Some(FAILED_KEPT_JSON));
+            assert_eq!(snapshot(handle).as_deref(), Some(FAILED_KEPT_JSON));
+
+            // Malformed events: null result, state unchanged.
+            for bad in [
+                "",
+                "not json",
+                "[]",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"updateQuery"}"#,
+                r#"{"type":"updateQuery","value":1}"#,
+                r#"{"type":"results","generation":2}"#,
+                r#"{"type":"results","generation":2,"received":-1}"#,
+                r#"{"type":"failed","generation":"2"}"#,
+                r#"{"type":"restart","keepHits":"yes"}"#,
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(FAILED_KEPT_JSON));
+
+            // `keepHits` is optional: a plain failed event is a failed page.
+            let restarted = dispatch(handle, r#"{"type":"restart"}"#).unwrap();
+            assert_eq!(
+                restarted,
+                r#"{"query":"needle","limit":200,"isLoading":true,"hasMore":false,"failed":false,"generation":3}"#
+            );
+            let answered = dispatch(handle, r#"{"type":"results","generation":3,"received":10}"#);
+            assert_eq!(
+                answered.as_deref(),
+                Some(r#"{"query":"needle","limit":200,"isLoading":false,"hasMore":false,"failed":false,"generation":3}"#)
+            );
+
+            // Clearing the query is an event, not a close: the handle stays live.
+            let cleared = dispatch(handle, r#"{"type":"updateQuery","value":""}"#);
+            assert_eq!(
+                cleared.as_deref(),
+                Some(r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":4}"#)
+            );
+            assert_eq!(snapshot(handle), cleared);
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(
+                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#),
+                None
+            );
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let handle = create(Some(FAILED_KEPT_JSON));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(FAILED_KEPT_JSON));
+            // A restored handle is a live state machine on its own.
+            let retried = dispatch(handle, r#"{"type":"loadMore"}"#).unwrap();
+            assert_eq!(
+                retried,
+                r#"{"query":"needle","limit":300,"isLoading":true,"hasMore":true,"failed":false,"generation":3}"#
+            );
+            assert!(free(handle));
+
+            // Blank, malformed and wrong-shape snapshots all start clean.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                r#"{"query":1}"#,
+                r#"{"limit":"100"}"#,
+                r#"{"generation":-1}"#,
+                r#"{"isLoading":"yes"}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Inconsistent but well-typed JSON is repaired on the way in.
+            let blank = create(Some(
+                r#"{"query":"  ","limit":300,"isLoading":true,"hasMore":true,"failed":true,"generation":7}"#,
+            ));
+            assert_eq!(
+                snapshot(blank).as_deref(),
+                Some(r#"{"query":"  ","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":7}"#)
+            );
+            assert!(free(blank));
+
+            let repaired = create(Some(
+                r#"{"query":"needle","limit":150,"isLoading":true,"hasMore":true,"failed":true,"generation":4}"#,
+            ));
+            assert_eq!(
+                snapshot(repaired).as_deref(),
+                Some(r#"{"query":"needle","limit":100,"isLoading":true,"hasMore":true,"failed":false,"generation":4}"#)
+            );
+            assert!(free(repaired));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+            let a_next = dispatch(a, r#"{"type":"updateQuery","value":"alpha"}"#).unwrap();
+            assert!(a_next.contains(r#""query":"alpha""#));
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+
+            let b_next = dispatch(b, r#"{"type":"updateQuery","value":"beta"}"#).unwrap();
+            assert!(b_next.contains(r#""query":"beta""#));
+            assert_eq!(
+                snapshot(a).as_deref(),
+                Some(r#"{"query":"alpha","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#)
+            );
+            assert_eq!(
+                snapshot(b).as_deref(),
+                Some(r#"{"query":"beta","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#)
+            );
+
+            // Generation history and paging are per handle.
+            dispatch(a, r#"{"type":"results","generation":1,"received":101}"#).unwrap();
+            let a_paging = dispatch(a, r#"{"type":"loadMore"}"#).unwrap();
+            assert!(a_paging.contains(r#""limit":200"#));
+            assert!(a_paging.contains(r#""generation":2"#));
+            assert_eq!(
+                snapshot(b).as_deref(),
+                Some(r#"{"query":"beta","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#)
+            );
+
+            // Closing one handle never invalidates the other.
+            assert!(free(a));
+            assert_eq!(snapshot(a), None);
+            let b_answered = dispatch(b, r#"{"type":"results","generation":1,"received":2}"#).unwrap();
+            assert!(b_answered.contains(r#""isLoading":false"#));
+            assert!(b_answered.contains(r#""query":"beta""#));
+            assert!(free(b));
+        }
+
+        #[test]
+        fn history_search_registry_does_not_alias_other_registries() {
+            let history = create(None);
+            let selection = super::super::selection::create(None);
+            let share = super::super::share_selection::create(None);
+            let shell = super::super::shell::create(None);
+            let composer = super::super::composer_ui::create(None);
+            assert_ne!(history, 0);
+            assert_ne!(selection, 0);
+            assert_ne!(share, 0);
+            assert_ne!(shell, 0);
+            assert_ne!(composer, 0);
+
+            // Events through the history handle never change another state.
+            let searching =
+                dispatch(history, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
+            assert_eq!(searching, SEARCHING_JSON);
+            assert_eq!(
+                super::super::selection::snapshot(selection).as_deref(),
+                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
+            );
+            assert_eq!(
+                super::super::share_selection::snapshot(share).as_deref(),
+                Some(r#"{"active":false,"selectedIds":[]}"#)
+            );
+            let shell_json = super::super::shell::snapshot(shell).unwrap();
+            assert!(shell_json.contains(r#""route":"chat""#));
+            assert!(!shell_json.contains("generation"));
+            let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
+            assert!(composer_json.contains(r#""panel":"none""#));
+            assert!(!composer_json.contains("needle"));
+
+            // Even though every registry starts numbering at 1, a history
+            // handle is not a valid handle in any other family and vice versa:
+            // the lookup rejects ids that were never issued by that registry.
+            let foreign_id = shell + 10_000_000;
+            assert_eq!(snapshot(foreign_id), None);
+            assert!(!free(foreign_id));
+
+            // Events in the other families do not touch the history state.
+            super::super::selection::dispatch(
+                selection,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            super::super::share_selection::dispatch(
+                share,
+                &format!(r#"{{"type":"begin","messageId":"m1","groups":{GROUPS_JSON}}}"#),
+            )
+            .unwrap();
+            assert_eq!(snapshot(history).as_deref(), Some(SEARCHING_JSON));
+
+            // Freeing the history handle does not invalidate the live others.
+            assert!(free(history));
+            assert!(super::super::selection::snapshot(selection)
+                .unwrap()
+                .contains(r#""selectedIds":["a"]"#));
+            assert!(super::super::share_selection::snapshot(share)
+                .unwrap()
+                .contains(r#""selectedIds":["g1"]"#));
+            let shell_next =
+                super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
+            assert!(shell_next.contains(r#""route":"favorites""#));
+            let composer_next = super::super::composer_ui::dispatch(
+                composer,
+                r#"{"type":"toggleExpanded"}"#,
+            )
+            .unwrap();
+            assert!(composer_next.contains(r#""composerExpanded":true"#));
+            assert!(super::super::selection::free(selection));
+            assert!(super::super::share_selection::free(share));
+            assert!(super::super::shell::free(shell));
+            assert!(super::super::composer_ui::free(composer));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            dispatch(handle, r#"{"type":"updateQuery","value":"q"}"#).unwrap();
+            dispatch(handle, r#"{"type":"results","generation":1,"received":101}"#).unwrap();
+
+            // Every worker tries to page once and then reports the current
+            // (generation 2) answer. Only the first loadMore can win: it bumps
+            // limit to 200 and the generation to 2; the others see isLoading
+            // and are ignored, and once a results event lands hasMore is false
+            // so no later loadMore is accepted either. `results` with
+            // generation 2 is idempotent (150 <= 200), so the final state is
+            // deterministic no matter how the workers interleave.
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..25 {
+                            dispatch(handle, r#"{"type":"loadMore"}"#).expect("loadMore must succeed");
+                            let next = dispatch(
+                                handle,
+                                r#"{"type":"results","generation":2,"received":150}"#,
+                            )
+                            .expect("results must succeed");
+                            let parsed: HistorySearchState =
+                                serde_json::from_str(&next).expect("valid snapshot");
+                            assert!(parsed.invariants_hold());
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"query":"q","limit":200,"isLoading":false,"hasMore":false,"failed":false,"generation":2}"#)
+            );
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            let handle = create(None);
+
+            // updateQuery -> results -> loadMore -> failed(keepHits) -> retry
+            // loadMore -> results -> restart -> results, comparing every
+            // snapshot with the direct Rust transition.
+            let mut expected = HistorySearchState::default();
+            let steps: Vec<(&str, HistorySearchEvent)> = vec![
+                (
+                    r#"{"type":"updateQuery","value":"needle"}"#,
+                    HistorySearchEvent::UpdateQuery {
+                        value: "needle".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"results","generation":1,"received":101}"#,
+                    HistorySearchEvent::Results {
+                        generation: 1,
+                        received: 101,
+                    },
+                ),
+                (
+                    r#"{"type":"loadMore"}"#,
+                    HistorySearchEvent::LoadMore,
+                ),
+                (
+                    r#"{"type":"failed","generation":2,"keepHits":true}"#,
+                    HistorySearchEvent::Failed {
+                        generation: 2,
+                        keep_hits: true,
+                    },
+                ),
+                (
+                    r#"{"type":"loadMore"}"#,
+                    HistorySearchEvent::LoadMore,
+                ),
+                (
+                    r#"{"type":"results","generation":3,"received":120}"#,
+                    HistorySearchEvent::Results {
+                        generation: 3,
+                        received: 120,
+                    },
+                ),
+                (
+                    r#"{"type":"restart","keepHits":false}"#,
+                    HistorySearchEvent::Restart { keep_hits: false },
+                ),
+                (
+                    r#"{"type":"results","generation":4,"received":3}"#,
+                    HistorySearchEvent::Results {
+                        generation: 4,
+                        received: 3,
+                    },
+                ),
+            ];
+            for (json, event) in steps {
+                let actual = dispatch(handle, json).expect("well-formed event");
+                expected = expected.apply(&event);
+                assert!(expected.invariants_hold());
+                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
+                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"query":"needle","limit":300,"isLoading":false,"hasMore":false,"failed":false,"generation":4}"#)
+            );
+
+            // Stale answers from generations 1..3 leave that final snapshot
+            // exactly as it was.
+            for stale in [
+                r#"{"type":"results","generation":1,"received":101}"#,
+                r#"{"type":"results","generation":2,"received":250}"#,
+                r#"{"type":"results","generation":3,"received":250}"#,
+                r#"{"type":"failed","generation":3,"keepHits":true}"#,
+            ] {
+                let unchanged = dispatch(handle, stale).expect("stale event is well-formed");
+                assert_eq!(
+                    unchanged,
+                    r#"{"query":"needle","limit":300,"isLoading":false,"hasMore":false,"failed":false,"generation":4}"#,
+                    "stale event {stale}"
+                );
+            }
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    history_search::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        history_search::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = history_search::guarded(false, || history_search::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    history_search::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = history_search::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    history_search::guarded(null_mut(), || {
+        let Some(snapshot) = history_search::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
