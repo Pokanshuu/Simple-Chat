@@ -412,6 +412,31 @@ internal object ComposerRegression {
             editor(draft)
             check(repo.findDraft(id) == draft)
             passed("edited prompt survives reopening the bubble and switching conversations, then reaches the API and database")
+            // New conversations have no persisted id yet: their composer key is
+            // the empty string (DraftEntity.NewConversation), mapped across the
+            // Rust boundary as a reserved token. The first message must send,
+            // persist a real conversation and keep the draft empty.
+            withContext(Dispatchers.Main) { vm.newConversation() }
+            delay(500)
+            val freshComposer = find("new conversation composer") { it.isEditable && it.isVisibleToUser && it.text?.toString().isNullOrEmpty() }
+            check(freshComposer.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "First message in a fresh conversation")
+            }))
+            editor("First message in a fresh conversation")
+            request.set(null)
+            tapNode("send button in new conversation") { it.contentDescription?.toString() == activity.getString(R.string.input_send) }
+            withTimeout(10_000) {
+                while (withContext(Dispatchers.Main) {
+                        vm.switching || vm.currentConversationId == null ||
+                            vm.messages.lastOrNull()?.content != "Edit reply"
+                    }) delay(50)
+            }
+            val freshRequest = checkNotNull(request.get()) { "Fresh conversation send never reached the API" }
+            check("First message in a fresh conversation" in freshRequest)
+            check(repo.loadActivePath(checkNotNull(withContext(Dispatchers.Main) { vm.currentConversationId })).first().content ==
+                "First message in a fresh conversation")
+            check(repo.findDraft("").isNullOrEmpty())
+            passed("new conversation sends its first message and persists it using the empty composer key")
             if (android.os.Build.VERSION.SDK_INT >= 29) verifySaveOriginal(instrumentation, activity, awaitNode, passed)
         } finally {
             instrumentation.runOnMainSync { activity.setContent {} }
