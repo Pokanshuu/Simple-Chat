@@ -101,4 +101,16 @@ internal object NativeCore {
     external fun settingsNavFree(handle: Long)
     external fun settingsNavDispatch(handle: Long, eventJson: String): String?
     external fun settingsNavSnapshot(handle: Long): String?
+
+    // Rust-owned onboarding-wizard UI state (chat-ui::onboarding): the current
+    // step, raw API key, model/theme/import-mode selections, backup-import
+    // flags and the Round-8 cross-chat-memory / thinking-display switches.
+    // Same opaque process-local handle contract as shell; ids are scoped to
+    // the onboarding registry and never alias the other seven. The transient
+    // busy/error/pendingFile values, file I/O, key verification and the
+    // SettingsStore writes in finish() stay in Kotlin.
+    external fun onboardingNew(restoreJson: String?): Long
+    external fun onboardingFree(handle: Long)
+    external fun onboardingDispatch(handle: Long, eventJson: String): String?
+    external fun onboardingSnapshot(handle: Long): String?
 }

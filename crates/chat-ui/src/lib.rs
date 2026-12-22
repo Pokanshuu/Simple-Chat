@@ -227,6 +227,7 @@ pub mod history_search;
 pub mod liquid;
 pub mod message_list;
 pub mod motion;
+pub mod onboarding;
 pub mod outline;
 pub mod product;
 pub mod ripple;
@@ -246,6 +247,10 @@ pub use controls::{
 };
 pub use message_list::{
     follow_action, preview_target, FollowAction, FollowState, ScrollPreview, VirtualWindow,
+};
+pub use onboarding::{
+    OnboardingEvent, OnboardingImportMode, OnboardingModel, OnboardingState, OnboardingStep,
+    OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
 };
 pub use ripple::{RippleFrame, RippleSpec};
 pub use selection::{SelectionEvent, SelectionState};

@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,8 +124,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class OnboardingStep { WELCOME, KEY, MODEL, BACKUP, THEME, FEATURES }
-
 /** 底部主按钮与次级操作的最小触控高度。两者都预留，主按钮在每一页的位置都不变。 */
 private val ActionHeight = 48.dp
 
@@ -136,63 +135,64 @@ private val StatusMinHeight = 48.dp
 fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository: ChatRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf(OnboardingStep.WELCOME) }
-    var apiKey by remember { mutableStateOf("") }
-    var selectedModel by remember { mutableStateOf(ProviderKind.DEEPSEEK.defaultModel) }
-    var selectedTheme by remember { mutableStateOf(AccentColor.BLUE) }
-    var crossChatMemory by remember { mutableStateOf(false) }
-    var thinkingDisplay by remember { mutableStateOf(ThinkingDisplaySettings()) }
+    // 向导业务状态（step / apiKey / 模型 / 主题 / imported / 导入弹窗与方式 /
+    // Round-8 跨对话记忆与思考展示）由 Rust 的 OnboardingState 拥有，这里只读
+    // 快照、只派发事件；getter 读取 mutableStateOf 快照，重组会自动订阅。
+    // busy / error / pendingFile / progressFlow 仍是 Kotlin 的瞬态与 I/O 状态。
+    val onboarding = remember { OnboardingController() }
+    DisposableEffect(onboarding) { onDispose { onboarding.close() } }
+    val step = onboarding.step
+    val apiKey = onboarding.apiKey
+    val selectedModel = onboarding.selectedModel
+    val selectedTheme = onboarding.selectedTheme
+    val crossChatMemory = onboarding.crossChatMemory
+    val thinkingDisplay = onboarding.thinkingDisplay
     var busy by remember { mutableStateOf(false) }
     val progressFlow = remember { MutableStateFlow<Float?>(null) }
     val progress by progressFlow.collectAsState()
     var error by remember { mutableStateOf<String?>(null) }
-    var imported by remember { mutableStateOf(false) }
+    val imported = onboarding.imported
     var pendingFile by remember { mutableStateOf<File?>(null) }
-    var showImportModes by remember { mutableStateOf(false) }
-    var selectedImportMode by remember { mutableStateOf(ImportMode.MERGE) }
+    val showImportModes = onboarding.showImportModes
+    val selectedImportMode = onboarding.selectedImportMode
     val dark = LocalIsDarkTheme.current
 
     suspend fun finish() {
-        if (apiKey.isNotBlank()) {
-            settingsStore.setProvider(ProviderKind.DEEPSEEK.name, ProviderKind.DEEPSEEK.defaultBaseUrl, selectedModel)
-            settingsStore.setApiKey(apiKey)
+        // 与旧代码逐行等价：每次写入读取 controller 当前值（旧实现读 var），
+        // provider / 密钥 / 主题 / 跨对话记忆 / 思考展示的写入顺序不变，最后才
+        // setOnboardingComplete() —— RootScreen 观察 settingsStore.flow 后切到
+        // 聊天页，这就是旧实现的 onDone 时机。
+        if (onboarding.apiKey.isNotBlank()) {
+            settingsStore.setProvider(ProviderKind.DEEPSEEK.name, ProviderKind.DEEPSEEK.defaultBaseUrl, onboarding.selectedModel)
+            settingsStore.setApiKey(onboarding.apiKey)
         }
-        settingsStore.setAccentColor(selectedTheme.name)
-        settingsStore.setCrossChatMemory(crossChatMemory)
-        settingsStore.setThinkingDisplay(thinkingDisplay)
+        settingsStore.setAccentColor(onboarding.selectedTheme.name)
+        settingsStore.setCrossChatMemory(onboarding.crossChatMemory)
+        settingsStore.setThinkingDisplay(onboarding.thinkingDisplay)
         settingsStore.setOnboardingComplete()
     }
 
     fun next() {
-        step = when (step) {
-            OnboardingStep.WELCOME -> OnboardingStep.KEY
-            OnboardingStep.KEY -> if (apiKey.isNotBlank()) OnboardingStep.MODEL else OnboardingStep.BACKUP
-            OnboardingStep.MODEL -> OnboardingStep.BACKUP
-            OnboardingStep.BACKUP -> OnboardingStep.THEME
-            OnboardingStep.THEME, OnboardingStep.FEATURES -> OnboardingStep.FEATURES
-        }
+        onboarding.next()
     }
 
     /** next() 的逆过程：跳过 Key 时没有经过模型页，返回也不经过。 */
     fun previous() {
         error = null
-        step = when (step) {
-            OnboardingStep.WELCOME, OnboardingStep.KEY -> OnboardingStep.WELCOME
-            OnboardingStep.MODEL -> OnboardingStep.KEY
-            OnboardingStep.BACKUP -> if (apiKey.isNotBlank()) OnboardingStep.MODEL else OnboardingStep.KEY
-            OnboardingStep.THEME -> OnboardingStep.BACKUP
-            OnboardingStep.FEATURES -> OnboardingStep.THEME
-        }
+        onboarding.previous()
     }
 
     fun verifyKey() {
         if (busy) return
-        if (!apiKey.startsWith("sk-") || apiKey.length < 12 || apiKey.any { it.code !in 0x21..0x7e }) {
+        // 像旧代码读取 MutableState 一样在调用瞬间取 controller 当前值，而不是
+        // 上一次组合捕获的 val（输入法与「验证」可能在同一帧内完成）。
+        val key = onboarding.apiKey
+        if (!key.startsWith("sk-") || key.length < 12 || key.any { it.code !in 0x21..0x7e }) {
             error = context.getString(R.string.onboarding_key_invalid)
         } else scope.launch {
             busy = true
             error = null
-            val result = chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, apiKey.trim())
+            val result = chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, key.trim())
             busy = false
             if (result.isSuccess) next() else error = context.getString(R.string.onboarding_key_rejected)
         }
@@ -213,7 +213,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                     }
                 }
                 pendingFile = file
-                showImportModes = true
+                onboarding.setShowImportModes(true)
             } catch (e: Exception) {
                 error = context.getString(R.string.error_import_failed, e.userMessage())
                 staged?.delete()
@@ -223,7 +223,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     }
 
     fun startImport(mode: ImportMode) {
-        showImportModes = false
+        onboarding.setShowImportModes(false)
         scope.launch {
             val file = pendingFile
             pendingFile = null
@@ -233,7 +233,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                 withContext(Dispatchers.IO) {
                     repository.importExternal(file, context.cacheDir, mode) { progressFlow.value = it }
                 }
-                imported = true
+                onboarding.setImported(true)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = context.getString(R.string.error_import_failed, e.userMessage()) }
             finally {
@@ -246,7 +246,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     }
 
     fun cancelImportMode() {
-        showImportModes = false
+        onboarding.setShowImportModes(false)
         pendingFile?.delete()
         pendingFile = null
         busy = false
@@ -258,8 +258,10 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     if (showImportModes) {
         ImportModeDialog(
             selected = selectedImportMode,
-            onSelect = { selectedImportMode = it },
-            onConfirm = { startImport(selectedImportMode) },
+            onSelect = { onboarding.setImportMode(it) },
+            // 读 controller 的当前值（而不是上一次组合捕获的 val），与旧
+            // `startImport(selectedImportMode)` 在点击瞬间读取 MutableState 等价。
+            onConfirm = { startImport(onboarding.selectedImportMode) },
             onDismiss = { cancelImportMode() },
         )
     }
@@ -298,7 +300,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                     OnboardingStep.WELCOME -> WelcomePage()
                     OnboardingStep.KEY -> KeyPage(
                         apiKey = apiKey,
-                        onKeyChange = { apiKey = it; error = null },
+                        onKeyChange = { onboarding.setApiKey(it); error = null },
                         errorText = error,
                         verifying = busy,
                         onDone = { verifyKey() },
@@ -306,7 +308,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com"))) }
                         },
                     )
-                    OnboardingStep.MODEL -> ModelPage(selected = selectedModel, onSelect = { selectedModel = it })
+                    OnboardingStep.MODEL -> ModelPage(selected = selectedModel, onSelect = { onboarding.setModel(it) })
                     OnboardingStep.BACKUP -> BackupPage(
                         busy = busy,
                         reading = busy && progress == null && pendingFile == null,
@@ -315,12 +317,12 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         error = error,
                         onPick = { importLauncher.launch(arrayOf("*/*")) },
                     )
-                    OnboardingStep.THEME -> ThemePage(selected = selectedTheme, onSelect = { selectedTheme = it })
+                    OnboardingStep.THEME -> ThemePage(selected = selectedTheme, onSelect = { onboarding.setTheme(it) })
                     OnboardingStep.FEATURES -> MoreFeaturesPage(
                         crossChatMemory = crossChatMemory,
-                        onSetCrossChatMemory = { crossChatMemory = it },
+                        onSetCrossChatMemory = { onboarding.setCrossChatMemory(it) },
                         thinkingDisplay = thinkingDisplay,
-                        onSetThinkingDisplay = { thinkingDisplay = it },
+                        onSetThinkingDisplay = { onboarding.setThinkingDisplay(it) },
                     )
                 }
             }
@@ -377,7 +379,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         SecondaryAction(
                             text = stringResource(R.string.onboarding_later),
                             enabled = !busy,
-                            onClick = { apiKey = ""; error = null; step = OnboardingStep.BACKUP },
+                            onClick = { error = null; onboarding.skipKey() },
                         )
                     }
                 }

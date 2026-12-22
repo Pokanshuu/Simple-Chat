@@ -4026,3 +4026,962 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavSnapsh
         output(&env, &snapshot)
     })
 }
+
+/// Opaque onboarding-wizard handles for the JNI control surface.
+///
+/// The Kotlin `OnboardingController` owns one `jlong` per instance. Handles
+/// are monotonically increasing ids into this process-local registry rather
+/// than raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `onboardingFree` are all rejected without dereferencing memory. Each state
+/// is a `Box<Mutex<OnboardingState>>`; the registry lock is held while a state
+/// is used, so `onboardingFree` can never race a dispatch or snapshot on the
+/// same handle. No Android, Activity or Context object is retained here.
+///
+/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
+/// selection`, `mod share_selection`, `mod history_search`, `mod favorites_ui`
+/// and `mod settings_nav`: each starts its own id sequence at 1, and an id is
+/// only ever passed to the JNI family that issued it. The state machines are
+/// separate values and cannot alias each other. Closing the Kotlin controller
+/// releases the handle for good; there is no `close` event (leaving the wizard
+/// is `previous` / `skipKey`, and closing the import dialog is
+/// `setShowImportModes { value: false }`).
+mod onboarding {
+    use chat_ui::OnboardingState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<OnboardingState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<OnboardingState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later onboarding call into a failure; the map is only
+            // touched by short, non-panicking insert/remove/lookup ops.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`
+    /// (WELCOME + legacy defaults). Wizard state is a rebuildable UI snapshot,
+    /// so a corrupt saved state must never block startup. Returns `0` only if
+    /// a handle cannot be allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => OnboardingState::restore(json).unwrap_or_default(),
+            None => OnboardingState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event (unknown `type`, wrong/missing field, unknown thinking-display
+    /// id) or a dead handle returns `None` and leaves the state untouched.
+    /// Unknown string ids in `setModel` / `setTheme` / `setImportMode` are
+    /// ignored by the state machine and return the unchanged snapshot.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::{
+            OnboardingEvent, OnboardingImportMode, OnboardingModel, OnboardingStep,
+            OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
+        };
+
+        const DEFAULT_JSON: &str = concat!(
+            r#"{"step":"welcome","apiKey":"","selectedModelId":"deepseek-flash","#,
+            r#""selectedThemeId":"BLUE","imported":false,"showImportModes":false,"#,
+            r#""selectedImportModeId":"MERGE","crossChatMemory":false,"#,
+            r#""thinkingDisplay":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+        );
+        const KEY_JSON: &str = concat!(
+            r#"{"step":"key","apiKey":"sk-test","selectedModelId":"deepseek-flash","#,
+            r#""selectedThemeId":"BLUE","imported":false,"showImportModes":false,"#,
+            r#""selectedImportModeId":"MERGE","crossChatMemory":false,"#,
+            r#""thinkingDisplay":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+        );
+        const FULL_JSON: &str = concat!(
+            r#"{"step":"features","apiKey":"sk-test","selectedModelId":"deepseek-v4-pro","#,
+            r#""selectedThemeId":"GREEN","imported":true,"showImportModes":false,"#,
+            r#""selectedImportModeId":"RENAME","crossChatMemory":true,"#,
+            r#""thinkingDisplay":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#,
+        );
+
+        /// Snapshot of a live handle, parsed back through the same lenient
+        /// restore the controller uses.
+        fn parsed(handle: i64) -> OnboardingState {
+            OnboardingState::restore(&snapshot(handle).expect("live snapshot"))
+                .expect("snapshot must be valid state json")
+        }
+
+        fn assert_clean(handle: i64) {
+            assert!(parsed(handle).invariants_hold(), "snapshot invariants");
+        }
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(dispatch(0, r#"{"type":"next"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"next"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+            assert_clean(handle);
+
+            // next: WELCOME -> KEY (the old next()).
+            let key = dispatch(handle, r#"{"type":"next"}"#);
+            assert_eq!(
+                key.as_deref(),
+                Some(concat!(
+                    r#"{"step":"key","apiKey":"","selectedModelId":"deepseek-flash","#,
+                    r#""selectedThemeId":"BLUE","imported":false,"showImportModes":false,"#,
+                    r#""selectedImportModeId":"MERGE","crossChatMemory":false,"#,
+                    r#""thinkingDisplay":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+                ))
+            );
+            assert_eq!(snapshot(handle), key);
+
+            // Type a key: KEY -> MODEL only because the key is non-blank.
+            assert_eq!(
+                dispatch(handle, r#"{"type":"setApiKey","value":"sk-test"}"#).as_deref(),
+                Some(KEY_JSON)
+            );
+            let model = dispatch(handle, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Model);
+            assert_eq!(snapshot(handle), Some(model));
+
+            // Model choice, then BACKUP with the import dialog flow.
+            assert!(dispatch(handle, r#"{"type":"setModel","id":"deepseek-v4-pro"}"#).is_some());
+            assert_eq!(
+                parsed(handle).selected_model_id,
+                OnboardingModel::DeepSeekPro
+            );
+            assert!(dispatch(handle, r#"{"type":"next"}"#).is_some());
+            assert_eq!(parsed(handle).step, OnboardingStep::Backup);
+            assert!(dispatch(handle, r#"{"type":"setShowImportModes","value":true}"#).is_some());
+            assert!(parsed(handle).show_import_modes);
+            assert!(dispatch(handle, r#"{"type":"setImportMode","id":"RENAME"}"#).is_some());
+            assert!(dispatch(handle, r#"{"type":"setImported","value":true}"#).is_some());
+            assert!(parsed(handle).imported);
+
+            // next: BACKUP -> THEME closes the dialog; imported stays.
+            assert!(dispatch(handle, r#"{"type":"next"}"#).is_some());
+            let theme = parsed(handle);
+            assert_eq!(theme.step, OnboardingStep::Theme);
+            assert!(!theme.show_import_modes);
+            assert!(theme.imported);
+            assert!(dispatch(handle, r#"{"type":"setTheme","id":"GREEN"}"#).is_some());
+            assert_eq!(parsed(handle).selected_theme_id, OnboardingTheme::Green);
+            assert!(dispatch(handle, r#"{"type":"next"}"#).is_some());
+            assert_eq!(parsed(handle).step, OnboardingStep::Features);
+
+            // Round-8 feature switches.
+            assert!(dispatch(handle, r#"{"type":"setCrossChatMemory","value":true}"#).is_some());
+            assert!(dispatch(
+                handle,
+                r#"{"type":"setThinkingDisplay","value":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#
+            )
+            .is_some());
+            assert_eq!(snapshot(handle).as_deref(), Some(FULL_JSON));
+            assert_clean(handle);
+            assert_eq!(
+                parsed(handle).thinking_display,
+                ThinkingDisplayState {
+                    expand: true,
+                    during: ThinkingDuring::Partial,
+                    after: ThinkingAfter::Collapse,
+                }
+            );
+
+            // `next` on FEATURES is a no-op snapshot.
+            assert_eq!(
+                dispatch(handle, r#"{"type":"next"}"#).as_deref(),
+                Some(FULL_JSON)
+            );
+
+            // Malformed events: null result, state unchanged.
+            for bad in [
+                "",
+                "not json",
+                "[]",
+                "null",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"open"}"#,
+                r#"{"type":"setModel"}"#,
+                r#"{"type":"setModel","id":1}"#,
+                r#"{"type":"setImported","value":"true"}"#,
+                r#"{"type":"setThinkingDisplay","value":{"during":"BOGUS"}}"#,
+                r#"{"type":"setThinkingDisplay","value":{}}"#,
+                r#"{"type":"setThinkingDisplay","value":null}"#,
+                r#"{"type":"NEXT"}"#,
+                r#"{"type":"next_step"}"#,
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(FULL_JSON));
+
+            // Unknown string ids in set events are ignored no-ops that still
+            // return the unchanged snapshot (not null, not an error).
+            for noop in [
+                r#"{"type":"setModel","id":"gpt-4"}"#,
+                r#"{"type":"setTheme","id":"ORANGE"}"#,
+                r#"{"type":"setImportMode","id":"OVERWRITE"}"#,
+            ] {
+                assert_eq!(
+                    dispatch(handle, noop).as_deref(),
+                    Some(FULL_JSON),
+                    "no-op event: {noop}"
+                );
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(FULL_JSON));
+
+            // previous walks back one step at a time without clearing anything.
+            for expected in [
+                OnboardingStep::Theme,
+                OnboardingStep::Backup,
+                OnboardingStep::Model,
+                OnboardingStep::Key,
+                OnboardingStep::Welcome,
+                OnboardingStep::Welcome,
+            ] {
+                assert!(dispatch(handle, r#"{"type":"previous"}"#).is_some());
+                let state = parsed(handle);
+                assert_eq!(state.step, expected);
+                assert_eq!(state.api_key, "sk-test");
+                assert_eq!(state.selected_model_id, OnboardingModel::DeepSeekPro);
+                assert_eq!(state.selected_theme_id, OnboardingTheme::Green);
+                assert!(state.imported);
+                assert_eq!(state.selected_import_mode_id, OnboardingImportMode::Rename);
+                assert!(state.cross_chat_memory);
+                assert_clean(handle);
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(concat!(
+                    r#"{"step":"welcome","apiKey":"sk-test","selectedModelId":"deepseek-v4-pro","#,
+                    r#""selectedThemeId":"GREEN","imported":true,"showImportModes":false,"#,
+                    r#""selectedImportModeId":"RENAME","crossChatMemory":true,"#,
+                    r#""thinkingDisplay":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#,
+                ))
+            );
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"previous"}"#), None);
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert_eq!(snapshot(fresh).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn skip_key_and_backup_key_branch_through_the_handle() {
+            // KEY with a key: skipKey clears it and jumps to BACKUP; previous
+            // then returns to KEY (no key), and next from there skips MODEL.
+            let handle = create(None);
+            dispatch(handle, r#"{"type":"next"}"#).unwrap();
+            dispatch(handle, r#"{"type":"setApiKey","value":"sk-remove"}"#).unwrap();
+            let skipped = dispatch(handle, r#"{"type":"skipKey"}"#).unwrap();
+            let state = OnboardingState::restore(&skipped).unwrap();
+            assert_eq!(state.step, OnboardingStep::Backup);
+            assert_eq!(state.api_key, "");
+            assert!(state.invariants_hold());
+            assert_eq!(snapshot(handle).as_deref(), Some(skipped.as_str()));
+            dispatch(handle, r#"{"type":"previous"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Key);
+            dispatch(handle, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Backup);
+            // BACKUP without a key goes back to KEY, with a key to MODEL.
+            dispatch(handle, r#"{"type":"previous"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Key);
+            dispatch(handle, r#"{"type":"setApiKey","value":"sk-typed"}"#).unwrap();
+            dispatch(handle, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Model);
+            dispatch(handle, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Backup);
+            dispatch(handle, r#"{"type":"previous"}"#).unwrap();
+            assert_eq!(parsed(handle).step, OnboardingStep::Model);
+            // skipKey outside KEY is ignored (both step and key stay).
+            let before = parsed(handle);
+            assert_eq!(
+                dispatch(handle, r#"{"type":"skipKey"}"#).as_deref(),
+                Some(before.to_json().unwrap().as_str())
+            );
+            assert_eq!(parsed(handle), before);
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let saved = FULL_JSON;
+            let handle = create(Some(saved));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(saved));
+            // A restored handle is a live state machine on its own.
+            let theme = dispatch(handle, r#"{"type":"previous"}"#).unwrap();
+            let state = OnboardingState::restore(&theme).unwrap();
+            assert_eq!(state.step, OnboardingStep::Theme);
+            assert!(state.imported);
+            assert!(state.cross_chat_memory);
+            assert_eq!(state.api_key, "sk-test");
+            assert_eq!(snapshot(handle).as_deref(), Some(theme.as_str()));
+            let model = dispatch(handle, r#"{"type":"previous"}"#).unwrap();
+            let state = OnboardingState::restore(&model).unwrap();
+            assert_eq!(state.step, OnboardingStep::Backup);
+            assert_eq!(state.api_key, "sk-test");
+            assert!(state.imported);
+            assert_eq!(snapshot(handle), Some(model));
+            assert!(free(handle));
+
+            // Blank, malformed, wrong-shape and wrong-type snapshots all start
+            // clean at the legacy defaults.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                "null",
+                r#"["welcome","","deepseek-flash","BLUE",false,false,"MERGE",false,{"expand":false,"during":"FULL","after":"EXPAND"}]"#,
+                r#"{"step":1}"#,
+                r#"{"apiKey":null}"#,
+                r#"{"imported":"true"}"#,
+                r#"{"showImportModes":1}"#,
+                r#"{"thinkingDisplay":[]}"#,
+                r#"{"thinkingDisplay":null}"#,
+                r#"{"thinkingDisplay":{"during":"BOGUS"}}"#,
+                r#"{"selectedThemeId":1}"#,
+                r#"{"step":"welcome"} trailing"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(
+                    handle, 0,
+                    "restore fallback must still create a handle: {bad}"
+                );
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Unknown ids inside well-typed JSON fall back per field; valid
+            // fields and the raw key are kept.
+            let lenient = create(Some(
+                r#"{"step":"bogus","apiKey":" sk-keep ","selectedModelId":"gpt-4","selectedThemeId":"ORANGE","imported":true,"selectedImportModeId":"OVERWRITE","crossChatMemory":true,"thinkingDisplay":{"expand":true,"during":"BOGUS","after":"BOGUS"}}"#,
+            ));
+            let state = parsed(lenient);
+            assert_eq!(state.step, OnboardingStep::Welcome);
+            assert_eq!(state.api_key, " sk-keep ");
+            assert_eq!(state.selected_model_id, OnboardingModel::DeepSeekFlash);
+            assert_eq!(state.selected_theme_id, OnboardingTheme::Blue);
+            assert!(state.imported);
+            assert_eq!(state.selected_import_mode_id, OnboardingImportMode::Merge);
+            assert!(state.cross_chat_memory);
+            assert_eq!(
+                state.thinking_display,
+                ThinkingDisplayState {
+                    expand: true,
+                    during: ThinkingDuring::Full,
+                    after: ThinkingAfter::Expand,
+                }
+            );
+            assert!(state.invariants_hold());
+            assert!(free(lenient));
+
+            // Inconsistent but well-typed JSON is repaired on the way in:
+            // MODEL without a key -> KEY; the dialog flag only survives on BACKUP.
+            let repaired = create(Some(
+                r#"{"step":"model","apiKey":"","imported":true,"showImportModes":true}"#,
+            ));
+            assert_eq!(
+                snapshot(repaired).as_deref(),
+                Some(concat!(
+                    r#"{"step":"key","apiKey":"","selectedModelId":"deepseek-flash","#,
+                    r#""selectedThemeId":"BLUE","imported":true,"showImportModes":false,"#,
+                    r#""selectedImportModeId":"MERGE","crossChatMemory":false,"#,
+                    r#""thinkingDisplay":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+                ))
+            );
+            assert!(free(repaired));
+
+            let missing_key = create(Some(r#"{"step":"model","showImportModes":true}"#));
+            let state = parsed(missing_key);
+            assert_eq!(state.step, OnboardingStep::Key);
+            assert_eq!(state.api_key, "");
+            assert!(!state.show_import_modes);
+            assert!(state.invariants_hold());
+            assert!(free(missing_key));
+
+            // A keyed MODEL stays MODEL and keeps its key verbatim.
+            let keyed = create(Some(r#"{"step":"model","apiKey":" sk-test "}"#));
+            let state = parsed(keyed);
+            assert_eq!(state.step, OnboardingStep::Model);
+            assert_eq!(state.api_key, " sk-test ");
+            assert_eq!(state.thinking_display, ThinkingDisplayState::DEFAULT);
+            assert!(free(keyed));
+
+            // A BACKUP snapshot with the dialog open is a valid state.
+            let backup = create(Some(
+                r#"{"step":"backup","apiKey":"sk-test","imported":true,"showImportModes":true,"selectedImportModeId":"SYNC_APPLY","futureField":{"nested":true}}"#,
+            ));
+            let state = parsed(backup);
+            assert_eq!(state.step, OnboardingStep::Backup);
+            assert!(state.show_import_modes);
+            assert!(state.imported);
+            assert_eq!(
+                state.selected_import_mode_id,
+                OnboardingImportMode::SyncApply
+            );
+            assert!(!snapshot(backup).unwrap().contains("futureField"));
+            assert!(free(backup));
+
+            // Partial snapshots take defaults; unknown future fields are ignored.
+            let partial = create(Some(r#"{"step":"features","futureField":{"nested":true}}"#));
+            let state = parsed(partial);
+            assert_eq!(state.step, OnboardingStep::Features);
+            assert_eq!(state.api_key, "");
+            assert!(!state.cross_chat_memory);
+            assert_eq!(state.thinking_display, ThinkingDisplayState::DEFAULT);
+            assert!(!snapshot(partial).unwrap().contains("futureField"));
+            assert!(free(partial));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+
+            // Advance only `a`: next, key, next -> MODEL on a; b stays fresh.
+            dispatch(a, r#"{"type":"next"}"#).unwrap();
+            dispatch(a, r#"{"type":"setApiKey","value":"sk-a"}"#).unwrap();
+            let a_model = dispatch(a, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(parsed(a).step, OnboardingStep::Model);
+            assert_eq!(parsed(a).api_key, "sk-a");
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+            assert_eq!(snapshot(a).as_deref(), Some(a_model.as_str()));
+
+            // Advance only `b`: next -> KEY; a is untouched.
+            let b_key = dispatch(b, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(parsed(b).step, OnboardingStep::Key);
+            assert_eq!(parsed(b).api_key, "");
+            assert_eq!(snapshot(b).as_deref(), Some(b_key.as_str()));
+            assert_eq!(snapshot(a), Some(a_model.clone()));
+
+            // Different settings on each handle do not bleed across.
+            dispatch(a, r#"{"type":"setTheme","id":"RED"}"#).unwrap();
+            dispatch(b, r#"{"type":"setTheme","id":"GRAY"}"#).unwrap();
+            dispatch(a, r#"{"type":"setCrossChatMemory","value":true}"#).unwrap();
+            dispatch(
+                a,
+                r#"{"type":"setThinkingDisplay","value":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#,
+            )
+            .unwrap();
+            assert_eq!(parsed(a).selected_theme_id, OnboardingTheme::Red);
+            assert_eq!(parsed(b).selected_theme_id, OnboardingTheme::Gray);
+            assert!(parsed(a).cross_chat_memory);
+            assert!(!parsed(b).cross_chat_memory);
+            assert_eq!(parsed(b).thinking_display, ThinkingDisplayState::DEFAULT);
+
+            // Closing one handle never invalidates or changes the other.
+            let b_before_close = snapshot(b).unwrap();
+            assert!(free(a));
+            assert_eq!(snapshot(a), None);
+            assert_eq!(snapshot(b), Some(b_before_close));
+            assert_eq!(parsed(b).step, OnboardingStep::Key);
+            assert!(dispatch(b, r#"{"type":"setApiKey","value":"sk-b"}"#).is_some());
+            assert_eq!(parsed(b).api_key, "sk-b");
+            assert!(free(b));
+        }
+
+        #[test]
+        fn onboarding_registry_does_not_alias_other_registries() {
+            let onboarding = create(None);
+            let favorites = super::super::favorites_ui::create(None);
+            let history = super::super::history_search::create(None);
+            let selection = super::super::selection::create(None);
+            let share = super::super::share_selection::create(None);
+            let shell = super::super::shell::create(None);
+            let composer = super::super::composer_ui::create(None);
+            let settings = super::super::settings_nav::create(None);
+            for handle in [
+                onboarding, favorites, history, selection, share, shell, composer, settings,
+            ] {
+                assert_ne!(handle, 0);
+            }
+
+            // Events through the onboarding handle never change another state.
+            dispatch(onboarding, r#"{"type":"next"}"#).unwrap();
+            dispatch(
+                onboarding,
+                r#"{"type":"setApiKey","value":"sk-onboarding"}"#,
+            )
+            .unwrap();
+            dispatch(onboarding, r#"{"type":"setTheme","id":"GREEN"}"#).unwrap();
+            let onboarding_current = snapshot(onboarding).unwrap();
+            assert_eq!(parsed(onboarding).step, OnboardingStep::Key);
+            assert_eq!(parsed(onboarding).selected_theme_id, OnboardingTheme::Green);
+            assert_eq!(
+                super::super::favorites_ui::snapshot(favorites).as_deref(),
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0}"#)
+            );
+            assert_eq!(
+                super::super::history_search::snapshot(history).as_deref(),
+                Some(
+                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
+                )
+            );
+            assert_eq!(
+                super::super::selection::snapshot(selection).as_deref(),
+                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
+            );
+            assert_eq!(
+                super::super::share_selection::snapshot(share).as_deref(),
+                Some(r#"{"active":false,"selectedIds":[]}"#)
+            );
+            let shell_json = super::super::shell::snapshot(shell).unwrap();
+            assert!(shell_json.contains(r#""route":"chat""#));
+            assert!(!shell_json.contains("apiKey"));
+            let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
+            assert!(composer_json.contains(r#""panel":"none""#));
+            assert!(!composer_json.contains("apiKey"));
+            assert_eq!(
+                super::super::settings_nav::snapshot(settings).as_deref(),
+                Some(r#"{"page":"root","editingProfileId":null,"serviceVisit":0}"#)
+            );
+
+            // Even though every registry starts numbering at 1, a handle is
+            // only meaningful to the family that issued it: ids never issued
+            // by the onboarding registry are rejected.
+            let foreign_id = favorites + 10_000_000;
+            assert_eq!(snapshot(foreign_id), None);
+            assert!(!free(foreign_id));
+            assert_eq!(dispatch(foreign_id, r#"{"type":"next"}"#), None);
+
+            // Events in the other seven families do not touch onboarding state.
+            super::super::favorites_ui::dispatch(
+                favorites,
+                r#"{"type":"updateQuery","value":"needle"}"#,
+            )
+            .unwrap();
+            super::super::history_search::dispatch(
+                history,
+                r#"{"type":"updateQuery","value":"other"}"#,
+            )
+            .unwrap();
+            super::super::selection::dispatch(
+                selection,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            let groups = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
+            super::super::share_selection::dispatch(
+                share,
+                &format!(r#"{{"type":"begin","messageId":"m1","groups":{groups}}}"#),
+            )
+            .unwrap();
+            super::super::shell::dispatch(shell, r#"{"type":"openSettings","entry":"image_api"}"#)
+                .unwrap();
+            super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
+            super::super::settings_nav::dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#)
+                .unwrap();
+            assert_eq!(
+                snapshot(onboarding).as_deref(),
+                Some(onboarding_current.as_str())
+            );
+            let onboarding_json = snapshot(onboarding).unwrap();
+            assert!(!onboarding_json.contains("query"));
+            assert!(!onboarding_json.contains("page"));
+            assert!(!onboarding_json.contains("route"));
+            assert!(!onboarding_json.contains("selectedIds"));
+
+            // Freeing the onboarding handle does not invalidate the live others.
+            assert!(free(onboarding));
+            assert_eq!(snapshot(onboarding), None);
+            assert!(super::super::favorites_ui::snapshot(favorites)
+                .unwrap()
+                .contains(r#""query":"needle""#));
+            assert!(super::super::history_search::snapshot(history)
+                .unwrap()
+                .contains(r#""query":"other""#));
+            assert!(super::super::selection::snapshot(selection)
+                .unwrap()
+                .contains(r#""selectedIds":["a"]"#));
+            assert!(super::super::share_selection::snapshot(share)
+                .unwrap()
+                .contains(r#""selectedIds":["g1"]"#));
+            assert!(super::super::shell::snapshot(shell)
+                .unwrap()
+                .contains(r#""settingsEntry":"image_api""#));
+            assert!(super::super::composer_ui::snapshot(composer)
+                .unwrap()
+                .contains(r#""composerExpanded":true"#));
+            assert_eq!(
+                super::super::settings_nav::snapshot(settings).as_deref(),
+                Some(r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":0}"#)
+            );
+            assert!(super::super::favorites_ui::free(favorites));
+            assert!(super::super::history_search::free(history));
+            assert!(super::super::selection::free(selection));
+            assert!(super::super::share_selection::free(share));
+            assert!(super::super::shell::free(shell));
+            assert!(super::super::composer_ui::free(composer));
+            assert!(super::super::settings_nav::free(settings));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            // Start on FEATURES with every other field non-default. Workers
+            // only touch the two feature switches, each ending with the same
+            // final pair of events (thinking policy then cross-chat memory).
+            // Whatever the interleaving, the last event is a
+            // `setCrossChatMemory(true)` and the last thinking event is the
+            // final policy, so the final snapshot is fully deterministic.
+            let start = concat!(
+                r#"{"step":"features","apiKey":"sk-test","selectedModelId":"deepseek-v4-pro","#,
+                r#""selectedThemeId":"PURPLE","imported":true,"showImportModes":false,"#,
+                r#""selectedImportModeId":"RENAME","crossChatMemory":false,"#,
+                r#""thinkingDisplay":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+            );
+            let handle = create(Some(start));
+            let workers: Vec<_> = (0..4)
+                .map(|worker| {
+                    std::thread::spawn(move || {
+                        for iteration in 0..25 {
+                            let cross = (worker + iteration) % 2 == 0;
+                            let switched = dispatch(
+                                handle,
+                                &format!(
+                                    r#"{{"type":"setCrossChatMemory","value":{cross}}}"#
+                                ),
+                            )
+                            .expect("setCrossChatMemory must succeed");
+                            let state = OnboardingState::restore(&switched).expect("valid snapshot");
+                            assert_eq!(state.cross_chat_memory, cross);
+                            assert!(state.invariants_hold());
+
+                            let policy = if cross {
+                                r#"{"expand":true,"during":"FULL","after":"COLLAPSE"}"#
+                            } else {
+                                r#"{"expand":false,"during":"PARTIAL","after":"EXPAND"}"#
+                            };
+                            let switched = dispatch(
+                                handle,
+                                &format!(r#"{{"type":"setThinkingDisplay","value":{policy}}}"#),
+                            )
+                            .expect("setThinkingDisplay must succeed");
+                            let state = OnboardingState::restore(&switched).expect("valid snapshot");
+                            assert_eq!(state.thinking_display.expand, cross);
+                            assert_eq!(state.thinking_display.during, if cross {
+                                ThinkingDuring::Full
+                            } else {
+                                ThinkingDuring::Partial
+                            });
+                            assert_eq!(state.thinking_display.after, if cross {
+                                ThinkingAfter::Collapse
+                            } else {
+                                ThinkingAfter::Expand
+                            });
+                            // Unrelated fields are never lost or torn by the
+                            // concurrent feature-switch events.
+                            assert_eq!(state.step, OnboardingStep::Features);
+                            assert_eq!(state.api_key, "sk-test");
+                            assert_eq!(state.selected_model_id, OnboardingModel::DeepSeekPro);
+                            assert_eq!(state.selected_theme_id, OnboardingTheme::Purple);
+                            assert!(state.imported);
+                            assert!(!state.show_import_modes);
+                            assert_eq!(
+                                state.selected_import_mode_id,
+                                OnboardingImportMode::Rename
+                            );
+                            assert!(state.invariants_hold());
+                        }
+                        // Final pair: identical across every worker.
+                        dispatch(
+                            handle,
+                            r#"{"type":"setThinkingDisplay","value":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#,
+                        )
+                        .expect("final thinking policy must succeed");
+                        dispatch(handle, r#"{"type":"setCrossChatMemory","value":true}"#)
+                            .expect("final cross-chat memory must succeed");
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(concat!(
+                    r#"{"step":"features","apiKey":"sk-test","selectedModelId":"deepseek-v4-pro","#,
+                    r#""selectedThemeId":"PURPLE","imported":true,"showImportModes":false,"#,
+                    r#""selectedImportModeId":"RENAME","crossChatMemory":true,"#,
+                    r#""thinkingDisplay":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#,
+                ))
+            );
+            assert_eq!(parsed(handle).cross_chat_memory, true);
+            assert_clean(handle);
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            let handle = create(None);
+
+            // Walk a mix of next / previous / skipKey / every setter, comparing
+            // every snapshot with the direct Rust transition.
+            let mut expected = OnboardingState::default();
+            let steps: Vec<(&str, OnboardingEvent)> = vec![
+                (r#"{"type":"next"}"#, OnboardingEvent::Next),
+                (
+                    r#"{"type":"setApiKey","value":"sk-test"}"#,
+                    OnboardingEvent::SetApiKey {
+                        value: "sk-test".into(),
+                    },
+                ),
+                (r#"{"type":"next"}"#, OnboardingEvent::Next),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (r#"{"type":"skipKey"}"#, OnboardingEvent::SkipKey),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (
+                    r#"{"type":"setApiKey","value":" sk-again "}"#,
+                    OnboardingEvent::SetApiKey {
+                        value: " sk-again ".into(),
+                    },
+                ),
+                (r#"{"type":"next"}"#, OnboardingEvent::Next),
+                (
+                    r#"{"type":"setModel","id":"deepseek-v4-pro"}"#,
+                    OnboardingEvent::SetModel {
+                        id: "deepseek-v4-pro".into(),
+                    },
+                ),
+                (r#"{"type":"next"}"#, OnboardingEvent::Next),
+                (
+                    r#"{"type":"setShowImportModes","value":true}"#,
+                    OnboardingEvent::SetShowImportModes { value: true },
+                ),
+                (
+                    r#"{"type":"setImportMode","id":"SYNC_APPLY"}"#,
+                    OnboardingEvent::SetImportMode {
+                        id: "SYNC_APPLY".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"setImported","value":true}"#,
+                    OnboardingEvent::SetImported { value: true },
+                ),
+                (r#"{"type":"next"}"#, OnboardingEvent::Next),
+                (
+                    r#"{"type":"setTheme","id":"GRAY"}"#,
+                    OnboardingEvent::SetTheme { id: "GRAY".into() },
+                ),
+                (r#"{"type":"next"}"#, OnboardingEvent::Next),
+                (
+                    r#"{"type":"setCrossChatMemory","value":true}"#,
+                    OnboardingEvent::SetCrossChatMemory { value: true },
+                ),
+                (
+                    r#"{"type":"setThinkingDisplay","value":{"expand":true,"during":"PARTIAL","after":"COLLAPSE"}}"#,
+                    OnboardingEvent::SetThinkingDisplay {
+                        value: ThinkingDisplayState {
+                            expand: true,
+                            during: ThinkingDuring::Partial,
+                            after: ThinkingAfter::Collapse,
+                        },
+                    },
+                ),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (
+                    r#"{"type":"setShowImportModes","value":false}"#,
+                    OnboardingEvent::SetShowImportModes { value: false },
+                ),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (r#"{"type":"previous"}"#, OnboardingEvent::Previous),
+                (
+                    r#"{"type":"setApiKey","value":""}"#,
+                    OnboardingEvent::SetApiKey { value: "".into() },
+                ),
+                (
+                    r#"{"type":"setTheme","id":"BLUE"}"#,
+                    OnboardingEvent::SetTheme { id: "BLUE".into() },
+                ),
+                (
+                    r#"{"type":"setCrossChatMemory","value":false}"#,
+                    OnboardingEvent::SetCrossChatMemory { value: false },
+                ),
+                (
+                    r#"{"type":"setThinkingDisplay","value":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+                    OnboardingEvent::SetThinkingDisplay {
+                        value: ThinkingDisplayState::DEFAULT,
+                    },
+                ),
+                // From WELCOME the "Later" link has no meaning: true no-op.
+                (r#"{"type":"skipKey"}"#, OnboardingEvent::SkipKey),
+            ];
+            for (json, event) in steps {
+                let actual = dispatch(handle, json).expect("well-formed event");
+                expected = expected.apply(&event);
+                assert!(expected.invariants_hold());
+                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
+                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
+            }
+            // Final state: WELCOME with the key cleared, the Pro model and
+            // backup choices kept, and default theme/feature switches.
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(concat!(
+                    r#"{"step":"welcome","apiKey":"","selectedModelId":"deepseek-v4-pro","#,
+                    r#""selectedThemeId":"BLUE","imported":true,"showImportModes":false,"#,
+                    r#""selectedImportModeId":"SYNC_APPLY","crossChatMemory":false,"#,
+                    r#""thinkingDisplay":{"expand":false,"during":"FULL","after":"EXPAND"}}"#,
+                ))
+            );
+            assert_eq!(
+                expected,
+                OnboardingState {
+                    step: OnboardingStep::Welcome,
+                    api_key: String::new(),
+                    selected_model_id: OnboardingModel::DeepSeekPro,
+                    selected_theme_id: OnboardingTheme::Blue,
+                    imported: true,
+                    show_import_modes: false,
+                    selected_import_mode_id: OnboardingImportMode::SyncApply,
+                    cross_chat_memory: false,
+                    thinking_display: ThinkingDisplayState::DEFAULT,
+                }
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    onboarding::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        onboarding::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = onboarding::guarded(false, || onboarding::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    onboarding::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = onboarding::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    onboarding::guarded(null_mut(), || {
+        let Some(snapshot) = onboarding::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
