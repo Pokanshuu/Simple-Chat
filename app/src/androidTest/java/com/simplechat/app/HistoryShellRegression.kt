@@ -637,6 +637,34 @@ internal object HistoryShellRegression {
             checkNotNull(repo.favoriteMessage(question.id))
             node("saved message") { it.text?.contains("Review the fixture code") == true }
             save("favorites").recycle()
+            // Favorites search state is Rust-owned (query + generation); drive
+            // the real field and verify results follow Rust snapshots, stale
+            // rows disappear for a miss, and clearing restores the full list.
+            val favoritesSearch = node("favorites search input") { it.isEditable && it.isVisibleToUser }
+            check(favoritesSearch.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Review the fixture")
+            }))
+            withTimeout(5_000) {
+                while (withContext(Dispatchers.Main) { favorites.query != "Review the fixture" || favorites.results == null }) delay(50)
+            }
+            node("filtered favorite") { it.text?.contains("Review the fixture code") == true }
+            check(favoritesSearch.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "zzz-no-favorite-matches")
+            }))
+            withTimeout(5_000) {
+                while (withContext(Dispatchers.Main) { favorites.query != "zzz-no-favorite-matches" || favorites.results?.isEmpty() != true }) delay(50)
+            }
+            check(find { it.isVisibleToUser && it.text?.toString()?.contains("Review the fixture code") == true } == null) {
+                "Stale favorite row survived a miss query"
+            }
+            check(favoritesSearch.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+            }))
+            withTimeout(5_000) {
+                while (withContext(Dispatchers.Main) { favorites.query != "" || favorites.results != null }) delay(50)
+            }
+            node("restored favorite") { it.text?.contains("Review the fixture code") == true }
+            passed("$variant Favorites search: Rust query/results round-trip, miss clears rows, clearing restores")
             tap(named(R.string.favorites_filter))
             named(R.string.favorites_sort_oldest)
             save("favorites-menu").recycle()

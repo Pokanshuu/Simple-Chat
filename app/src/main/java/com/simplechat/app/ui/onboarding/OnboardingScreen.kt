@@ -82,6 +82,7 @@ import com.simplechat.app.R
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.data.ImportMode
 import com.simplechat.app.data.SettingsStore
+import com.simplechat.app.data.ThinkingDisplaySettings
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ProviderKind
@@ -99,6 +100,10 @@ import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.common.neutralPressFeedback
 import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.simpleRowClick
+import com.simplechat.app.ui.settings.SettingsCard
+import com.simplechat.app.ui.settings.SettingsSectionLabel
+import com.simplechat.app.ui.settings.SettingsSwitchRow
+import com.simplechat.app.ui.settings.ThinkingDisplayControls
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -118,10 +123,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private enum class OnboardingStep { WELCOME, KEY, MODEL, BACKUP, THEME }
-
-/** 指示器里的步数（欢迎页不计）。 */
-private const val StepCount = 4
+private enum class OnboardingStep { WELCOME, KEY, MODEL, BACKUP, THEME, FEATURES }
 
 /** 底部主按钮与次级操作的最小触控高度。两者都预留，主按钮在每一页的位置都不变。 */
 private val ActionHeight = 48.dp
@@ -138,6 +140,8 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     var apiKey by remember { mutableStateOf("") }
     var selectedModel by remember { mutableStateOf(ProviderKind.DEEPSEEK.defaultModel) }
     var selectedTheme by remember { mutableStateOf(AccentColor.BLUE) }
+    var crossChatMemory by remember { mutableStateOf(false) }
+    var thinkingDisplay by remember { mutableStateOf(ThinkingDisplaySettings()) }
     var busy by remember { mutableStateOf(false) }
     val progressFlow = remember { MutableStateFlow<Float?>(null) }
     val progress by progressFlow.collectAsState()
@@ -154,6 +158,8 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
             settingsStore.setApiKey(apiKey)
         }
         settingsStore.setAccentColor(selectedTheme.name)
+        settingsStore.setCrossChatMemory(crossChatMemory)
+        settingsStore.setThinkingDisplay(thinkingDisplay)
         settingsStore.setOnboardingComplete()
     }
 
@@ -163,7 +169,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
             OnboardingStep.KEY -> if (apiKey.isNotBlank()) OnboardingStep.MODEL else OnboardingStep.BACKUP
             OnboardingStep.MODEL -> OnboardingStep.BACKUP
             OnboardingStep.BACKUP -> OnboardingStep.THEME
-            OnboardingStep.THEME -> OnboardingStep.THEME
+            OnboardingStep.THEME, OnboardingStep.FEATURES -> OnboardingStep.FEATURES
         }
     }
 
@@ -175,6 +181,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
             OnboardingStep.MODEL -> OnboardingStep.KEY
             OnboardingStep.BACKUP -> if (apiKey.isNotBlank()) OnboardingStep.MODEL else OnboardingStep.KEY
             OnboardingStep.THEME -> OnboardingStep.BACKUP
+            OnboardingStep.FEATURES -> OnboardingStep.THEME
         }
     }
 
@@ -309,6 +316,12 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         onPick = { importLauncher.launch(arrayOf("*/*")) },
                     )
                     OnboardingStep.THEME -> ThemePage(selected = selectedTheme, onSelect = { selectedTheme = it })
+                    OnboardingStep.FEATURES -> MoreFeaturesPage(
+                        crossChatMemory = crossChatMemory,
+                        onSetCrossChatMemory = { crossChatMemory = it },
+                        thinkingDisplay = thinkingDisplay,
+                        onSetThinkingDisplay = { thinkingDisplay = it },
+                    )
                 }
             }
 
@@ -341,9 +354,22 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         onClick = { error = null; next() },
                     )
                     OnboardingStep.THEME -> PrimaryAction(
+                        text = stringResource(R.string.onboarding_next),
+                        container = selectedTheme.primary(dark),
+                        onClick = { next() },
+                    )
+                    OnboardingStep.FEATURES -> PrimaryAction(
                         text = stringResource(R.string.onboarding_start),
                         container = selectedTheme.primary(dark),
-                        onClick = { scope.launch { finish() } },
+                        enabled = !busy,
+                        onClick = {
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    try { finish() } finally { busy = false }
+                                }
+                            }
+                        },
                     )
                 }
                 Box(Modifier.fillMaxWidth().heightIn(min = ActionHeight), contentAlignment = Alignment.Center) {
@@ -388,14 +414,15 @@ private fun OnboardingTopBar(step: OnboardingStep, backEnabled: Boolean, onBack:
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (step != OnboardingStep.WELCOME) {
-                val current = step.ordinal // KEY = 1 … THEME = 4
-                val description = stringResource(R.string.onboarding_step, current, StepCount)
+                val current = step.ordinal
+                val stepCount = OnboardingStep.entries.size - 1  // 不计欢迎页
+                val description = stringResource(R.string.onboarding_step, current, stepCount)
                 Row(
                     Modifier.semantics(mergeDescendants = true) { contentDescription = description },
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    for (i in 1..StepCount) {
+                    for (i in 1..stepCount) {
                         val active = i == current
                         val width by animateDpAsState(if (active) 24.dp else 8.dp, tween(260), label = "step-width")
                         val color by animateColorAsState(
@@ -948,6 +975,27 @@ private fun ThemePage(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MoreFeaturesPage(
+    crossChatMemory: Boolean,
+    onSetCrossChatMemory: (Boolean) -> Unit,
+    thinkingDisplay: ThinkingDisplaySettings,
+    onSetThinkingDisplay: (ThinkingDisplaySettings) -> Unit,
+) {
+    PageColumn {
+        PageHeader(title = stringResource(R.string.onboarding_more_features))
+        SettingsCard {
+            SettingsSwitchRow(
+                label = stringResource(R.string.settings_cross_chat_memory),
+                checked = crossChatMemory,
+                onCheckedChange = onSetCrossChatMemory,
+            )
+        }
+        SettingsSectionLabel(stringResource(R.string.settings_thinking_title))
+        ThinkingDisplayControls(thinkingDisplay, onSetThinkingDisplay)
     }
 }
 
