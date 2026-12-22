@@ -692,7 +692,6 @@ internal object HistoryShellRegression {
             withTimeout(5_000) { store.flow.first { it.favoritesSortId == "NEWEST" && it.favoritesGroupModeId == "CONVERSATION" } }
             passed("$variant Favorites menu: Rust sort/group updates through UI, persists to settings and restores")
             save("favorites-menu").recycle()
-            back()
             verifyFavoriteSheets()
             back()
             text(currentTitle)

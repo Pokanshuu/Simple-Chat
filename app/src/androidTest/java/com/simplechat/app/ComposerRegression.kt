@@ -435,7 +435,12 @@ internal object ComposerRegression {
             check("First message in a fresh conversation" in freshRequest)
             check(repo.loadActivePath(checkNotNull(withContext(Dispatchers.Main) { vm.currentConversationId })).first().content ==
                 "First message in a fresh conversation")
-            check(repo.findDraft("").isNullOrEmpty())
+            // The switch from the empty new-conversation key to the freshly
+            // persisted id flushes the old draft slot asynchronously.
+            withTimeout(3_000) {
+                while (withContext(Dispatchers.IO) { repo.findDraft("")?.isNotEmpty() == true }) delay(50)
+            }
+            check(repo.findDraft("").isNullOrEmpty()) { "Empty-key draft survived the send: '${repo.findDraft("")}'" }
             passed("new conversation sends its first message and persists it using the empty composer key")
             if (android.os.Build.VERSION.SDK_INT >= 29) verifySaveOriginal(instrumentation, activity, awaitNode, passed)
         } finally {
