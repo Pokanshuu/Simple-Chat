@@ -1104,6 +1104,7 @@
     <string name="onboarding_import_confirm">Import</string>
     <string name="onboarding_cancel">Cancel</string>
     <string name="onboarding_theme_title">Choose an accent color</string>
+    <string name="onboarding_more_features">More features</string>
     <string name="onboarding_start">Start chatting</string>
     <string name="onboarding_begin">Get started</string>
     <string name="onboarding_step">Step %1$d of %2$d</string>

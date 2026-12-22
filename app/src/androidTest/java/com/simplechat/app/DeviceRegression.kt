@@ -240,9 +240,12 @@ class DeviceRegression : Instrumentation() {
             repo.deleteMessages(scoped, setOf(scopedReply.id), MessageDeletionScope.CURRENT_AND_DESCENDANTS)
             val chainOperation = repo.observeMessageTrash().first().single { it.conversationId == scoped }.operationId
             val chainEntry = repo.observeMessageTrash().first().single { it.operationId == chainOperation }
-            check(chainEntry.versions == 4) { "Current-and-following deletion should trash 4 rows, got ${chainEntry.versions}" }
-            check(repo.loadActivePath(scoped).map { it.id } == listOf(scopedQuestion.id)) {
-                "Deleting the current chain must leave only the preceding visible message"
+            check(chainEntry.versions == 3) { "Current-and-following deletion should trash only the selected subtree, got ${chainEntry.versions}" }
+            check(db.messageDao().getLightFor(scoped).single { it.id == scopedAlternate.id }.trashedAt == null) {
+                "Deleting a subtree must preserve sibling versions"
+            }
+            check(repo.loadActivePath(scoped).map { it.id } == listOf(scopedQuestion.id, scopedAlternate.id)) {
+                "Deleting the current chain must fall back to the surviving sibling"
             }
             restoreScoped(chainOperation)
             passed("all three message deletion scopes restore the exact tree and active path, including downstream branches and one operation-level recycle entry")
@@ -426,7 +429,7 @@ class DeviceRegression : Instrumentation() {
                 awaitBranch(0, 0, 4)
                 switchTo(3)
                 awaitBranch(3, 3, 4)
-                val hits = db.conversationDao().search("branch-test", includeInactiveBranches = true).first()
+                val hits = db.conversationDao().search("branch-test", "%branch-test%", includeInactiveBranches = true).first()
                 check(hits.none { it.conversation.id == branchId && it.messageId != null })
             }
             passed("hide all versions, retain each continuation and exclude recycled content from search")

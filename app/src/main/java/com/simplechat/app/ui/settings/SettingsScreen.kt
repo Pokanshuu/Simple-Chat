@@ -868,8 +868,8 @@ internal fun SettingsScreen(
                             },
                         )
 
-                        SettingsPage.THINKING -> ThinkingPage(
-                            stored = stored,
+                        SettingsPage.THINKING -> ThinkingDisplayControls(
+                            thinking = stored.thinkingDisplay,
                             onSetThinkingDisplay = { display ->
                                 scope.launch { store.setThinkingDisplay(display) }
                             },
@@ -1939,24 +1939,30 @@ private fun AutoCompactPage(
         else (stop - minimumPercent) / (defaultPercent - minimumPercent)
     }
 
-    Text(
-        text = stringResource(R.string.settings_auto_compact),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.Gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.settings_auto_compact),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(
+                R.string.settings_auto_compact_value,
+                formatAutoCompactPercent(shownPercent),
+                TokenEstimate.format(thresholdTokens),
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+    }
     SettingsCard {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.Screen, vertical = Space.Gap)) {
-            Text(
-                text = stringResource(
-                    R.string.settings_auto_compact_value,
-                    formatAutoCompactPercent(shownPercent),
-                    TokenEstimate.format(thresholdTokens),
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.align(Alignment.End),
-            )
-            Spacer(Modifier.size(12.dp))
             AppSlider(
                 value = draft,
                 onValueChange = { draft = it },
@@ -2002,12 +2008,10 @@ private fun CotStylePage(
  * 各自一张卡片，结构本身说明白了这是两段。
  */
 @Composable
-private fun ThinkingPage(
-    stored: StoredSettings,
+internal fun ThinkingDisplayControls(
+    thinking: ThinkingDisplaySettings,
     onSetThinkingDisplay: (ThinkingDisplaySettings) -> Unit,
 ) {
-    val thinking = stored.thinkingDisplay
-
     SettingsCard {
         SettingsSwitchRow(
             label = stringResource(R.string.settings_thinking_expand),

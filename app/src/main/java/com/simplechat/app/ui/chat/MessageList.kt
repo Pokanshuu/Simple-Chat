@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.chat
 
+import android.content.res.Configuration
+
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -34,6 +36,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,6 +79,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.layout.LocalPinnableContainer
@@ -125,6 +129,7 @@ import com.simplechat.app.ui.common.PillShape
 import androidx.compose.animation.animateContentSize
 import com.simplechat.app.ui.common.MotionEasing
 import kotlinx.coroutines.launch
+import java.util.Locale
 import androidx.compose.foundation.lazy.items
 
 /**
@@ -1283,10 +1288,21 @@ fun AssistantBlock(
 
         message.errorMessage?.let { error ->
             val contentRisk = com.simplechat.app.net.providerHintRes(error) == R.string.error_provider_content_risk
+            val context = LocalContext.current
+            val fileServiceMismatch = !message.imageGeneration && remember(context, error) {
+                // 错误正文已本地化并持久化，切换语言后仍要能识别旧错误。
+                listOf(Locale.SIMPLIFIED_CHINESE, Locale.ENGLISH).any { locale ->
+                    val config = Configuration(context.resources.configuration).apply { setLocale(locale) }
+                    error == context.createConfigurationContext(config).getString(R.string.service_file_endpoint_mismatch)
+                }
+            }
             Spacer(Modifier.size(8.dp))
             Text(text = error, style = MaterialTheme.typography.labelMedium, color = LocalChatColors.current.danger)
             Spacer(Modifier.size(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (contentRisk && onRetryWithoutAttachmentsAndTools != null) {
                     CapsuleButton(
                         text = stringResource(R.string.error_retry_without_attachments_tools),
@@ -1294,13 +1310,18 @@ fun AssistantBlock(
                     )
                 } else if (!contentRisk && onChooseModel != null) {
                     CapsuleButton(text = stringResource(R.string.error_choose_model), onClick = onChooseModel)
-                    Spacer(Modifier.size(8.dp))
                 }
                 if (!contentRisk && !message.imageGeneration) CapsuleButton(
                     text = stringResource(R.string.action_retry),
                     onClick = onRetry,
                     leadingIcon = AppIcons.Refresh,
                 )
+                if (fileServiceMismatch && onRetryWithoutAttachmentsAndTools != null) {
+                    CapsuleButton(
+                        text = stringResource(R.string.error_retry_without_attachments_tools),
+                        onClick = onRetryWithoutAttachmentsAndTools,
+                    )
+                }
             }
         }
 

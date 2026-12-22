@@ -98,6 +98,7 @@ internal object SearchRenderingRegression {
                                 CompositionLocalProvider(LocalSearchHighlightObserver provides { highlightState.set(it) }) {
                                 MessageList(listOf(message), Modifier.fillMaxSize(), listState = rememberLazyListState(),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = overlayPadding + 16.dp),
+                                    thinkingDisplay = com.simplechat.app.data.ThinkingDisplaySettings(expand = reasoningMatch),
                                     searchTarget = target.value, searchBottomObstructionPx = { overlayHeight },
                                     onDismissSearch = { target.value = null; finished = true })
                                 }
@@ -112,10 +113,14 @@ internal object SearchRenderingRegression {
                 suspend fun hit(): AccessibilityNodeInfo? = nodes().firstOrNull { it.text?.contains(query) == true && it.isVisibleToUser }
                 // waitForIdleSync can outlast a short animation; observe the actual alpha, then
                 // capture before doing accessibility traversal or writing PNGs.
-                withTimeout(10_000) {
-                    while (!kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        highlightState.get()?.let { it.located && it.alpha.value >= .95f } == true
-                    }) delay(15)
+                try {
+                    withTimeout(10_000) {
+                        while (!kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            highlightState.get()?.let { it.located && it.alpha.value >= .95f } == true
+                        }) delay(15)
+                    }
+                } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                    throw AssertionError("Highlight $theme/$name: state=${highlightState.get()?.let { "ready=${it.ready}, located=${it.located}, alpha=${it.alpha.value}" }}, texts=${nodes().mapNotNull { it.text?.toString()?.take(180) }}", timeout)
                 }
                 val highlighted = checkNotNull(automation.takeScreenshot())
                 val before = Rect().also { checkNotNull(hit()).getBoundsInScreen(it) }

@@ -1114,6 +1114,7 @@
     <string name="onboarding_import_confirm">开始导入</string>
     <string name="onboarding_cancel">取消</string>
     <string name="onboarding_theme_title">选择主题色</string>
+    <string name="onboarding_more_features">更多功能</string>
     <string name="onboarding_start">开始聊天吧</string>
     <string name="onboarding_begin">开始设置</string>
     <string name="onboarding_step">第 %1$d 步，共 %2$d 步</string>

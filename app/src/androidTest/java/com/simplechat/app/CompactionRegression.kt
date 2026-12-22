@@ -54,6 +54,7 @@ internal object CompactionRegression {
             while (!condition()) delay(30)
         }
         fun nodes(): List<AccessibilityNodeInfo> {
+            if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
             val result = mutableListOf<AccessibilityNodeInfo>()
             fun visit(node: AccessibilityNodeInfo) {
                 result += node
@@ -89,7 +90,8 @@ internal object CompactionRegression {
                         it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty()
                     }
                     val response = Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                    if (rejectLongHistory.get() && input == "continue-WITH-270K-HISTORY" &&
+                    if (rejectLongHistory.get() &&
+                        payload["messages"].toString().contains("continue-WITH-270K-HISTORY") &&
                         payload.toString().contains("中".repeat(100))
                     ) {
                         response.code(400).message("Bad Request").body(
@@ -170,8 +172,7 @@ internal object CompactionRegression {
                 check(final.summary.startsWith("COMPLETE_SUMMARY"))
                 check(repository.loadActivePath(id).map { it.id to it.content } == original.map { it.id to it.content })
                 check(File(ctx.noBackupFilesDir, "compaction").listFiles().orEmpty().isEmpty())
-                delay(300)
-                check(nodes().any { it.text?.toString()?.contains(final.summary) == true })
+                waitFor { nodes().any { it.text?.toString()?.contains(final.summary) == true } }
                 // A fresh 1M conversation takes exactly one HTTP request for the full 228k-token input.
                 val big = "abcd".repeat(228_000)
                 check(TokenEstimate.of(big) == 228_000)
@@ -214,7 +215,9 @@ internal object CompactionRegression {
                 waitFor { withContext(Dispatchers.Main) { !vm.isStreaming && vm.messages.lastOrNull()?.role == MessageRole.ASSISTANT && calls.get() > beforeRecovery } }
                 check(payloads[beforeRecovery]["messages"]!!.jsonArray.toString().contains(longText))
                 val recoveredPayload = payloads.last().toString()
-                check(recoveredPayload.contains(pendingPrompt) && recoveredPayload.contains("COMPLETE_SUMMARY") && !recoveredPayload.contains(longText))
+                check(recoveredPayload.contains(pendingPrompt) && recoveredPayload.contains("COMPLETE_SUMMARY") && !recoveredPayload.contains(longText)) {
+                    "Recovery $style: prompt=${recoveredPayload.contains(pendingPrompt)}, summary=${recoveredPayload.contains("COMPLETE_SUMMARY")}, original=${recoveredPayload.contains(longText)}, calls=${calls.get() - beforeRecovery}, state=${withContext(Dispatchers.Main) { vm.messages.last().status }}, error=${withContext(Dispatchers.Main) { vm.messages.last().errorMessage }}"
+                }
                 withContext(Dispatchers.Main) {
                     check(vm.messages.last().status == MessageStatus.DONE) { vm.messages.last().errorMessage.orEmpty() }
                     check(vm.compaction?.throughMessageId == longReply)

@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.TextFieldState
@@ -94,7 +95,7 @@ internal object ThemeInteractionRegression {
                         LocalControlEffects provides effects,
                     ) {
                         val wallpaperLayer = rememberGraphicsLayer()
-                        val bubbleBackdrop = rememberBubbleBackdrop(wallpaperLayer)
+                        val bubbleBackdrop = rememberBubbleBackdrop(true)
                         val backdrop = rememberBackdropSource(true)
                         val list = rememberLazyListState()
                         val drag = rememberMessageIndexDragState()
@@ -104,7 +105,9 @@ internal object ThemeInteractionRegression {
                                 drag.onDragDelta(-drag.panelWidthPx)
                             }
                         }
-                        Box(Modifier.fillMaxSize().sharedSceneBackground(wallpaperLayer, bubbleBackdrop = bubbleBackdrop) { drawRect(wallpaper) }) {
+                        Box(Modifier.fillMaxSize()
+                            .then(if (bubbleBackdrop != null) Modifier.hazeSource(bubbleBackdrop.haze) else Modifier)
+                            .sharedSceneBackground(wallpaperLayer) { drawRect(wallpaper) }) {
                             CompositionLocalProvider(LocalBubbleBackdrop provides bubbleBackdrop, LocalBackdropSource provides backdrop) {
                                 MessageList(listOf(UiMessage("bubble", MessageRole.USER, "Bubble fixture")), listState = list,
                                     modifier = Modifier.fillMaxSize().backdropSource(backdrop) { drawRect(wallpaper) })
