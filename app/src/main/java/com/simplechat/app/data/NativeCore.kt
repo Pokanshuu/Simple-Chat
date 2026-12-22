@@ -90,4 +90,15 @@ internal object NativeCore {
     external fun favoritesUiFree(handle: Long)
     external fun favoritesUiDispatch(handle: Long, eventJson: String): String?
     external fun favoritesUiSnapshot(handle: Long): String?
+
+    // Rust-owned settings-page navigation state (chat-ui::settings_nav): the
+    // current page, the remembered API-profile editor id and the service-page
+    // visit counter that drives a fresh visit. Same opaque process-local handle
+    // contract as shell; ids are scoped to the settings-nav registry and never
+    // alias the other six. The settings payload, dialogs and all page content
+    // stay in Kotlin.
+    external fun settingsNavNew(restoreJson: String?): Long
+    external fun settingsNavFree(handle: Long)
+    external fun settingsNavDispatch(handle: Long, eventJson: String): String?
+    external fun settingsNavSnapshot(handle: Long): String?
 }

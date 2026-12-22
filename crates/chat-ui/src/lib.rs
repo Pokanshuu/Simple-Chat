@@ -231,6 +231,7 @@ pub mod outline;
 pub mod product;
 pub mod ripple;
 pub mod selection;
+pub mod settings_nav;
 pub mod share_selection;
 pub mod shell;
 pub use composer_layout::InputStyle;
@@ -248,5 +249,6 @@ pub use message_list::{
 };
 pub use ripple::{RippleFrame, RippleSpec};
 pub use selection::{SelectionEvent, SelectionState};
+pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
 pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};
 pub use shell::{ShellEvent, ShellRoute, ShellSettingsEntry, ShellState};

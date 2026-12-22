@@ -231,7 +231,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * [depth] 只用来判断转场方向：子页从右侧进来，返回时原路退回。
  */
-private enum class SettingsPage(private val parentName: String?) {
+enum class SettingsPage(private val parentName: String?) {
     ROOT(null),
     DATA("ROOT"),
     API_PROFILES("ROOT"),
@@ -272,6 +272,19 @@ private enum class SettingsPage(private val parentName: String?) {
     /** 返回键回到哪一页；层级只在这里声明一次，转场方向也由它推出。 */
     val parent: SettingsPage? get() = parentName?.let { valueOf(it) }
     val depth: Int get() = parent?.let { it.depth + 1 } ?: 0
+
+    /**
+     * 与 Rust `chat_ui::settings_nav::SettingsPage` 共用的 wire id：
+     * 枚举名小写（`API_PROFILES` → `api_profiles`，`COT_STYLE` → `cot_style`）。
+     * Rust 的 parent 表与合法页集合由单测锁定；`SettingsNavControllerTest`
+     * 会把每个枚举项经真实 JNI 走一遍 `open` / `back`，确保两边一致。
+     */
+    val wire: String get() = name.lowercase()
+
+    companion object {
+        /** 未知/损坏的 wire id 一律回落到首页（Rust 侧 restore 也回落到 root）。 */
+        fun fromWire(id: String): SettingsPage = entries.firstOrNull { it.wire == id } ?: ROOT
+    }
 }
 
 private enum class ModelCapabilityField(val label: Int) {
@@ -382,13 +395,23 @@ internal fun SettingsScreen(
 
     var stored by remember { mutableStateOf(StoredSettings()) }
     var settingsLoaded by remember { mutableStateOf(false) }
-    // 换语言会重建 Activity，保留设置页的当前位置。
-    var page by rememberSaveable { mutableStateOf(when {
-        startAtImageApi -> SettingsPage.IMAGE_API
-        startAtApiProfiles -> SettingsPage.API_PROFILES
-        else -> SettingsPage.ROOT
-    }) }
-    var editingProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    /*
+     * 设置页导航状态（当前页 / 正在编辑的 API 配置 id / 服务页访问计数）由
+     * Rust 持有（chat_ui::settings_nav），Compose 只读快照、发事件。
+     * rememberSaveable 的 Saver 把 Rust 快照存进 saved state：换语言重建
+     * Activity 后仍回到原页、原 profile、原 visit 计数；startAt... 只在
+     * 首次创建时作为初值（restore 后以快照为准）。
+     */
+    val nav = rememberSaveable(saver = SettingsNavController.saver) {
+        SettingsNavController(initialPage = when {
+            startAtImageApi -> SettingsPage.IMAGE_API
+            startAtApiProfiles -> SettingsPage.API_PROFILES
+            else -> SettingsPage.ROOT
+        })
+    }
+    DisposableEffect(nav) { onDispose { nav.close() } }
+    val page = nav.page
+    val editingProfileId = nav.editingProfileId
     val editingProfile = stored.apiProfiles.firstOrNull { it.id == editingProfileId }
     val editingSettings = editingProfile?.let { profile ->
         stored.copy(providerId = profile.providerId, baseUrl = profile.baseUrl,
@@ -401,10 +424,9 @@ internal fun SettingsScreen(
     var savingService by remember { mutableStateOf(false) }
     var serviceBack by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    var serviceVisit by remember { mutableStateOf(0) }
+    val serviceVisit = nav.serviceVisit
     fun openService(target: SettingsPage) {
-        serviceVisit++
-        page = target
+        nav.openService(target)
     }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -551,29 +573,44 @@ internal fun SettingsScreen(
 
     fun previousPage() {
         if (savingService) return
-        if (page == SettingsPage.IMAGE_API && startAtImageApi || page == SettingsPage.API_PROFILES && startAtApiProfiles) {
+        val current = nav.page
+        if (current == SettingsPage.IMAGE_API && startAtImageApi || current == SettingsPage.API_PROFILES && startAtApiProfiles) {
             onBack()
             return
         }
         profileError = null
         testResult = null
-        page = page.parent ?: SettingsPage.ROOT
+        nav.back()
     }
     fun requestBack() {
         if (savingService) return
-        if (page == SettingsPage.ROOT) onBack()
-        else if (page in listOf(SettingsPage.SEARCH_API, SettingsPage.FILES_API, SettingsPage.IMAGE_API) && settingsLoaded) serviceBack?.invoke()
+        val current = nav.page
+        if (current == SettingsPage.ROOT) onBack()
+        else if (current in listOf(SettingsPage.SEARCH_API, SettingsPage.FILES_API, SettingsPage.IMAGE_API) && settingsLoaded) serviceBack?.invoke()
         else previousPage()
     }
     // RootScreen keeps this screen composed across visits. Follow a new deep
     // link (Chat composer → API/Image settings) and reset to root when the
     // shell entry returns to Root; ordinary in-page navigation leaves these
     // flags unchanged and keeps its local page.
-    LaunchedEffect(startAtImageApi, startAtApiProfiles) {
-        page = when {
-            startAtImageApi -> SettingsPage.IMAGE_API
-            startAtApiProfiles -> SettingsPage.API_PROFILES
-            else -> SettingsPage.ROOT
+    // `lastDeepLinkKey` is rememberSaveable: after an Activity recreation
+    // (language switch) the shell flags and the restored page already agree, so
+    // the first composition must NOT reset the restored page. Only a real
+    // change of the deep-link flags after composition navigates.
+    val deepLinkKey = when {
+        startAtImageApi -> "image_api"
+        startAtApiProfiles -> "api_profiles"
+        else -> "root"
+    }
+    var lastDeepLinkKey by rememberSaveable { mutableStateOf(deepLinkKey) }
+    LaunchedEffect(deepLinkKey) {
+        if (deepLinkKey != lastDeepLinkKey) {
+            lastDeepLinkKey = deepLinkKey
+            nav.open(when (deepLinkKey) {
+                "image_api" -> SettingsPage.IMAGE_API
+                "api_profiles" -> SettingsPage.API_PROFILES
+                else -> SettingsPage.ROOT
+            })
         }
     }
     BackHandler(enabled = page != SettingsPage.ROOT) { requestBack() }
@@ -583,14 +620,13 @@ internal fun SettingsScreen(
     val provider = runCatching { ProviderKind.valueOf(profileSettings.providerId) }
         .getOrDefault(ProviderKind.DEEPSEEK)
     fun editProfile(change: (ApiProfile) -> ApiProfile) {
-        val id = editingProfileId ?: return
+        val id = nav.editingProfileId ?: return
         updateProfile { store.updateApiProfile(id, change) }
     }
     fun openProfile(profile: ApiProfile) {
-        editingProfileId = profile.id
+        nav.openProfile(profile.id)
         testResult = null
         profileError = null
-        page = SettingsPage.API_PROFILE
     }
     var keyDialogValue by remember { mutableStateOf("") }
     fun pickProfileField(field: SettingsDialog) {
@@ -598,10 +634,10 @@ internal fun SettingsScreen(
             dialog = field
             return
         }
-        val id = editingProfileId ?: return
+        val id = nav.editingProfileId ?: return
         updateProfile {
             val key = store.readApiKeyForProfile(id)
-            if (page == SettingsPage.API_PROFILE && editingProfileId == id) {
+            if (nav.page == SettingsPage.API_PROFILE && nav.editingProfileId == id) {
                 keyDialogValue = key
                 dialog = field
             }
@@ -930,7 +966,7 @@ internal fun SettingsScreen(
                             themeMode = themeMode,
                             accentColor = accentColor,
                             language = AppLanguage.fromId(stored.languageId),
-                            onOpen = { page = it },
+                            onOpen = { nav.open(it) },
                             onLanguageChange = { scope.launch { store.setLanguage(it.name) } },
                         )
 
@@ -962,14 +998,14 @@ internal fun SettingsScreen(
                             onToggleTimeAwareness = { enabled ->
                                 scope.launch { store.setTimeAwareness(enabled) }
                             },
-                            onOpenCotStyle = { page = SettingsPage.COT_STYLE },
-                            onOpenThinking = { page = SettingsPage.THINKING },
-                            onOpenAutoCompact = { page = SettingsPage.AUTO_COMPACT },
-                            onOpenSearch = { page = SettingsPage.SEARCH_SETTINGS },
+                            onOpenCotStyle = { nav.open(SettingsPage.COT_STYLE) },
+                            onOpenThinking = { nav.open(SettingsPage.THINKING) },
+                            onOpenAutoCompact = { nav.open(SettingsPage.AUTO_COMPACT) },
+                            onOpenSearch = { nav.open(SettingsPage.SEARCH_SETTINGS) },
                             onToggleHoldToTalk = {
                                 scope.launch { store.setHoldToTalk(it) }
                             },
-                            onOpenLoadingWords = { page = SettingsPage.LOADING_WORDS },
+                            onOpenLoadingWords = { nav.open(SettingsPage.LOADING_WORDS) },
                         )
 
                         SettingsPage.AUTO_COMPACT -> AutoCompactPage(
@@ -1038,8 +1074,8 @@ internal fun SettingsScreen(
                             },
                             onImportDeepSeekShare = { dialog = SettingsDialog.DeepSeekShareLink },
                             onDeleteAll = { dialog = SettingsDialog.DeleteAll },
-                            onOpenTrash = { page = SettingsPage.TRASH },
-                            onOpenSync = { page = SettingsPage.SYNC },
+                            onOpenTrash = { nav.open(SettingsPage.TRASH) },
+                            onOpenSync = { nav.open(SettingsPage.SYNC) },
                         )
 
                         SettingsPage.SYNC -> SyncSettingsPage(
@@ -1087,7 +1123,7 @@ internal fun SettingsScreen(
                                                 it.apiKeyEncrypted == source.apiKeyEncrypted && it.apiStyleId == source.apiStyleId) it.copy(modelIds = catalog.ids, modelContextWindows = catalog.contextWindows, modelMetadata = catalog.metadata) else it
                                         }
                                     }
-                                    if (page == SettingsPage.API_PROFILE && editingProfileId == source.id &&
+                                    if (nav.page == SettingsPage.API_PROFILE && nav.editingProfileId == source.id &&
                                         stored.apiProfiles.any { it.id == source.id && it.baseUrl == source.baseUrl &&
                                             it.providerId == source.providerId && it.apiKeyEncrypted == source.apiKeyEncrypted && it.apiStyleId == source.apiStyleId }) testResult = result.fold(
                                         onSuccess = { Res.get(R.string.api_test_ok, it.ids.size) },
@@ -1125,7 +1161,7 @@ internal fun SettingsScreen(
                             saving = savingService,
                             onSavingChange = { savingService = it },
                             onBackAction = { serviceBack = it },
-                            onSaved = { if (page == target) previousPage() },
+                            onSaved = { if (nav.page == target) previousPage() },
                         )
 
                         SettingsPage.IMAGE_API -> if (settingsLoaded) ImageGenApiPage(
@@ -1135,7 +1171,7 @@ internal fun SettingsScreen(
                             saving = savingService,
                             onSavingChange = { savingService = it },
                             onBackAction = { serviceBack = it },
-                            onSaved = { if (page == target) previousPage() },
+                            onSaved = { if (nav.page == target) previousPage() },
                         )
 
                         SettingsPage.PRESETS -> PresetsPage(
@@ -1145,8 +1181,8 @@ internal fun SettingsScreen(
                         )
 
                         SettingsPage.ABOUT -> AboutPage(
-                            onOpenLicenses = { page = SettingsPage.LICENSES },
-                            onOpenDiagnostics = { page = SettingsPage.DIAGNOSTICS },
+                            onOpenLicenses = { nav.open(SettingsPage.LICENSES) },
+                            onOpenDiagnostics = { nav.open(SettingsPage.DIAGNOSTICS) },
                         )
 
                         SettingsPage.LICENSES -> LicensesPage()
@@ -1169,7 +1205,7 @@ internal fun SettingsScreen(
                                 if (!enabled) speaker.stop()
                                 scope.launch { store.setReadAloudEnabled(enabled) }
                             },
-                            onOpenVoice = { page = SettingsPage.VOICE_API },
+                            onOpenVoice = { nav.open(SettingsPage.VOICE_API) },
                             selectedName = stored.ttsVoiceName,
                             voices = speechVoices,
                             officialVoices = officialVoices,
@@ -1299,7 +1335,7 @@ internal fun SettingsScreen(
                         else {
                             store.createApiProfile(value, activeDialog.copyCurrent)
                             stored = store.flow.first()
-                            if (page == SettingsPage.API_PROFILES) stored.apiProfiles.firstOrNull { it.id == stored.activeApiProfileId }?.let(::openProfile)
+                            if (nav.page == SettingsPage.API_PROFILES) stored.apiProfiles.firstOrNull { it.id == stored.activeApiProfileId }?.let(::openProfile)
                         }
                     }
                 }

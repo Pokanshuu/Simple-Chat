@@ -3337,3 +3337,692 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiSnapsh
         output(&env, &snapshot)
     })
 }
+
+/// Opaque settings-navigation handles for the JNI control surface.
+///
+/// The Kotlin `SettingsNavController` owns one `jlong` per instance. Handles
+/// are monotonically increasing ids into this process-local registry rather
+/// than raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `settingsNavFree` are all rejected without dereferencing memory. Each state
+/// is a `Box<Mutex<SettingsNavState>>`; the registry lock is held while a state
+/// is used, so `settingsNavFree` can never race a dispatch or snapshot on the
+/// same handle. No Android, Activity or Context object is retained here.
+///
+/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
+/// selection`, `mod share_selection`, `mod history_search` and `mod
+/// favorites_ui`: each starts its own id sequence at 1, and an id is only ever
+/// passed to the JNI family that issued it. The state machines are separate
+/// values and cannot alias each other. Closing the Kotlin controller releases
+/// the handle for good; there is no `close` event (leaving the editor is
+/// `back`, and `openProfile` with a blank id is ignored, never a clear).
+mod settings_nav {
+    use chat_ui::SettingsNavState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<SettingsNavState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<SettingsNavState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later settings-navigation call into a failure; the map is
+            // only touched by short, non-panicking insert/remove/lookup ops.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default` (root).
+    /// Navigation state is a rebuildable UI snapshot, so a corrupt saved state
+    /// must never block startup. Returns `0` only if a handle cannot be
+    /// allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => SettingsNavState::restore(json).unwrap_or_default(),
+            None => SettingsNavState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event (including an unknown page id) or a dead handle returns `None` and
+    /// leaves the state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::{SettingsNavEvent, SettingsPage};
+
+        const DEFAULT_JSON: &str =
+            r#"{"page":"root","editingProfileId":null,"serviceVisit":0}"#;
+        const COT_STYLE_JSON: &str =
+            r#"{"page":"cot_style","editingProfileId":null,"serviceVisit":0}"#;
+        const PROFILE_JSON: &str =
+            r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":0}"#;
+        const SEARCH_VISIT_JSON: &str =
+            r#"{"page":"search_api","editingProfileId":"p-1","serviceVisit":1}"#;
+        const LIST_AFTER_VISIT_JSON: &str =
+            r#"{"page":"api_profiles","editingProfileId":"p-1","serviceVisit":1}"#;
+        const ROOT_AFTER_VISIT_JSON: &str =
+            r#"{"page":"root","editingProfileId":"p-1","serviceVisit":1}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(dispatch(0, r#"{"type":"open","page":"chat"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"open","page":"chat"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            // open: only the page changes.
+            let opened = dispatch(handle, r#"{"type":"open","page":"cot_style"}"#);
+            assert_eq!(opened.as_deref(), Some(COT_STYLE_JSON));
+            assert_eq!(snapshot(handle), opened);
+
+            // openProfile: remembers the id and enters the editor.
+            let profile = dispatch(handle, r#"{"type":"openProfile","id":"p-1"}"#);
+            assert_eq!(profile.as_deref(), Some(PROFILE_JSON));
+            assert_eq!(snapshot(handle), profile);
+
+            // openService: bumps the visit counter and switches page.
+            let service = dispatch(handle, r#"{"type":"openService","page":"search_api"}"#);
+            assert_eq!(service.as_deref(), Some(SEARCH_VISIT_JSON));
+            assert_eq!(snapshot(handle), service);
+            // Re-opening the same service page is another visit.
+            let again = dispatch(handle, r#"{"type":"openService","page":"search_api"}"#);
+            assert_eq!(
+                again.as_deref(),
+                Some(r#"{"page":"search_api","editingProfileId":"p-1","serviceVisit":2}"#)
+            );
+            // Back goes to the parent list and keeps both remembered values.
+            let list = dispatch(handle, r#"{"type":"back"}"#);
+            assert_eq!(
+                list.as_deref(),
+                Some(r#"{"page":"api_profiles","editingProfileId":"p-1","serviceVisit":2}"#)
+            );
+            let list = dispatch(handle, r#"{"type":"back"}"#);
+            assert_eq!(
+                list.as_deref(),
+                Some(r#"{"page":"root","editingProfileId":"p-1","serviceVisit":2}"#)
+            );
+
+            // Malformed events: null result, state unchanged.
+            for bad in [
+                "",
+                "not json",
+                "[]",
+                "null",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"open"}"#,
+                r#"{"type":"open","page":"nope"}"#,
+                r#"{"type":"open","page":1}"#,
+                r#"{"type":"open","page":"ROOT"}"#,
+                r#"{"type":"openProfile"}"#,
+                r#"{"type":"openProfile","id":1}"#,
+                r#"{"type":"openService","page":"nope"}"#,
+                r#"{"type":"open_service","page":"chat"}"#,
+                r#"{"type":"OPEN","page":"chat"}"#,
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"page":"root","editingProfileId":"p-1","serviceVisit":2}"#)
+            );
+
+            // A bare open of api_profile is honoured because p-1 is remembered.
+            let editor = dispatch(handle, r#"{"type":"open","page":"api_profile"}"#);
+            assert_eq!(
+                editor.as_deref(),
+                Some(r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":2}"#)
+            );
+            // A blank openProfile id is ignored: page and remembered id stay.
+            assert_eq!(
+                dispatch(handle, r#"{"type":"openProfile","id":"   "}"#).as_deref(),
+                editor.as_deref()
+            );
+            assert_eq!(
+                dispatch(handle, r#"{"type":"openProfile","id":""}"#).as_deref(),
+                editor.as_deref()
+            );
+            assert_eq!(snapshot(handle), editor);
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"back"}"#), None);
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let saved = r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":5}"#;
+            let handle = create(Some(saved));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(saved));
+            // A restored handle is a live state machine on its own.
+            let list = dispatch(handle, r#"{"type":"back"}"#).unwrap();
+            assert_eq!(
+                list,
+                r#"{"page":"api_profiles","editingProfileId":"p-1","serviceVisit":5}"#
+            );
+            let service = dispatch(handle, r#"{"type":"openService","page":"files_api"}"#).unwrap();
+            assert_eq!(
+                service,
+                r#"{"page":"files_api","editingProfileId":"p-1","serviceVisit":6}"#
+            );
+            assert_eq!(snapshot(handle), Some(service));
+            assert!(free(handle));
+
+            // Blank, malformed, wrong-shape and unknown-page snapshots all
+            // start clean at root.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                "null",
+                r#"["root",null,0]"#,
+                r#"{"page":"bogus"}"#,
+                r#"{"page":"ROOT"}"#,
+                r#"{"page":"api-profile"}"#,
+                r#"{"page":1}"#,
+                r#"{"editingProfileId":1}"#,
+                r#"{"serviceVisit":"5"}"#,
+                r#"{"serviceVisit":-1}"#,
+                r#"{"serviceVisit":1.5}"#,
+                r#"{"serviceVisit":4294967296}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(
+                    handle, 0,
+                    "restore fallback must still create a handle: {bad}"
+                );
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Inconsistent but well-typed JSON is repaired on the way in.
+            let repaired = create(Some(
+                r#"{"page":"api_profile","editingProfileId":"   ","serviceVisit":2}"#,
+            ));
+            assert_eq!(
+                snapshot(repaired).as_deref(),
+                Some(r#"{"page":"api_profiles","editingProfileId":null,"serviceVisit":2}"#)
+            );
+            assert!(free(repaired));
+
+            let missing_id = create(Some(r#"{"page":"api_profile","serviceVisit":4}"#));
+            assert_eq!(
+                snapshot(missing_id).as_deref(),
+                Some(r#"{"page":"api_profiles","editingProfileId":null,"serviceVisit":4}"#)
+            );
+            assert!(free(missing_id));
+
+            // Partial snapshots take defaults; unknown future fields are ignored.
+            let partial = create(Some(r#"{"page":"chat","futureField":{"nested":true}}"#));
+            assert_eq!(
+                snapshot(partial).as_deref(),
+                Some(r#"{"page":"chat","editingProfileId":null,"serviceVisit":0}"#)
+            );
+            assert!(free(partial));
+
+            // A non-blank remembered id is kept verbatim (not trimmed), even on
+            // a non-profile page.
+            let verbatim = create(Some(
+                r#"{"page":"voice","editingProfileId":" p-1 ","serviceVisit":3}"#,
+            ));
+            assert_eq!(
+                snapshot(verbatim).as_deref(),
+                Some(r#"{"page":"voice","editingProfileId":" p-1 ","serviceVisit":3}"#)
+            );
+            assert!(free(verbatim));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+
+            let a_next = dispatch(a, r#"{"type":"openProfile","id":"p-1"}"#).unwrap();
+            assert_eq!(a_next, PROFILE_JSON);
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+
+            let b_next = dispatch(b, r#"{"type":"openService","page":"search_api"}"#).unwrap();
+            assert_eq!(
+                b_next,
+                r#"{"page":"search_api","editingProfileId":null,"serviceVisit":1}"#
+            );
+            assert_eq!(snapshot(a).as_deref(), Some(PROFILE_JSON));
+
+            let a_back = dispatch(a, r#"{"type":"back"}"#).unwrap();
+            assert_eq!(
+                a_back,
+                r#"{"page":"api_profiles","editingProfileId":"p-1","serviceVisit":0}"#
+            );
+            assert_eq!(snapshot(b).as_deref(), Some(b_next.as_str()));
+
+            // Closing one handle never invalidates the other.
+            assert!(free(a));
+            assert_eq!(snapshot(a), None);
+            let b_back = dispatch(b, r#"{"type":"back"}"#).unwrap();
+            assert_eq!(
+                b_back,
+                r#"{"page":"api_profiles","editingProfileId":null,"serviceVisit":1}"#
+            );
+            assert!(free(b));
+        }
+
+        #[test]
+        fn settings_nav_registry_does_not_alias_other_registries() {
+            let settings = create(None);
+            let favorites = super::super::favorites_ui::create(None);
+            let history = super::super::history_search::create(None);
+            let selection = super::super::selection::create(None);
+            let share = super::super::share_selection::create(None);
+            let shell = super::super::shell::create(None);
+            let composer = super::super::composer_ui::create(None);
+            assert_ne!(settings, 0);
+            assert_ne!(favorites, 0);
+            assert_ne!(history, 0);
+            assert_ne!(selection, 0);
+            assert_ne!(share, 0);
+            assert_ne!(shell, 0);
+            assert_ne!(composer, 0);
+
+            // Events through the settings handle never change another state.
+            let opened = dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#).unwrap();
+            assert_eq!(opened, PROFILE_JSON);
+            assert_eq!(
+                super::super::favorites_ui::snapshot(favorites).as_deref(),
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0}"#)
+            );
+            assert_eq!(
+                super::super::history_search::snapshot(history).as_deref(),
+                Some(
+                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
+                )
+            );
+            assert_eq!(
+                super::super::selection::snapshot(selection).as_deref(),
+                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
+            );
+            assert_eq!(
+                super::super::share_selection::snapshot(share).as_deref(),
+                Some(r#"{"active":false,"selectedIds":[]}"#)
+            );
+            let shell_json = super::super::shell::snapshot(shell).unwrap();
+            assert!(shell_json.contains(r#""route":"chat""#));
+            assert!(!shell_json.contains("editingProfileId"));
+            let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
+            assert!(composer_json.contains(r#""panel":"none""#));
+            assert!(!composer_json.contains("editingProfileId"));
+
+            // Even though every registry starts numbering at 1, a handle is
+            // only meaningful to the family that issued it: ids never issued
+            // by the settings-navigation registry are rejected.
+            let foreign_id = favorites + 10_000_000;
+            assert_eq!(snapshot(foreign_id), None);
+            assert!(!free(foreign_id));
+
+            // Events in the other families do not touch the settings state.
+            super::super::favorites_ui::dispatch(
+                favorites,
+                r#"{"type":"updateQuery","value":"needle"}"#,
+            )
+            .unwrap();
+            super::super::history_search::dispatch(
+                history,
+                r#"{"type":"updateQuery","value":"other"}"#,
+            )
+            .unwrap();
+            super::super::selection::dispatch(
+                selection,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            let groups = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
+            super::super::share_selection::dispatch(
+                share,
+                &format!(r#"{{"type":"begin","messageId":"m1","groups":{groups}}}"#),
+            )
+            .unwrap();
+            super::super::shell::dispatch(shell, r#"{"type":"openSettings","entry":"image_api"}"#)
+                .unwrap();
+            super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
+            assert_eq!(snapshot(settings).as_deref(), Some(PROFILE_JSON));
+            assert!(!snapshot(settings).unwrap().contains("route"));
+            assert!(!snapshot(settings).unwrap().contains("query"));
+
+            // Freeing the settings handle does not invalidate the live others.
+            assert!(free(settings));
+            assert_eq!(snapshot(settings), None);
+            assert!(super::super::favorites_ui::snapshot(favorites)
+                .unwrap()
+                .contains(r#""query":"needle""#));
+            assert!(super::super::history_search::snapshot(history)
+                .unwrap()
+                .contains(r#""query":"other""#));
+            assert!(super::super::selection::snapshot(selection)
+                .unwrap()
+                .contains(r#""selectedIds":["a"]"#));
+            assert!(super::super::share_selection::snapshot(share)
+                .unwrap()
+                .contains(r#""selectedIds":["g1"]"#));
+            assert!(super::super::shell::snapshot(shell)
+                .unwrap()
+                .contains(r#""settingsEntry":"image_api""#));
+            assert!(super::super::composer_ui::snapshot(composer)
+                .unwrap()
+                .contains(r#""composerExpanded":true"#));
+            assert!(super::super::favorites_ui::free(favorites));
+            assert!(super::super::history_search::free(history));
+            assert!(super::super::selection::free(selection));
+            assert!(super::super::share_selection::free(share));
+            assert!(super::super::shell::free(shell));
+            assert!(super::super::composer_ui::free(composer));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            // Every worker performs one openService and then one plain open of
+            // api_profiles per iteration: openService bumps the visit and
+            // switches to search_api, the open resets the page without touching
+            // the visit. Because each openService is immediately followed by
+            // its worker's open, the last event any worker sends is always an
+            // open: whatever the interleaving, the final page is api_profiles
+            // and the visit count is exactly 4 * 25 = 100.
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..25 {
+                            let opened =
+                                dispatch(handle, r#"{"type":"openService","page":"search_api"}"#)
+                                    .expect("openService must succeed");
+                            let parsed: SettingsNavState =
+                                serde_json::from_str(&opened).expect("valid snapshot");
+                            assert_eq!(parsed.page, SettingsPage::SearchApi);
+                            assert!(parsed.invariants_hold());
+                            let reset = dispatch(handle, r#"{"type":"open","page":"api_profiles"}"#)
+                                .expect("open must succeed");
+                            let parsed: SettingsNavState =
+                                serde_json::from_str(&reset).expect("valid snapshot");
+                            assert_eq!(parsed.page, SettingsPage::ApiProfiles);
+                            assert_eq!(parsed.editing_profile_id, None);
+                            assert!(parsed.invariants_hold());
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(
+                    r#"{"page":"api_profiles","editingProfileId":null,"serviceVisit":100}"#
+                )
+            );
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            let handle = create(None);
+
+            // Walk a mix of open / openProfile / openService / back, comparing
+            // every snapshot with the direct Rust transition.
+            let mut expected = SettingsNavState::default();
+            let steps: Vec<(&str, SettingsNavEvent)> = vec![
+                (
+                    r#"{"type":"open","page":"chat"}"#,
+                    SettingsNavEvent::Open {
+                        page: SettingsPage::Chat,
+                    },
+                ),
+                (
+                    r#"{"type":"open","page":"cot_style"}"#,
+                    SettingsNavEvent::Open {
+                        page: SettingsPage::CotStyle,
+                    },
+                ),
+                (
+                    r#"{"type":"openProfile","id":"p-1"}"#,
+                    SettingsNavEvent::OpenProfile {
+                        id: "p-1".into(),
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"openService","page":"search_api"}"#,
+                    SettingsNavEvent::OpenService {
+                        page: SettingsPage::SearchApi,
+                    },
+                ),
+                (
+                    r#"{"type":"openService","page":"search_api"}"#,
+                    SettingsNavEvent::OpenService {
+                        page: SettingsPage::SearchApi,
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"openService","page":"files_api"}"#,
+                    SettingsNavEvent::OpenService {
+                        page: SettingsPage::FilesApi,
+                    },
+                ),
+                (
+                    r#"{"type":"openService","page":"image_api"}"#,
+                    SettingsNavEvent::OpenService {
+                        page: SettingsPage::ImageApi,
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"open","page":"api_profile"}"#,
+                    SettingsNavEvent::Open {
+                        page: SettingsPage::ApiProfile,
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"openProfile","id":" p-2 "}"#,
+                    SettingsNavEvent::OpenProfile {
+                        id: " p-2 ".into(),
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"open","page":"root"}"#,
+                    SettingsNavEvent::Open {
+                        page: SettingsPage::Root,
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"openService","page":"root"}"#,
+                    SettingsNavEvent::OpenService {
+                        page: SettingsPage::Root,
+                    },
+                ),
+                (
+                    r#"{"type":"open","page":"thinking"}"#,
+                    SettingsNavEvent::Open {
+                        page: SettingsPage::Thinking,
+                    },
+                ),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (r#"{"type":"back"}"#, SettingsNavEvent::Back),
+                (
+                    r#"{"type":"openProfile","id":"  "}"#,
+                    SettingsNavEvent::OpenProfile { id: "  ".into() },
+                ),
+                (
+                    r#"{"type":"openProfile","id":""}"#,
+                    SettingsNavEvent::OpenProfile { id: "".into() },
+                ),
+            ];
+            for (json, event) in steps {
+                let actual = dispatch(handle, json).expect("well-formed event");
+                expected = expected.apply(&event);
+                assert!(expected.invariants_hold());
+                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
+                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
+            }
+            // Final state: the last real profile remembered was " p-2 " (blank
+            // ids were ignored), the last service visit was the 5th, and the
+            // page walked back to root.
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(
+                    r#"{"page":"root","editingProfileId":" p-2 ","serviceVisit":5}"#
+                )
+            );
+            assert_eq!(
+                expected,
+                SettingsNavState {
+                    page: SettingsPage::Root,
+                    editing_profile_id: Some(" p-2 ".into()),
+                    service_visit: 5,
+                }
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    settings_nav::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        settings_nav::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = settings_nav::guarded(false, || settings_nav::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    settings_nav::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = settings_nav::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    settings_nav::guarded(null_mut(), || {
+        let Some(snapshot) = settings_nav::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
