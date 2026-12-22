@@ -434,7 +434,11 @@ internal object HistoryShellRegression {
                     val y = sample.centerY()
                     val first = before.getPixel(x, y)
                     val second = after.getPixel(x, y)
-                    if (liquid) check(android.graphics.Color.blue(first) > android.graphics.Color.green(first) + 10 &&
+                    // Live backdrop sampling needs RenderEffect (API31+). On
+                    // API29 Liquid intentionally falls back to a flat glass
+                    // material without a live wallpaper source.
+                    val liveGlass = liquid && android.os.Build.VERSION.SDK_INT >= 31
+                    if (liveGlass) check(android.graphics.Color.blue(first) > android.graphics.Color.green(first) + 10 &&
                         android.graphics.Color.green(second) > android.graphics.Color.blue(second) + 10) {
                         "Open sheet lost its live backdrop or returned an untinted fill: $first -> $second"
                     }
@@ -456,7 +460,11 @@ internal object HistoryShellRegression {
             test.runOnMainSync { testWallpaper.value = WallpaperState() }
             named(R.string.favorites_filter)
             passed("Real Favorites sheet: create/rename, Done/system Back, select/apply and delete" +
-                if (liquid) "; live wallpaper updates while open" else " (Simple)")
+                when {
+                    liquid && android.os.Build.VERSION.SDK_INT >= 31 -> "; live wallpaper updates while open"
+                    liquid -> " (Liquid flat fallback on API<31)"
+                    else -> " (Simple)"
+                })
         }
 
         suspend fun verifyHeaderGrid() {
