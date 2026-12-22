@@ -221,12 +221,6 @@ fun InputPanel(
     }
 }
 
-internal fun InputPanelState.back(gpt: Boolean): InputPanelState = when (this) {
-    InputPanelState.THINKING, InputPanelState.STATS, InputPanelState.SETTINGS ->
-        if (gpt) InputPanelState.ATTACH else InputPanelState.NONE
-    else -> InputPanelState.NONE
-}
-
 /** Keep a single scroll container and material while changing tools. The outgoing
  * page survives the exit animation, but its scroll position does not leak into the next. */
 @Composable
@@ -255,7 +249,7 @@ internal fun ComposerToolPanel(
                 Box(Modifier.size(38.dp, 4.dp).clip(PillShape)
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .22f)))
             }
-            if (page.back(true) == InputPanelState.ATTACH) {
+            if (page == InputPanelState.THINKING || page == InputPanelState.STATS || page == InputPanelState.SETTINGS) {
                 AppMenuItem(stringResource(R.string.action_back), AppIcons.ChevronLeft) {
                     onNavigate(InputPanelState.ATTACH)
                 }

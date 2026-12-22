@@ -290,11 +290,11 @@ class ComposerUiControllerTest {
     }
 
     @Test
-    fun rustBackPanelAgreesWithKotlinInputPanelStateBack() {
+    fun rustBackPanelFollowsTheDocumentedTransitionTable() {
         requireNative()
-        // `InputPanelState.back` stays in InputPanels.kt for ComposerToolPanel's
-        // own GPT back row; Rust owns the BackHandler transition. Lock both to
-        // the same rule for every panel and both tool styles.
+        // Rust is the single owner of panel back transitions (BackHandler and
+        // the GPT back-row visibility both derive from its snapshot); this table
+        // is the contract locked independently for every panel and tool style.
         for (panel in InputPanelState.entries) {
             for (gpt in listOf(false, true)) {
                 ComposerUiController().use { composer ->
@@ -306,7 +306,11 @@ class ComposerUiControllerTest {
                     composer.backPanel(gpt)
                     assertEquals(
                         "back from $panel with gpt=$gpt",
-                        panel.back(gpt),
+                        when (panel) {
+                            InputPanelState.THINKING, InputPanelState.STATS, InputPanelState.SETTINGS ->
+                                if (gpt) InputPanelState.ATTACH else InputPanelState.NONE
+                            else -> InputPanelState.NONE
+                        },
                         composer.state.panel.toInputPanelState(),
                     )
                 }

@@ -35,6 +35,8 @@ import com.simplechat.app.ui.chat.ChatViewModel
 import com.simplechat.app.ui.chat.ConversationMode
 import com.simplechat.app.ui.chat.MessageStatus
 import com.simplechat.app.ui.favorites.FavoritesViewModel
+import com.simplechat.app.data.FavoriteGroupMode
+import com.simplechat.app.data.FavoriteSort
 import com.simplechat.app.ui.history.HistoryViewModel
 import com.simplechat.app.ui.theme.ApplySystemBarAppearance
 import com.simplechat.app.ui.theme.InputStylePreset
@@ -675,6 +677,20 @@ internal object HistoryShellRegression {
             passed("$variant Favorites search: Rust query/results round-trip, miss clears rows, clearing restores")
             tap(named(R.string.favorites_filter))
             named(R.string.favorites_sort_oldest)
+            tap(named(R.string.favorites_sort_oldest))
+            withTimeout(5_000) { while (withContext(Dispatchers.Main) { favorites.sortMode != FavoriteSort.OLDEST }) delay(50) }
+            withTimeout(5_000) { store.flow.first { it.favoritesSortId == "OLDEST" } }
+            tap(named(R.string.favorites_filter))
+            tap(named(R.string.favorites_group_folder))
+            withTimeout(5_000) { while (withContext(Dispatchers.Main) { favorites.groupMode != FavoriteGroupMode.FOLDER }) delay(50) }
+            withTimeout(5_000) { store.flow.first { it.favoritesGroupModeId == "FOLDER" } }
+            node("favorite grouped by folder") { it.text?.contains("Review the fixture code") == true }
+            tap(named(R.string.favorites_filter))
+            tap(named(R.string.favorites_sort_newest))
+            tap(named(R.string.favorites_filter))
+            tap(named(R.string.favorites_group_conversation))
+            withTimeout(5_000) { store.flow.first { it.favoritesSortId == "NEWEST" && it.favoritesGroupModeId == "CONVERSATION" } }
+            passed("$variant Favorites menu: Rust sort/group updates through UI, persists to settings and restores")
             save("favorites-menu").recycle()
             back()
             verifyFavoriteSheets()
