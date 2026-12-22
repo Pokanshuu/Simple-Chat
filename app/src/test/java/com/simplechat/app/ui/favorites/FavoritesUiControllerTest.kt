@@ -1,6 +1,8 @@
 package com.simplechat.app.ui.favorites
 
 import androidx.compose.runtime.mutableStateOf
+import com.simplechat.app.data.FavoriteGroupMode
+import com.simplechat.app.data.FavoriteSort
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.FavoriteEntity
 import org.junit.Assert.assertEquals
@@ -13,9 +15,9 @@ import org.junit.Test
 
 /**
  * Cross-language contract + controller behaviour for the Rust favorites-page
- * UI state (`chat_ui::favorites_ui::FavoritesUiState`), and the compatibility
- * commit protocol the `FavoritesViewModel` uses to keep its Kotlin `results`
- * payload.
+ * UI state (`chat_ui::favorites_ui::FavoritesUiState`: search/filter/generation
+ * plus the grouping and sorting preference ids), and the compatibility commit
+ * protocol the `FavoritesViewModel` uses to keep its Kotlin `results` payload.
  *
  * The DTO/wire tests run everywhere. The controller and commit-protocol tests
  * exercise the real `android-bridge` JNI library and therefore only run where
@@ -24,23 +26,27 @@ import org.junit.Test
  *
  * `FavoritesViewModel` itself needs Android's `Main` dispatcher and a
  * Room-backed `ChatRepository`, neither of which is available in this plain
- * JUnit setup. The last group therefore drives the production helpers shared
- * with the ViewModel (`beginFavoritesSearch` / `commitFavoritesResults`) through
- * the same sequences the page uses: new query, same-value retry, blank query,
- * refresh, folder deletion and select-folder.
+ * JUnit setup. Its production helpers shared with the view model are still
+ * covered directly:
+ * - `beginFavoritesSearch` / `commitFavoritesResults` are driven through the
+ *   same sequences the page uses: new query, same-value retry, blank query,
+ *   refresh, folder deletion and select-folder;
+ * - `favoritesPreferencesToHydrate` (settings-flow echo merge) is a pure
+ *   function and is locked without Android, including the pending-write guard
+ *   that keeps a stale echo from flashing the optimistic grouping/sort back.
  */
 class FavoritesUiControllerTest {
     private companion object {
         // Byte-for-byte shapes locked in `crates/chat-ui/src/favorites_ui.rs`
         // (`default_state_json_is_locked` / `state_json_is_locked_and_camel_case`).
         const val DEFAULT_JSON =
-            """{"query":"","folderFilter":null,"searchGeneration":0}"""
+            """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
         const val SEARCHING_JSON =
-            """{"query":"needle","folderFilter":null,"searchGeneration":1}"""
+            """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
         const val FILTERED_JSON =
-            """{"query":"needle","folderFilter":"f1","searchGeneration":1}"""
+            """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
         const val REFRESHED_JSON =
-            """{"query":"needle","folderFilter":"f1","searchGeneration":2}"""
+            """{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
     }
 
     private fun requireNative() {
@@ -70,6 +76,10 @@ class FavoritesUiControllerTest {
         assertEquals("", dto.query)
         assertNull(dto.folderFilter)
         assertEquals(0L, dto.searchGeneration)
+        assertEquals(FavoriteGroupMode.CONVERSATION.id, dto.groupModeId)
+        assertEquals(FavoriteSort.NEWEST.id, dto.sortModeId)
+        assertEquals("CONVERSATION", dto.groupModeId)
+        assertEquals("NEWEST", dto.sortModeId)
 
         assertEquals(DEFAULT_JSON, FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), dto))
         assertEquals(dto, FavoritesUiJson.decodeFromString(FavoritesUiStateDto.serializer(), DEFAULT_JSON))
@@ -84,8 +94,10 @@ class FavoritesUiControllerTest {
         assertEquals("needle", filtered.query)
         assertEquals("f1", filtered.folderFilter)
         assertEquals(4L, filtered.searchGeneration)
+        assertEquals("CONVERSATION", filtered.groupModeId)
+        assertEquals("NEWEST", filtered.sortModeId)
         assertEquals(
-            """{"query":"needle","folderFilter":"f1","searchGeneration":4}""",
+            """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
             FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), filtered),
         )
 
@@ -93,16 +105,74 @@ class FavoritesUiControllerTest {
         // non-default fields; the default DTO encodes it too.
         val unfiltered = FavoritesUiStateDto(query = "needle", folderFilter = null, searchGeneration = 4)
         assertEquals(
-            """{"query":"needle","folderFilter":null,"searchGeneration":4}""",
+            """{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
             FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), unfiltered),
         )
         assertEquals(
             unfiltered,
             FavoritesUiJson.decodeFromString(
                 FavoritesUiStateDto.serializer(),
-                """{"query":"needle","folderFilter":null,"searchGeneration":4}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
             ),
         )
+    }
+
+    @Test
+    fun dtoReadsLegacySnapshotsWithDefaultsAndStaysWireFaithfulForUnknownIds() {
+        // A snapshot saved before groupModeId/sortModeId existed decodes with
+        // the DTO defaults (the enum defaults) and re-encodes with both fields.
+        val legacy = FavoritesUiJson.decodeFromString(
+            FavoritesUiStateDto.serializer(),
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5}""",
+        )
+        assertEquals("CONVERSATION", legacy.groupModeId)
+        assertEquals("NEWEST", legacy.sortModeId)
+        assertEquals(
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), legacy),
+        )
+
+        // The DTO is wire-faithful: it does not coerce ids while decoding
+        // (Rust normalizes on restore/dispatch). The tolerant enum readers are
+        // `FavoriteGroupMode.fromId` / `FavoriteSort.fromId`, which fall back to
+        // the enum defaults for anything that is not an exact valid id.
+        val foreign = FavoritesUiJson.decodeFromString(
+            FavoritesUiStateDto.serializer(),
+            """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"future","sortModeId":"future"}""",
+        )
+        assertEquals("future", foreign.groupModeId)
+        assertEquals("future", foreign.sortModeId)
+        assertEquals(FavoriteGroupMode.CONVERSATION, FavoriteGroupMode.fromId(foreign.groupModeId))
+        assertEquals(FavoriteSort.NEWEST, FavoriteSort.fromId(foreign.sortModeId))
+    }
+
+    @Test
+    fun favoriteEnumsExposeTheIdsLockedByTheRustStateMachine() {
+        // Locked against `GROUP_MODE_IDS` / `SORT_MODE_IDS` and the defaults in
+        // `crates/chat-ui/src/favorites_ui.rs`. Adding an enum entry without the
+        // Rust list makes the native cross-check test fail.
+        assertEquals(listOf("CONVERSATION", "FOLDER"), FavoriteGroupMode.entries.map { it.id })
+        assertEquals(
+            listOf("NEWEST", "OLDEST", "MESSAGE_NEWEST", "MESSAGE_OLDEST"),
+            FavoriteSort.entries.map { it.id },
+        )
+        assertEquals(FavoriteGroupMode.entries.size, FavoriteGroupMode.entries.map { it.id }.toSet().size)
+        assertEquals(FavoriteSort.entries.size, FavoriteSort.entries.map { it.id }.toSet().size)
+
+        // fromId accepts only exact ids; blank, padded, wrong-case and unknown
+        // values fall back to that enum's default.
+        for (raw in listOf(null, "", " ", "conversation", " conversation", "CONVERSATION ", "future")) {
+            assertEquals(FavoriteGroupMode.CONVERSATION, FavoriteGroupMode.fromId(raw))
+        }
+        for (raw in listOf(null, "", " ", "newest", " NEWEST", "NEWEST ", "MESSAGE_NEW", "future")) {
+            assertEquals(FavoriteSort.NEWEST, FavoriteSort.fromId(raw))
+        }
+        for (mode in FavoriteGroupMode.entries) {
+            assertEquals(mode, FavoriteGroupMode.fromId(mode.id))
+        }
+        for (sort in FavoriteSort.entries) {
+            assertEquals(sort, FavoriteSort.fromId(sort.id))
+        }
     }
 
     // ── Controller + JNI + Rust state machine ────────────────────────────────
@@ -116,6 +186,10 @@ class FavoritesUiControllerTest {
             assertEquals("", ui.query)
             assertNull(ui.folderFilter)
             assertEquals(0L, ui.searchGeneration)
+            assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
+            assertEquals(FavoriteSort.NEWEST, ui.sortMode)
+            assertEquals("CONVERSATION", ui.groupModeId)
+            assertEquals("NEWEST", ui.sortModeId)
             assertEquals(DEFAULT_JSON, ui.saveJson())
             assertFalse(ui.closed)
         }
@@ -141,7 +215,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", same?.query)
             assertEquals(2L, same?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":2}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -150,7 +224,7 @@ class FavoritesUiControllerTest {
             assertEquals("  needle  ", spaced?.query)
             assertEquals(3L, spaced?.searchGeneration)
             assertEquals(
-                """{"query":"  needle  ","folderFilter":null,"searchGeneration":3}""",
+                """{"query":"  needle  ","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertEquals(spaced, ui.stateFlow.value)
@@ -160,7 +234,7 @@ class FavoritesUiControllerTest {
             assertEquals("   ", spaces?.query)
             assertEquals(4L, spaces?.searchGeneration)
             assertEquals(
-                """{"query":"   ","folderFilter":null,"searchGeneration":4}""",
+                """{"query":"   ","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -169,7 +243,7 @@ class FavoritesUiControllerTest {
             assertEquals("", cleared?.query)
             assertEquals(5L, cleared?.searchGeneration)
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":5}""",
+                """{"query":"","folderFilter":null,"searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertFalse(ui.closed)
@@ -196,7 +270,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", searching?.query)
             assertEquals(1L, searching?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":1}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -225,7 +299,7 @@ class FavoritesUiControllerTest {
             assertEquals("other", all?.query)
             assertEquals(3L, all?.searchGeneration)
             assertEquals(
-                """{"query":"other","folderFilter":null,"searchGeneration":3}""",
+                """{"query":"other","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
         }
@@ -243,7 +317,7 @@ class FavoritesUiControllerTest {
             assertEquals(" f1 ", padded?.folderFilter)
             assertEquals(1L, padded?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":" f1 ","searchGeneration":1}""",
+                """{"query":"needle","folderFilter":" f1 ","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -287,7 +361,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", deleted?.query)
             assertEquals(2L, deleted?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":2}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertEquals(deleted, ui.stateFlow.value)
@@ -299,7 +373,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", refreshed?.query)
             assertEquals(3L, refreshed?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":3}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
         }
@@ -391,7 +465,7 @@ class FavoritesUiControllerTest {
             assertEquals("f1", second?.folderFilter)
             assertEquals(3L, second?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":3}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertEquals(second, ui.state)
@@ -408,7 +482,7 @@ class FavoritesUiControllerTest {
             assertNull(first?.folderFilter)
             assertEquals(1L, first?.searchGeneration)
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":1}""",
+                """{"query":"","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -425,7 +499,7 @@ class FavoritesUiControllerTest {
             assertEquals("f1", refreshed?.folderFilter)
             assertEquals(4L, refreshed?.searchGeneration)
             assertEquals(
-                """{"query":"   ","folderFilter":"f1","searchGeneration":4}""",
+                """{"query":"   ","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
         }
@@ -464,7 +538,7 @@ class FavoritesUiControllerTest {
             assertEquals(8L, ui.searchGeneration)
 
             assertEquals(
-                """{"query":"b","folderFilter":null,"searchGeneration":8}""",
+                """{"query":"b","folderFilter":null,"searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
         }
@@ -483,14 +557,14 @@ class FavoritesUiControllerTest {
             assertEquals(REFRESHED_JSON, ui.saveJson())
             assertNotNull(ui.dispatch("""{"type":"folderDeleted","id":"f1"}"""))
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":3}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertNotNull(ui.dispatch("""{"type":"selectFolder","id":"f2"}"""))
             val before = ui.state
             val beforeJson = ui.saveJson()
             assertEquals(
-                """{"query":"needle","folderFilter":"f2","searchGeneration":3}""",
+                """{"query":"needle","folderFilter":"f2","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 beforeJson,
             )
 
@@ -512,6 +586,18 @@ class FavoritesUiControllerTest {
                 """{"type":"folderDeleted","id":1}""",
                 """{"type":"folderDeleted","id":null}""",
                 """{"type":"refresh_search"}""",
+                """{"type":"hydrate_preferences","groupModeId":"FOLDER","sortModeId":"NEWEST"}""",
+                """{"type":"hydratePreferences","groupModeId":1,"sortModeId":"NEWEST"}""",
+                """{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":null}""",
+                """{"type":"hydratePreferences","groupModeId":[],"sortModeId":"NEWEST"}""",
+                """{"type":"setGroupMode"}""",
+                """{"type":"setGroupMode","id":1}""",
+                """{"type":"setGroupMode","id":null}""",
+                """{"type":"setGroupMode","id":[]}""",
+                """{"type":"setSortMode"}""",
+                """{"type":"setSortMode","id":null}""",
+                """{"type":"setSortMode","id":[]}""",
+                """{"type":"set_sort_mode","id":"OLDEST"}""",
             )) {
                 assertNull("event must be rejected: $bad", ui.dispatch(bad))
                 assertEquals("rejected event must not change state: $bad", before, ui.state)
@@ -531,7 +617,7 @@ class FavoritesUiControllerTest {
             original.updateQuery("needle") // 3 (same value still bumps)
             val json = original.saveJson()
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":3}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 json,
             )
             json
@@ -565,7 +651,7 @@ class FavoritesUiControllerTest {
         FavoritesUiController.restore(saved).use { restored ->
             restored.refresh()
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":4}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 restored.saveJson(),
             )
             FavoritesUiController.restore(saved).use { untouched ->
@@ -596,6 +682,14 @@ class FavoritesUiControllerTest {
             """{"searchGeneration":-1}""",
             """{"searchGeneration":1.5}""",
             """{"searchGeneration":null}""",
+            """{"groupModeId":1}""",
+            """{"groupModeId":null}""",
+            """{"groupModeId":[]}""",
+            """{"groupModeId":{}}""",
+            """{"sortModeId":1}""",
+            """{"sortModeId":null}""",
+            """{"sortModeId":false}""",
+            """{"sortModeId":[]}""",
         )) {
             FavoritesUiController.restore(bad).use { ui ->
                 assertNotNull("restore must always produce a usable controller: $bad", ui)
@@ -613,10 +707,10 @@ class FavoritesUiControllerTest {
         // A blank folder filter becomes "all favorites"; query and generation
         // are kept, and the restored controller keeps advancing from there.
         FavoritesUiController.restore(
-            """{"query":"needle","folderFilter":"   ","searchGeneration":9}""",
+            """{"query":"needle","folderFilter":"   ","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":9}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertNull(ui.folderFilter)
@@ -628,10 +722,10 @@ class FavoritesUiControllerTest {
         }
 
         FavoritesUiController.restore(
-            """{"folderFilter":"","searchGeneration":3}""",
+            """{"folderFilter":"","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":3}""",
+                """{"query":"","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
         }
@@ -639,10 +733,10 @@ class FavoritesUiControllerTest {
         // A raw blank query and a non-blank padded filter are preserved
         // verbatim (only blank filters are repaired).
         FavoritesUiController.restore(
-            """{"query":"   ","folderFilter":" f1 ","searchGeneration":2}""",
+            """{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"   ","folderFilter":" f1 ","searchGeneration":2}""",
+                """{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertEquals("   ", ui.query)
@@ -654,7 +748,7 @@ class FavoritesUiControllerTest {
             """{"query":"needle","futureField":{"nested":true}}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":0}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
             assertEquals("needle", ui.query)
@@ -662,7 +756,7 @@ class FavoritesUiControllerTest {
         }
 
         // A consistent snapshot survives untouched.
-        val consistent = """{"query":"needle","folderFilter":"f1","searchGeneration":12}"""
+        val consistent = """{"query":"needle","folderFilter":"f1","searchGeneration":12,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
         FavoritesUiController.restore(consistent).use { ui ->
             assertEquals(consistent, ui.saveJson())
             assertEquals("needle", ui.query)
@@ -695,6 +789,9 @@ class FavoritesUiControllerTest {
         assertNull(ui.selectFolder("f2"))
         assertNull(ui.folderDeleted("f1"))
         assertNull(ui.refresh())
+        assertNull("preference calls after close must be rejected", ui.setGroupMode(FavoriteGroupMode.FOLDER))
+        assertNull(ui.setSortMode(FavoriteSort.OLDEST))
+        assertNull(ui.hydratePreferences(FavoriteGroupMode.FOLDER, FavoriteSort.OLDEST))
 
         // The last published snapshot stays readable and saveable.
         assertEquals(before, ui.state)
@@ -703,6 +800,8 @@ class FavoritesUiControllerTest {
         assertEquals("needle", ui.query)
         assertEquals("f1", ui.folderFilter)
         assertEquals(2L, ui.searchGeneration)
+        assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
+        assertEquals(FavoriteSort.NEWEST, ui.sortMode)
 
         // A late database answer into a closed controller leaves the payload
         // alone even though its captured generation/query still match.
@@ -733,11 +832,11 @@ class FavoritesUiControllerTest {
                 assertEquals("fb", second.folderFilter)
                 assertEquals(1L, second.searchGeneration)
                 assertEquals(
-                    """{"query":"alpha","folderFilter":null,"searchGeneration":1}""",
+                    """{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                     first.saveJson(),
                 )
                 assertEquals(
-                    """{"query":"beta","folderFilter":"fb","searchGeneration":1}""",
+                    """{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                     second.saveJson(),
                 )
 
@@ -790,6 +889,14 @@ class FavoritesUiControllerTest {
             assertSynced()
             ui.selectFolder("f9")
             assertSynced()
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            assertSynced()
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            assertSynced()
+            ui.hydratePreferences(FavoriteGroupMode.CONVERSATION, FavoriteSort.OLDEST)
+            assertSynced()
+            assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
+            assertEquals(FavoriteSort.OLDEST, ui.sortMode)
 
             // Rejected events leave Compose state, the flow and native state alone.
             val before = ui.state
@@ -813,7 +920,7 @@ class FavoritesUiControllerTest {
             assertEquals("first", first.query)
             assertEquals(1L, first.generation)
             assertEquals(
-                """{"query":"first","folderFilter":null,"searchGeneration":1}""",
+                """{"query":"first","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -824,7 +931,7 @@ class FavoritesUiControllerTest {
             assertEquals(2L, second.generation)
             assertNull(results.value)
             assertEquals(
-                """{"query":"second","folderFilter":null,"searchGeneration":2}""",
+                """{"query":"second","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -1040,7 +1147,7 @@ class FavoritesUiControllerTest {
             assertEquals(1L, first.generation)
             assertEquals(2L, second.generation)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":2}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
                 ui.saveJson(),
             )
 
@@ -1067,5 +1174,618 @@ class FavoritesUiControllerTest {
         assertEquals(old, results.value)
         assertTrue(ui.closed)
         assertEquals(SEARCHING_JSON, ui.saveJson())
+    }
+
+    // ── Preferences: groupModeId / sortModeId in the Rust snapshot ───────────
+
+    @Test
+    fun setGroupModeRoundTripsEveryEnumIdWithoutTouchingSearchState() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.selectFolder("f1")
+            assertEquals(FILTERED_JSON, ui.saveJson())
+
+            for (mode in FavoriteGroupMode.entries) {
+                val next = ui.setGroupMode(mode)
+                assertNotNull("setGroupMode($mode) must be accepted", next)
+                assertEquals(mode.id, next?.groupModeId)
+                assertEquals(mode, ui.groupMode)
+                assertEquals(mode.id, ui.groupModeId)
+                assertEquals("group must not touch sort", "NEWEST", next?.sortModeId)
+                assertEquals(FavoriteSort.NEWEST, ui.sortMode)
+                assertEquals("needle", next?.query)
+                assertEquals("f1", next?.folderFilter)
+                assertEquals("group choice never re-queries", 1L, next?.searchGeneration)
+                assertEquals(next, ui.state)
+                assertEquals(next, ui.stateFlow.value)
+                assertEquals(
+                    """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"${mode.id}","sortModeId":"NEWEST"}""",
+                    ui.saveJson(),
+                )
+                // Re-selecting the active mode is a snapshotted no-op.
+                assertEquals(next, ui.setGroupMode(mode))
+            }
+
+            // Back to the default: the locked default-shaped JSON returns.
+            ui.setGroupMode(FavoriteGroupMode.CONVERSATION)
+            assertEquals(FILTERED_JSON, ui.saveJson())
+            assertEquals(1L, ui.searchGeneration)
+        }
+    }
+
+    @Test
+    fun setSortModeRoundTripsEveryEnumIdWithoutTouchingSearchState() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.selectFolder("f1")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            val before =
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"""
+            assertEquals(before, ui.saveJson())
+
+            for (sort in FavoriteSort.entries) {
+                val next = ui.setSortMode(sort)
+                assertNotNull("setSortMode($sort) must be accepted", next)
+                assertEquals(sort.id, next?.sortModeId)
+                assertEquals(sort, ui.sortMode)
+                assertEquals(sort.id, ui.sortModeId)
+                assertEquals("sort must not touch group", "FOLDER", next?.groupModeId)
+                assertEquals(FavoriteGroupMode.FOLDER, ui.groupMode)
+                assertEquals("needle", next?.query)
+                assertEquals("f1", next?.folderFilter)
+                assertEquals("sort choice never re-queries", 1L, next?.searchGeneration)
+                assertEquals(next, ui.state)
+                assertEquals(next, ui.stateFlow.value)
+                assertEquals(
+                    """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"${sort.id}"}""",
+                    ui.saveJson(),
+                )
+                // Re-selecting the active sort is a snapshotted no-op.
+                assertEquals(next, ui.setSortMode(sort))
+            }
+
+            // NEWEST is the default sort; restoring it keeps FOLDER.
+            ui.setSortMode(FavoriteSort.NEWEST)
+            assertEquals(before, ui.saveJson())
+            assertEquals(1L, ui.searchGeneration)
+        }
+    }
+
+    @Test
+    fun groupAndSortModesAreIndependentFields() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            assertEquals(
+                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+                ui.saveJson(),
+            )
+
+            // Changing one field never resets the other.
+            ui.setGroupMode(FavoriteGroupMode.CONVERSATION)
+            assertEquals(FavoriteSort.MESSAGE_OLDEST, ui.sortMode)
+            ui.setSortMode(FavoriteSort.OLDEST)
+            assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
+            assertEquals(
+                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}""",
+                ui.saveJson(),
+            )
+            // Neither choice creates a search generation.
+            assertEquals(0L, ui.searchGeneration)
+        }
+    }
+
+    @Test
+    fun hydratePreferencesAdoptsSettingsAndOverridesOptimisticChoices() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.selectFolder("f1")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER) // optimistic
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST) // optimistic
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+                ui.saveJson(),
+            )
+
+            // Stored settings arrive: they win over the optimistic choice, but
+            // never touch query/folderFilter/generation.
+            val hydrated = ui.hydratePreferences(FavoriteGroupMode.CONVERSATION, FavoriteSort.OLDEST)
+            assertNotNull(hydrated)
+            assertEquals("CONVERSATION", hydrated?.groupModeId)
+            assertEquals("OLDEST", hydrated?.sortModeId)
+            assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
+            assertEquals(FavoriteSort.OLDEST, ui.sortMode)
+            assertEquals("needle", hydrated?.query)
+            assertEquals("f1", hydrated?.folderFilter)
+            assertEquals(1L, hydrated?.searchGeneration)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}""",
+                ui.saveJson(),
+            )
+
+            // Hydrating the values already stored is a true no-op (same state,
+            // same generation, nothing written back).
+            val again = ui.hydratePreferences(FavoriteGroupMode.CONVERSATION, FavoriteSort.OLDEST)
+            assertEquals(hydrated, again)
+            assertEquals(hydrated, ui.state)
+            assertEquals(hydrated, ui.stateFlow.value)
+            assertEquals(1L, ui.searchGeneration)
+
+            // A later settings change is adopted too; the same value stays a no-op.
+            val next = ui.hydratePreferences(FavoriteGroupMode.FOLDER, FavoriteSort.NEWEST)
+            assertEquals("FOLDER", next?.groupModeId)
+            assertEquals("NEWEST", next?.sortModeId)
+            assertEquals(1L, next?.searchGeneration)
+            assertEquals(next, ui.hydratePreferences(FavoriteGroupMode.FOLDER, FavoriteSort.NEWEST))
+        }
+    }
+
+    @Test
+    fun hydratePreferencesFallsBackPerFieldForUnknownBlankAndOmittedIds() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.selectFolder("f1")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+                ui.saveJson(),
+            )
+
+            // An invalid group id resets only the group field to its default.
+            val badGroup = ui.dispatch(
+                """{"type":"hydratePreferences","groupModeId":"bogus","sortModeId":"OLDEST"}""",
+            )
+            assertNotNull(badGroup)
+            assertEquals("CONVERSATION", badGroup?.groupModeId)
+            assertEquals("OLDEST", badGroup?.sortModeId)
+            assertEquals(1L, badGroup?.searchGeneration)
+            assertEquals("needle", badGroup?.query)
+            assertEquals("f1", badGroup?.folderFilter)
+
+            // An invalid sort id resets only the sort field to its default.
+            val badSort = ui.dispatch(
+                """{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":"bogus"}""",
+            )
+            assertNotNull(badSort)
+            assertEquals("FOLDER", badSort?.groupModeId)
+            assertEquals("NEWEST", badSort?.sortModeId)
+
+            // Blank / padded / wrong-case ids are invalid too and fall back per
+            // field; a valid id in the other field is still adopted.
+            for (invalid in listOf("", "   ", "folder", " FOLDER", "FOLDER ", "MESSAGE_NEWEST")) {
+                val event =
+                    """{"type":"hydratePreferences","groupModeId":"$invalid","sortModeId":"MESSAGE_NEWEST"}"""
+                val next = ui.dispatch(event)
+                assertNotNull("hydrate must accept a string group id: $invalid", next)
+                assertEquals("CONVERSATION", next?.groupModeId)
+                assertEquals("MESSAGE_NEWEST", next?.sortModeId)
+                assertEquals(1L, next?.searchGeneration)
+            }
+            for (invalid in listOf("", "   ", "newest", " NEWEST", "NEWEST ", "MESSAGE_NEW", "FOLDER")) {
+                val event =
+                    """{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":"$invalid"}"""
+                val next = ui.dispatch(event)
+                assertNotNull("hydrate must accept a string sort id: $invalid", next)
+                assertEquals("FOLDER", next?.groupModeId)
+                assertEquals("NEWEST", next?.sortModeId)
+                assertEquals(1L, next?.searchGeneration)
+            }
+
+            // Omitted fields count as blank → default for that field only.
+            val groupOnly = ui.dispatch("""{"type":"hydratePreferences","groupModeId":"FOLDER"}""")
+            assertNotNull(groupOnly)
+            assertEquals("FOLDER", groupOnly?.groupModeId)
+            assertEquals("NEWEST", groupOnly?.sortModeId)
+            val sortOnly = ui.dispatch("""{"type":"hydratePreferences","sortModeId":"OLDEST"}""")
+            assertNotNull(sortOnly)
+            assertEquals("CONVERSATION", sortOnly?.groupModeId)
+            assertEquals("OLDEST", sortOnly?.sortModeId)
+            val nothing = ui.dispatch("""{"type":"hydratePreferences"}""")
+            assertNotNull(nothing)
+            assertEquals("CONVERSATION", nothing?.groupModeId)
+            assertEquals("NEWEST", nothing?.sortModeId)
+            assertEquals(1L, nothing?.searchGeneration)
+            assertEquals("needle", nothing?.query)
+            assertEquals("f1", nothing?.folderFilter)
+            assertEquals(nothing, ui.state)
+            assertEquals(nothing, ui.stateFlow.value)
+            assertEquals(1L, ui.searchGeneration)
+        }
+    }
+
+    @Test
+    fun invalidSetModeIdsAreIgnoredWhileMalformedEventsAreRejected() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.OLDEST)
+            val before = ui.state
+            val beforeJson = ui.saveJson()
+            assertEquals(
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"OLDEST"}""",
+                beforeJson,
+            )
+
+            // A well-formed set with an unknown/blank/padded/wrong-case id is
+            // ignored by Rust: the unchanged snapshot is returned (not null).
+            for (badId in listOf("", " ", "folder", "Folder", " FOLDER", "FOLDER ", "UNKNOWN", "MESSAGE_OLDEST")) {
+                val event = """{"type":"setGroupMode","id":"$badId"}"""
+                assertEquals("ignored group id must not be coerced: $badId", before, ui.dispatch(event))
+                assertEquals(before, ui.state)
+                assertEquals(beforeJson, ui.saveJson())
+            }
+            for (badId in listOf("", " ", "oldest", "Oldest", " NEWEST", "NEWEST ", "MESSAGE_NEW", "UNKNOWN", "FOLDER")) {
+                val event = """{"type":"setSortMode","id":"$badId"}"""
+                assertEquals("ignored sort id must not be coerced: $badId", before, ui.dispatch(event))
+                assertEquals(before, ui.state)
+                assertEquals(beforeJson, ui.saveJson())
+            }
+
+            // A malformed event (missing/wrong-typed id, wrong type name) is
+            // rejected outright: null, state/flow/native snapshot unchanged.
+            for (bad in listOf(
+                """{"type":"setGroupMode"}""",
+                """{"type":"setGroupMode","id":null}""",
+                """{"type":"setGroupMode","id":1}""",
+                """{"type":"setGroupMode","id":[]}""",
+                """{"type":"setSortMode"}""",
+                """{"type":"setSortMode","id":null}""",
+                """{"type":"setSortMode","id":1}""",
+                """{"type":"set_sort_mode","id":"OLDEST"}""",
+                """{"type":"hydratePreferences","groupModeId":1,"sortModeId":"OLDEST"}""",
+                """{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":null}""",
+                """{"type":"hydratePreferences","groupModeId":[],"sortModeId":"OLDEST"}""",
+                """{"type":"hydrate_preferences","groupModeId":"FOLDER","sortModeId":"OLDEST"}""",
+            )) {
+                assertNull("malformed event must be rejected: $bad", ui.dispatch(bad))
+                assertEquals("rejected event must not change state: $bad", before, ui.state)
+                assertEquals("rejected event must not change stateFlow: $bad", before, ui.stateFlow.value)
+                assertEquals("rejected event must not change native state: $bad", beforeJson, ui.saveJson())
+            }
+            assertEquals(FavoriteGroupMode.FOLDER, ui.groupMode)
+            assertEquals(FavoriteSort.OLDEST, ui.sortMode)
+            assertEquals(1L, ui.searchGeneration)
+        }
+    }
+
+    @Test
+    fun preferenceChangesNeverInvalidateAnInFlightSearch() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            val results = mutableStateOf<List<FavoriteEntity>?>(null)
+            val request = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
+            assertEquals(1L, request.generation)
+
+            // Choosing grouping/sort or hydrating settings while the search is
+            // in flight must not bump the generation or change the query, so
+            // the answer that was already requested can still commit.
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            ui.hydratePreferences(FavoriteGroupMode.FOLDER, FavoriteSort.MESSAGE_OLDEST)
+            ui.hydratePreferences(FavoriteGroupMode.CONVERSATION, FavoriteSort.NEWEST)
+            assertEquals(1L, ui.searchGeneration)
+            assertEquals("needle", ui.query)
+
+            val rows = listOf(favorite("a"), favorite("b"))
+            ui.commitFavoritesResults(results, request, rows)
+            assertEquals(rows, results.value)
+
+            // A refresh still invalidates the older request, and preference
+            // changes keep preserving the new generation.
+            val refreshed = ui.refresh()!!
+            assertEquals(2L, refreshed.searchGeneration)
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.OLDEST)
+            assertEquals(2L, ui.searchGeneration)
+            ui.commitFavoritesResults(results, request, listOf(favorite("stale")))
+            assertEquals(rows, results.value)
+            ui.commitFavoritesResults(
+                results,
+                beginFavoritesSearch(refreshed, results)!!,
+                listOf(favorite("fresh")),
+            )
+            assertEquals(listOf(favorite("fresh")), results.value)
+        }
+    }
+
+    @Test
+    fun restorePreservesPreferencesAndFillsDefaultsForLegacySnapshots() {
+        requireNative()
+        // A legacy snapshot (before groupModeId/sortModeId existed) restores
+        // with the defaults and keeps query/filter/generation.
+        FavoritesUiController.restore(
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5}""",
+        ).use { ui ->
+            assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
+            assertEquals(FavoriteSort.NEWEST, ui.sortMode)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                ui.saveJson(),
+            )
+            assertEquals("needle", ui.query)
+            assertEquals("f1", ui.folderFilter)
+            assertEquals(5L, ui.searchGeneration)
+        }
+
+        // Valid ids survive restore verbatim and keep working as a live state.
+        val saved =
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"""
+        FavoritesUiController.restore(saved).use { ui ->
+            assertEquals(saved, ui.saveJson())
+            assertEquals(FavoriteGroupMode.FOLDER, ui.groupMode)
+            assertEquals(FavoriteSort.MESSAGE_OLDEST, ui.sortMode)
+            assertEquals("FOLDER", ui.groupModeId)
+            assertEquals("MESSAGE_OLDEST", ui.sortModeId)
+            assertEquals("needle", ui.query)
+            assertEquals("f1", ui.folderFilter)
+            assertEquals(5L, ui.searchGeneration)
+
+            // Preference events stay live on a restored snapshot and still do
+            // not bump the restored generation.
+            val flipped = ui.setGroupMode(FavoriteGroupMode.CONVERSATION)
+            assertEquals("CONVERSATION", flipped?.groupModeId)
+            assertEquals("MESSAGE_OLDEST", flipped?.sortModeId)
+            assertEquals(5L, flipped?.searchGeneration)
+            val sorted = ui.setSortMode(FavoriteSort.NEWEST)
+            assertEquals("NEWEST", sorted?.sortModeId)
+            assertEquals(5L, sorted?.searchGeneration)
+            assertEquals(6L, ui.refresh()?.searchGeneration)
+        }
+
+        // Unknown / blank / wrong-case ids are normalized per field to the
+        // defaults on restore, keeping everything else.
+        for ((raw, expectedGroup, expectedSort) in listOf(
+            Triple(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"bogus","sortModeId":"OLDEST"}""",
+                "CONVERSATION",
+                "OLDEST",
+            ),
+            Triple(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"FOLDER","sortModeId":"bogus"}""",
+                "FOLDER",
+                "NEWEST",
+            ),
+            Triple(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"","sortModeId":""}""",
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            Triple(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"folder","sortModeId":"newest"}""",
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            Triple(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":" FOLDER","sortModeId":"MESSAGE_NEWEST "}""",
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            Triple(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}""",
+                "FOLDER",
+                "MESSAGE_NEWEST",
+            ),
+        )) {
+            FavoritesUiController.restore(raw).use { ui ->
+                assertEquals("group for $raw", expectedGroup, ui.groupModeId)
+                assertEquals("sort for $raw", expectedSort, ui.sortModeId)
+                assertEquals(expectedGroup, ui.groupMode.id)
+                assertEquals(expectedSort, ui.sortMode.id)
+                assertEquals("needle", ui.query)
+                assertEquals("f1", ui.folderFilter)
+                assertEquals(9L, ui.searchGeneration)
+                assertEquals(
+                    """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"$expectedGroup","sortModeId":"$expectedSort"}""",
+                    ui.saveJson(),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun saveJsonRoundTripsPreferencesThroughRestore() {
+        requireNative()
+        val saved = FavoritesUiController().use { original ->
+            original.setGroupMode(FavoriteGroupMode.FOLDER)
+            original.setSortMode(FavoriteSort.MESSAGE_NEWEST)
+            original.updateQuery("needle")
+            val json = original.saveJson()
+            assertEquals(
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}""",
+                json,
+            )
+            json
+        }
+        FavoritesUiController.restore(saved).use { restored ->
+            assertEquals(saved, restored.saveJson())
+            assertEquals(FavoriteGroupMode.FOLDER, restored.groupMode)
+            assertEquals(FavoriteSort.MESSAGE_NEWEST, restored.sortMode)
+            // The restored controller is independent: changing it leaves the
+            // saved snapshot untouched.
+            restored.setGroupMode(FavoriteGroupMode.CONVERSATION)
+            assertEquals(
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_NEWEST"}""",
+                restored.saveJson(),
+            )
+            FavoritesUiController.restore(saved).use { untouched ->
+                assertEquals(saved, untouched.saveJson())
+                assertEquals(FavoriteGroupMode.FOLDER, untouched.groupMode)
+                assertEquals(FavoriteSort.MESSAGE_NEWEST, untouched.sortMode)
+            }
+        }
+    }
+
+    @Test
+    fun everyFavoriteGroupModeAndSortIdIsAcceptedByRustWithTheKotlinDefaults() {
+        requireNative()
+        // Kotlin enum sizes are locked here so adding an enum entry forces a
+        // review of the Rust id list in `favorites_ui.rs`.
+        assertEquals(2, FavoriteGroupMode.entries.size)
+        assertEquals(4, FavoriteSort.entries.size)
+        FavoritesUiController().use { ui ->
+            // Kotlin enum defaults, Kotlin DTO defaults and the native snapshot
+            // all agree.
+            assertEquals(FavoriteGroupMode.CONVERSATION, FavoriteGroupMode.fromId(null))
+            assertEquals(FavoriteSort.NEWEST, FavoriteSort.fromId(null))
+            assertEquals(FavoriteGroupMode.CONVERSATION.id, ui.state.groupModeId)
+            assertEquals(FavoriteSort.NEWEST.id, ui.state.sortModeId)
+            assertEquals(FavoriteGroupMode.CONVERSATION.id, FavoritesUiStateDto().groupModeId)
+            assertEquals(FavoriteSort.NEWEST.id, FavoritesUiStateDto().sortModeId)
+
+            // Every enum id is accepted by Rust and read back through the
+            // tolerant getters. If Rust's valid-id list ever drifts, a
+            // non-default id would be ignored and this fails.
+            for (mode in FavoriteGroupMode.entries) {
+                ui.setGroupMode(mode)
+                assertEquals(mode, ui.groupMode)
+                assertEquals(mode.id, ui.state.groupModeId)
+            }
+            for (sort in FavoriteSort.entries) {
+                ui.setSortMode(sort)
+                assertEquals(sort, ui.sortMode)
+                assertEquals(sort.id, ui.state.sortModeId)
+            }
+            // Every enum pair also survives a settings hydrate round-trip.
+            for (mode in FavoriteGroupMode.entries) {
+                for (sort in FavoriteSort.entries) {
+                    val next = ui.hydratePreferences(mode, sort)
+                    assertEquals(mode.id, next?.groupModeId)
+                    assertEquals(sort.id, next?.sortModeId)
+                    assertEquals(mode, ui.groupMode)
+                    assertEquals(sort, ui.sortMode)
+                }
+            }
+            assertEquals(0L, ui.searchGeneration)
+        }
+    }
+
+    // ── Settings-flow echo merge (pure, shared with FavoritesViewModel) ──────
+
+    @Test
+    fun settingsEmissionHydratesOnlyWhenItDiffersFromTheRustSnapshot() {
+        // Nothing stored differs from the current snapshot: no event dispatched.
+        assertNull(
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.CONVERSATION,
+                emittedSortMode = FavoriteSort.NEWEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.NEWEST,
+                groupWritePending = false,
+                sortWritePending = false,
+            ),
+        )
+        // Initial read / external edit: the stored pair is adopted.
+        assertEquals(
+            FavoriteGroupMode.FOLDER to FavoriteSort.MESSAGE_OLDEST,
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.FOLDER,
+                emittedSortMode = FavoriteSort.MESSAGE_OLDEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.NEWEST,
+                groupWritePending = false,
+                sortWritePending = false,
+            ),
+        )
+        // Only one field differs: hydrate both (the equal field is a Rust no-op).
+        assertEquals(
+            FavoriteGroupMode.CONVERSATION to FavoriteSort.OLDEST,
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.CONVERSATION,
+                emittedSortMode = FavoriteSort.OLDEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.NEWEST,
+                groupWritePending = false,
+                sortWritePending = false,
+            ),
+        )
+    }
+
+    @Test
+    fun settingsEchoCannotFlashBackAFieldWithAPendingLocalWrite() {
+        // Rapid group toggle: the user is already on CONVERSATION while the
+        // flow echos the older FOLDER write. The optimistic group stays, and
+        // the unchanged sort produces no event at all.
+        assertNull(
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.FOLDER,
+                emittedSortMode = FavoriteSort.NEWEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.NEWEST,
+                groupWritePending = true,
+                sortWritePending = false,
+            ),
+        )
+        // Same case, but the sort really changed in settings: only the sort is
+        // adopted while the pending group field keeps its optimistic value.
+        assertEquals(
+            FavoriteGroupMode.CONVERSATION to FavoriteSort.OLDEST,
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.FOLDER,
+                emittedSortMode = FavoriteSort.OLDEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.NEWEST,
+                groupWritePending = true,
+                sortWritePending = false,
+            ),
+        )
+        // Symmetric: a pending sort write blocks a stale sort echo, while a
+        // non-pending group field still adopts the stored value.
+        assertEquals(
+            FavoriteGroupMode.FOLDER to FavoriteSort.MESSAGE_NEWEST,
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.FOLDER,
+                emittedSortMode = FavoriteSort.NEWEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.MESSAGE_NEWEST,
+                groupWritePending = false,
+                sortWritePending = true,
+            ),
+        )
+        // Both fields pending: nothing can overwrite the optimistic pair.
+        assertNull(
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.CONVERSATION,
+                emittedSortMode = FavoriteSort.NEWEST,
+                currentGroupMode = FavoriteGroupMode.FOLDER,
+                currentSortMode = FavoriteSort.OLDEST,
+                groupWritePending = true,
+                sortWritePending = true,
+            ),
+        )
+    }
+
+    @Test
+    fun settingsEchoConvergesOnceTheLocalWriteSettles() {
+        // Write completed (pending == false): the stored value is authoritative
+        // again and the snapshot converges to it.
+        assertEquals(
+            FavoriteGroupMode.FOLDER to FavoriteSort.NEWEST,
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.FOLDER,
+                emittedSortMode = FavoriteSort.NEWEST,
+                currentGroupMode = FavoriteGroupMode.CONVERSATION,
+                currentSortMode = FavoriteSort.NEWEST,
+                groupWritePending = false,
+                sortWritePending = false,
+            ),
+        )
+        // And an own-write echo that already matches changes nothing.
+        assertNull(
+            favoritesPreferencesToHydrate(
+                emittedGroupMode = FavoriteGroupMode.FOLDER,
+                emittedSortMode = FavoriteSort.OLDEST,
+                currentGroupMode = FavoriteGroupMode.FOLDER,
+                currentSortMode = FavoriteSort.OLDEST,
+                groupWritePending = false,
+                sortWritePending = false,
+            ),
+        )
     }
 }

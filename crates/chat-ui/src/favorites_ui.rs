@@ -1,28 +1,38 @@
-//! Favorites-page UI state: the search-box query, the active folder filter and
-//! the generation token that keeps stale favorites-search results from
-//! overwriting newer UI state.
+//! Favorites-page UI state: the search-box query, the active folder filter, the
+//! generation token that keeps stale favorites-search results from overwriting
+//! newer UI state, and the grouping / sorting preference ids the page renders.
 //!
 //! `FavoritesViewModel` used to keep all of this in Kotlin next to the
 //! `results` payload: `query`, `folderFilter`, a `searchJob` and a
-//! `refreshSearch()` that cancelled the previous job and queried Room again.
-//! The search/filter state and the staleness rule now live in
-//! [`FavoritesUiState`]; Compose still reads the snapshot through the Kotlin
-//! `FavoritesUiController`, while `vm.query`, `vm.folderFilter` and
+//! `refreshSearch()` that cancelled the previous job and queried Room again;
+//! `groupMode` / `sortMode` were two `StateFlow`s mapped from
+//! `SettingsStore.flow`. The search/filter state, the staleness rule and the
+//! displayed grouping / sorting ids now live in [`FavoritesUiState`]; Compose
+//! still reads the snapshot through the Kotlin `FavoritesUiController`, while
+//! `vm.query`, `vm.folderFilter`, `vm.groupMode`, `vm.sortMode` and
 //! `vm.results` keep their old shapes.
 //!
 //! What deliberately stays in Kotlin (data and side effects, not UI state):
 //! the Room results payload (`List<FavoriteEntity>?`), calling
-//! `searchFavorites`, cancelling the previous coroutine, reading
-//! `SettingsStore` for `groupMode` / `sortMode` (those stay `StateFlow`s in
-//! `FavoritesViewModel`), and the folder/favorite mutations themselves.
+//! `searchFavorites`, cancelling the previous coroutine, persisting
+//! `groupMode` / `sortMode` to `SettingsStore` and reading the settings flow,
+//! and the folder/favorite mutations themselves. `SettingsStore` remains the
+//! persisted source of truth for the two preferences: the ViewModel
+//! `hydratePreferences` Rust from the settings flow and writes settings on
+//! change; Rust never persists anything. The Kotlin `FavoriteGroupMode` /
+//! `FavoriteSort` enums stay as the UI mapping; Rust validates the same id
+//! lists and the tests cross-check every enum id.
 //!
 //! Wire format is fixed and covered by tests:
 //! - the state uses camelCase fields: `query`, `folderFilter`,
-//!   `searchGeneration`;
+//!   `searchGeneration`, `groupModeId`, `sortModeId`;
 //! - events are internally tagged with `type` and camelCase variant/field
 //!   names: `{"type":"updateQuery","value":"needle"}`,
 //!   `{"type":"selectFolder","id":"f1"}` (or `"id":null` / omitted),
-//!   `{"type":"folderDeleted","id":"f1"}` and `{"type":"refreshSearch"}`.
+//!   `{"type":"folderDeleted","id":"f1"}`, `{"type":"refreshSearch"}`,
+//!   `{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":"OLDEST"}`,
+//!   `{"type":"setGroupMode","id":"FOLDER"}` and
+//!   `{"type":"setSortMode","id":"MESSAGE_OLDEST"}`.
 //!
 //! ## Events
 //!
@@ -56,6 +66,24 @@
 //!   this). Always bumps `searchGeneration`, even on a blank query, so every
 //!   earlier in-flight answer is invalidated and any `results` payload it
 //!   could still write is rejected.
+//! - `hydratePreferences { groupModeId, sortModeId }` — the settings flow
+//!   arrived (initial read, own write echo, or an external settings edit).
+//!   Each field is applied independently: a valid id is adopted, while a
+//!   missing, blank or unknown id falls back to that field's **default**
+//!   (`CONVERSATION` / `NEWEST`) so a garbage stored value can never leave an
+//!   invalid id in the snapshot. It never touches `query`, `folderFilter` or
+//!   `searchGeneration`, and it does not write anything back: persisting the
+//!   choice is Kotlin's job, so a hydrated value can never echo into a loop.
+//!   Hydrating the values already stored is a true no-op.
+//! - `setGroupMode { id }` — the user picked a grouping mode. `id` must be one
+//!   of `CONVERSATION` / `FOLDER`; any other value (wrong case, padding,
+//!   blank, unknown) is **ignored** and the state stays untouched. An accepted
+//!   id only updates `groupModeId`; it never touches the query, the folder
+//!   filter or the generation.
+//! - `setSortMode { id }` — the user picked a sort order. `id` must be one of
+//!   `NEWEST` / `OLDEST` / `MESSAGE_NEWEST` / `MESSAGE_OLDEST`; anything else
+//!   is ignored. An accepted id only updates `sortModeId`; it never touches
+//!   the query, the folder filter or the generation.
 //!
 //! ## Invariants (enforced by [`FavoritesUiState::normalized`] after every
 //! event and restore)
@@ -67,6 +95,16 @@
 //!    `selectFolder` and ignored/no-op transitions never touch it.
 //! 3. `query` is stored raw: an empty or whitespace-only query is preserved
 //!    exactly as typed; Kotlin decides "blank" with `isBlank()`.
+//! 4. `group_mode_id` is always one of [`GROUP_MODE_IDS`] and `sort_mode_id`
+//!    is always one of [`SORT_MODE_IDS`]; a blank, unknown or wrong-case id
+//!    normalizes to that field's default. Every valid id is stored verbatim
+//!    (already uppercase `SCREAMING_SNAKE_CASE`).
+//! 5. The preference events (`hydratePreferences`, `setGroupMode`,
+//!    `setSortMode`) and the search events are orthogonal: preferences never
+//!    change `query` / `folder_filter` / `search_generation`, and search
+//!    events never change the two preference ids. Changing grouping or sort
+//!    order therefore never invalidates an in-flight search: the Kotlin
+//!    commit guard captures `(query, searchGeneration)` and both stay intact.
 //!
 //! ## Staleness (generation) policy
 //!
@@ -86,9 +124,31 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Default grouping id — `FavoriteGroupMode.CONVERSATION.id` in Kotlin.
+pub const DEFAULT_GROUP_MODE_ID: &str = "CONVERSATION";
+/// Default sorting id — `FavoriteSort.NEWEST.id` in Kotlin.
+pub const DEFAULT_SORT_MODE_ID: &str = "NEWEST";
+/// Every accepted grouping-mode id, mirroring `FavoriteGroupMode.id` in Kotlin.
+/// Kept in sync by the Kotlin cross-check test that round-trips every enum id.
+pub const GROUP_MODE_IDS: [&str; 2] = ["CONVERSATION", "FOLDER"];
+/// Every accepted sorting id, mirroring `FavoriteSort.id` in Kotlin.
+pub const SORT_MODE_IDS: [&str; 4] = ["NEWEST", "OLDEST", "MESSAGE_NEWEST", "MESSAGE_OLDEST"];
+
+/// Whether `id` is one of the grouping-mode ids the favorites page renders.
+pub fn is_valid_group_mode_id(id: &str) -> bool {
+    GROUP_MODE_IDS.contains(&id)
+}
+
+/// Whether `id` is one of the sorting ids the favorites page renders.
+pub fn is_valid_sort_mode_id(id: &str) -> bool {
+    SORT_MODE_IDS.contains(&id)
+}
+
 /// Everything the favorites page used to keep in `FavoritesViewModel` besides
 /// the Room results payload. Missing JSON fields fall back to [`Default`], so
-/// older snapshots keep restoring after new fields are added.
+/// older snapshots keep restoring after new fields are added; in particular a
+/// snapshot saved before grouping / sorting moved here restores with the
+/// default `CONVERSATION` / `NEWEST` ids.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FavoritesUiState {
@@ -99,6 +159,11 @@ pub struct FavoritesUiState {
     pub folder_filter: Option<String>,
     /// Monotonic token identifying the latest search attempt or invalidation.
     pub search_generation: u64,
+    /// Grouping mode currently rendered (`CONVERSATION` or `FOLDER`).
+    pub group_mode_id: String,
+    /// Sort order currently rendered (`NEWEST`, `OLDEST`, `MESSAGE_NEWEST` or
+    /// `MESSAGE_OLDEST`).
+    pub sort_mode_id: String,
 }
 
 impl Default for FavoritesUiState {
@@ -107,6 +172,8 @@ impl Default for FavoritesUiState {
             query: String::new(),
             folder_filter: None,
             search_generation: 0,
+            group_mode_id: DEFAULT_GROUP_MODE_ID.to_owned(),
+            sort_mode_id: DEFAULT_SORT_MODE_ID.to_owned(),
         }
     }
 }
@@ -130,6 +197,21 @@ pub enum FavoritesUiEvent {
     /// Re-run the current query without changing query or filter; always bumps
     /// the generation (even on a blank query) to invalidate older answers.
     RefreshSearch,
+    /// Settings flow arrived. Each field is applied independently; a missing,
+    /// blank or unknown id falls back to that field's default. Never bumps the
+    /// search generation and never touches the query or folder filter.
+    HydratePreferences {
+        #[serde(default, rename = "groupModeId")]
+        group_mode_id: String,
+        #[serde(default, rename = "sortModeId")]
+        sort_mode_id: String,
+    },
+    /// User picked a grouping mode: only ids in [`GROUP_MODE_IDS`] apply,
+    /// anything else is ignored. Never bumps the search generation.
+    SetGroupMode { id: String },
+    /// User picked a sort order: only ids in [`SORT_MODE_IDS`] apply, anything
+    /// else is ignored. Never bumps the search generation.
+    SetSortMode { id: String },
 }
 
 impl FavoritesUiState {
@@ -185,6 +267,29 @@ impl FavoritesUiState {
                 // answers, even when the query is blank and no query is run.
                 next.search_generation = next.search_generation.saturating_add(1);
             }
+            FavoritesUiEvent::HydratePreferences {
+                group_mode_id,
+                sort_mode_id,
+            } => {
+                // Settings are authoritative for the page: adopt both fields.
+                // `normalized()` below turns each missing / blank / unknown id
+                // into that field's default. No generation bump: grouping and
+                // sorting never re-query or invalidate an in-flight search.
+                next.group_mode_id = group_mode_id.clone();
+                next.sort_mode_id = sort_mode_id.clone();
+            }
+            FavoritesUiEvent::SetGroupMode { id } => {
+                // Optimistic UI choice. Unknown ids are ignored (state stays
+                // normalized), not coerced, so a bad caller cannot corrupt it.
+                if is_valid_group_mode_id(id) {
+                    next.group_mode_id = id.clone();
+                }
+            }
+            FavoritesUiEvent::SetSortMode { id } => {
+                if is_valid_sort_mode_id(id) {
+                    next.sort_mode_id = id.clone();
+                }
+            }
         }
         next.normalized()
     }
@@ -203,12 +308,16 @@ impl FavoritesUiState {
             .as_deref()
             .is_none_or(|id| !id.trim().is_empty());
         filter_shape
+            && is_valid_group_mode_id(&self.group_mode_id)
+            && is_valid_sort_mode_id(&self.sort_mode_id)
     }
 
     /// Repairs every invariant deterministically:
     /// - a blank `folderFilter` (`Some("")`, `Some("   ")`, ...) becomes
     ///   `None`; non-blank ids are kept verbatim (not trimmed) so they still
     ///   match the stored folder id exactly;
+    /// - a blank / unknown / wrong-case `groupModeId` or `sortModeId` becomes
+    ///   that field's default; valid ids are kept verbatim;
     /// - the raw query is never rewritten.
     fn normalized(mut self) -> Self {
         if self
@@ -218,6 +327,12 @@ impl FavoritesUiState {
         {
             self.folder_filter = None;
         }
+        if !is_valid_group_mode_id(&self.group_mode_id) {
+            self.group_mode_id = DEFAULT_GROUP_MODE_ID.to_owned();
+        }
+        if !is_valid_sort_mode_id(&self.sort_mode_id) {
+            self.sort_mode_id = DEFAULT_SORT_MODE_ID.to_owned();
+        }
         self
     }
 }
@@ -226,7 +341,7 @@ impl FavoritesUiState {
 mod tests {
     use super::*;
 
-    const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0}"#;
+    const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
 
     fn state(json: &str) -> FavoritesUiState {
         FavoritesUiState::restore(json).expect("valid state json")
@@ -270,6 +385,30 @@ mod tests {
         FavoritesUiEvent::RefreshSearch
     }
 
+    fn hydrate(group_mode: &str, sort_mode: &str) -> FavoritesUiEvent {
+        FavoritesUiEvent::HydratePreferences {
+            group_mode_id: group_mode.into(),
+            sort_mode_id: sort_mode.into(),
+        }
+    }
+
+    fn set_group(id: &str) -> FavoritesUiEvent {
+        FavoritesUiEvent::SetGroupMode { id: id.into() }
+    }
+
+    fn set_sort(id: &str) -> FavoritesUiEvent {
+        FavoritesUiEvent::SetSortMode { id: id.into() }
+    }
+
+    /// A default search state with the given preference ids, for `apply` tests.
+    fn prefs(group_mode: &str, sort_mode: &str) -> FavoritesUiState {
+        FavoritesUiState {
+            group_mode_id: group_mode.into(),
+            sort_mode_id: sort_mode.into(),
+            ..FavoritesUiState::default()
+        }
+    }
+
     // ── Wire shape ───────────────────────────────────────────────────────────
 
     #[test]
@@ -280,6 +419,10 @@ mod tests {
         assert_eq!(default.query, "");
         assert_eq!(default.folder_filter, None);
         assert_eq!(default.search_generation, 0);
+        assert_eq!(default.group_mode_id, "CONVERSATION");
+        assert_eq!(default.sort_mode_id, "NEWEST");
+        assert_eq!(default.group_mode_id, DEFAULT_GROUP_MODE_ID);
+        assert_eq!(default.sort_mode_id, DEFAULT_SORT_MODE_ID);
         assert!(default.invariants_hold());
     }
 
@@ -288,27 +431,27 @@ mod tests {
         let searching = apply(&FavoritesUiState::default(), &query("needle"));
         assert_eq!(
             searching.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":1}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
         assert_eq!(state(&searching.to_json().unwrap()), searching);
 
         let filtered = apply(&searching, &folder(Some("f1")));
         assert_eq!(
             filtered.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
         assert_eq!(state(&filtered.to_json().unwrap()), filtered);
 
         let refreshed = apply(&filtered, &refresh());
         assert_eq!(
             refreshed.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         let deleted = apply(&refreshed, &deleted("f1"));
         assert_eq!(
             deleted.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
         assert_eq!(state(&deleted.to_json().unwrap()), deleted);
     }
@@ -324,6 +467,18 @@ mod tests {
             (folder(None), r#"{"type":"selectFolder","id":null}"#),
             (deleted("f1"), r#"{"type":"folderDeleted","id":"f1"}"#),
             (refresh(), r#"{"type":"refreshSearch"}"#),
+            (
+                hydrate("FOLDER", "MESSAGE_OLDEST"),
+                r#"{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#,
+            ),
+            (
+                set_group("FOLDER"),
+                r#"{"type":"setGroupMode","id":"FOLDER"}"#,
+            ),
+            (
+                set_sort("OLDEST"),
+                r#"{"type":"setSortMode","id":"OLDEST"}"#,
+            ),
         ];
         for (value, json) in cases {
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
@@ -332,6 +487,18 @@ mod tests {
 
         // `id` is optional on selectFolder; omitting it means "all favorites".
         assert_eq!(event(r#"{"type":"selectFolder"}"#), folder(None));
+
+        // Both preference ids are optional on hydratePreferences; an omitted
+        // id deserializes as "" and the transition falls back to its default.
+        assert_eq!(event(r#"{"type":"hydratePreferences"}"#), hydrate("", ""));
+        assert_eq!(
+            event(r#"{"type":"hydratePreferences","groupModeId":"FOLDER"}"#),
+            hydrate("FOLDER", "")
+        );
+        assert_eq!(
+            event(r#"{"type":"hydratePreferences","sortModeId":"OLDEST"}"#),
+            hydrate("", "OLDEST")
+        );
     }
 
     // ── updateQuery ──────────────────────────────────────────────────────────
@@ -362,7 +529,7 @@ mod tests {
         assert_eq!(same.search_generation, 2);
         assert_eq!(
             same.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":2}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         let again = apply(&same, &query("needle"));
@@ -475,7 +642,7 @@ mod tests {
         assert_eq!(deleted_state.search_generation, 2);
         assert_eq!(
             deleted_state.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":2}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         // The ViewModel follows with `refreshSearch`, bumping once more; the
@@ -508,7 +675,7 @@ mod tests {
         assert_eq!(next.search_generation, 1);
         assert_eq!(
             next.to_json().unwrap(),
-            r#"{"query":"","folderFilter":null,"searchGeneration":1}"#
+            r#"{"query":"","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
     }
 
@@ -565,7 +732,7 @@ mod tests {
         assert_eq!(second_refresh.search_generation, 3);
         assert_eq!(
             second_refresh.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":3}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
     }
 
@@ -627,7 +794,7 @@ mod tests {
         assert!(current.invariants_hold());
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"b","folderFilter":null,"searchGeneration":8}"#
+            r#"{"query":"b","folderFilter":null,"searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
     }
 
@@ -671,7 +838,7 @@ mod tests {
     #[test]
     fn generation_saturates_instead_of_wrapping() {
         let max = state(
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":18446744073709551615}"#,
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":18446744073709551615,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
         );
         assert_eq!(max.search_generation, u64::MAX);
 
@@ -687,6 +854,329 @@ mod tests {
         assert_eq!(deleted.folder_filter, None);
     }
 
+    // ── preferences: hydratePreferences / setGroupMode / setSortMode ─────────
+
+    #[test]
+    fn preference_ids_and_defaults_are_locked() {
+        assert_eq!(GROUP_MODE_IDS, ["CONVERSATION", "FOLDER"]);
+        assert_eq!(
+            SORT_MODE_IDS,
+            ["NEWEST", "OLDEST", "MESSAGE_NEWEST", "MESSAGE_OLDEST"]
+        );
+        assert_eq!(DEFAULT_GROUP_MODE_ID, "CONVERSATION");
+        assert_eq!(DEFAULT_SORT_MODE_ID, "NEWEST");
+        for id in GROUP_MODE_IDS {
+            assert!(is_valid_group_mode_id(id), "group id {id}");
+        }
+        for id in SORT_MODE_IDS {
+            assert!(is_valid_sort_mode_id(id), "sort id {id}");
+        }
+        for invalid in [
+            "",
+            " ",
+            "FOLDER ",
+            " FOLDER",
+            "folder",
+            "Folder",
+            "UNKNOWN",
+            "MESSAGE_NEWEST",
+        ] {
+            assert!(!is_valid_group_mode_id(invalid), "group id {invalid:?}");
+        }
+        for invalid in [
+            "",
+            " ",
+            "NEWEST ",
+            " NEWEST",
+            "newest",
+            "MESSAGE_NEW",
+            "RELEVANCE",
+            "FOLDER",
+        ] {
+            assert!(!is_valid_sort_mode_id(invalid), "sort id {invalid:?}");
+        }
+    }
+
+    #[test]
+    fn set_group_mode_applies_only_valid_ids_and_never_touches_search_state() {
+        let mut current = apply(&FavoritesUiState::default(), &query("needle"));
+        current = apply(&current, &folder(Some("f1")));
+        current = apply(&current, &refresh());
+        let before = current.clone();
+        assert_eq!(before.search_generation, 2);
+
+        let folder_mode = apply(&current, &set_group("FOLDER"));
+        assert_eq!(folder_mode.group_mode_id, "FOLDER");
+        assert_eq!(folder_mode.sort_mode_id, "NEWEST");
+        assert_eq!(folder_mode.query, "needle");
+        assert_eq!(folder_mode.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(folder_mode.search_generation, 2);
+        assert_eq!(
+            folder_mode.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"#
+        );
+
+        // Choosing the active mode again is a true no-op; the other preference
+        // field is untouched.
+        assert_eq!(apply(&folder_mode, &set_group("FOLDER")), folder_mode);
+
+        // Every invalid id is ignored (state unchanged), never coerced.
+        for invalid in [
+            "",
+            "   ",
+            "folder",
+            "Folder",
+            " FOLDER",
+            "FOLDER ",
+            "UNKNOWN",
+            "MESSAGE_NEWEST",
+            "CONVERSATION ",
+        ] {
+            assert_eq!(
+                apply(&folder_mode, &set_group(invalid)),
+                folder_mode,
+                "invalid group id {invalid:?}"
+            );
+        }
+
+        // Back to the default mode explicitly; sort and search state stay put.
+        let conversation = apply(&folder_mode, &set_group("CONVERSATION"));
+        assert_eq!(conversation.group_mode_id, "CONVERSATION");
+        assert_eq!(conversation.sort_mode_id, "NEWEST");
+        assert_eq!(conversation.query, "needle");
+        assert_eq!(conversation.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(conversation.search_generation, 2);
+        assert_eq!(
+            conversation,
+            FavoritesUiState {
+                group_mode_id: "CONVERSATION".into(),
+                ..before
+            }
+        );
+    }
+
+    #[test]
+    fn set_sort_mode_round_trips_every_valid_id_and_ignores_invalid_ones() {
+        let mut current = apply(&prefs("FOLDER", "NEWEST"), &query("needle"));
+        current = apply(&current, &folder(Some("f1")));
+        current = apply(&current, &refresh());
+        let generation = current.search_generation;
+        assert_eq!(generation, 2);
+
+        for id in SORT_MODE_IDS {
+            let next = apply(&current, &set_sort(id));
+            assert_eq!(next.sort_mode_id, id);
+            assert_eq!(next.group_mode_id, "FOLDER", "sort must not touch group");
+            assert_eq!(next.query, "needle");
+            assert_eq!(next.folder_filter.as_deref(), Some("f1"));
+            assert_eq!(next.search_generation, generation);
+            assert_eq!(state(&next.to_json().unwrap()), next);
+            // Re-selecting the active sort is a true no-op.
+            assert_eq!(apply(&next, &set_sort(id)), next);
+        }
+
+        let oldest = apply(&current, &set_sort("OLDEST"));
+        assert_eq!(
+            oldest.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"OLDEST"}"#
+        );
+
+        for invalid in [
+            "",
+            "   ",
+            "newest",
+            "oldest",
+            "Newest",
+            " NEWEST",
+            "NEWEST ",
+            "MESSAGE_NEW",
+            "MESSAGE_NEWEST_",
+            "UNKNOWN",
+            "CONVERSATION",
+        ] {
+            assert_eq!(
+                apply(&oldest, &set_sort(invalid)),
+                oldest,
+                "invalid sort id {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hydrate_preferences_adopts_both_settings_fields_without_bumping_generation() {
+        let mut current = apply(&FavoritesUiState::default(), &query("needle"));
+        current = apply(&current, &folder(Some("f1")));
+        current = apply(&current, &refresh()); // generation 2
+                                               // Optimistic local choices made before the settings flow arrives.
+        current = apply(&current, &set_group("FOLDER"));
+        current = apply(&current, &set_sort("MESSAGE_OLDEST"));
+        assert_eq!(current.search_generation, 2);
+
+        // The stored settings are authoritative: both fields are adopted, even
+        // when that overrides the optimistic choices.
+        let hydrated = apply(&current, &hydrate("CONVERSATION", "OLDEST"));
+        assert_eq!(hydrated.group_mode_id, "CONVERSATION");
+        assert_eq!(hydrated.sort_mode_id, "OLDEST");
+        assert_eq!(hydrated.query, "needle");
+        assert_eq!(hydrated.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(
+            hydrated.search_generation, 2,
+            "hydrate never bumps the generation"
+        );
+        assert_eq!(
+            hydrated.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#
+        );
+
+        // Hydrating the values already stored is a true no-op (echo-loop guard).
+        assert_eq!(
+            apply(&hydrated, &hydrate("CONVERSATION", "OLDEST")),
+            hydrated
+        );
+        assert_eq!(state(&hydrated.to_json().unwrap()), hydrated);
+
+        // Hydrating a different valid pair replaces both fields.
+        let next = apply(&hydrated, &hydrate("FOLDER", "MESSAGE_NEWEST"));
+        assert_eq!(next.group_mode_id, "FOLDER");
+        assert_eq!(next.sort_mode_id, "MESSAGE_NEWEST");
+        assert_eq!(next.search_generation, 2);
+        assert_eq!(next.query, "needle");
+        assert_eq!(next.folder_filter.as_deref(), Some("f1"));
+    }
+
+    #[test]
+    fn hydrate_preferences_falls_back_to_default_per_field_for_invalid_ids() {
+        let start = prefs("FOLDER", "MESSAGE_OLDEST");
+
+        // A garbage id resets only its own field to the default; the other
+        // field is still adopted from the settings payload.
+        let bad_group = apply(&start, &hydrate("bogus", "OLDEST"));
+        assert_eq!(bad_group.group_mode_id, "CONVERSATION");
+        assert_eq!(bad_group.sort_mode_id, "OLDEST");
+
+        let bad_sort = apply(&start, &hydrate("FOLDER", "bogus"));
+        assert_eq!(bad_sort.group_mode_id, "FOLDER");
+        assert_eq!(bad_sort.sort_mode_id, "NEWEST");
+
+        // Blank, padded and wrong-case ids are all invalid.
+        for invalid in [
+            "",
+            "   ",
+            "folder",
+            " FOLDER",
+            "FOLDER ",
+            "CONVERSATION_",
+            "MESSAGE_NEWEST",
+        ] {
+            let next = apply(&start, &hydrate(invalid, "MESSAGE_NEWEST"));
+            assert_eq!(
+                next.group_mode_id, "CONVERSATION",
+                "group id {invalid:?} must fall back to default"
+            );
+            assert_eq!(
+                next.sort_mode_id, "MESSAGE_NEWEST",
+                "sort id from the same hydrate"
+            );
+        }
+        for invalid in [
+            "",
+            "   ",
+            "newest",
+            " NEWEST",
+            "NEWEST ",
+            "MESSAGE_NEW",
+            "FOLDER",
+        ] {
+            let next = apply(&start, &hydrate("FOLDER", invalid));
+            assert_eq!(
+                next.group_mode_id, "FOLDER",
+                "group id from the same hydrate"
+            );
+            assert_eq!(
+                next.sort_mode_id, "NEWEST",
+                "sort id {invalid:?} must fall back to default"
+            );
+        }
+
+        // The same fallback happens on the raw wire shape, including omitted
+        // fields: every field is independent.
+        let cleared = on(
+            &start,
+            r#"{"type":"hydratePreferences","groupModeId":"bogus","sortModeId":"bogus"}"#,
+        );
+        assert_eq!(cleared, FavoritesUiState::default());
+        assert_eq!(
+            on(
+                &start,
+                r#"{"type":"hydratePreferences","groupModeId":"FOLDER"}"#
+            ),
+            prefs("FOLDER", "NEWEST")
+        );
+        assert_eq!(
+            on(
+                &start,
+                r#"{"type":"hydratePreferences","sortModeId":"OLDEST"}"#
+            ),
+            prefs("CONVERSATION", "OLDEST")
+        );
+        assert_eq!(
+            on(&start, r#"{"type":"hydratePreferences"}"#),
+            FavoritesUiState::default()
+        );
+    }
+
+    #[test]
+    fn preference_events_never_bump_generation_and_keep_an_in_flight_request_valid() {
+        // Mirrors the Kotlin commit guard: a request token `(query, generation)`
+        // stays valid while the snapshot still carries that exact pair.
+        let mut current = apply(&FavoritesUiState::default(), &query("needle"));
+        let request = (current.query.clone(), current.search_generation);
+        assert_eq!(request.1, 1);
+
+        for event in [
+            set_group("FOLDER"),
+            set_sort("MESSAGE_OLDEST"),
+            hydrate("CONVERSATION", "NEWEST"),
+            hydrate("FOLDER", "OLDEST"),
+            set_group("UNKNOWN"), // ignored
+            set_sort("UNKNOWN"),  // ignored
+            set_group("CONVERSATION"),
+            set_sort("NEWEST"),
+        ] {
+            current = apply(&current, &event);
+            assert_eq!(
+                current.search_generation, 1,
+                "generation changed by {event:?}"
+            );
+            assert_eq!(current.query, "needle");
+            assert_eq!(
+                (current.query.clone(), current.search_generation),
+                request,
+                "in-flight request token invalidated by {event:?}"
+            );
+        }
+
+        // Search events, in turn, never change the displayed preferences.
+        let mut with_prefs = apply(&FavoritesUiState::default(), &set_group("FOLDER"));
+        with_prefs = apply(&with_prefs, &set_sort("MESSAGE_OLDEST"));
+        for event in [
+            query("needle"),
+            folder(Some("f1")),
+            refresh(),
+            deleted("f1"),
+            query(""),
+        ] {
+            with_prefs = apply(&with_prefs, &event);
+            assert_eq!(with_prefs.group_mode_id, "FOLDER", "after {event:?}");
+            assert_eq!(with_prefs.sort_mode_id, "MESSAGE_OLDEST", "after {event:?}");
+        }
+        assert_eq!(with_prefs.search_generation, 4);
+        assert_eq!(
+            with_prefs.to_json().unwrap(),
+            r#"{"query":"","folderFilter":null,"searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#
+        );
+    }
+
     // ── restore ──────────────────────────────────────────────────────────────
 
     #[test]
@@ -697,7 +1187,7 @@ mod tests {
         let json = current.to_json().unwrap();
         assert_eq!(
             json,
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         let restored = state(&json);
@@ -732,6 +1222,14 @@ mod tests {
             r#"{"searchGeneration":-1}"#,
             r#"{"searchGeneration":1.5}"#,
             r#"{"searchGeneration":null}"#,
+            r#"{"groupModeId":1}"#,
+            r#"{"groupModeId":null}"#,
+            r#"{"groupModeId":[]}"#,
+            r#"{"groupModeId":{}}"#,
+            r#"{"sortModeId":1}"#,
+            r#"{"sortModeId":null}"#,
+            r#"{"sortModeId":false}"#,
+            r#"{"sortModeId":[]}"#,
         ] {
             assert!(
                 FavoritesUiState::restore(bad).is_err(),
@@ -763,7 +1261,7 @@ mod tests {
         // the query and generation.
         for blank in ["", "   ", "\\t"] {
             let repaired = state(&format!(
-                r#"{{"query":"needle","folderFilter":"{blank}","searchGeneration":9}}"#
+                r#"{{"query":"needle","folderFilter":"{blank}","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}}"#
             ));
             assert_eq!(repaired.folder_filter, None, "blank filter {blank:?}");
             assert_eq!(repaired.query, "needle");
@@ -772,23 +1270,121 @@ mod tests {
         }
 
         // A raw blank query is preserved as typed; generation is kept.
-        let blank_query = state(r#"{"query":"   ","folderFilter":null,"searchGeneration":2}"#);
+        let blank_query = state(
+            r#"{"query":"   ","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+        );
         assert_eq!(blank_query.query, "   ");
         assert_eq!(blank_query.search_generation, 2);
 
         // A non-blank filter is kept verbatim (not trimmed) and survives.
-        let padded = state(r#"{"folderFilter":" f1 ","searchGeneration":4}"#);
+        let padded = state(
+            r#"{"folderFilter":" f1 ","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+        );
         assert_eq!(padded.folder_filter.as_deref(), Some(" f1 "));
         assert_eq!(padded.query, "");
         assert_eq!(padded.search_generation, 4);
         assert!(padded.invariants_hold());
 
         // A fully consistent snapshot survives untouched.
-        let active = state(r#"{"query":"needle","folderFilter":"f1","searchGeneration":12}"#);
+        let active = state(
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":12,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+        );
         assert_eq!(active.query, "needle");
         assert_eq!(active.folder_filter.as_deref(), Some("f1"));
         assert_eq!(active.search_generation, 12);
         assert!(active.invariants_hold());
+    }
+
+    #[test]
+    fn restore_normalizes_preferences_and_fills_defaults_for_legacy_snapshots() {
+        // A snapshot saved before groupModeId/sortModeId existed restores with
+        // the default preferences and keeps query/filter/generation.
+        let legacy = state(r#"{"query":"needle","folderFilter":"f1","searchGeneration":7}"#);
+        assert_eq!(
+            legacy,
+            FavoritesUiState {
+                query: "needle".into(),
+                folder_filter: Some("f1".into()),
+                search_generation: 7,
+                ..FavoritesUiState::default()
+            }
+        );
+        assert_eq!(legacy.group_mode_id, "CONVERSATION");
+        assert_eq!(legacy.sort_mode_id, "NEWEST");
+        assert_eq!(
+            legacy.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+        );
+        assert_eq!(state(&legacy.to_json().unwrap()), legacy);
+
+        // Valid ids survive restore verbatim and round-trip.
+        let stored = state(
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#,
+        );
+        assert_eq!(stored.group_mode_id, "FOLDER");
+        assert_eq!(stored.sort_mode_id, "MESSAGE_OLDEST");
+        assert_eq!(stored.query, "needle");
+        assert_eq!(stored.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(stored.search_generation, 7);
+        assert_eq!(state(&stored.to_json().unwrap()), stored);
+
+        // Junk/blank/wrong-case ids are repaired per field to the defaults,
+        // not rejected and not coerced to another valid value.
+        for (raw, expect_group, expect_sort) in [
+            (
+                r#"{"groupModeId":"bogus","sortModeId":"OLDEST"}"#,
+                "CONVERSATION",
+                "OLDEST",
+            ),
+            (
+                r#"{"groupModeId":"FOLDER","sortModeId":"bogus"}"#,
+                "FOLDER",
+                "NEWEST",
+            ),
+            (
+                r#"{"groupModeId":"","sortModeId":""}"#,
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            (
+                r#"{"groupModeId":"   ","sortModeId":"   "}"#,
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            (
+                r#"{"groupModeId":"folder","sortModeId":"newest"}"#,
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            (
+                r#"{"groupModeId":" FOLDER","sortModeId":"MESSAGE_NEWEST "}"#,
+                "CONVERSATION",
+                "NEWEST",
+            ),
+            (
+                r#"{"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_NEWEST"}"#,
+                "CONVERSATION",
+                "MESSAGE_NEWEST",
+            ),
+        ] {
+            let repaired = state(raw);
+            assert_eq!(repaired.group_mode_id, expect_group, "group id for {raw}");
+            assert_eq!(repaired.sort_mode_id, expect_sort, "sort id for {raw}");
+            assert!(repaired.invariants_hold(), "invariants for {raw}");
+            assert_eq!(state(&repaired.to_json().unwrap()), repaired);
+        }
+
+        // A restored snapshot is still live: preference events keep working and
+        // a search event still bumps the generation without touching prefs.
+        let mut live = stored.clone();
+        live = apply(&live, &set_group("CONVERSATION"));
+        assert_eq!(live.group_mode_id, "CONVERSATION");
+        assert_eq!(live.sort_mode_id, "MESSAGE_OLDEST");
+        assert_eq!(live.search_generation, 7);
+        live = apply(&live, &refresh());
+        assert_eq!(live.search_generation, 8);
+        assert_eq!(live.group_mode_id, "CONVERSATION");
+        assert_eq!(live.sort_mode_id, "MESSAGE_OLDEST");
     }
 
     // ── JSON events ──────────────────────────────────────────────────────────
@@ -801,7 +1397,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":1}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         current = current
@@ -809,13 +1405,13 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         current = current.apply_json(r#"{"type":"refreshSearch"}"#).unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         current = current
@@ -823,7 +1419,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
         );
 
         current = current
@@ -831,6 +1427,44 @@ mod tests {
             .unwrap();
         current = current.apply_json(r#"{"type":"selectFolder"}"#).unwrap();
         assert_eq!(current.folder_filter, None);
+        assert_eq!(current.search_generation, 3);
+
+        current = current
+            .apply_json(r#"{"type":"setGroupMode","id":"FOLDER"}"#)
+            .unwrap();
+        assert_eq!(
+            current.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"#
+        );
+        current = current
+            .apply_json(r#"{"type":"setSortMode","id":"MESSAGE_OLDEST"}"#)
+            .unwrap();
+        assert_eq!(
+            current.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#
+        );
+        current = current
+            .apply_json(
+                r#"{"type":"hydratePreferences","groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#,
+            )
+            .unwrap();
+        assert_eq!(
+            current.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#
+        );
+        // An ignored invalid set and an invalid hydrate fallback still go
+        // through apply_json successfully (they are valid events).
+        current = current
+            .apply_json(r#"{"type":"setGroupMode","id":"UNKNOWN"}"#)
+            .unwrap();
+        assert_eq!(current.group_mode_id, "CONVERSATION");
+        current = current
+            .apply_json(
+                r#"{"type":"hydratePreferences","groupModeId":"UNKNOWN","sortModeId":"UNKNOWN"}"#,
+            )
+            .unwrap();
+        assert_eq!(current.group_mode_id, "CONVERSATION");
+        assert_eq!(current.sort_mode_id, "NEWEST");
         assert_eq!(current.search_generation, 3);
     }
 
@@ -859,6 +1493,18 @@ mod tests {
             r#"{"type":"folderDeleted","id":1}"#,
             r#"{"type":"folderDeleted","id":null}"#,
             r#"{"type":"refresh_search"}"#,
+            r#"{"type":"hydrate_preferences","groupModeId":"FOLDER","sortModeId":"NEWEST"}"#,
+            r#"{"type":"hydratePreferences","groupModeId":1,"sortModeId":"NEWEST"}"#,
+            r#"{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":null}"#,
+            r#"{"type":"hydratePreferences","groupModeId":[],"sortModeId":"NEWEST"}"#,
+            r#"{"type":"setGroupMode"}"#,
+            r#"{"type":"setGroupMode","id":1}"#,
+            r#"{"type":"setGroupMode","id":null}"#,
+            r#"{"type":"setGroupMode","id":[]}"#,
+            r#"{"type":"setSortMode"}"#,
+            r#"{"type":"setSortMode","id":null}"#,
+            r#"{"type":"setSortMode","id":[]}"#,
+            r#"{"type":"set_sort_mode","id":"OLDEST"}"#,
         ] {
             assert!(current.apply_json(bad).is_err(), "bad event: {bad}");
             // Parsing fails before any transition, so the state is untouched

@@ -14,9 +14,11 @@ import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.db.FavoriteMembershipEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -32,21 +34,21 @@ class FavoritesViewModel(
     val memberships: StateFlow<List<FavoriteMembershipEntity>> = repository.observeFavoriteMemberships()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val groupMode: StateFlow<FavoriteGroupMode> = settingsStore.flow
-        .map { FavoriteGroupMode.fromId(it.favoritesGroupModeId) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavoriteGroupMode.CONVERSATION)
-
-    val sortMode: StateFlow<FavoriteSort> = settingsStore.flow
-        .map { FavoriteSort.fromId(it.favoritesSortId) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavoriteSort.NEWEST)
-
     /**
-     * 收藏页的搜索/筛选界面状态（query / folderFilter / searchGeneration）由
-     * Rust `chat-ui::favorites_ui::FavoritesUiState` 持有；Kotlin 只保留结果
-     * 数据负载 [results] 与数据库副作用。`query` / `folderFilter` 是读取 Rust
-     * 快照的兼容 getter，`FavoritesScreen` 无需改动。
+     * 收藏页界面状态（query / folderFilter / searchGeneration / groupModeId /
+     * sortModeId）由 Rust `chat-ui::favorites_ui::FavoritesUiState` 持有；
+     * Kotlin 只保留结果数据负载 [results]、数据库副作用与 `SettingsStore`
+     * 持久化。`query` / `folderFilter` / `groupMode` / `sortMode` 是读取 Rust
+     * 快照的兼容 getter（controller.state 是 Compose 快照 state，读它即订阅
+     * 重组），`FavoritesScreen` 直接读取即可。
      */
     private val ui = FavoritesUiController()
+
+    /** 当前分组方式；读取 Rust 快照，`FavoritesScreen` 的 `vm.groupMode` 兼容 getter。 */
+    val groupMode: FavoriteGroupMode get() = ui.groupMode
+
+    /** 当前排序方式；读取 Rust 快照，`FavoritesScreen` 的 `vm.sortMode` 兼容 getter。 */
+    val sortMode: FavoriteSort get() = ui.sortMode
 
     /** 搜索框的原始文本（不裁剪）；兼容 `FavoritesScreen` 的 `vm.query`。 */
     val query: String get() = ui.query
@@ -67,6 +69,47 @@ class FavoritesViewModel(
             searchResults.value = value
         }
     private var searchJob: Job? = null
+
+    /**
+     * 最近一次 settings flow 确认的分组/排序（持久化来源）。写入失败时用它回滚
+     * 乐观值。它只是 settings 流的镜像，不是第二份 UI 状态：界面读的是 Rust 快照。
+     */
+    private var confirmedGroupMode = FavoriteGroupMode.CONVERSATION
+    private var confirmedSortMode = FavoriteSort.NEWEST
+
+    /** 各字段在途的 settings 写入数。>0 时该字段的 flow 回声可能早于乐观值，先不覆盖。 */
+    private var pendingGroupWrites = 0
+    private var pendingSortWrites = 0
+
+    /** 各字段最新一次写入序号；只有最新写入失败才回滚，避免旧失败覆盖新选择。 */
+    private var groupWriteSeq = 0L
+    private var sortWriteSeq = 0L
+
+    init {
+        // settings 是 group/sort 的持久化真源：初始读盘、自己写入后的回声、以及
+        // 其它入口改设置都从这条流 hydrate 回 Rust。收集器在 init 里启动，
+        // 与旧 `stateIn(WhileSubscribed)` 不同，不依赖收藏页是否在前台；离开
+        // 收藏页后设置变化也会同步，下次进入不会显示旧值。
+        viewModelScope.launch {
+            settingsStore.flow
+                .map { FavoriteGroupMode.fromId(it.favoritesGroupModeId) to FavoriteSort.fromId(it.favoritesSortId) }
+                .distinctUntilChanged()
+                .collect { (group, sort) ->
+                    confirmedGroupMode = group
+                    confirmedSortMode = sort
+                    favoritesPreferencesToHydrate(
+                        emittedGroupMode = group,
+                        emittedSortMode = sort,
+                        currentGroupMode = ui.groupMode,
+                        currentSortMode = ui.sortMode,
+                        groupWritePending = pendingGroupWrites > 0,
+                        sortWritePending = pendingSortWrites > 0,
+                    )?.let { (targetGroup, targetSort) ->
+                        ui.hydratePreferences(targetGroup, targetSort)
+                    }
+                }
+        }
+    }
 
     fun ensureDefault(name: String) {
         viewModelScope.launch { repository.ensureDefaultFavoriteFolder(name) }
@@ -109,12 +152,57 @@ class FavoritesViewModel(
 
     fun selectFolder(id: String?) { ui.selectFolder(id) }
 
+    /**
+     * 乐观更新分组：先让 Rust 快照立即切换（界面当帧按新分组重组，不闪回），
+     * 再把 id 写入 `SettingsStore`。写入成功后 settings 流回声与快照相同，被
+     * [favoritesPreferencesToHydrate] 判为无需 hydrate；写入失败则回滚到最近一次
+     * settings 确认的值（仅当这次仍是最新一次分组写入）。每次调用都写入 settings，
+     * 不合并、不丢写入（DataStore 自身按序落盘）。
+     */
     fun setGroupMode(mode: FavoriteGroupMode) {
-        viewModelScope.launch { settingsStore.setFavoritesGroupMode(mode.id) }
+        ui.setGroupMode(mode)
+        val sequence = ++groupWriteSeq
+        pendingGroupWrites++
+        viewModelScope.launch {
+            val persisted = try {
+                settingsStore.setFavoritesGroupMode(mode.id)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            } finally {
+                pendingGroupWrites--
+            }
+            if (!persisted && sequence == groupWriteSeq && ui.groupMode != confirmedGroupMode) {
+                ui.hydratePreferences(confirmedGroupMode, ui.sortMode)
+            }
+        }
     }
 
+    /**
+     * 乐观更新排序；与 [setGroupMode] 相同的「先改 Rust 快照、再写 settings、
+     * 失败回滚、flow 回声 no-op」策略，分组字段互不影响。
+     */
     fun setSortMode(sort: FavoriteSort) {
-        viewModelScope.launch { settingsStore.setFavoritesSort(sort.id) }
+        ui.setSortMode(sort)
+        val sequence = ++sortWriteSeq
+        pendingSortWrites++
+        viewModelScope.launch {
+            val persisted = try {
+                settingsStore.setFavoritesSort(sort.id)
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            } finally {
+                pendingSortWrites--
+            }
+            if (!persisted && sequence == sortWriteSeq && ui.sortMode != confirmedSortMode) {
+                ui.hydratePreferences(ui.groupMode, confirmedSortMode)
+            }
+        }
     }
 
     fun createFolder(name: String, onResult: (Boolean) -> Unit) {
@@ -201,6 +289,35 @@ internal data class FavoritesSearchRequest(
     val query: String,
     val generation: Long,
 )
+
+/**
+ * 收藏页 settings 流回声的合并规则（纯函数，`FavoritesUiControllerTest` 直接锁定，
+ * 不需要 Android `Main` 调度器或 Room）：
+ * - 没有在途写入时，settings 流是权威：adopt 它发出的分组/排序；
+ * - 某字段自己的写入还在途时，flow 可能先送回旧值（初始读盘、快速连点），该字段
+ *   保留当前乐观快照，避免界面闪回；另一字段照常 adopt；
+ * - 目标值与当前 Rust 快照一致时返回 `null`：不派发 hydrate 事件（回声 no-op，
+ *   不可能形成写入循环）。
+ *
+ * 写入完成后 flow 的确认值会再次到达，此时没有在途写入，按 settings 收敛。
+ * 持久化失败由 ViewModel 的 catch 分支显式回滚到最近确认值，不依赖这里。
+ */
+internal fun favoritesPreferencesToHydrate(
+    emittedGroupMode: FavoriteGroupMode,
+    emittedSortMode: FavoriteSort,
+    currentGroupMode: FavoriteGroupMode,
+    currentSortMode: FavoriteSort,
+    groupWritePending: Boolean,
+    sortWritePending: Boolean,
+): Pair<FavoriteGroupMode, FavoriteSort>? {
+    val targetGroup = if (groupWritePending) currentGroupMode else emittedGroupMode
+    val targetSort = if (sortWritePending) currentSortMode else emittedSortMode
+    return if (targetGroup == currentGroupMode && targetSort == currentSortMode) {
+        null
+    } else {
+        targetGroup to targetSort
+    }
+}
 
 /**
  * 「启动搜索」这一半的旧 `refreshSearch` 契约，与 [FavoritesViewModel] 共用

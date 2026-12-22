@@ -193,8 +193,10 @@ fun FavoritesScreen(
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val memberships by vm.memberships.collectAsStateWithLifecycle()
-    val groupMode by vm.groupMode.collectAsStateWithLifecycle()
-    val sortMode by vm.sortMode.collectAsStateWithLifecycle()
+    // 分组 / 排序由 Rust FavoritesUiState 持有：getter 读取 controller.state
+    // （Compose 快照 state），这里直接读即订阅重组，无需再 collect StateFlow。
+    val groupMode = vm.groupMode
+    val sortMode = vm.sortMode
     val defaultName = stringResource(R.string.favorites_default)
     var sheetRequest by remember { mutableStateOf<FolderSheetRequest?>(null) }
     var filterMenuOpen by remember { mutableStateOf(false) }

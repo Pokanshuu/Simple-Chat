@@ -3,6 +3,8 @@ package com.simplechat.app.ui.favorites
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.simplechat.app.data.FavoriteGroupMode
+import com.simplechat.app.data.FavoriteSort
 import com.simplechat.app.data.NativeCore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,15 +34,25 @@ import java.io.Closeable
  *   (`null` = all favorites)
  * - [searchGeneration] ↔ no Kotlin counterpart; the token that makes results
  *   from a superseded query, a prior refresh or a pre-deletion search stale
+ * - [groupModeId] ↔ the old `groupMode` `StateFlow` derived from
+ *   `SettingsStore.favoritesGroupModeId` (`CONVERSATION` / `FOLDER`)
+ * - [sortModeId] ↔ the old `sortMode` `StateFlow` derived from
+ *   `SettingsStore.favoritesSortId` (`NEWEST` / `OLDEST` / `MESSAGE_NEWEST` /
+ *   `MESSAGE_OLDEST`)
  *
  * The results payload (`List<FavoriteEntity>?`) deliberately stays in Kotlin:
- * Rust only knows the query, the filter and how many searches were started.
+ * Rust only knows the query, the filter, how many searches were started and
+ * the two preference ids shown by the page. `SettingsStore` remains the
+ * persisted source of truth for the preferences; the ViewModel hydrates them
+ * from the settings flow and writes settings on change.
  */
 @Serializable
 data class FavoritesUiStateDto(
     val query: String = "",
     val folderFilter: String? = null,
     val searchGeneration: Long = 0L,
+    val groupModeId: String = FavoriteGroupMode.CONVERSATION.id,
+    val sortModeId: String = FavoriteSort.NEWEST.id,
 )
 
 /**
@@ -61,9 +73,9 @@ internal val FavoritesUiJson: Json = Json {
  *
  * The controller is thin on purpose: it owns one native handle, turns each
  * semantic method into an explicit `{"type": ...}` JSON event, and publishes the
- * snapshot Rust returns. `query`, `folderFilter` and `searchGeneration` live
- * only in Rust; nothing here retains a second Kotlin state machine, an Android
- * `Context`, `ViewModel` or `Activity`.
+ * snapshot Rust returns. `query`, `folderFilter`, `searchGeneration`,
+ * `groupModeId` and `sortModeId` live only in Rust; nothing here retains a
+ * second Kotlin state machine, an Android `Context`, `ViewModel` or `Activity`.
  *
  * ### Reading state
  * [state] is a Compose `mutableStateOf` snapshot, so reading it inside
@@ -71,17 +83,31 @@ internal val FavoritesUiJson: Json = Json {
  * [stateFlow] is the same snapshot as a `StateFlow`, updated **synchronously**
  * by [dispatch] (and once from the initial native snapshot in `init`). Both
  * change only after a successful dispatch; a closed controller or a rejected
- * event leaves them untouched. `FavoritesViewModel` exposes `query` /
- * `folderFilter` getters over [state] so `FavoritesScreen` keeps its existing
- * `vm.query` / `vm.folderFilter` reads.
+ * event leaves them untouched. `FavoritesViewModel` exposes `query`,
+ * `folderFilter`, `groupMode` and `sortMode` getters over [state] so
+ * `FavoritesScreen` keeps its existing `vm.*` reads (and recomposes when the
+ * snapshot changes).
  *
  * ### Side effects Rust cannot perform
  * Rust owns only the search/filter state. Calling
  * `ChatRepository.searchFavorites`, cancelling the previous coroutine, keeping
  * the `results` payload and deciding whether a database answer may replace it
- * stay in `FavoritesViewModel`. `groupMode` / `sortMode` remain `StateFlow`s
- * derived from `SettingsStore`. `ensureDefault` and every folder/favorite
- * mutation stay in Kotlin too.
+ * stay in `FavoritesViewModel`. Persisting `groupMode` / `sortMode` to
+ * `SettingsStore` and feeding the settings flow back into
+ * [hydratePreferences] stay in the ViewModel too; Rust never touches
+ * settings. `ensureDefault` and every folder/favorite mutation stay in Kotlin
+ * as well.
+ *
+ * ### Preferences
+ * `setGroupMode` / `setSortMode` are optimistic local choices: a valid id is
+ * applied immediately (and never touches the query, folder filter or search
+ * generation). A blank or unknown id is ignored by Rust, not coerced.
+ * [hydratePreferences] adopts the stored settings pair — each field falls
+ * back to its own default (`CONVERSATION` / `NEWEST`) when the id is missing,
+ * blank or unknown — and is how the settings flow stays authoritative after
+ * the initial load, after an own-write echo and after an external settings
+ * change. Hydrating the values already stored is a no-op, and hydrating never
+ * writes settings back, so there is no echo loop.
  *
  * ### Generations
  * `updateQuery` bumps [FavoritesUiStateDto.searchGeneration] **every** time,
@@ -106,8 +132,10 @@ internal val FavoritesUiJson: Json = Json {
  * controller never affects another favorites, history-search, selection,
  * share-selection, shell or composer controller. [saveJson] and [restore] are
  * available for callers that want to survive recreation; the favorites page
- * does not persist this state today (the old `query` / `folderFilter` were not
- * saved either).
+ * does not persist this snapshot today (the old `query` / `folderFilter` were
+ * not saved either). `groupModeId` / `sortModeId` are persisted separately in
+ * `SettingsStore` by the ViewModel and re-hydrated from the settings flow on
+ * every start, so a controller restored from default does not lose them.
  *
  * ### Native availability
  * A real native library is required. If [NativeCore.enabled] is `false`
@@ -134,7 +162,7 @@ class FavoritesUiController(restoreJson: String? = null) : Closeable {
     init {
         check(NativeCore.enabled) {
             "FavoritesUiController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). The favorites-page search state lives in Rust and is not duplicated in Kotlin."
+                "(RUST_ENABLED=false). The favorites-page UI state lives in Rust and is not duplicated in Kotlin."
         }
         val created = NativeCore.favoritesUiNew(restoreJson)
         check(created != 0L) {
@@ -165,6 +193,18 @@ class FavoritesUiController(restoreJson: String? = null) : Closeable {
 
     /** Monotonic token of the latest search attempt or invalidation. */
     val searchGeneration: Long get() = state.searchGeneration
+
+    /** Grouping mode shown by the page (`CONVERSATION` / `FOLDER`). */
+    val groupMode: FavoriteGroupMode get() = FavoriteGroupMode.fromId(state.groupModeId)
+
+    /** Sort order shown by the page. */
+    val sortMode: FavoriteSort get() = FavoriteSort.fromId(state.sortModeId)
+
+    /** Raw grouping-mode id from the Rust snapshot. */
+    val groupModeId: String get() = state.groupModeId
+
+    /** Raw sort-order id from the Rust snapshot. */
+    val sortModeId: String get() = state.sortModeId
 
     private fun publish(next: FavoritesUiStateDto) {
         state = next
@@ -260,6 +300,41 @@ class FavoritesUiController(restoreJson: String? = null) : Closeable {
      * snapshot whose generation must be captured for the new search.
      */
     fun refresh(): FavoritesUiStateDto? = dispatch(favoritesUiEvent("refreshSearch"))
+
+    /**
+     * `{"type":"hydratePreferences","groupModeId":"...","sortModeId":"..."}`:
+     * the settings flow arrived (initial read, own-write echo or an external
+     * settings change). Both fields are adopted; Rust falls back to the default
+     * of a field whose id is blank or unknown. Never touches `query` /
+     * `folderFilter` and never bumps [searchGeneration]. Hydrating the values
+     * already stored leaves the snapshot equal and dispatches no write-back.
+     */
+    fun hydratePreferences(
+        groupMode: FavoriteGroupMode,
+        sortMode: FavoriteSort,
+    ): FavoritesUiStateDto? =
+        dispatch(favoritesUiEvent("hydratePreferences") {
+            put("groupModeId", groupMode.id)
+            put("sortModeId", sortMode.id)
+        })
+
+    /**
+     * `{"type":"setGroupMode","id":"..."}`: optimistic local grouping choice.
+     * The enum only carries valid ids, so this always applies; the caller
+     * persists it to `SettingsStore` afterwards. Does not touch the sort order,
+     * query, folder filter or search generation.
+     */
+    fun setGroupMode(mode: FavoriteGroupMode): FavoritesUiStateDto? =
+        dispatch(favoritesUiEvent("setGroupMode") { put("id", mode.id) })
+
+    /**
+     * `{"type":"setSortMode","id":"..."}`: optimistic local sort choice. The
+     * enum only carries valid ids, so this always applies; the caller persists
+     * it to `SettingsStore` afterwards. Does not touch the grouping mode,
+     * query, folder filter or search generation.
+     */
+    fun setSortMode(sort: FavoriteSort): FavoritesUiStateDto? =
+        dispatch(favoritesUiEvent("setSortMode") { put("id", sort.id) })
 
     companion object {
         /**
