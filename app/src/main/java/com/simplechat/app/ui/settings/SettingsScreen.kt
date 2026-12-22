@@ -145,6 +145,8 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
+import com.simplechat.app.ui.common.GlassDialogCard
+import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -3159,14 +3161,13 @@ private fun PresetEditorDialog(
     LaunchedEffect(Unit) { runCatching { nameFocus.requestFocus() } }
 
     val canSave = name.isNotBlank() && content.isNotBlank()
+    val motion = rememberDialogMotion()
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
-                .padding(20.dp),
+    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth(),
+            contentModifier = Modifier.padding(20.dp),
         ) {
             Text(
                 text = if (initial == null) stringResource(R.string.preset_new) else stringResource(R.string.preset_edit),
@@ -3236,7 +3237,7 @@ private fun PresetEditorDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = onDismiss)
+                TextAction(stringResource(R.string.action_cancel), onClick = { motion.run(onDismiss) })
                 Spacer(Modifier.size(8.dp))
                 TextAction(
                     text = stringResource(R.string.action_save),
@@ -3412,14 +3413,12 @@ private fun AboutPage(
         val context = LocalContext.current
         val license = remember(context) { context.resources.openRawResource(R.raw.simplechat_license).bufferedReader().use { it.readText() } }
         val colors = LocalChatColors.current
-        Dialog(onDismissRequest = { showProjectLicense = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 560.dp)
-                    .clip(ContainerShape)
-                    .background(colors.card)
-                    .padding(20.dp),
+        val motion = rememberDialogMotion()
+        Dialog(onDismissRequest = { motion.run { showProjectLicense = false } }) {
+            GlassDialogCard(
+                motion = motion,
+                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                contentModifier = Modifier.padding(20.dp),
             ) {
                 Text("SimpleChat · MIT", style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface)
@@ -3429,7 +3428,7 @@ private fun AboutPage(
                     style = MaterialTheme.typography.bodySmall, color = colors.processText)
                 Spacer(Modifier.size(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextAction(stringResource(R.string.action_close), onClick = { showProjectLicense = false })
+                    TextAction(stringResource(R.string.action_close), onClick = { motion.run { showProjectLicense = false } })
                 }
             }
         }
@@ -3594,15 +3593,12 @@ private fun LicenseRow(entry: LicenseEntry, onClick: () -> Unit) {
 /** 单个组件的详情：五项信息齐全，链接可直接打开。 */
 @Composable
 private fun LicenseDetailDialog(entry: LicenseEntry, onDismiss: () -> Unit) {
-    val colors = LocalChatColors.current
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
-                .verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp),
+    val motion = rememberDialogMotion()
+    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth(),
+            contentModifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         ) {
             Text(
                 text = entry.name,
@@ -3633,7 +3629,7 @@ private fun LicenseDetailDialog(entry: LicenseEntry, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_close), onClick = onDismiss)
+                TextAction(stringResource(R.string.action_close), onClick = { motion.run(onDismiss) })
             }
         }
     }
@@ -4406,14 +4402,13 @@ private fun VoiceEntryDialog(
     val colors = LocalChatColors.current
     var id by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    val motion = rememberDialogMotion()
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ContainerShape)
-                .background(colors.card)
-                .padding(20.dp),
+    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
+        GlassDialogCard(
+            motion = motion,
+            modifier = Modifier.fillMaxWidth(),
+            contentModifier = Modifier.padding(20.dp),
         ) {
             Text(
                 text = title,
@@ -4443,7 +4438,7 @@ private fun VoiceEntryDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = onDismiss)
+                TextAction(stringResource(R.string.action_cancel), onClick = { motion.run(onDismiss) })
                 Spacer(Modifier.size(8.dp))
                 TextAction(
                     stringResource(R.string.action_save),

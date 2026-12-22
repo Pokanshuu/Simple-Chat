@@ -1050,6 +1050,396 @@ mod composer_ui {
     }
 }
 
+/// Opaque multi-select handles for the JNI control surface.
+///
+/// The Kotlin `SelectionController` owns one `jlong` per instance. Handles are
+/// monotonically increasing ids into this process-local registry rather than
+/// raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `selectionFree` are all rejected without dereferencing memory. Each state is
+/// a `Box<Mutex<SelectionState>>`; the registry lock is held while a state is
+/// used, so `selectionFree` can never race a dispatch/snapshot on the same
+/// handle. No Android, Activity or Context object is retained here.
+///
+/// This registry is independent of `mod shell` and `mod composer_ui`: each
+/// starts its own id sequence at 1, and an id is only ever passed to the JNI
+/// family that issued it. The state machines are separate values and cannot
+/// alias each other. The pattern is intentionally kept beside the other two
+/// registries instead of refactoring the already-shipped shell/composer paths.
+mod selection {
+    use chat_ui::SelectionState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<SelectionState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<SelectionState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later selection call into a failure; the map is only touched
+            // by short, non-panicking insert/remove/lookup operations.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`.
+    /// Selection state is a rebuildable UI snapshot, so a corrupt saved state
+    /// must never block startup. Returns `0` only if a handle cannot be
+    /// allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => SelectionState::restore(json).unwrap_or_default(),
+            None => SelectionState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or a dead handle returns `None` and leaves the state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::SelectionEvent;
+
+        const DEFAULT_JSON: &str = r#"{"owner":"","active":false,"selectedIds":[]}"#;
+        const ACTIVE_JSON: &str = r#"{"owner":"history","active":true,"selectedIds":["a","b"]}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(dispatch(0, r#"{"type":"toggle","id":"a"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"toggle","id":"a"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let entered = dispatch(
+                handle,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            );
+            assert_eq!(
+                entered.as_deref(),
+                Some(r#"{"owner":"history","active":true,"selectedIds":["a"]}"#)
+            );
+            assert_eq!(snapshot(handle), entered);
+
+            let toggled = dispatch(handle, r#"{"type":"toggle","id":"b"}"#);
+            assert_eq!(toggled.as_deref(), Some(ACTIVE_JSON));
+            assert_eq!(snapshot(handle), toggled);
+
+            // Malformed event: null result, state unchanged.
+            for bad in [
+                "not json",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"toggle"}"#,
+                r#"{"type":"enter","owner":"history","initial":7}"#,
+                r#"{"type":"prune","valid_ids":["a"]}"#,
+                "",
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(ACTIVE_JSON));
+
+            let exited = dispatch(handle, r#"{"type":"exit"}"#);
+            assert_eq!(exited.as_deref(), Some(DEFAULT_JSON));
+            assert_eq!(snapshot(handle), exited);
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"enter","owner":"history"}"#), None);
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let handle = create(Some(ACTIVE_JSON));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(ACTIVE_JSON));
+            assert!(free(handle));
+
+            // Blank, malformed and wrong-shape snapshots all start clean.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                r#"{"selectedIds":"a"}"#,
+                r#"{"active":"yes"}"#,
+                r#"{"selectedIds":[1]}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Inconsistent but well-typed JSON is repaired on the way in.
+            let repaired = create(Some(
+                r#"{"owner":"history","active":false,"selectedIds":["a"]}"#,
+            ));
+            assert_eq!(snapshot(repaired).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(repaired));
+
+            let deduped = create(Some(
+                r#"{"owner":"favorites","active":true,"selectedIds":["b","a","b"]}"#,
+            ));
+            assert_eq!(
+                snapshot(deduped).as_deref(),
+                Some(r#"{"owner":"favorites","active":true,"selectedIds":["b","a"]}"#)
+            );
+            assert!(free(deduped));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+            let a_next = dispatch(
+                a,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            assert!(a_next.contains(r#""selectedIds":["a"]"#));
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(a));
+            let b_next = dispatch(
+                b,
+                r#"{"type":"enter","owner":"favorites","initial":"x"}"#,
+            )
+            .unwrap();
+            assert!(b_next.contains(r#""owner":"favorites""#));
+            assert!(b_next.contains(r#""selectedIds":["x"]"#));
+            assert!(free(b));
+        }
+
+        #[test]
+        fn selection_registry_does_not_alias_shell_or_composer() {
+            let selection = create(None);
+            let composer = super::super::composer_ui::create(None);
+            let shell = super::super::shell::create(None);
+            assert_ne!(selection, 0);
+            assert_ne!(composer, 0);
+            assert_ne!(shell, 0);
+
+            // Events through one family never change another state.
+            let entered = dispatch(
+                selection,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            assert!(entered.contains(r#""selectedIds":["a"]"#));
+            assert_eq!(
+                super::super::composer_ui::snapshot(composer).as_deref(),
+                Some(concat!(
+                    r#"{"conversationKey":"","panel":"none","composerExpanded":false,"#,
+                    r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
+                ))
+            );
+            let shell_json = super::super::shell::snapshot(shell).unwrap();
+            assert!(shell_json.contains(r#""route":"chat""#));
+            assert!(!shell_json.contains("selectedIds"));
+
+            // Even though every registry starts numbering at 1, a selection
+            // handle is not a valid shell/composer handle and vice versa: the
+            // lookup rejects ids that were never issued by that registry.
+            let foreign_id = shell + 10_000_000;
+            assert_eq!(snapshot(foreign_id), None);
+            assert!(!free(foreign_id));
+
+            // Freeing the selection handle does not invalidate the live others.
+            assert!(free(selection));
+            let shell_next =
+                super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
+            assert!(shell_next.contains(r#""route":"favorites""#));
+            let composer_next = super::super::composer_ui::dispatch(
+                composer,
+                r#"{"type":"toggleExpanded"}"#,
+            )
+            .unwrap();
+            assert!(composer_next.contains(r#""composerExpanded":true"#));
+            assert!(super::super::shell::free(shell));
+            assert!(super::super::composer_ui::free(composer));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            dispatch(
+                handle,
+                r#"{"type":"enter","owner":"history","initial":"seed"}"#,
+            )
+            .unwrap();
+            // Every worker toggles "a". An even total (4 * 25) returns to the
+            // active session with only "seed"; a lost update would leave "a".
+            let workers: Vec<_> = (0..4)
+                .map(|_| {
+                    std::thread::spawn(move || {
+                        for _ in 0..25 {
+                            let next = dispatch(handle, r#"{"type":"toggle","id":"a"}"#)
+                                .expect("toggle must succeed");
+                            let parsed: SelectionState =
+                                serde_json::from_str(&next).expect("valid snapshot");
+                            assert!(parsed.invariants_hold());
+                        }
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"owner":"history","active":true,"selectedIds":["seed"]}"#)
+            );
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            let handle = create(None);
+            let entered = dispatch(
+                handle,
+                r#"{"type":"enter","owner":"favorites","initial":"b"}"#,
+            )
+            .unwrap();
+            let parsed: SelectionState = serde_json::from_str(&entered).unwrap();
+            assert_eq!(parsed.owner, "favorites");
+            assert!(parsed.active);
+            assert_eq!(parsed.selected_ids, vec!["b"]);
+            assert_eq!(
+                parsed,
+                SelectionState::default().apply(&SelectionEvent::Enter {
+                    owner: "favorites".into(),
+                    initial: Some("b".into()),
+                })
+            );
+
+            // Toggle keeps insertion order; SetSelected dedupes.
+            let toggled = dispatch(handle, r#"{"type":"toggle","id":"a"}"#).unwrap();
+            assert_eq!(
+                toggled,
+                r#"{"owner":"favorites","active":true,"selectedIds":["b","a"]}"#
+            );
+            let set = dispatch(
+                handle,
+                r#"{"type":"setSelected","ids":["c","b","c","a"]}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                set,
+                r#"{"owner":"favorites","active":true,"selectedIds":["c","b","a"]}"#
+            );
+            let pruned = dispatch(handle, r#"{"type":"prune","validIds":["a","c"]}"#).unwrap();
+            assert_eq!(
+                pruned,
+                r#"{"owner":"favorites","active":true,"selectedIds":["c","a"]}"#
+            );
+
+            // Re-entering the same owner resets the ids rather than merging.
+            let reset = dispatch(
+                handle,
+                r#"{"type":"enter","owner":"favorites","initial":null}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                reset,
+                r#"{"owner":"favorites","active":true,"selectedIds":[]}"#
+            );
+            // Toggle while inactive is a no-op; Exit returns to the default.
+            let exited = dispatch(handle, r#"{"type":"exit"}"#).unwrap();
+            assert_eq!(exited, DEFAULT_JSON);
+            let after_exit = dispatch(handle, r#"{"type":"toggle","id":"a"}"#).unwrap();
+            assert_eq!(after_exit, DEFAULT_JSON);
+            assert!(free(handle));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellNew(
     env: JNIEnv,
@@ -1152,6 +1542,60 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerUiSnapsho
 ) -> jstring {
     composer_ui::guarded(null_mut(), || {
         let Some(snapshot) = composer_ui::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    selection::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        selection::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = selection::guarded(false, || selection::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    selection::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = selection::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    selection::guarded(null_mut(), || {
+        let Some(snapshot) = selection::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)

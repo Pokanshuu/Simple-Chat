@@ -48,4 +48,13 @@ internal object NativeCore {
     external fun composerUiFree(handle: Long)
     external fun composerUiDispatch(handle: Long, eventJson: String): String?
     external fun composerUiSnapshot(handle: Long): String?
+
+    // Rust-owned multi-select state machine (chat-ui::selection): owner,
+    // active mode and selected ids shared by the drawer and favorites page.
+    // Same opaque process-local handle contract as shell; ids are scoped to
+    // the selection registry and never alias the other two.
+    external fun selectionNew(restoreJson: String?): Long
+    external fun selectionFree(handle: Long)
+    external fun selectionDispatch(handle: Long, eventJson: String): String?
+    external fun selectionSnapshot(handle: Long): String?
 }

@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import dev.simpleui.android.LocalVisualStyle
@@ -147,6 +148,7 @@ import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.rememberPressPosition
 import com.simplechat.app.ui.common.simpleRowClick
+import com.simplechat.app.ui.selection.SelectionController
 import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
@@ -200,8 +202,16 @@ fun FavoritesScreen(
     var noteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
     var viewer by remember { mutableStateOf<Pair<List<Attachment>, Attachment>?>(null) }
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    /*
+     * 多选状态只由 Rust `chat_ui::selection::SelectionState` 持有：页面没有本地
+     * `selectionMode` / `selectedIds` shadow state。`selectionActive` 与 `selected`
+     * 是本次组合对 Rust 快照的派生读取；controller 的 `state` 是 Compose state，
+     * 所以分发事件后这里会带着新快照重组。
+     */
+    val selection = remember { SelectionController() }
+    DisposableEffect(selection) { onDispose { selection.close() } }
+    val selectionActive = selection.active
+    val selected = selection.selectedIds.toSet()
     var batchDeleteOpen by remember { mutableStateOf(false) }
     val chipListState = rememberLazyListState()
 
@@ -211,13 +221,12 @@ fun FavoritesScreen(
      * 不清空多选的话，批量操作会作用到屏幕上看不见的条目（§48.10.5）。
      */
     LaunchedEffect(vm.folderFilter, vm.query, groupMode) {
-        // 可见集合变了就退出多选：只清 selectedIds 会留下一条「已选择 0 项」的空操作栏
-        if (selectedIds.isNotEmpty()) selectedIds = emptySet()
-        if (selectionMode) selectionMode = false
+        // 可见集合变了就退出多选（Rust Exit 同时清空 owner / ids 并关闭模式；
+        // 未进入时幂等，不会留下一条「已选择 0 项」的空操作栏）。
+        selection.exit()
     }
-    BackHandler(enabled = selectionMode) {
-        selectionMode = false
-        selectedIds = emptySet()
+    BackHandler(enabled = selectionActive) {
+        selection.exit()
     }
 
     val folderNames = remember(folders) { folders.associate { it.id to it.name } }
@@ -314,8 +323,12 @@ fun FavoritesScreen(
          * - 新建收藏夹 / 管理收藏夹 → 收藏夹胶囊行右端。
          */
         Box(Modifier.fillMaxWidth().height(if (liquid) LiquidGrid.headerHeight else 56.dp)) {
-            val back = {
-                if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack()
+            val back: () -> Unit = {
+                if (selectionActive) {
+                    selection.exit()
+                } else {
+                    onBack()
+                }
             }
             PageHeaderAction(
                 icon = AppIcons.ChevronLeft,
@@ -330,7 +343,7 @@ fun FavoritesScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
             // 多选态下顶栏不放动作：进入多选只能从长按菜单来，退出靠返回 / 底栏「取消」。
-            if (!selectionMode) {
+            if (!selectionActive) {
                 Box(Modifier.align(Alignment.CenterEnd).padding(end = if (liquid) LiquidGrid.headerTargetInset else 10.dp)) {
                     PageHeaderAction(
                         icon = AppIcons.Filter,
@@ -468,9 +481,9 @@ fun FavoritesScreen(
             )
         }
 
-        if (selectionMode) {
+        if (selectionActive) {
             SelectionCountLabel(
-                count = selectedIds.size,
+                count = selected.size,
                 modifier = Modifier.padding(start = Space.Screen, bottom = Space.Gap),
             )
         }
@@ -503,7 +516,7 @@ fun FavoritesScreen(
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize(), state = listState,
-                    contentPadding = PaddingValues(top = if (liquid) headerInset else 0.dp, bottom = if (selectionMode) 96.dp else 24.dp),
+                    contentPadding = PaddingValues(top = if (liquid) headerInset else 0.dp, bottom = if (selectionActive) 96.dp else 24.dp),
                 ) {
                     groups.forEach { group ->
                         val expanded = collapsed["${groupMode.id}:${group.key}"] ?: true
@@ -524,16 +537,16 @@ fun FavoritesScreen(
                         if (expanded) {
                             items(group.items, key = { "${group.key}:${it.id}" }) { favorite ->
                                 val folderIds = membershipsByFavorite[favorite.id].orEmpty().map { it.folderId }
-                                val isSelected = favorite.id in selectedIds
+                                val isSelected = favorite.id in selected
                                 FavoriteRow(
                                     favorite = favorite,
                                     folderNames = folderIds.mapNotNull { folderNames[it] },
                                     groupsInFolder = groupMode == FavoriteGroupMode.FOLDER,
-                                    selectionMode = selectionMode,
+                                    selectionMode = selectionActive,
                                     selected = isSelected,
                                     onClick = {
-                                        if (selectionMode) {
-                                            selectedIds = if (isSelected) selectedIds - favorite.id else selectedIds + favorite.id
+                                        if (selectionActive) {
+                                            selection.toggle(favorite.id)
                                         } else {
                                             onOpen(favorite)
                                         }
@@ -541,8 +554,8 @@ fun FavoritesScreen(
                                     onChooseFolders = { sheetRequest = FolderSheetRequest.Single(favorite) },
                                     onEditNote = { noteTarget = favorite },
                                     onEnterSelection = {
-                                        selectionMode = true
-                                        selectedIds = selectedIds + favorite.id
+                                        // 以这条收藏为初始选中进入 Rust 多选会话。
+                                        selection.enter(SelectionController.OWNER_FAVORITES, favorite.id)
                                     },
                                     onDelete = { deleteTarget = favorite },
                                     onOpenImages = { images, initial -> viewer = images to initial },
@@ -565,7 +578,7 @@ fun FavoritesScreen(
             if (liquid) CompositionLocalProvider(
                 LocalBackdropSource provides (if (hasTopCoverage) titleScene else scene),
             ) { header() }
-            if (selectionMode) {
+            if (selectionActive) {
                 Column(Modifier.align(Alignment.BottomCenter)) {
                     HorizontalDivider(color = colors.divider)
                     SelectionActionBar(
@@ -575,19 +588,19 @@ fun FavoritesScreen(
                                 label = stringResource(R.string.favorites_choose_short),
                                 icon = AppIcons.FolderStar,
                                 onClick = { sheetRequest = FolderSheetRequest.Batch },
-                                enabled = selectedIds.isNotEmpty(),
+                                enabled = selected.isNotEmpty(),
                             ),
                             SelectionAction(
                                 label = stringResource(R.string.favorites_remove_short),
                                 icon = AppIcons.Trash,
                                 onClick = { batchDeleteOpen = true },
-                                enabled = selectedIds.isNotEmpty(),
+                                enabled = selected.isNotEmpty(),
                                 destructive = true,
                             ),
                             SelectionAction(
                                 label = stringResource(R.string.action_cancel),
                                 icon = AppIcons.Close,
-                                onClick = { selectionMode = false; selectedIds = emptySet() },
+                                onClick = { selection.exit() },
                             ),
                         ),
                     )
@@ -612,9 +625,8 @@ fun FavoritesScreen(
                 when (request) {
                     is FolderSheetRequest.Single -> vm.setFolders(request.favorite.id, ids)
                     FolderSheetRequest.Batch -> {
-                        vm.addFoldersToFavorites(selectedIds, ids)
-                        selectionMode = false
-                        selectedIds = emptySet()
+                        vm.addFoldersToFavorites(selected, ids)
+                        selection.exit()
                     }
                     FolderSheetRequest.Manage -> Unit
                 }
@@ -651,15 +663,14 @@ fun FavoritesScreen(
     if (batchDeleteOpen) {
         AppConfirmDialog(
             title = stringResource(R.string.favorites_delete_title),
-            message = stringResource(R.string.favorites_batch_delete_body, selectedIds.size),
+            message = stringResource(R.string.favorites_batch_delete_body, selected.size),
             confirmText = stringResource(R.string.action_delete),
             destructive = true,
             onDismiss = { batchDeleteOpen = false },
             onConfirm = {
-                vm.deleteFavorites(selectedIds)
+                vm.deleteFavorites(selected)
                 batchDeleteOpen = false
-                selectionMode = false
-                selectedIds = emptySet()
+                selection.exit()
             },
         )
     }

@@ -2,10 +2,6 @@ package com.simplechat.app.ui.history
 
 import androidx.annotation.MainThread
 import androidx.annotation.StringRes
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -17,6 +13,7 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
+import com.simplechat.app.ui.selection.SelectionController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -133,11 +130,19 @@ class HistoryViewModel(
         }
     }
 
-    /** 多选模式。 */
-    var selectionMode by mutableStateOf(false)
-        private set
+    /**
+     * 多选状态由 Rust `chat_ui::selection::SelectionState` 持有（见 [selection]）。
+     * 两个 getter 读取 controller 的 Compose 快照：`RootScreen` 原先的
+     * `selectionMode` / `selectedIds.toList()` / `.size` / `in` 用法保持不变，
+     * 但状态只来自 Rust，Kotlin 侧不再有第二份 shadow state。
+     */
+    private val selection = SelectionController()
 
-    val selectedIds = mutableStateListOf<String>()
+    /** 多选模式（兼容 RootScreen 读取；随 Rust 快照变化重组）。 */
+    val selectionMode: Boolean get() = selection.active
+
+    /** 已选会话 id，保持选中顺序；类型为 `List<String>`，只读快照。 */
+    val selectedIds: List<String> get() = selection.selectedIds
 
     @MainThread
     fun updateQuery(value: String) {
@@ -149,17 +154,15 @@ class HistoryViewModel(
     // ── 多选 ──────────────────────────────────────────────
 
     fun enterSelection(initialId: String? = null) {
-        selectionMode = true
-        if (initialId != null && initialId !in selectedIds) selectedIds.add(initialId)
+        selection.enter(SelectionController.OWNER_HISTORY, initialId)
     }
 
     fun toggleSelection(id: String) {
-        if (id in selectedIds) selectedIds.remove(id) else selectedIds.add(id)
+        selection.toggle(id)
     }
 
     fun exitSelection() {
-        selectionMode = false
-        selectedIds.clear()
+        selection.exit()
     }
 
     // ── 单条操作 ──────────────────────────────────────────
@@ -180,7 +183,7 @@ class HistoryViewModel(
     // ── 批量操作 ──────────────────────────────────────────
 
     fun pinSelected(pinned: Boolean) {
-        val ids = selectedIds.toList()
+        val ids = selectedIds
         viewModelScope.launch {
             ids.forEach { repository.setPinned(it, pinned) }
             exitSelection()
@@ -188,7 +191,7 @@ class HistoryViewModel(
     }
 
     fun deleteSelected() {
-        val ids = selectedIds.toList()
+        val ids = selectedIds
         viewModelScope.launch {
             repository.trashConversations(ids)
             exitSelection()
@@ -201,6 +204,14 @@ class HistoryViewModel(
             val removed = settingsStore?.flow?.first()?.removedPresetIds.orEmpty()
             repository.reconcileBuiltInPresets(removedIds = removed)
         }
+    }
+
+    override fun onCleared() {
+        // Release the Rust selection handle with the ViewModel. Coroutines that
+        // finish after this still call exitSelection(); a closed controller
+        // rejects the event and keeps its last snapshot, so nothing crashes.
+        selection.close()
+        super.onCleared()
     }
 
     companion object {
