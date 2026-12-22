@@ -5132,3 +5132,830 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingSnapsho
         output(&env, &snapshot)
     })
 }
+
+/// Opaque chat-selection / draft-ownership handles for the JNI control surface.
+///
+/// The Kotlin `ChatSelectionController` owns one `jlong` per instance. Handles
+/// are monotonically increasing ids into this process-local registry rather
+/// than raw pointers: `0`, any never-issued value, a freed handle and a double
+/// `chatSelectionFree` are all rejected without dereferencing memory. Each
+/// state is a `Box<Mutex<ChatSelectionState>>`; the registry lock is held while
+/// a state is used, so `chatSelectionFree` can never race a dispatch or
+/// snapshot on the same handle. No Android, Activity or Context object is
+/// retained here.
+///
+/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
+/// selection`, `mod share_selection`, `mod history_search`, `mod favorites_ui`,
+/// `mod settings_nav` and `mod onboarding`: each starts its own id sequence at
+/// 1, and an id is only ever passed to the JNI family that issued it. The state
+/// machines are separate values and cannot alias each other. The `close` event
+/// only resets the snapshot (composer owner, delete-selection flag and text
+/// selection id back to their defaults); the handle stays alive for later
+/// events, while `chatSelectionFree` releases it for good.
+mod chat_selection {
+    use chat_ui::ChatSelectionState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatSelectionState>>>>> =
+        OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatSelectionState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            // A panic elsewhere while holding the registry lock must not turn
+            // every later chat-selection call into a failure; the map is only
+            // touched by short, non-panicking insert/remove/lookup operations.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI
+    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
+    /// malformed or incompatible restore JSON all start from `Default`.
+    /// Chat selection is a rebuildable UI snapshot, so a corrupt saved state
+    /// must never block startup. Returns `0` only if a handle cannot be
+    /// allocated.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ChatSelectionState::restore(json).unwrap_or_default(),
+            None => ChatSelectionState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                // Counter wrapped (never in practice); restart without reusing 0.
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or a dead handle returns `None` and leaves the state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        // Serialize before committing so a (theoretical) encoding failure
+        // cannot advance Rust while reporting null to Kotlin.
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle. Returns `false` for 0, unknown and already-freed
+    /// handles; repeated frees are safe.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use chat_ui::ChatSelectionEvent;
+
+        const DEFAULT_JSON: &str = concat!(
+            r#"{"composerOwner":null,"deleteSelectionMode":false,"#,
+            r#""textSelectionMessageId":null}"#,
+        );
+        const FULL_JSON: &str = concat!(
+            r#"{"composerOwner":"conv-1","deleteSelectionMode":true,"#,
+            r#""textSelectionMessageId":"m1"}"#,
+        );
+
+        /// Snapshot of a live handle, parsed back through the same lenient
+        /// restore the controller uses.
+        fn parsed(handle: i64) -> ChatSelectionState {
+            ChatSelectionState::restore(&snapshot(handle).expect("live snapshot"))
+                .expect("snapshot must be valid state json")
+        }
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0), "free(0) must always be false");
+            assert_eq!(
+                dispatch(0, r#"{"type":"setDeleteSelectionMode","value":true}"#),
+                None
+            );
+            assert_eq!(dispatch(0, r#"{"type":"close"}"#), None);
+            assert_eq!(snapshot(0), None);
+            // These ids are never issued (ids start at 1 and only increase), so
+            // they cannot belong to another test's live handle. Avoid small
+            // positive guesses: tests share this process-local registry.
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"close"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+            // Freeing an unknown handle twice is harmless.
+            assert!(!free(4_000_000_000));
+            assert!(!free(4_000_000_000));
+        }
+
+        #[test]
+        fn lifecycle_create_dispatch_snapshot_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+            assert_eq!(parsed(handle), ChatSelectionState::default());
+
+            // composerOwner: assigned verbatim at the end of the switch effect.
+            let owned =
+                dispatch(handle, r#"{"type":"setComposerOwner","id":"conv-1"}"#).unwrap();
+            assert_eq!(
+                owned,
+                concat!(
+                    r#"{"composerOwner":"conv-1","deleteSelectionMode":false,"#,
+                    r#""textSelectionMessageId":null}"#,
+                )
+            );
+            assert_eq!(snapshot(handle), Some(owned));
+
+            // deleteSelectionMode: toggled without touching the other fields.
+            let deleting =
+                dispatch(handle, r#"{"type":"setDeleteSelectionMode","value":true}"#).unwrap();
+            assert_eq!(
+                deleting,
+                concat!(
+                    r#"{"composerOwner":"conv-1","deleteSelectionMode":true,"#,
+                    r#""textSelectionMessageId":null}"#,
+                )
+            );
+            assert_eq!(snapshot(handle), Some(deleting));
+
+            // textSelectionMessageId: begin sets the owning message id.
+            let begun = dispatch(handle, r#"{"type":"beginTextSelection","messageId":"m1"}"#)
+                .unwrap();
+            assert_eq!(begun, FULL_JSON);
+            assert_eq!(snapshot(handle), Some(begun.clone()));
+
+            // Conditional dismiss: a different id is a well-formed no-op, the
+            // exact id clears only the text selection.
+            let kept = dispatch(handle, r#"{"type":"dismissTextSelection","messageId":"other"}"#)
+                .unwrap();
+            assert_eq!(kept, FULL_JSON);
+            let dismissed =
+                dispatch(handle, r#"{"type":"dismissTextSelection","messageId":"m1"}"#).unwrap();
+            assert_eq!(
+                dismissed,
+                concat!(
+                    r#"{"composerOwner":"conv-1","deleteSelectionMode":true,"#,
+                    r#""textSelectionMessageId":null}"#,
+                )
+            );
+            assert_eq!(snapshot(handle), Some(dismissed.clone()));
+
+            // Malformed event: null result, state unchanged.
+            for bad in [
+                "not json",
+                r#"{"type":"explode"}"#,
+                r#"{"type":"setComposerOwner","id":1}"#,
+                r#"{"type":"setDeleteSelectionMode"}"#,
+                r#"{"type":"setDeleteSelectionMode","value":"yes"}"#,
+                r#"{"type":"beginTextSelection"}"#,
+                r#"{"type":"beginTextSelection","messageId":1}"#,
+                r#"{"type":"dismissTextSelection","messageId":5}"#,
+                r#"{"type":"begin_text_selection","messageId":"m2"}"#,
+                "",
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(dismissed.as_str()));
+
+            // The `close` event resets the snapshot but keeps the handle alive.
+            let closed = dispatch(handle, r#"{"type":"close"}"#).unwrap();
+            assert_eq!(closed, DEFAULT_JSON);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+            // The same handle accepts new events after close.
+            let owner =
+                dispatch(handle, r#"{"type":"setComposerOwner","id":"conv-2"}"#).unwrap();
+            assert!(owner.contains(r#""composerOwner":"conv-2""#));
+            let cleared = dispatch(handle, r#"{"type":"clearComposerOwner"}"#).unwrap();
+            assert_eq!(cleared, DEFAULT_JSON);
+
+            assert!(free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"close"}"#), None);
+            assert!(!free(handle), "double free must be safe and report false");
+
+            // Handle ids are not reused immediately, so a stale id stays dead.
+            let fresh = create(None);
+            assert_ne!(fresh, 0);
+            assert_ne!(fresh, handle);
+            assert!(free(fresh));
+        }
+
+        #[test]
+        fn restore_uses_saved_state_and_falls_back_to_default() {
+            let handle = create(Some(FULL_JSON));
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(FULL_JSON));
+            assert!(free(handle));
+
+            // Blank, malformed and wrong-shape snapshots all start clean.
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "{",
+                "[]",
+                "null",
+                r#"{"composerOwner":1}"#,
+                r#"{"deleteSelectionMode":"yes"}"#,
+                r#"{"textSelectionMessageId":[1]}"#,
+                r#"{"composerOwner":null,"deleteSelectionMode":null}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(
+                    handle, 0,
+                    "restore fallback must still create a handle: {bad}"
+                );
+                assert_eq!(
+                    snapshot(handle).as_deref(),
+                    Some(DEFAULT_JSON),
+                    "restore fallback for {bad}"
+                );
+                assert!(free(handle));
+            }
+
+            // Blank ids are repaired to null on the way in (the boolean and
+            // every non-blank id survive).
+            let repaired = create(Some(
+                r#"{"composerOwner":"  ","deleteSelectionMode":true,"textSelectionMessageId":"\t"}"#,
+            ));
+            assert_eq!(
+                snapshot(repaired).as_deref(),
+                Some(concat!(
+                    r#"{"composerOwner":null,"deleteSelectionMode":true,"#,
+                    r#""textSelectionMessageId":null}"#,
+                ))
+            );
+            assert!(free(repaired));
+
+            // Non-blank ids are kept verbatim (not trimmed) on restore.
+            let kept = create(Some(
+                r#"{"composerOwner":"  conv-2  ","deleteSelectionMode":false,"textSelectionMessageId":"  m2  "}"#,
+            ));
+            assert_eq!(
+                snapshot(kept).as_deref(),
+                Some(
+                    r#"{"composerOwner":"  conv-2  ","deleteSelectionMode":false,"textSelectionMessageId":"  m2  "}"#
+                )
+            );
+            assert!(free(kept));
+        }
+
+        #[test]
+        fn handles_are_independent() {
+            let a = create(None);
+            let b = create(None);
+            assert_ne!(a, b);
+            let a_next =
+                dispatch(a, r#"{"type":"setComposerOwner","id":"conv-a"}"#).unwrap();
+            assert_eq!(
+                a_next,
+                concat!(
+                    r#"{"composerOwner":"conv-a","deleteSelectionMode":false,"#,
+                    r#""textSelectionMessageId":null}"#,
+                )
+            );
+            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(a));
+            // Freeing `a` never affects `b`, which accepts a new text selection.
+            let b_next =
+                dispatch(b, r#"{"type":"beginTextSelection","messageId":"m-b"}"#).unwrap();
+            assert_eq!(
+                b_next,
+                concat!(
+                    r#"{"composerOwner":null,"deleteSelectionMode":false,"#,
+                    r#""textSelectionMessageId":"m-b"}"#,
+                )
+            );
+            assert_eq!(dispatch(a, r#"{"type":"close"}"#), None);
+            assert_eq!(snapshot(a), None);
+            assert!(free(b));
+        }
+
+        #[test]
+        fn chat_selection_registry_does_not_alias_other_registries() {
+            let chat = create(None);
+            let shell = super::super::shell::create(None);
+            let composer = super::super::composer_ui::create(None);
+            let selection = super::super::selection::create(None);
+            let share = super::super::share_selection::create(None);
+            let history = super::super::history_search::create(None);
+            let favorites = super::super::favorites_ui::create(None);
+            let settings = super::super::settings_nav::create(None);
+            let onboarding = super::super::onboarding::create(None);
+            for handle in [
+                chat, shell, composer, selection, share, history, favorites, settings, onboarding,
+            ] {
+                assert_ne!(handle, 0);
+            }
+
+            let onboarding_before = super::super::onboarding::snapshot(onboarding).unwrap();
+            let shell_before = super::super::shell::snapshot(shell).unwrap();
+            let composer_before = super::super::composer_ui::snapshot(composer).unwrap();
+
+            // Events through the chat-selection handle never change another
+            // registry's state.
+            dispatch(chat, r#"{"type":"setComposerOwner","id":"conv-1"}"#).unwrap();
+            dispatch(chat, r#"{"type":"setDeleteSelectionMode","value":true}"#).unwrap();
+            dispatch(chat, r#"{"type":"beginTextSelection","messageId":"m1"}"#).unwrap();
+            assert_eq!(snapshot(chat).as_deref(), Some(FULL_JSON));
+            assert_eq!(
+                super::super::favorites_ui::snapshot(favorites).as_deref(),
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+            );
+            assert_eq!(
+                super::super::history_search::snapshot(history).as_deref(),
+                Some(
+                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
+                )
+            );
+            assert_eq!(
+                super::super::selection::snapshot(selection).as_deref(),
+                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
+            );
+            assert_eq!(
+                super::super::share_selection::snapshot(share).as_deref(),
+                Some(r#"{"active":false,"selectedIds":[]}"#)
+            );
+            assert_eq!(
+                super::super::settings_nav::snapshot(settings).as_deref(),
+                Some(r#"{"page":"root","editingProfileId":null,"serviceVisit":0}"#)
+            );
+            assert_eq!(
+                super::super::onboarding::snapshot(onboarding).as_deref(),
+                Some(onboarding_before.as_str())
+            );
+            assert_eq!(
+                super::super::shell::snapshot(shell).as_deref(),
+                Some(shell_before.as_str())
+            );
+            assert_eq!(
+                super::super::composer_ui::snapshot(composer).as_deref(),
+                Some(composer_before.as_str())
+            );
+
+            // Even though every registry starts numbering at 1, an id is only
+            // meaningful to the family that issued it. Never-issued ids are
+            // rejected here too.
+            let foreign_id = onboarding + 10_000_000;
+            assert_eq!(snapshot(foreign_id), None);
+            assert_eq!(dispatch(foreign_id, r#"{"type":"close"}"#), None);
+            assert!(!free(foreign_id));
+
+            // Events in the other eight families do not touch chat state.
+            super::super::favorites_ui::dispatch(
+                favorites,
+                r#"{"type":"updateQuery","value":"needle"}"#,
+            )
+            .unwrap();
+            super::super::history_search::dispatch(
+                history,
+                r#"{"type":"updateQuery","value":"other"}"#,
+            )
+            .unwrap();
+            super::super::selection::dispatch(
+                selection,
+                r#"{"type":"enter","owner":"history","initial":"a"}"#,
+            )
+            .unwrap();
+            let groups = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
+            super::super::share_selection::dispatch(
+                share,
+                &format!(r#"{{"type":"begin","messageId":"m1","groups":{groups}}}"#),
+            )
+            .unwrap();
+            super::super::shell::dispatch(shell, r#"{"type":"openSettings","entry":"image_api"}"#)
+                .unwrap();
+            super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
+            super::super::settings_nav::dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#)
+                .unwrap();
+            super::super::onboarding::dispatch(onboarding, r#"{"type":"next"}"#).unwrap();
+            assert_eq!(snapshot(chat).as_deref(), Some(FULL_JSON));
+            let chat_json = snapshot(chat).unwrap();
+            assert!(!chat_json.contains("query"));
+            assert!(!chat_json.contains("page"));
+            assert!(!chat_json.contains("route"));
+            assert!(!chat_json.contains("selectedIds"));
+            assert!(!chat_json.contains("step"));
+
+            // Freeing the chat handle does not invalidate the live others.
+            assert!(free(chat));
+            assert_eq!(snapshot(chat), None);
+            assert!(super::super::favorites_ui::snapshot(favorites)
+                .unwrap()
+                .contains(r#""query":"needle""#));
+            assert!(super::super::history_search::snapshot(history)
+                .unwrap()
+                .contains(r#""query":"other""#));
+            assert!(super::super::selection::snapshot(selection)
+                .unwrap()
+                .contains(r#""selectedIds":["a"]"#));
+            assert!(super::super::share_selection::snapshot(share)
+                .unwrap()
+                .contains(r#""selectedIds":["g1"]"#));
+            assert!(super::super::shell::snapshot(shell)
+                .unwrap()
+                .contains(r#""settingsEntry":"image_api""#));
+            assert!(super::super::composer_ui::snapshot(composer)
+                .unwrap()
+                .contains(r#""composerExpanded":true"#));
+            assert_eq!(
+                super::super::settings_nav::snapshot(settings).as_deref(),
+                Some(r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":0}"#)
+            );
+            assert!(super::super::onboarding::snapshot(onboarding)
+                .unwrap()
+                .contains(r#""step":"key""#));
+            assert!(super::super::favorites_ui::free(favorites));
+            assert!(super::super::history_search::free(history));
+            assert!(super::super::selection::free(selection));
+            assert!(super::super::share_selection::free(share));
+            assert!(super::super::shell::free(shell));
+            assert!(super::super::composer_ui::free(composer));
+            assert!(super::super::settings_nav::free(settings));
+            assert!(super::super::onboarding::free(onboarding));
+        }
+
+        #[test]
+        fn concurrent_dispatch_on_one_handle_is_serialized() {
+            let handle = create(None);
+            // Seed every field so a lost or torn update would be visible.
+            dispatch(handle, r#"{"type":"setComposerOwner","id":"seed-owner"}"#).unwrap();
+            dispatch(handle, r#"{"type":"setDeleteSelectionMode","value":false}"#).unwrap();
+            dispatch(handle, r#"{"type":"beginTextSelection","messageId":"seed-message"}"#)
+                .unwrap();
+
+            let workers: Vec<_> = (0..4)
+                .map(|worker| {
+                    std::thread::spawn(move || {
+                        for iteration in 0..25 {
+                            // Every event touches exactly one field; the
+                            // snapshot returned by this dispatch is the state
+                            // immediately after *this* event (the state lock
+                            // is held across apply + serialize + commit).
+                            let owner = format!("owner-{worker}-{iteration}");
+                            let switched = dispatch(
+                                handle,
+                                &format!(
+                                    r#"{{"type":"setComposerOwner","id":"{owner}"}}"#
+                                ),
+                            )
+                            .expect("setComposerOwner must succeed");
+                            let state =
+                                ChatSelectionState::restore(&switched).expect("valid snapshot");
+                            assert_eq!(state.composer_owner.as_deref(), Some(owner.as_str()));
+                            assert!(state.text_selection_message_id.is_some());
+                            assert!(state.invariants_hold());
+
+                            let message = format!("message-{worker}-{iteration}");
+                            let begun = dispatch(
+                                handle,
+                                &format!(
+                                    r#"{{"type":"beginTextSelection","messageId":"{message}"}}"#
+                                ),
+                            )
+                            .expect("beginTextSelection must succeed");
+                            let state =
+                                ChatSelectionState::restore(&begun).expect("valid snapshot");
+                            assert_eq!(
+                                state.text_selection_message_id.as_deref(),
+                                Some(message.as_str())
+                            );
+                            assert!(state.composer_owner.is_some());
+                            assert!(state.invariants_hold());
+
+                            // A conditional dismiss for a message that is never
+                            // the current one must never clear the selection.
+                            let kept = dispatch(
+                                handle,
+                                r#"{"type":"dismissTextSelection","messageId":"never-current"}"#,
+                            )
+                            .expect("conditional dismiss must succeed");
+                            let state =
+                                ChatSelectionState::restore(&kept).expect("valid snapshot");
+                            assert!(state.text_selection_message_id.is_some());
+                            assert!(state.composer_owner.is_some());
+                            assert!(state.invariants_hold());
+                            assert_eq!(
+                                ChatSelectionState::restore(&snapshot(handle).unwrap())
+                                    .unwrap()
+                                    .invariants_hold(),
+                                true
+                            );
+                        }
+                        // Final deterministic writes shared by every worker:
+                        // each touches a different field, so any interleaving
+                        // ends with the same three values.
+                        dispatch(handle, r#"{"type":"setComposerOwner","id":"final-owner"}"#)
+                            .expect("final owner must succeed");
+                        dispatch(handle, r#"{"type":"setDeleteSelectionMode","value":true}"#)
+                            .expect("final delete mode must succeed");
+                        dispatch(
+                            handle,
+                            r#"{"type":"beginTextSelection","messageId":"final-message"}"#,
+                        )
+                        .expect("final text selection must succeed");
+                    })
+                })
+                .collect();
+            for worker in workers {
+                worker.join().expect("worker must not panic");
+            }
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(concat!(
+                    r#"{"composerOwner":"final-owner","deleteSelectionMode":true,"#,
+                    r#""textSelectionMessageId":"final-message"}"#,
+                ))
+            );
+            assert_eq!(parsed(handle).composer_owner.as_deref(), Some("final-owner"));
+            assert!(parsed(handle).delete_selection_mode);
+            assert_eq!(
+                parsed(handle).text_selection_message_id.as_deref(),
+                Some("final-message")
+            );
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
+            use chat_ui::ChatSelectionEvent as E;
+
+            let handle = create(None);
+            let mut expected = ChatSelectionState::default();
+            let steps: Vec<(&str, ChatSelectionEvent)> = vec![
+                (
+                    r#"{"type":"setComposerOwner","id":"conv-1"}"#,
+                    E::SetComposerOwner {
+                        id: Some("conv-1".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"setDeleteSelectionMode","value":true}"#,
+                    E::SetDeleteSelectionMode { value: true },
+                ),
+                (
+                    r#"{"type":"beginTextSelection","messageId":"m1"}"#,
+                    E::BeginTextSelection {
+                        message_id: "m1".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"dismissTextSelection","messageId":"m2"}"#,
+                    E::DismissTextSelection {
+                        message_id: Some("m2".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"dismissTextSelection","messageId":"m1"}"#,
+                    E::DismissTextSelection {
+                        message_id: Some("m1".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"beginTextSelection","messageId":"m2"}"#,
+                    E::BeginTextSelection {
+                        message_id: "m2".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"setComposerOwner","id":"  conv-2  "}"#,
+                    E::SetComposerOwner {
+                        id: Some("  conv-2  ".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"dismissTextSelection","messageId":null}"#,
+                    E::DismissTextSelection { message_id: None },
+                ),
+                (
+                    r#"{"type":"beginTextSelection","messageId":"m3"}"#,
+                    E::BeginTextSelection {
+                        message_id: "m3".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"dismissTextSelection"}"#,
+                    E::DismissTextSelection { message_id: None },
+                ),
+                (
+                    r#"{"type":"beginTextSelection","messageId":"m4"}"#,
+                    E::BeginTextSelection {
+                        message_id: "m4".into(),
+                    },
+                ),
+                (r#"{"type":"close"}"#, E::Close),
+                (
+                    r#"{"type":"setComposerOwner","id":"conv-3"}"#,
+                    E::SetComposerOwner {
+                        id: Some("conv-3".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"clearComposerOwner"}"#,
+                    E::ClearComposerOwner,
+                ),
+                (
+                    r#"{"type":"setDeleteSelectionMode","value":false}"#,
+                    E::SetDeleteSelectionMode { value: false },
+                ),
+                (
+                    r#"{"type":"beginTextSelection","messageId":"m5"}"#,
+                    E::BeginTextSelection {
+                        message_id: "m5".into(),
+                    },
+                ),
+                (
+                    r#"{"type":"setComposerOwner","id":null}"#,
+                    E::SetComposerOwner { id: None },
+                ),
+                (
+                    r#"{"type":"setComposerOwner","id":"   "}"#,
+                    E::SetComposerOwner {
+                        id: Some("   ".into()),
+                    },
+                ),
+                (
+                    r#"{"type":"beginTextSelection","messageId":"   "}"#,
+                    E::BeginTextSelection {
+                        message_id: "   ".into(),
+                    },
+                ),
+                (r#"{"type":"close"}"#, E::Close),
+            ];
+            for (json, event) in steps {
+                let actual = dispatch(handle, json).expect("well-formed event");
+                expected = expected.apply(&event);
+                assert!(expected.invariants_hold());
+                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
+                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
+            }
+            // Final state: default after the last `close`.
+            assert_eq!(expected, ChatSelectionState::default());
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(handle));
+        }
+
+        #[test]
+        fn malformed_events_are_rejected_and_blank_ids_normalize_at_the_bridge() {
+            let handle = create(None);
+            dispatch(handle, r#"{"type":"setComposerOwner","id":"conv-1"}"#).unwrap();
+            dispatch(handle, r#"{"type":"setDeleteSelectionMode","value":true}"#).unwrap();
+            dispatch(handle, r#"{"type":"beginTextSelection","messageId":"m1"}"#).unwrap();
+            assert_eq!(snapshot(handle).as_deref(), Some(FULL_JSON));
+
+            for bad in [
+                "",
+                "not json",
+                "[]",
+                "null",
+                r#""close""#,
+                r#"{"type":"explode"}"#,
+                r#"{"type":"setComposerOwner","id":1}"#,
+                r#"{"type":"setComposerOwner","id":[]}"#,
+                r#"{"type":"setComposerOwner","id":true}"#,
+                r#"{"type":"setDeleteSelectionMode"}"#,
+                r#"{"type":"setDeleteSelectionMode","value":"yes"}"#,
+                r#"{"type":"setDeleteSelectionMode","value":null}"#,
+                r#"{"type":"beginTextSelection"}"#,
+                r#"{"type":"beginTextSelection","messageId":1}"#,
+                r#"{"type":"beginTextSelection","messageId":null}"#,
+                r#"{"type":"dismissTextSelection","messageId":5}"#,
+                r#"{"type":"set_delete_selection_mode","value":true}"#,
+                r#"{"type":"begin_text_selection","messageId":"m2"}"#,
+                r#"{"type":"dismiss_text_selection"}"#,
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
+            }
+            assert_eq!(snapshot(handle).as_deref(), Some(FULL_JSON));
+            assert_eq!(parsed(handle).composer_owner.as_deref(), Some("conv-1"));
+            assert!(parsed(handle).delete_selection_mode);
+            assert_eq!(
+                parsed(handle).text_selection_message_id.as_deref(),
+                Some("m1")
+            );
+
+            // Well-formed blank events normalize instead of storing blank
+            // ids: a blank conditional dismiss never matches a real id, a
+            // blank begin clears the text selection, and a blank owner clears
+            // the composer owner. The delete flag is untouched by all three.
+            let noop = dispatch(handle, r#"{"type":"dismissTextSelection","messageId":"  "}"#)
+                .unwrap();
+            assert_eq!(noop, FULL_JSON);
+            let blank_begin =
+                dispatch(handle, r#"{"type":"beginTextSelection","messageId":"   "}"#).unwrap();
+            assert_eq!(
+                blank_begin,
+                concat!(
+                    r#"{"composerOwner":"conv-1","deleteSelectionMode":true,"#,
+                    r#""textSelectionMessageId":null}"#,
+                )
+            );
+            let blank_owner =
+                dispatch(handle, r#"{"type":"setComposerOwner","id":"   "}"#).unwrap();
+            assert_eq!(
+                blank_owner,
+                concat!(
+                    r#"{"composerOwner":null,"deleteSelectionMode":true,"#,
+                    r#""textSelectionMessageId":null}"#,
+                )
+            );
+            assert_eq!(
+                parsed(handle),
+                ChatSelectionState {
+                    composer_owner: None,
+                    delete_selection_mode: true,
+                    text_selection_message_id: None,
+                }
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    chat_selection::guarded(0, || {
+        // `null`, an unreadable string or an exception all read as "no restore".
+        let restore = string(&env, &restore_json);
+        chat_selection::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = chat_selection::guarded(false, || chat_selection::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    chat_selection::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = chat_selection::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    chat_selection::guarded(null_mut(), || {
+        let Some(snapshot) = chat_selection::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

@@ -217,6 +217,7 @@ impl StyleTokens {
     }
 }
 
+pub mod chat_selection;
 pub mod composer;
 pub mod composer_layout;
 pub mod composer_ui;
@@ -235,6 +236,7 @@ pub mod selection;
 pub mod settings_nav;
 pub mod share_selection;
 pub mod shell;
+pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use composer_layout::InputStyle;
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
 pub use favorites_ui::{FavoritesUiEvent, FavoritesUiState};

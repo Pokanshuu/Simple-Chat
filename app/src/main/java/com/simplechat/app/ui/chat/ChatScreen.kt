@@ -396,7 +396,26 @@ fun ChatScreen(
         val previousDraft: String,
     )
     val editingByConversation = remember { mutableStateMapOf<String, ComposerEditDraft>() }
-    var composerOwner by remember { mutableStateOf<String?>(null) }
+    /*
+     * 草稿归属（`composerOwner`）、删除多选模式（`deleteSelectionMode`）和文本选中
+     * 归属（`MessageTextSelection.messageId`）归 Rust 的 `chat_ui::chat_selection`
+     * 所有，三者共用下面这个 controller（见 `MessageTextSelection`）。
+     *
+     * `composerOwner` / `deleteSelectionMode` 是只读的 Compose 派生视图：每次读取都会
+     * 走 controller 里的 Rust 快照，所以 `snapshotFlow`、`LaunchedEffect` 和异步回调
+     * 中读到的始终是当下值——与旧的 `var ... by remember { mutableStateOf }` 完全一致。
+     * （普通 `val x = controller.x` 会被长驻 effect / 回调捕获成旧值，草稿 `snapshotFlow`
+     * 与生命周期 flush 就观察不到会话切换了。）写只走 controller 事件。
+     *
+     * `composerKey` 在"尚未落库的新对话"时是 `""`（`DraftEntity.NewConversation`），旧
+     * `composerOwner` 此时就是 `""`（草稿/图片 prompt/待发附件都以 `""` 为 key，发送与
+     * 语音等 guard 也按它判断）。Rust 只存非空 id，所以经
+     * [composerOwnerToken]/[composerOwnerKey] 在边界上把 `""` 映射成保留 token
+     * `"@new-conversation"` 再映射回来；其它 id 原样透传，读取处语义不变。
+     */
+    val chatSelection = remember(vm) { ChatSelectionController() }
+    DisposableEffect(chatSelection) { onDispose { chatSelection.close() } }
+    val composerOwner by remember(chatSelection) { derivedStateOf { composerOwnerKey(chatSelection.composerOwner) } }
 
     /*
      * **要落库的那一份草稿。**
@@ -433,7 +452,7 @@ fun ChatScreen(
         imageFieldState.setTextAndPlaceCursorAtEnd(imagePromptByConversation[composerKey].orEmpty())
         editingMessage = edit?.target
         inputBeforeEdit = edit?.previousDraft.orEmpty()
-        composerOwner = composerKey
+        chatSelection.setComposerOwner(composerOwnerToken(composerKey))
 
         // ③ 这些是"指向某条消息"的瞬时状态 —— 跨会话留着是危险的，一律清掉
         aiEditTarget = null
@@ -817,14 +836,14 @@ fun ChatScreen(
     /** 正在切换会话。此时列表被整份替换，禁止切换逻辑之外的打扰（见下方切换 LaunchedEffect）。 */
     var switchingConversation by remember { mutableStateOf(false) }
 
-    val textSelection = remember(vm) { MessageTextSelection() }
+    val textSelection = remember(chatSelection) { MessageTextSelection(chatSelection) }
     val shareSelection = remember(vm) { MessageShareSelection() }
     // Share/delete group selection lives in Rust. Existing `shareSelection.close()`
     // calls only exit selection mode (the native `close` event); release the
     // native handle when the remembered facade leaves composition. Keyed on the
     // facade so replacing `vm` disposes the old handle, never the live one.
     DisposableEffect(shareSelection) { onDispose { shareSelection.release() } }
-    var deleteSelectionMode by remember(vm) { mutableStateOf(false) }
+    val deleteSelectionMode by remember(chatSelection) { derivedStateOf { chatSelection.deleteSelectionMode } }
     val canDeleteMessages = !vm.isStreaming && !vm.switching
     // LazyColumn may measure its previous item provider before recomposition applies.
     // Keep the row indices and the messages they index in the same immutable snapshot.
@@ -1222,7 +1241,7 @@ fun ChatScreen(
     LaunchedEffect(vm.currentConversationId) {
         textSelection.dismiss()
         shareSelection.close()
-        deleteSelectionMode = false
+        chatSelection.setDeleteSelectionMode(false)
         pendingDeleteGroups = null
     }
     LaunchedEffect(canDeleteMessages) {
@@ -1231,14 +1250,14 @@ fun ChatScreen(
             pendingDeleteGroups = null
             if (deleteSelectionMode) {
                 shareSelection.close()
-                deleteSelectionMode = false
+                chatSelection.setDeleteSelectionMode(false)
             }
         }
     }
     LaunchedEffect(shareGroups) { if (shareSelection.active) shareSelection.reconcile(shareGroups) }
     BackHandler(enabled = shareSelection.active) {
         shareSelection.close()
-        deleteSelectionMode = false
+        chatSelection.setDeleteSelectionMode(false)
     }
 
     fun beginSelection(message: UiMessage, forDeletion: Boolean) {
@@ -1248,7 +1267,7 @@ fun ChatScreen(
         if (reveal.side == RevealSide.END) reveal.close()
         detached = true
         vm.dismissSearch()
-        deleteSelectionMode = forDeletion
+        chatSelection.setDeleteSelectionMode(forDeletion)
         shareSelection.begin(message.id, if (forDeletion) deletionGroups else sharingGroups)
     }
 
@@ -1388,7 +1407,7 @@ fun ChatScreen(
                     shareGroups,
                     onClose = {
                         shareSelection.close()
-                        deleteSelectionMode = false
+                        chatSelection.setDeleteSelectionMode(false)
                     },
                     showClose = !deleteSelectionMode,
                 )
@@ -1797,7 +1816,7 @@ fun ChatScreen(
             if (shareSelection.active && deleteSelectionMode) {
                 MessageDeleteBottomBar(shareSelection.selectedIds.size, onCancel = {
                     shareSelection.close()
-                    deleteSelectionMode = false
+                    chatSelection.setDeleteSelectionMode(false)
                 },
                     onDelete = { pendingDeleteGroups = shareSelection.selected(shareGroups) })
             } else if (shareSelection.active) {
@@ -2489,7 +2508,7 @@ fun ChatScreen(
                 val messageIds = deletionIds.toList()
                 pendingDeleteGroups = null
                 shareSelection.close()
-                deleteSelectionMode = false
+                chatSelection.setDeleteSelectionMode(false)
                 vm.deleteSelectedVersions(messageIds) {
                     selectedGroups.firstOrNull()?.messages?.firstOrNull()?.let { anchorOnPathChange(it, null, messageIds.toSet()) }
                 }

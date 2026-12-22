@@ -113,4 +113,18 @@ internal object NativeCore {
     external fun onboardingFree(handle: Long)
     external fun onboardingDispatch(handle: Long, eventJson: String): String?
     external fun onboardingSnapshot(handle: Long): String?
+
+    // Rust-owned chat-page selection / draft-ownership state
+    // (chat-ui::chat_selection): the conversation that owns the composer
+    // (`composerOwner`), per-message delete multi-select mode
+    // (`deleteSelectionMode`) and the message owning the active text selection
+    // (`textSelectionMessageId`). Same opaque process-local handle contract as
+    // shell; ids are scoped to the chat-selection registry and never alias the
+    // other eight. The `close` event resets the snapshot without releasing the
+    // handle; `chatSelectionFree` releases it. Compose `SelectionState`,
+    // messages, drafts and the share/delete group selection stay in Kotlin.
+    external fun chatSelectionNew(restoreJson: String?): Long
+    external fun chatSelectionFree(handle: Long)
+    external fun chatSelectionDispatch(handle: Long, eventJson: String): String?
+    external fun chatSelectionSnapshot(handle: Long): String?
 }
