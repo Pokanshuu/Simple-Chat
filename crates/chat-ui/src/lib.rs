@@ -229,6 +229,7 @@ pub mod favorites_view;
 pub mod history_groups;
 pub mod history_search;
 pub mod liquid;
+pub mod message_index;
 pub mod message_list;
 pub mod motion;
 pub mod onboarding;
@@ -260,6 +261,11 @@ pub use controls::{
     MenuConfig, MenuLayout, MenuMove, MenuState, Point, PopupAlign, PopupConfig, PopupLayout,
     PopupPlacement, PopupSide, Rect, Size, SliderConfig, SliderState, SliderTrack, SliderUpdate,
     SwitchConfig, SwitchDragUpdate, SwitchFrame, SwitchRelease, SwitchState,
+};
+pub use message_index::{
+    message_index_entries, IndexAttachment, IndexLabels, IndexMessage, MessageIndexEntriesRequest,
+    MessageIndexEntriesResponse, MessageIndexEntry, COUNT_PLACEHOLDER, NAME_PLACEHOLDER,
+    PREVIEW_SOURCE_UNITS,
 };
 pub use message_list::{
     follow_action, preview_target, FollowAction, FollowState, ScrollPreview, VirtualWindow,

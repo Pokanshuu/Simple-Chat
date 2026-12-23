@@ -12,6 +12,12 @@ internal object NativeCore {
     external fun indexMove(state: Long, width: Float, visible: Float, dx: Float, slop: Float): Long
     external fun indexOpen(width: Float, visible: Float, velocity: Float): Boolean
     external fun indexFrame(start: Float, open: Boolean, width: Float, seconds: Float): Float
+    // Legacy low-level outline entry: one metadata byte per row (bit 0 = USER,
+    // bit 1 = deletedNavigation, bit 2 = favorite) → section indices, with a
+    // starred section encoded as the complemented (negative) index. Kept for
+    // the old direct outline contract (`crates/android-bridge/src/outline.rs`);
+    // `buildMessageIndexEntries` no longer calls it — the whole entry
+    // derivation now goes through `messageIndexEntries` below.
     external fun indexSections(flags: ByteArray): IntArray
     external fun treeIndices(metadata: String, op: Int): IntArray?
     external fun composerView(
@@ -148,6 +154,18 @@ internal object NativeCore {
     external fun chatShareGroups(requestJson: String): String?
     external fun chatDeletionMessageIds(requestJson: String): String?
     external fun chatMessageListEntries(requestJson: String): String?
+
+    // Stateless message-index entry derivation (chat-ui::message_index): USER
+    // filtering, deletedNavigation exclusion, favourite attribution, ordering
+    // and preview text in one pure Rust call. No handle, no registry and no
+    // retained state — one request JSON in, one response JSON out — so the nine
+    // stateful registries above stay nine. `messages` carries ids, roles, full
+    // bodies and attachment `isImage`/`name` only (attachment data never
+    // crosses); `favoriteIds` is set membership; `labels` carries the localized
+    // strings resolved in Kotlin (`empty`/`image` final, `attachments`/`file`
+    // templates with `{count}`/`{name}`). An invalid request returns null.
+    // There is no Kotlin fallback; see MessageIndexModel.kt.
+    external fun messageIndexEntries(requestJson: String): String?
 
     // Stateless history-drawer time grouping (chat-ui::history_groups): pinned
     // conversations first, then TODAY / YESTERDAY / LAST_7_DAYS / EARLIER by

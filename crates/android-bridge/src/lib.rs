@@ -7003,3 +7003,173 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareMarkdown(
         }
     })
 }
+
+/// Stateless message-index entry derivation (`chat-ui::message_index`): USER
+/// filtering, `deletedNavigation` exclusion, favourite attribution, ordering
+/// and preview text in one pure Rust call.
+///
+/// This module is deliberately **not** a state registry: there is no handle, no
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
+/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// request JSON, runs the pure derivation and returns one response JSON; there
+/// is no shared mutable state, so it is safe from any thread and safe to call
+/// concurrently.
+///
+/// A null Java string, malformed JSON, a missing required field or a wrong
+/// field type returns Java `null`. A panic is caught at the FFI boundary and
+/// also returns `null`, without affecting any other call. This entry point
+/// replaces the two-step `indexSections(flags)` + Kotlin preview path used by
+/// `buildMessageIndexEntries`; the legacy `outline::sections` /
+/// `NativeCore.indexSections` entry is kept unchanged for the old direct
+/// outline contract, and `message_index_entries` itself still derives its
+/// sections through `chat_ui::outline::sections`.
+mod message_index {
+    use chat_ui::message_index::{message_index_entries, MessageIndexEntriesRequest};
+
+    /// Parses one request JSON, derives the entries and serializes the
+    /// response. `None` for an invalid request (or a serialization failure,
+    /// which cannot happen for the owned response structs).
+    pub(super) fn derive(request_json: &str) -> Option<String> {
+        let request: MessageIndexEntriesRequest = serde_json::from_str(request_json).ok()?;
+        let response = message_index_entries(&request);
+        serde_json::to_string(&response).ok()
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI boundary.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const REQUEST: &str = concat!(
+            r#"{"messages":["#,
+            r#"{"id":"u1","role":"USER","content":" 第一问 ","deletedNavigation":false,"attachments":[]},"#,
+            r#"{"id":"a1","role":"ASSISTANT","content":"reply","deletedNavigation":false,"attachments":[]},"#,
+            r#"{"id":"u2","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":false,"name":"设定.md"},{"isImage":true,"name":"a.png"}]},"#,
+            r#"{"id":"u3","role":"USER","content":"   ","deletedNavigation":false,"attachments":[{"isImage":true,"name":"a.png"}]}"#,
+            r#"],"favoriteIds":["a1","u3"],"labels":{"empty":"（无内容）","attachments":"（附件 {count}）","image":"（图片）","file":"（文件·{name}）"}}"#,
+        );
+
+        #[test]
+        fn stateless_derivation_round_trips_through_the_wire_json() {
+            assert_eq!(
+                derive(REQUEST).as_deref(),
+                Some(concat!(
+                    r#"{"entries":["#,
+                    r#"{"id":"u1","index":0,"preview":"第一问","favorited":true},"#,
+                    r#"{"id":"u2","index":2,"preview":"（附件 2）","favorited":false},"#,
+                    r#"{"id":"u3","index":3,"preview":"（图片）","favorited":true}]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn localized_templates_and_placeholder_like_names_round_trip() {
+            // English-style templates, a file name that looks like {count} (not
+            // expanded), a multi-attachment count and the empty label. Unknown
+            // fields at every nesting level are ignored.
+            let json = concat!(
+                r#"{"future":true,"messages":["#,
+                r#"{"id":"u1","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":false,"name":"{count}.md"}],"future":1},"#,
+                r#"{"id":"u2","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":false,"name":"笔记.md"}]},"#,
+                r#"{"id":"u3","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":true,"name":"a.png"},{"isImage":false,"name":"b.md"},{"isImage":false,"name":"c.md"}]},"#,
+                r#"{"id":"u4","role":"USER","content":"","deletedNavigation":false,"attachments":[]}"#,
+                r#"],"favoriteIds":[],"labels":{"empty":"(no content)","attachments":"({count} attachments / {count})","#,
+                r#""image":"(image)","file":"(file · {name})","future":0},"futureNow":false}"#,
+            );
+            assert_eq!(
+                derive(json).as_deref(),
+                Some(concat!(
+                    r#"{"entries":["#,
+                    r#"{"id":"u1","index":0,"preview":"(file · {count}.md)","favorited":false},"#,
+                    r#"{"id":"u2","index":1,"preview":"(file · 笔记.md)","favorited":false},"#,
+                    r#"{"id":"u3","index":2,"preview":"(3 attachments / 3)","favorited":false},"#,
+                    r#"{"id":"u4","index":3,"preview":"(no content)","favorited":false}]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn empty_messages_round_trip_to_no_entries() {
+            assert_eq!(
+                derive(concat!(
+                    r#"{"messages":[],"favoriteIds":["ghost"],"#,
+                    r#""labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                ))
+                .as_deref(),
+                Some(r#"{"entries":[]}"#),
+            );
+        }
+
+        #[test]
+        fn invalid_requests_return_none_without_panicking() {
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "null",
+                "[]",
+                "{}",
+                // Missing required top-level fields.
+                r#"{"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":[]}"#,
+                // Missing label fields.
+                r#"{"messages":[],"favoriteIds":[],"labels":{"attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":[],"labels":{"empty":"","image":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":[],"labels":{"empty":"","attachments":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":""}}"#,
+                // Missing message fields.
+                r#"{"messages":[{"role":"USER","content":"","deletedNavigation":false,"attachments":[]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","content":"","deletedNavigation":false,"attachments":[]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","deletedNavigation":false,"attachments":[]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","attachments":[]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":false}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                // Missing attachment fields.
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":false,"attachments":[{"name":"a"}]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":true}]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                // Wrong field types.
+                r#"{"messages":"nope","favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":"u1","labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":[1],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[],"favoriteIds":[],"labels":"labels"}"#,
+                r#"{"messages":[],"favoriteIds":[],"labels":{"empty":1,"attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":5,"deletedNavigation":false,"attachments":[]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":"false","attachments":[]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":false,"attachments":"none"}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":"yes","name":"a"}]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+                r#"{"messages":[{"id":"u","role":"USER","content":"","deletedNavigation":false,"attachments":[{"isImage":true,"name":7}]}],"favoriteIds":[],"labels":{"empty":"","attachments":"","image":"","file":""}}"#,
+            ] {
+                assert_eq!(derive(bad), None, "bad request: {bad}");
+            }
+        }
+
+        #[test]
+        fn guarded_catches_a_panic_at_the_ffi_boundary() {
+            assert_eq!(guarded(7_u32, || panic!("simulated derivation panic")), 7);
+            assert_eq!(guarded(7_u32, || 11), 11);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageIndexEntries(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    message_index::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match message_index::derive(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}

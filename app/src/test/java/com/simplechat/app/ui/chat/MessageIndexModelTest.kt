@@ -27,7 +27,11 @@ class MessageIndexModelTest {
         file = { name -> "（文件·$name）" },
     )
 
-    private fun preview(message: UiMessage) = messageIndexPreview(message, zhLabels)
+    /**
+     * 预览文案现在完全由 Rust 算：单条用户消息走一次真实 JNI 的
+     * `buildMessageIndexEntries`，取唯一一条的 `preview`。
+     */
+    private fun preview(message: UiMessage) = buildMessageIndexEntries(listOf(message), zhLabels).single().preview
 
     private fun user(id: String = "u1", content: String = "", attachments: List<Attachment> = emptyList()) =
         UiMessage(id = id, role = MessageRole.USER, content = content, attachments = attachments)
@@ -89,6 +93,7 @@ class MessageIndexModelTest {
     fun `only user messages are listed`() {
         val entries = buildMessageIndexEntries(
             listOf(user("u1", "一"), assistant("a1", "回"), user("u2", "二")),
+            zhLabels,
         )
 
         assertEquals(listOf("u1", "u2"), entries.map { it.id })
@@ -98,6 +103,7 @@ class MessageIndexModelTest {
     fun `entries carry their index in the message list`() {
         val entries = buildMessageIndexEntries(
             listOf(assistant("a1", "回"), user("u1", "一"), assistant("a2", "回"), user("u2", "二")),
+            zhLabels,
         )
 
         assertEquals(listOf(1, 3), entries.map { it.index })
@@ -105,19 +111,22 @@ class MessageIndexModelTest {
 
     @Test
     fun `previews are computed up front`() {
-        val entries = buildMessageIndexEntries(listOf(user("u1", " 你好 ")))
+        val entries = buildMessageIndexEntries(listOf(user("u1", " 你好 ")), zhLabels)
 
         assertEquals("你好", entries.single().preview)
     }
 
     @Test
     fun `an empty conversation yields an empty index`() {
-        assertEquals(emptyList<MessageIndexEntry>(), buildMessageIndexEntries(emptyList()))
+        assertEquals(emptyList<MessageIndexEntry>(), buildMessageIndexEntries(emptyList(), zhLabels))
     }
 
     @Test
     fun `an assistant-only conversation has no index`() {
-        assertEquals(emptyList<MessageIndexEntry>(), buildMessageIndexEntries(listOf(assistant(), assistant("a2"))))
+        assertEquals(
+            emptyList<MessageIndexEntry>(),
+            buildMessageIndexEntries(listOf(assistant(), assistant("a2")), zhLabels),
+        )
     }
 
     @Test
@@ -129,7 +138,7 @@ class MessageIndexModelTest {
             assistant("a2", "第二答"),
         )
 
-        val entries = buildMessageIndexEntries(messages, favoriteIds = setOf("a2"))
+        val entries = buildMessageIndexEntries(messages, zhLabels, setOf("a2"))
 
         assertEquals(listOf("u1", "u2"), entries.map { it.id })
         assertEquals(listOf(false, true), entries.map { it.favorited })
@@ -139,7 +148,8 @@ class MessageIndexModelTest {
     fun `a favorited user message marks its own chapter`() {
         val entries = buildMessageIndexEntries(
             listOf(user("u1", "第一问"), assistant("a1"), user("u2", "第二问")),
-            favoriteIds = setOf("u2"),
+            zhLabels,
+            setOf("u2"),
         )
 
         assertEquals(listOf(false, true), entries.map { it.favorited })
@@ -150,11 +160,19 @@ class MessageIndexModelTest {
         val messages = mutableStateListOf(user("u1"), assistant("a1", "Before"))
         val reading = CountDownLatch(1)
         val proceed = CountDownLatch(1)
-        val labels = MessageIndexLabels(empty = {
-            reading.countDown()
-            check(proceed.await(5, TimeUnit.SECONDS))
-            "Empty"
-        })
+        // Every label lambda is resolved eagerly when the request is built, so
+        // the blocking `empty` label is paired with explicit literal labels
+        // (the default lambdas would touch Android Resources, absent in JVM tests).
+        val labels = MessageIndexLabels(
+            empty = {
+                reading.countDown()
+                check(proceed.await(5, TimeUnit.SECONDS))
+                "Empty"
+            },
+            attachments = { count -> "（附件 $count）" },
+            image = { "（图片）" },
+            file = { name -> "（文件·$name）" },
+        )
         val task = async(start = CoroutineStart.UNDISPATCHED) { buildMessageIndexSnapshot(messages, labels) }
         try {
             check(reading.await(5, TimeUnit.SECONDS))
@@ -171,7 +189,7 @@ class MessageIndexModelTest {
     @Test
     fun `native disabled fails loudly instead of using a Kotlin fallback`() {
         // `:android-app` always builds with RUST_ENABLED=true, so the index
-        // derivation tests above run through the real NativeCore.indexSections
+        // derivation tests above run through the real NativeCore.messageIndexEntries
         // JNI function; the test seam locks the disabled branch's message.
         // There is no Kotlin fallback (favoritedUserMessageIds was deleted).
         requireMessageIndexNative(enabled = true)
