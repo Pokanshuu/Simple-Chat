@@ -691,6 +691,19 @@ internal object HistoryShellRegression {
             tap(named(R.string.favorites_group_conversation))
             withTimeout(5_000) { store.flow.first { it.favoritesSortId == "NEWEST" && it.favoritesGroupModeId == "CONVERSATION" } }
             passed("$variant Favorites menu: Rust sort/group updates through UI, persists to settings and restores")
+            // Group collapse is Rust FavoritesUiState.collapsedGroupKeys: the
+            // group header toggles it and hides/restores the favorite rows.
+            val expandedLabel = activity.getString(R.string.favorites_group_expanded)
+            val collapsedLabel = activity.getString(R.string.favorites_group_collapsed)
+            tap(node("expanded group header") { it.stateDescription?.toString() == expandedLabel })
+            node("collapsed group header") { it.stateDescription?.toString() == collapsedLabel }
+            check(find { it.isVisibleToUser && it.text?.contains("Review the fixture code") == true } == null) {
+                "Collapsing a favorites group left its row visible"
+            }
+            tap(node("collapsed group header") { it.stateDescription?.toString() == collapsedLabel })
+            node("expanded group header again") { it.stateDescription?.toString() == expandedLabel }
+            node("favorite after expanding") { it.text?.contains("Review the fixture code") == true }
+            passed("$variant Favorites group collapse: Rust state hides and restores rows through the group header")
             save("favorites-menu").recycle()
             verifyFavoriteSheets()
             back()
