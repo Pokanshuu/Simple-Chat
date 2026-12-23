@@ -492,7 +492,12 @@ internal fun InputBar(
                         )
                     }
 
-                    if (canAttach && !editingUserMessage) {
+                    /*
+                     * 编辑已发送消息时也要能挂附件：输入栏的待发附件行（pending）就是
+                     * 附件编辑入口，保存/重发都把 pending 当附件列表提交。
+                     * 隐藏加号会让编辑中的消息无法补充、替换图片与文件。
+                     */
+                    if (canShowAttachmentEntry(canAttach = canAttach, editingUserMessage = editingUserMessage)) {
                         val spin by animateFloatAsState(
                             targetValue = if (attachPanelOpen) 45f else 0f,
                             animationSpec = tween(200, easing = MotionEasing),
