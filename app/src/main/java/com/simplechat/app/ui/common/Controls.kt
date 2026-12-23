@@ -13,6 +13,7 @@ import dev.simpleui.android.SimpleControlPalette
 import dev.simpleui.android.SimpleIconCircleButton
 import dev.simpleui.android.SimpleProgressRing
 import dev.simpleui.android.SimpleSwitch
+import dev.simpleui.android.SimpleSlider
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.LiquidMenuState
 import dev.simpleui.android.LocalLiquidMenuState
@@ -215,15 +216,11 @@ val BubbleShapeIn
 // ══════════════════════════════════════════════════════════
 //  滑块
 // ══════════════════════════════════════════════════════════
-
 /**
- * 自定义滑块。
- *
- * 与 Material3 `Slider` 的区别（都是实测反馈出来的）：
- * - 指示器是**正圆**，按下时**放大**（触感反馈）；
- * - **点击轨道可直接跳转**，而不是只能拖动 —— Material 的 Slider 在
- *   离散档位下点轨道只走一格，甚至没反应；
- * - 刻度线画在轨道上下两侧，一眼能看出有几档。
+ * 自定义滑块（App 侧薄适配）：圆点拇指、点轨道直达、刻度线/对齐刻度文案、
+ * 档位触感、磁吸停靠与 Liquid 瞬态玻璃拇指全部来自共享 Simple UI 的
+ * [SimpleSlider]；App 只注入主题调色板、卡片色拇指底、labelSmall 字体、
+ * 本页录制的场景，以及 Rust `NativeCore.sliderValue` 的档位取值映射。
  *
  * @param intervals 档位间隔数；0 表示连续无刻度。每个端点和刻度均可选。
  */
@@ -237,12 +234,7 @@ fun AppSlider(
     enabled: Boolean = true,
     /** 手势结束时回调一次。用于"拖动时只预览、松手才落盘"。 */
     onValueChangeFinished: (() -> Unit)? = null,
-    /**
-     * 每个刻度的文案。传了就画在轨道下方，**中心与刻度严格对齐**。
-     *
-     * 不要在调用方用 `Row + weight(1f)` 自己排 —— 那样标签中心在
-     * `(i+0.5)/n`，而刻度在 `i/n`，天然错半个格。
-     */
+    /** 每个刻度的文案；传了就画在轨道下方，中心与刻度严格对齐。 */
     tickLabels: List<String>? = null,
     /** 高亮第几个刻度文案。 */
     selectedTick: Int = -1,
@@ -256,221 +248,33 @@ fun AppSlider(
     val colors = LocalChatColors.current
     val glassPress = rememberLiquidControlPress()
     val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
-    val parentScene = LocalBackdropSource.current?.scene
-    val density = LocalDensity.current
-
-    var pressed by remember { mutableStateOf(false) }
-    var steppedDrag by remember { mutableStateOf<Float?>(null) }
-    var width by remember { mutableStateOf(0f) }
-    // pointerInput 的 block 只在 key 变化时重建，直接闭包捕获会拿到旧 lambda
-    val changeCallback by rememberUpdatedState(onValueChange)
-    val finishedCallback by rememberUpdatedState(onValueChangeFinished)
-
-    val thumbIdle = with(density) { 9.dp.toPx() }
-    val thumbActive = with(density) { 13.dp.toPx() }
-    val trackThin = with(density) { (if (glassPress != null) 2.dp else 3.dp).toPx() }
-    val trackThick = with(density) { (if (glassPress != null) 2.dp else 5.dp).toPx() }
-    val tickHeight = with(density) { 7.dp.toPx() }
-    val edge = with(density) { 16.dp.toPx() }
-
-    val activeColor = MaterialTheme.colorScheme.primary
-    val idleColor = colors.outline
-    val thumbFill = colors.card
-    val tickColor = colors.placeholder
-
-    val span = (valueRange.endInclusive - valueRange.start).takeIf { it > 0f } ?: 1f
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    fun steppedValue(f: Float): Float = valueRange.start +
-        (f * intervals).roundToInt().toFloat() / intervals * span
-    val opticalPosition = if (glassPress != null) {
-        animateFloatAsState(steppedDrag ?: fraction, spring(1f, 1764f), label = "liquidSliderPosition")
-    } else null
-
-    val detentValues = (detents + listOfNotNull(detent)).filter { it in valueRange }.distinct().sorted()
-    val detentFractions = detentValues.map { (it - valueRange.start) / span }
-    val haptics = LocalHapticFeedback.current
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-                .controlPress(glassPress)
-                .semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(valueRange), valueRange, (intervals - 1).coerceAtLeast(0))
-                    if (!enabled) disabled() else setProgress { requested ->
-                        val next = requested.coerceIn(valueRange)
-                        onValueChange(if (intervals > 0) steppedValue((next - valueRange.start) / span) else next)
-                        onValueChangeFinished?.invoke()
-                        true
-                    }
-                }
-                .onSizeChanged { width = it.width.toFloat() }
-                .pointerInput(enabled, valueRange, width, edge, intervals, detentFractions, haptics) {
-                    if (!enabled || width <= 0f) return@pointerInput
-                    val usable = (width - edge * 2f).coerceAtLeast(1f)
-                    awaitEachGesture {
-                        var snappedTo: Float? = null
-                        var lastStep: Int? = null
-                        fun emitAt(x: Float) {
-                            val f = ((x - edge) / usable).coerceIn(0f, 1f)
-                            if (intervals > 0) {
-                                val grid = f * intervals
-                                val lower = grid.toInt()
-                                val local = grid - lower
-                                // Keep the lens moving between thresholds, but
-                                // reduce its movement near each magnetic stop.
-                                steppedDrag = (lower + local * local * (3f - 2f * local)) / intervals
-                                val step = grid.roundToInt()
-                                if (lastStep != null && lastStep != step) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                lastStep = step
-                                changeCallback(if (NativeCore.enabled) {
-                                    NativeCore.sliderValue(valueRange.start, valueRange.endInclusive, span / intervals, x, edge, edge + usable)
-                                } else steppedValue(f))
-                                return
-                            }
-                            val snapRadius = if (snappedTo != null) 11.dp.toPx() else 7.dp.toPx()
-                            val nearest = detentFractions.minByOrNull { abs(f - it) }
-                            val nextSnapped = nearest != null && f > 0f && f < 1f && abs(f - nearest) * usable <= snapRadius
-                            if (nextSnapped && snappedTo == null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            snappedTo = nearest?.takeIf { nextSnapped }
-                            changeCallback(valueRange.start + (snappedTo ?: f) * span)
-                        }
-                        val down = awaitFirstDown()
-                        pressed = true
-                        try {
-                            emitAt(down.position.x)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                emitAt(change.position.x)
-                                change.consume()
-                            }
-                        } finally {
-                            pressed = false
-                            steppedDrag = null
-                            finishedCallback?.invoke()
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.fillMaxWidth().height(44.dp).then(
-                glassTrack?.scene?.let { Modifier.recordControlScene(it, parentScene) } ?: Modifier,
-            )) {
-            val cy = size.height / 2f
-            val startX = edge
-            val endX = size.width - edge
-            val radius = if (pressed) thumbActive else thumbIdle
-            val thumbX = startX + (endX - startX) * (opticalPosition?.value ?: fraction)
-            val lineWidth = if (pressed) trackThick else trackThin
-
-            // 刻度：先画，被轨道覆盖中段，两端露出来当"齿"
-            if (intervals > 0) {
-                repeat(intervals + 1) { index ->
-                    val tx = startX + (endX - startX) * (index.toFloat() / intervals)
-                    drawLine(
-                        color = tickColor,
-                        start = Offset(tx, cy - tickHeight / 2f),
-                        end = Offset(tx, cy + tickHeight / 2f),
-                        strokeWidth = trackThin,
-                        cap = StrokeCap.Round,
-                    )
-                }
+    SimpleSlider(
+        value = value,
+        onValueChange = onValueChange,
+        palette = controlPalette(),
+        modifier = modifier,
+        valueRange = valueRange,
+        intervals = intervals,
+        enabled = enabled,
+        onValueChangeFinished = onValueChangeFinished,
+        tickLabels = tickLabels,
+        selectedTick = selectedTick,
+        detent = detent,
+        detents = detents,
+        tickPositions = tickPositions,
+        thumbFill = colors.card,
+        labelStyle = MaterialTheme.typography.labelSmall,
+        stepValue = { x, edge, usable, _, range, count ->
+            if (NativeCore.enabled) {
+                val span = range.endInclusive - range.start
+                NativeCore.sliderValue(range.start, range.endInclusive, span / count, x, edge, edge + usable)
+            } else {
+                null
             }
-
-            drawLine(
-                color = idleColor,
-                start = Offset(startX, cy),
-                end = Offset(endX, cy),
-                strokeWidth = lineWidth,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = if (enabled) activeColor else idleColor,
-                start = Offset(startX, cy),
-                end = Offset(thumbX, cy),
-                strokeWidth = lineWidth,
-                cap = StrokeCap.Round,
-            )
-
-            detentFractions.forEach { fraction ->
-                val x = startX + (endX - startX) * fraction
-                drawCircle(tickColor, radius = 2.dp.toPx(), center = Offset(x, cy + 7.dp.toPx()))
-            }
-            if (glassPress == null) {
-                drawCircle(color = thumbFill, radius = radius, center = Offset(thumbX, cy))
-                drawCircle(color = if (enabled) activeColor else idleColor, radius = radius,
-                    center = Offset(thumbX, cy), style = Stroke(width = 1.5.dp.toPx()))
-            }
-            }
-            if (glassPress != null && opticalPosition != null) {
-                Box(Modifier.align(Alignment.CenterStart)
-                    .offset { IntOffset((edge + (width - edge * 2f) * opticalPosition.value - thumbIdle).roundToInt(), 0) }
-                    .size(18.dp)
-                    .whiteControlThumb(glassTrack?.scene ?: parentScene, glassPress, shadow = true))
-            }
-        }
-
-        if (tickLabels != null) {
-            Spacer(Modifier.height(6.dp))
-            SliderTickLabels(
-                labels = tickLabels,
-                positions = tickPositions,
-                selectedIndex = selectedTick,
-                edgePx = edge,
-                selectedColor = activeColor,
-                normalColor = tickColor,
-            )
-        }
-    }
-}
-
-/**
- * 刻度文案：逐个按**刻度的实际横坐标**居中，而不是用 `Row + weight` 平分。
- *
- * 后者的标签中心在 `(i+0.5)/n`，刻度在 `i/n` —— 会稳定错开半格，
- * 看上去就是"high / max 没对上刻度"。
- */
-@Composable
-private fun SliderTickLabels(
-    labels: List<String>,
-    positions: List<Float>? = null,
-    selectedIndex: Int,
-    edgePx: Float,
-    selectedColor: Color,
-    normalColor: Color,
-) {
-    var totalWidth by remember { mutableIntStateOf(0) }
-    val labelWidths = remember { mutableStateMapOf<Int, Int>() }
-    val lastIndex = (labels.size - 1).coerceAtLeast(1)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(18.dp)
-            .onSizeChanged { totalWidth = it.width },
-    ) {
-        labels.forEachIndexed { index, text ->
-            val labelWidth = labelWidths[index] ?: 0
-            val position = positions?.getOrNull(index)?.coerceIn(0f, 1f) ?: index.toFloat() / lastIndex
-            val tickX = edgePx + (totalWidth - edgePx * 2f) * position
-
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (index == selectedIndex) selectedColor else normalColor,
-                maxLines = 1,
-                modifier = Modifier
-                    // 让文案的中心落在刻度上
-                    .offset { IntOffset((tickX - labelWidth / 2f).roundToInt(), 0) }
-                    .onSizeChanged { labelWidths[index] = it.width },
-            )
-        }
-    }
+        },
+        trackScene = glassTrack?.scene,
+        parentScene = LocalBackdropSource.current?.scene,
+    )
 }
 
 // ══════════════════════════════════════════════════════════
