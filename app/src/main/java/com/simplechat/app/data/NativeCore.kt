@@ -188,6 +188,14 @@ internal object NativeCore {
     external fun chatStatusDispatch(handle: Long, eventJson: String): String?
     external fun chatStatusSnapshot(handle: Long): String?
 
+    // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
+    // flag separating "user left the bottom" from mere scroll position.
+    // Independent 18th handle registry; `scrollFollowFree` releases the handle.
+    external fun scrollFollowNew(restoreJson: String?): Long
+    external fun scrollFollowFree(handle: Long)
+    external fun scrollFollowDispatch(handle: Long, eventJson: String): String?
+    external fun scrollFollowSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

@@ -953,18 +953,26 @@ fun ChatScreen(
      * 所以这里只补"追加"这一半，而且刻意做成**低频、有界**的：只在**条数**变化时滚一次。
      * 绝不订阅内容变化 —— 那才是之前那个每 80ms 转一圈的死循环。
      */
-    /** 用户正在阅读/对比而不是等待新内容：持续关闭自动跟底，直到明确恢复。 */
-    var detached by remember(listState) { mutableStateOf(false) }
+    /**
+     * 用户正在阅读/对比而不是等待新内容：持续关闭自动跟底，直到明确恢复。
+     * 该"意图"归 Rust `chat_ui::scroll_follow` 所有（第 18 个有状态 UI 注册表）；
+     * Compose 仍负责 LazyListState、实际滚动、布局与回底按钮显隐。
+     */
+    val scrollFollow = remember(listState) { ScrollFollowController() }
+    DisposableEffect(scrollFollow) { onDispose { scrollFollow.close() } }
+    // Delegated/derived so long-lived LaunchedEffect follow loops read the live
+    // Rust-backed intent on every check (a captured plain Boolean would go stale).
+    val detached by remember(scrollFollow) { derivedStateOf { scrollFollow.detached } }
     var searchPlacementReset by remember(vm.currentConversationId) { androidx.compose.runtime.mutableLongStateOf(0L) }
     fun resumeFollowing() {
         vm.dismissSearch()
         searchPlacementReset++
         pathScroll.clear()
-        detached = false
+        scrollFollow.follow()
     }
     SideEffect {
         if (vm.searchTarget != null) {
-            detached = true
+            scrollFollow.detach()
             pathScroll.clear()
         }
     }
@@ -998,7 +1006,7 @@ fun ChatScreen(
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> detached = true
+                is DragInteraction.Start -> scrollFollow.detach()
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
                     // 等这一次手势（含惯性滑动）彻底停下，再看落点是不是底部
                     snapshotFlow { listState.isScrollInProgress }.first { !it }
@@ -1158,7 +1166,7 @@ fun ChatScreen(
     LaunchedEffect(vm.searchTarget?.request, vm.switching) {
         val target = vm.searchTarget ?: return@LaunchedEffect
         if (vm.switching || target.ready) return@LaunchedEffect
-        detached = true
+        scrollFollow.detach()
         focusManager.clearFocus()
         keyboard?.hide()
         val index = messageRows.indexOfFirst { it.key == target.messageId }
@@ -1204,13 +1212,13 @@ fun ChatScreen(
             replacementId = replacementId,
             visibleRows = visibleRowAnchors(),
         )
-        detached = true
+        scrollFollow.detach()
     }
 
     /** 删除：锚住旧视口里第一条重建后仍存活的可见行。 */
     fun anchorVisibleRows() {
         pathScroll.queueVisible(visibleRowAnchors())
-        detached = true
+        scrollFollow.detach()
     }
 
     /**
@@ -1295,7 +1303,7 @@ fun ChatScreen(
         dismissInput()
         composerUi.closePanel()
         if (reveal.side == RevealSide.END) reveal.close()
-        detached = true
+        scrollFollow.detach()
         vm.dismissSearch()
         chatSelection.setDeleteSelectionMode(forDeletion)
         shareSelection.begin(message.id, if (forDeletion) deletionGroups else sharingGroups)
@@ -1389,7 +1397,7 @@ fun ChatScreen(
                                 val rowIndex = messageRows.indexOfFirst { it.key == entry.id }
                                 if (rowIndex < 0) return@launch
                                 listState.scrollToItem(rowIndex, 0)
-                                if (!listState.isAtBottom()) detached = true
+                                if (!listState.isAtBottom()) scrollFollow.detach()
                             }
                         }
                     }
@@ -1472,7 +1480,7 @@ fun ChatScreen(
                 resumeFollowing()
             },
             onDoubleTap = {
-                detached = true
+                scrollFollow.detach()
                 scope.launch { listState.scrollToItem(0) }
             },
             // 点顶栏任意处也收键盘
@@ -1625,7 +1633,7 @@ fun ChatScreen(
                              * 点折叠 = 我在读已经有的东西；跟底只在流式那种
                              * "我在等新字"的场合才对。
                              */
-                            onFoldToggle = { detached = true },
+                            onFoldToggle = { scrollFollow.detach() },
                             modifier = Modifier
                                 .fillMaxSize()
                                 // 思考吸附条出现时只裁掉列表顶部这段（壁纸/页面底色透出来），
@@ -1722,7 +1730,7 @@ fun ChatScreen(
                         overrides = vm.thinkingOverrides,
                         onCollapse = { message ->
                             vm.setThinkingExpanded(message.id, false)
-                            detached = true
+                            scrollFollow.detach()
                         },
                         onClipInsetChange = { stickyClipPx = it },
                         // 以 lambda 传给吸附标题自身：reveal.active 只在其重组范围内读取。
@@ -2339,7 +2347,7 @@ fun ChatScreen(
                     listState = listState,
                     rowsProvider = { messageRows },
                     previewProvider = { entry -> scrollBarPreview(entry.message, scrollBarPreviewLabels) },
-                    onDetach = { detached = true },
+                    onDetach = { scrollFollow.detach() },
                     scope = scope,
                     onResume = {
                         // 拖到底且没有搜索定位时恢复跟底（与 DragInteraction.Stop 同一语义）。

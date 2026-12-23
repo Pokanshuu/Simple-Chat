@@ -239,6 +239,7 @@ pub mod motion;
 pub mod onboarding;
 pub mod outline;
 pub mod path_scroll;
+pub mod scroll_follow;
 pub mod product;
 pub mod reply_accumulator;
 pub mod ripple;
@@ -287,6 +288,7 @@ pub use onboarding::{
     OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
 };
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
+pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use ripple::{RippleFrame, RippleSpec};
 pub use reply_accumulator::{
     Citation, ReplyAccumulatorEvent, ReplyAccumulatorSnapshot, ReplyAccumulatorState,
