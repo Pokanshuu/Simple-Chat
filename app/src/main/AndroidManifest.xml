@@ -26,6 +26,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
+        <!--
+            Android 11+ 包可见性：没有 Photo Picker 时，相册入口要先解析标准 ACTION_PICK image/*，
+            找到厂商相册才使用；解析不到回退 SAF。缺少这条声明时 resolveActivity 会返回 null。
+        -->
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="image/*" />
+        </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
