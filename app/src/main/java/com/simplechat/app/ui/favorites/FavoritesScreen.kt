@@ -144,7 +144,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import com.simplechat.app.ui.common.rememberPressPosition
+import dev.simpleui.android.rememberPressPosition
 import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.selection.SelectionController
 import com.simplechat.app.ui.theme.BackdropSource

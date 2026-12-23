@@ -24,7 +24,7 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.chat.*
-import com.simplechat.app.ui.common.dismissKeyboardOnTouch
+import dev.simpleui.android.dismissKeyboardOnTouch
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay

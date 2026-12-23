@@ -152,7 +152,7 @@ import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MotionEasing
-import com.simplechat.app.ui.common.dismissKeyboardOnTouch
+import dev.simpleui.android.dismissKeyboardOnTouch
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.drawWallpaper
