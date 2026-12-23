@@ -437,7 +437,10 @@ internal object ComposerRegression {
                 "First message in a fresh conversation")
             // The switch from the empty new-conversation key to the freshly
             // persisted id flushes the old draft slot asynchronously.
-            withTimeout(3_000) {
+            // The draft flush is an IO coroutine; under emulator load it can
+            // take longer than a few seconds. Allow a generous bound and only
+            // assert the eventual empty slot.
+            withTimeout(10_000) {
                 while (withContext(Dispatchers.IO) { repo.findDraft("")?.isNotEmpty() == true }) delay(50)
             }
             check(repo.findDraft("").isNullOrEmpty()) { "Empty-key draft survived the send: '${repo.findDraft("")}'" }

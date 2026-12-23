@@ -8,6 +8,10 @@ import dev.simpleui.android.SimpleGrid
 import dev.simpleui.android.UiGrid
 import dev.simpleui.android.SimpleMenuMotion
 import dev.simpleui.android.simpleRowClick
+import dev.simpleui.android.SimpleCapsuleButton
+import dev.simpleui.android.SimpleControlPalette
+import dev.simpleui.android.SimpleIconCircleButton
+import dev.simpleui.android.SimpleProgressRing
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.liquidMenuContent
 import dev.simpleui.android.rememberLiquidControlPress
@@ -483,37 +487,30 @@ fun ProgressRing(
     strokeWidth: Dp = 2.dp,
 ) {
     val colors = LocalChatColors.current
-    val resolvedTrack = if (trackColor == Color.Unspecified) colors.outline else trackColor
-    val sweep = (progress.coerceIn(0f, 1f)) * 360f
+    // Ring geometry lives in shared Simple UI (dev.simpleui.android.SimpleProgressRing);
+    // the app only resolves the default track colour from its theme tokens.
+    SimpleProgressRing(
+        progress = progress,
+        color = color,
+        trackColor = if (trackColor == Color.Unspecified) colors.outline else trackColor,
+        modifier = modifier,
+        size = size,
+        strokeWidth = strokeWidth,
+    )
+}
 
-    Canvas(modifier = modifier.size(size)) {
-        val stroke = strokeWidth.toPx()
-        val inset = stroke / 2f
-        // 显式走 DrawScope.size —— 外层还有个同名参数 size: Dp，直接写会歧义
-        val arcSize = Size(this.size.width - stroke, this.size.height - stroke)
-
-        drawArc(
-            color = resolvedTrack,
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-        if (sweep > 0f) {
-            drawArc(
-                color = color,
-                // 从 12 点方向顺时针
-                startAngle = -90f,
-                sweepAngle = sweep,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-        }
-    }
+/** Host palette for the shared Simple UI button / control wheels. */
+@Composable
+private fun controlPalette(): SimpleControlPalette {
+    val colors = LocalChatColors.current
+    return SimpleControlPalette(
+        primary = MaterialTheme.colorScheme.primary,
+        onSurface = MaterialTheme.colorScheme.onSurface,
+        placeholder = colors.placeholder,
+        outline = colors.outline,
+        selectedContainer = colors.capsuleSelected,
+        divider = colors.divider,
+    )
 }
 
 // ══════════════════════════════════════════════════════════
@@ -690,60 +687,28 @@ fun IconCircleButton(
     /** 长按动作的无障碍描述。 */
     onLongClickLabel: String? = null,
 ) {
-    val colors = LocalChatColors.current
-    val glassPress = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
-    val resolvedTint = tint ?: when {
-        !enabled -> colors.placeholder
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    Box(
-        modifier = modifier
-            .width(width)
-            .height(size)
-            .controlPress(glassPress)
-            .then(if (glassPress != null) Modifier.controlThumb(background ?: Color.Transparent, scene, glassPress)
-                else Modifier.clip(shape).then(if (background != null) Modifier.background(background) else Modifier))
-            .then(
-                if (outlined && glassPress == null) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = outlineColor ?: colors.outline,
-                        shape = shape,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(
-                        interactionSource = null,
-                        indication = dev.simpleui.android.styledIndication(
-                            resolvedTint, nativeRippleSampler.takeIf { NativeCore.enabled },
-                        ),
-                        enabled = enabled, onClick = onClick,
-                        onLongClick = onLongClick, onLongClickLabel = onLongClickLabel,
-                    )
-                } else {
-                    Modifier.simpleRowClick(resolvedTint, onClick, enabled)
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (animateIcon) {
-            Crossfade(
-                targetState = icon,
-                modifier = Modifier.size(iconSize).semantics {
-                    if (contentDescription != null) this.contentDescription = contentDescription
-                },
-                animationSpec = tween(160),
-                label = "icon",
-            ) { current -> Icon(current, null, tint = resolvedTint, modifier = Modifier.size(iconSize)) }
-        } else {
-            Icon(icon, contentDescription, tint = resolvedTint, modifier = Modifier.size(iconSize))
-        }
-    }
+    // 按钮布局、长按/按压、Liquid 瞬态玻璃与图标淡入全在共享 Simple UI；
+    // App 只给主题调色板和当前页面的 backdrop scene。
+    SimpleIconCircleButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        palette = controlPalette(),
+        modifier = modifier,
+        size = size,
+        iconSize = iconSize,
+        enabled = enabled,
+        background = background,
+        tint = tint,
+        outlined = outlined,
+        outlineColor = outlineColor,
+        shape = shape,
+        width = width,
+        animateIcon = animateIcon,
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
+        backdrop = LocalBackdropSource.current?.scene,
+    )
 }
 
 @Composable
@@ -787,77 +752,21 @@ fun CapsuleButton(
     /** true = 描边（默认）；false = 无边框的裸胶囊。 */
     outlined: Boolean = true,
 ) {
-    val colors = LocalChatColors.current
-    val glassPress = rememberLiquidControlPress()
-    // Idle capsules are ordinary solid pills. The transient lens/render path
-    // is only mounted while pressed; leaving two liquidSurface nodes mounted
-    // in a scrolling folder row made a Favorites page transition draw ~12ms
-    // extra per frame on the API34 emulator even though nothing was pressed.
-    val glassActive = glassPress?.pressed == true
-    val contentColor = when {
-        !enabled -> colors.placeholder
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else colors.outline
-
-    Row(
-        modifier = modifier
-            .then(
-                if (glassPress != null) {
-                    Modifier.controlPress(glassPress)
-                        .simpleRowClick(contentColor, onClick, enabled)
-                        .then(if (glassActive) Modifier.controlThumb(
-                            if (selected) colors.capsuleSelected else Color.Transparent,
-                            LocalBackdropSource.current?.scene, glassPress)
-                            else Modifier.clip(PillShape).background(if (selected) colors.capsuleSelected else Color.Transparent))
-                } else {
-                    Modifier.clip(PillShape)
-                        .background(if (selected) colors.capsuleSelected else Color.Transparent)
-                        .then(
-                            if (outlined) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    color = if (enabled) borderColor else colors.divider,
-                                    shape = PillShape,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .simpleRowClick(contentColor, onClick, enabled)
-                },
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = if (trailingIcon != null) Modifier.weight(1f, fill = false) else Modifier,
-        )
-        if (trailingIcon != null) {
-            Icon(
-                imageVector = trailingIcon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
+    // 胶囊按钮的静息实心 / 按压瞬态玻璃、边框、图标与单行省略布局在共享
+    // Simple UI（SimpleCapsuleButton）；App 只提供调色板、字体与 backdrop。
+    SimpleCapsuleButton(
+        text = text,
+        onClick = onClick,
+        palette = controlPalette(),
+        modifier = modifier,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        selected = selected,
+        enabled = enabled,
+        outlined = outlined,
+        backdrop = LocalBackdropSource.current?.scene,
+        textStyle = MaterialTheme.typography.labelMedium,
+    )
 }
 
 // ══════════════════════════════════════════════════════════
