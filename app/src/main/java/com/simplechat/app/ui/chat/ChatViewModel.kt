@@ -35,7 +35,6 @@ import com.simplechat.app.data.AgentSessionRead
 import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.ThinkingDisplaySettings
-import com.simplechat.app.data.ThinkingOverrideLimit
 import com.simplechat.app.data.TITLE_MATERIAL_CHARS
 import com.simplechat.app.data.TITLE_MAX_TOKENS
 import com.simplechat.app.data.isAutoTitle
@@ -505,29 +504,24 @@ class ChatViewModel(
         private set
 
     /**
-     * 逐条手动展开状态：`messageId -> 是否展开`。
+     * 逐条手动展开状态：`messageId -> 是否展开`，归 Rust `chat_ui::thinking_overrides`
+     * 所有（第 12 个有状态 UI 注册表）。插入顺序、1000 上限淘汰、清空全部在 Rust；
+     * Compose 每次读 [thinkingOverrides] 得到 Rust 快照派生的 LinkedHashMap。
      *
      * 纯 UI 瞬态，只活在进程内：滑出屏幕、切换会话、旋转都不丢；
      * 进程重建后回到全局策略（与流式状态不落库同一哲学，见 docs/42 §52.9）。
      */
-    var thinkingOverrides by mutableStateOf<Map<String, Boolean>>(emptyMap())
-        private set
+    private val thinkingOverridesController = ThinkingOverridesController()
+    val thinkingOverrides: Map<String, Boolean> get() = thinkingOverridesController.overrides
 
     /** 用户手动展开 / 折叠某条消息的思考面板。 */
     fun setThinkingExpanded(messageId: String, expanded: Boolean) {
-        if (thinkingOverrides.size >= ThinkingOverrideLimit && messageId !in thinkingOverrides) {
-            // 超出上限时按写入顺序淘汰最旧的一条，防止长会话无限增长。
-            val kept = thinkingOverrides.entries.drop(thinkingOverrides.size - ThinkingOverrideLimit + 1)
-                .associate { it.key to it.value }
-            thinkingOverrides = kept + (messageId to expanded)
-        } else {
-            thinkingOverrides = thinkingOverrides + (messageId to expanded)
-        }
+        thinkingOverridesController.setExpanded(messageId, expanded)
     }
 
     /** 丢弃某条消息的手动状态（重试同 id 重来时调用）。 */
     fun clearThinkingOverride(messageId: String) {
-        if (messageId in thinkingOverrides) thinkingOverrides = thinkingOverrides - messageId
+        thinkingOverridesController.clear(messageId)
     }
 
     /** 时间感知开关：每轮在请求尾部注入当前时间上下文（docs/43）。 */
@@ -2838,6 +2832,7 @@ class ChatViewModel(
      * 否则会留下一条永远"正在生成"的通知。
      */
     override fun onCleared() {
+        thinkingOverridesController.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }

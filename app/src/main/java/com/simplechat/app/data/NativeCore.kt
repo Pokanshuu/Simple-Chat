@@ -133,6 +133,15 @@ internal object NativeCore {
     external fun composerEditDispatch(handle: Long, eventJson: String): String?
     external fun composerEditSnapshot(handle: Long): String?
 
+    // Rust-owned per-message thinking-panel overrides
+    // (chat-ui::thinking_overrides): insertion-ordered messageId -> expanded
+    // pins with oldest-eviction at capacity 1000. Independent 12th handle
+    // registry; `thinkingOverridesFree` releases the handle.
+    external fun thinkingOverridesNew(restoreJson: String?): Long
+    external fun thinkingOverridesFree(handle: Long)
+    external fun thinkingOverridesDispatch(handle: Long, eventJson: String): String?
+    external fun thinkingOverridesSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

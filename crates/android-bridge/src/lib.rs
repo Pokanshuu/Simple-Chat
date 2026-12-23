@@ -7758,3 +7758,211 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerEditSnaps
         output(&env, &snapshot)
     })
 }
+
+/// Opaque per-message thinking-panel override handles (the 12th stateful UI registry).
+///
+/// `ThinkingOverridesController` owns one `jlong` per instance. Handles are
+/// monotonically increasing ids into a process-local registry (independent of
+/// all other registries); `0`, unknown ids and double frees are rejected
+/// without dereferencing memory. Each state is a
+/// `Box<Mutex<ThinkingOverridesState>>`; the registry lock serializes dispatch
+/// / snapshot against free. No Android, Activity or Context is retained.
+mod thinking_overrides {
+    use chat_ui::ThinkingOverridesState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ThinkingOverridesState>>>>> =
+        OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ThinkingOverridesState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None`/blank/malformed/incompatible restore JSON all
+    /// start from `Default`; the override map is rebuildable UI state.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ThinkingOverridesState::restore(json).unwrap_or_default(),
+            None => ThinkingOverridesState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON; malformed
+    /// events or dead handles return `None` and leave state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle; `false` for 0, unknown and already-freed handles.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"overrides":[]}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"close"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"close"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_set_update_clear_close_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let first = dispatch(handle, r#"{"type":"setExpanded","messageId":"m1","expanded":true}"#).unwrap();
+            assert_eq!(first, r#"{"overrides":[{"messageId":"m1","expanded":true}]}"#);
+            dispatch(handle, r#"{"type":"setExpanded","messageId":"m2","expanded":false}"#).unwrap();
+            // Updating an existing id keeps its position; new ids append.
+            let updated = dispatch(handle, r#"{"type":"setExpanded","messageId":"m1","expanded":false}"#).unwrap();
+            assert_eq!(
+                updated,
+                r#"{"overrides":[{"messageId":"m1","expanded":false},{"messageId":"m2","expanded":false}]}"#
+            );
+            // Malformed event: rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"setExpanded","messageId":"m3","expanded":1}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(updated.as_str()));
+
+            let cleared = dispatch(handle, r#"{"type":"clear","messageId":"m1"}"#).unwrap();
+            assert_eq!(cleared, r#"{"overrides":[{"messageId":"m2","expanded":false}]}"#);
+
+            // `close` resets the snapshot but keeps the handle alive.
+            assert_eq!(dispatch(handle, r#"{"type":"close"}"#).as_deref(), Some(DEFAULT_JSON));
+            assert_eq!(
+                dispatch(handle, r#"{"type":"setExpanded","messageId":"m9","expanded":true}"#).unwrap(),
+                r#"{"overrides":[{"messageId":"m9","expanded":true}]}"#
+            );
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"close"}"#), None);
+        }
+
+        #[test]
+        fn restore_blank_or_corrupt_starts_from_defaults_and_valid_json_restores() {
+            for garbage in ["", "  ", "{", "[]", r#"{"overrides":"bad"}"#] {
+                let handle = create(Some(garbage));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+            let handle = create(Some(
+                r#"{"overrides":[{"messageId":"m1","expanded":true},{"messageId":"m2","expanded":false}]}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"overrides":[{"messageId":"m1","expanded":true},{"messageId":"m2","expanded":false}]}"#)
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingOverridesNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    thinking_overrides::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        thinking_overrides::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingOverridesFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = thinking_overrides::guarded(false, || thinking_overrides::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingOverridesDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    thinking_overrides::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = thinking_overrides::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingOverridesSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    thinking_overrides::guarded(null_mut(), || {
+        let Some(snapshot) = thinking_overrides::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

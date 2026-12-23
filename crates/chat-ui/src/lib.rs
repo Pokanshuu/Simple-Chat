@@ -242,6 +242,7 @@ pub mod settings_nav;
 pub mod share_export;
 pub mod share_selection;
 pub mod shell;
+pub mod thinking_overrides;
 pub use chat_presentation::{
     deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
     DeletionMessageIdsResponse, ListEntryMessageLite, MessageListEntriesRequest,
@@ -282,6 +283,9 @@ pub use reply_accumulator::{
 };
 pub use selection::{SelectionEvent, SelectionState};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
+pub use thinking_overrides::{
+    ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
+};
 pub use share_export::{
     share_file_name, share_file_name_utf16, shared_markdown, shared_plain_text,
     ShareExportAttachment, ShareExportGroup, ShareExportMessage, ShareExportRequest,
