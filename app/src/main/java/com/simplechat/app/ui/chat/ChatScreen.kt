@@ -272,8 +272,14 @@ fun ChatScreen(
     fun replaceInput(text: String) {
         inputState.setTextAndPlaceCursorAtEnd(text)
     }
-    var deleteTarget by remember { mutableStateOf<UiMessage?>(null) }
-    var pendingDeleteGroups by remember(vm.currentConversationId) { mutableStateOf<List<MessageShareGroup>?>(null) }
+    /*
+     * 会话内弹窗目标（单条删除确认 / AI 编辑 / 收藏夹面板 / 批量删除确认）归 Rust
+     * `chat_ui::chat_overlays` 所有（第 16 个有状态 UI 注册表）。Compose 只把
+     * controller 快照里的消息 id 解析成当前 `vm.messages` 里的 UiMessage。
+     */
+    val chatOverlay = remember { ChatOverlayController() }
+    DisposableEffect(chatOverlay) { onDispose { chatOverlay.close() } }
+    val deleteTarget = chatOverlay.deleteMessageId?.let { id -> vm.messages.firstOrNull { it.id == id } }
 
     /**
      * 编辑器按明确动作区分：用户消息在输入栏选择保存或重发；AI 回复支持纯保存与「修改并续写」。
@@ -290,7 +296,9 @@ fun ChatScreen(
             composerEdit.state.active?.messageId?.let { id -> vm.messages.firstOrNull { it.id == id } }
         }
     }
-    var aiEditTarget by remember { mutableStateOf<AiEditRequest?>(null) }
+    val aiEditTarget = chatOverlay.aiEditMessageId
+        ?.let { id -> vm.messages.firstOrNull { it.id == id } }
+        ?.let(::AiEditRequest)
     /** 再次点"编辑"同一条消息时的提示：输入栏轻轻上跳一下再落回（见下面的 Animatable）。 */
     var composerNudge by remember { mutableStateOf(0) }
     /** 编辑结束时请求收一次键盘（cancelEdit 定义在 dismissInput 之前，用计数触发）。 */
@@ -337,7 +345,7 @@ fun ChatScreen(
     val favoriteIdByMessage by vm.favoriteIdByMessage.collectAsStateWithLifecycle()
     val favoriteFolders by vm.favoriteFolders.collectAsStateWithLifecycle()
     val favoriteMemberships by vm.favoriteMemberships.collectAsStateWithLifecycle()
-    var favoriteSheetMessage by remember { mutableStateOf<UiMessage?>(null) }
+    val favoriteSheetMessage = chatOverlay.favoriteSheetMessageId?.let { id -> vm.messages.firstOrNull { it.id == id } }
 
     val microphonePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -457,8 +465,7 @@ fun ChatScreen(
         chatSelection.setComposerOwner(composerOwnerToken(composerKey))
 
         // ③ 这些是"指向某条消息"的瞬时状态 —— 跨会话留着是危险的，一律清掉
-        aiEditTarget = null
-        deleteTarget = null
+        chatOverlay.clear()
         viewingImage = null
         attachError = null
     }
@@ -546,7 +553,7 @@ fun ChatScreen(
     BackHandler(enabled = reveal.target == RevealSide.END) { reveal.close() }
     BackHandler(enabled = editingMessage != null && panel == InputPanelState.NONE) { cancelEdit() }
     BackHandler(enabled = composerExpanded && panel == InputPanelState.NONE) { composerUi.setExpanded(false) }
-    BackHandler(enabled = aiEditTarget != null) { aiEditTarget = null }
+    BackHandler(enabled = aiEditTarget != null) { chatOverlay.hideAiEdit() }
     BackHandler(enabled = voice.state.active) {
         voice.cancel()
         voiceCancelling = false
@@ -1261,12 +1268,12 @@ fun ChatScreen(
         textSelection.dismiss()
         shareSelection.close()
         chatSelection.setDeleteSelectionMode(false)
-        pendingDeleteGroups = null
+        chatOverlay.hidePendingDeleteGroups()
     }
     LaunchedEffect(canDeleteMessages) {
         if (!canDeleteMessages) {
-            deleteTarget = null
-            pendingDeleteGroups = null
+            chatOverlay.hideDelete()
+            chatOverlay.hidePendingDeleteGroups()
             if (deleteSelectionMode) {
                 shareSelection.close()
                 chatSelection.setDeleteSelectionMode(false)
@@ -1569,7 +1576,7 @@ fun ChatScreen(
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             },
-                            onFavoriteLongPress = { favoriteSheetMessage = it },
+                            onFavoriteLongPress = { chatOverlay.showFavoriteSheet(it.id) },
                             textSelection = textSelection,
                             shareSelection = shareSelection,
                             onShareExcerpt = { message, selectedText ->
@@ -1664,13 +1671,13 @@ fun ChatScreen(
                             onEdit = { message ->
                                 if (message.role == MessageRole.ASSISTANT) {
                                     if (composerOwner == vm.currentConversationId.orEmpty()) {
-                                        aiEditTarget = AiEditRequest(message)
+                                        chatOverlay.showAiEdit(message.id)
                                     }
                                 } else {
                                     beginUserEdit(message)
                                 }
                             },
-                            onDelete = if (canDeleteMessages) ({ message -> deleteTarget = message }) else null,
+                            onDelete = if (canDeleteMessages) ({ message -> chatOverlay.showDelete(message.id) }) else null,
                             onFork = { message -> vm.forkFrom(message) },
                             onVariantChange = { message, index ->
                                 // 切版本也重建路径（旧分支下游让位）—— 锚住操作栏那一行，
@@ -1842,7 +1849,7 @@ fun ChatScreen(
                     shareSelection.close()
                     chatSelection.setDeleteSelectionMode(false)
                 },
-                    onDelete = { pendingDeleteGroups = shareSelection.selected(shareGroups) })
+                    onDelete = { chatOverlay.showPendingDeleteGroups() })
             } else if (shareSelection.active) {
                 // 同 excerpt：分享图片按当前会话壁纸渲染（docs/47 §47.18）
                 androidx.compose.runtime.CompositionLocalProvider(LocalWallpaper provides wallpaper) {
@@ -2419,13 +2426,13 @@ fun ChatScreen(
         AiEditDialog(
             initial = target.content,
             initialReasoning = editableReasoningOf(target),
-            onDismiss = { aiEditTarget = null },
+            onDismiss = { chatOverlay.hideAiEdit() },
             onSave = { text, editedReasoning ->
-                aiEditTarget = null
+                chatOverlay.hideAiEdit()
                 vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
             },
             onContinue = { text, editedReasoning ->
-                aiEditTarget = null
+                chatOverlay.hideAiEdit()
                 requestResend(
                     target = target,
                     text = text,
@@ -2493,21 +2500,21 @@ fun ChatScreen(
             secondaryText = stringResource(R.string.msg_delete_all_versions),
             tertiaryText = stringResource(R.string.msg_delete_current_and_following),
             destructive = true,
-            onDismiss = { deleteTarget = null },
+            onDismiss = { chatOverlay.hideDelete() },
             onConfirm = {
-                deleteTarget = null
+                chatOverlay.hideDelete()
                 vm.deleteMessage(target, MessageDeletionScope.CURRENT_KEEP_BRANCHES) {
                     anchorVisibleRows()
                 }
             },
             onSecondary = {
-                deleteTarget = null
+                chatOverlay.hideDelete()
                 vm.deleteMessage(target, MessageDeletionScope.ALL_VERSIONS) {
                     anchorVisibleRows()
                 }
             },
             onTertiary = {
-                deleteTarget = null
+                chatOverlay.hideDelete()
                 vm.deleteMessage(target, MessageDeletionScope.CURRENT_AND_DESCENDANTS) {
                     anchorVisibleRows()
                 }
@@ -2515,7 +2522,8 @@ fun ChatScreen(
         )
     }
 
-    pendingDeleteGroups?.takeIf { canDeleteMessages }?.let { selectedGroups ->
+    val pendingDeleteGroups = if (chatOverlay.pendingDeleteGroups) shareSelection.selected(shareGroups) else null
+    pendingDeleteGroups?.takeIf { canDeleteMessages && it.isNotEmpty() }?.let { selectedGroups ->
         /*
          * 多选删除的勾选粒度是**单条消息**，但真正删除时要按"轮"展开：
          * 只删用户消息会留下一条没有提问的 AI 回复（实测 bug：删除后那条回复
@@ -2533,10 +2541,10 @@ fun ChatScreen(
             message = stringResource(R.string.share_delete_warning, deletionIds.size),
             confirmText = stringResource(R.string.share_delete_confirm),
             destructive = true,
-            onDismiss = { pendingDeleteGroups = null },
+            onDismiss = { chatOverlay.hidePendingDeleteGroups() },
             onConfirm = {
                 val messageIds = deletionIds.toList()
-                pendingDeleteGroups = null
+                chatOverlay.hidePendingDeleteGroups()
                 shareSelection.close()
                 chatSelection.setDeleteSelectionMode(false)
                 vm.deleteSelectedVersions(messageIds) {
@@ -2556,10 +2564,10 @@ fun ChatScreen(
             counts = favoriteMemberships.groupingBy { it.folderId }.eachCount(),
             selected = selectedFolders,
             confirmText = stringResource(R.string.action_save),
-            onDismiss = { favoriteSheetMessage = null },
+            onDismiss = { chatOverlay.hideFavoriteSheet() },
             onApply = { folderIds ->
                 vm.setFavoriteFolders(message.id, folderIds)
-                favoriteSheetMessage = null
+                chatOverlay.hideFavoriteSheet()
             },
             // 与收藏页同一个面板：标题行右侧「新建收藏夹」，失败（重名/空/上限）由面板内提示
             onCreate = { name, done -> vm.createFavoriteFolder(name, done) },

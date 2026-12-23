@@ -8604,3 +8604,211 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyOverlaySna
         output(&env, &snapshot)
     })
 }
+
+mod chat_overlays {
+    use chat_ui::ChatOverlayState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatOverlayState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatOverlayState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle; `None`/blank/malformed restore JSON starts from
+    /// defaults (dialog targets are transient UI state).
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ChatOverlayState::restore(json).unwrap_or_default(),
+            None => ChatOverlayState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON; malformed
+    /// events or dead handles return `None` and leave state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle; `false` for 0, unknown and already-freed handles.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"deleteMessageId":null,"aiEditMessageId":null,"favoriteSheetMessageId":null,"pendingDeleteGroups":false}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"clear"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"clear"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_show_hide_clear_close_finally_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let deleting = dispatch(handle, r#"{"type":"showDelete","messageId":"m1"}"#).unwrap();
+            assert_eq!(
+                deleting,
+                r#"{"deleteMessageId":"m1","aiEditMessageId":null,"favoriteSheetMessageId":null,"pendingDeleteGroups":false}"#
+            );
+            let editing = dispatch(handle, r#"{"type":"showAiEdit","messageId":"m2"}"#).unwrap();
+            assert!(editing.contains(r#""deleteMessageId":"m1""#));
+            assert!(editing.contains(r#""aiEditMessageId":"m2""#));
+            let batch = dispatch(handle, r#"{"type":"showPendingDeleteGroups"}"#).unwrap();
+            assert!(batch.contains(r#""pendingDeleteGroups":true"#));
+
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"showDelete","messageId":7}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(batch.as_str()));
+
+            // Blank id is a valid no-op while a dialog is open.
+            assert_eq!(
+                dispatch(handle, r#"{"type":"showDelete","messageId":"  "}"#).as_deref(),
+                Some(batch.as_str())
+            );
+            let hidden = dispatch(handle, r#"{"type":"hideDelete"}"#).unwrap();
+            assert!(hidden.contains(r#""deleteMessageId":null"#));
+            assert!(hidden.contains(r#""aiEditMessageId":"m2""#));
+            let cleared = dispatch(handle, r#"{"type":"clear"}"#).unwrap();
+            assert_eq!(cleared, DEFAULT_JSON);
+            let reopened = dispatch(handle, r#"{"type":"showFavoriteSheet","messageId":"m3"}"#).unwrap();
+            assert!(reopened.contains(r#""favoriteSheetMessageId":"m3""#));
+            assert_eq!(
+                dispatch(handle, r#"{"type":"close"}"#).as_deref(),
+                Some(DEFAULT_JSON)
+            );
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+        }
+
+        #[test]
+        fn restore_normalizes_blank_ids_and_bad_restore_falls_back() {
+            let invalid = create(Some("[]"));
+            assert_eq!(snapshot(invalid).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(invalid));
+
+            let handle = create(Some(
+                r#"{"deleteMessageId":"  ","aiEditMessageId":"m2","pendingDeleteGroups":true}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"deleteMessageId":null,"aiEditMessageId":"m2","favoriteSheetMessageId":null,"pendingDeleteGroups":true}"#)
+            );
+            let hidden = dispatch(handle, r#"{"type":"hideAiEdit"}"#).unwrap();
+            assert!(hidden.contains(r#""aiEditMessageId":null"#));
+            assert!(hidden.contains(r#""pendingDeleteGroups":true"#));
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatOverlayNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    chat_overlays::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        chat_overlays::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatOverlayFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = chat_overlays::guarded(false, || chat_overlays::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatOverlayDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    chat_overlays::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = chat_overlays::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatOverlaySnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    chat_overlays::guarded(null_mut(), || {
+        let Some(snapshot) = chat_overlays::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

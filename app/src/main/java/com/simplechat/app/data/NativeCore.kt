@@ -171,6 +171,15 @@ internal object NativeCore {
     external fun historyOverlayDispatch(handle: Long, eventJson: String): String?
     external fun historyOverlaySnapshot(handle: Long): String?
 
+    // Rust-owned chat dialog targets (chat-ui::chat_overlays): single-message
+    // delete / AI edit / favorite-folder sheet target ids plus the batch-delete
+    // confirmation flag. Independent 16th handle registry; `chatOverlayFree`
+    // releases the handle.
+    external fun chatOverlayNew(restoreJson: String?): Long
+    external fun chatOverlayFree(handle: Long)
+    external fun chatOverlayDispatch(handle: Long, eventJson: String): String?
+    external fun chatOverlaySnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

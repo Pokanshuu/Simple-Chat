@@ -217,6 +217,7 @@ impl StyleTokens {
     }
 }
 
+pub mod chat_overlays;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
@@ -252,6 +253,7 @@ pub use chat_presentation::{
     MessageListEntriesResponse, MessageListEntry, ShareGroup, ShareGroupsRequest,
     ShareGroupsResponse, ShareMessageLite, USER_ROLE,
 };
+pub use chat_overlays::{ChatOverlayEvent, ChatOverlayState};
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
 pub use composer_layout::InputStyle;
