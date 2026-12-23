@@ -72,7 +72,10 @@ internal fun SearchHighlightHost(target: SearchTarget?, onFinished: () -> Unit, 
         val located = withTimeoutOrNull(4000) { snapshotFlow { state.located }.first { it } }
         if (located != null) {
             state.alpha.animateTo(1f, tween(180))
-            delay(1100)
+            // 1.8s 保持：长回复/低端机上定位滚动与首帧绘制本身就要数百毫秒，
+            // 原先 1.1s 在长消息上常常刚看清就开始淡出（设备回归里也可能在截图
+            // 读取期间已经淡完）。保持加长不改变淡入/淡出节奏和最终布局。
+            delay(1800)
             state.alpha.animateTo(0f, tween(900))
         }
         finish()

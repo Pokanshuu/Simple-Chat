@@ -190,9 +190,11 @@ import dev.simpleui.android.styledSelectable
 import dev.simpleui.android.SimpleSettingsActionRow
 import dev.simpleui.android.SimpleSettingsCard
 import dev.simpleui.android.SimpleSettingsChoiceRow
+import dev.simpleui.android.SimpleSettingsInfoRow
 import dev.simpleui.android.SimpleSettingsRowDivider
 import dev.simpleui.android.SimpleSettingsSectionLabel
 import dev.simpleui.android.SimpleSettingsStyle
+import dev.simpleui.android.SimpleSettingsToggleRow
 import dev.simpleui.android.SimpleSettingsValueRow
 import dev.simpleui.android.styledSurface
 import dev.simpleui.android.progressiveGlassEdge
@@ -3957,29 +3959,14 @@ internal fun SettingsSwitchRow(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled, neutralFeedback = true) { onCheckedChange(!checked) }
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
+    SimpleSettingsToggleRow(
+        label = label,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        style = settingsStyle(),
+        icon = icon,
+        enabled = enabled,
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(Space.Icon),
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else LocalChatColors.current.placeholder,
-            modifier = Modifier.weight(1f),
-        )
         AppSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -4038,35 +4025,8 @@ private fun LinkRow(label: String, value: String, url: String) {
 /** 只读信息行。 */
 @Composable
 private fun InfoRow(label: String, value: String) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.width(16.dp))
-        /*
-         * 值这一列**必须撑满剩余宽度**（`weight(1f)` 默认 `fill = true`），
-         * 否则它只按自然宽度排版，右边缘随文字长短飘 ——
-         * 短值停在半路，看起来就像"有的左对齐有的右对齐"。
-         *
-         * 撑满之后 `TextAlign.End` 才真的把每个值的右边缘对到卡片同一条线上。
-         */
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.placeholder,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    // 值与右边缘对齐由共享 SimpleSettingsInfoRow 的 weight(1f)+TextAlign.End 保证。
+    SimpleSettingsInfoRow(label = label, value = value, style = settingsStyle())
 }
 
 // ══════════════════════════════════════════════════════════

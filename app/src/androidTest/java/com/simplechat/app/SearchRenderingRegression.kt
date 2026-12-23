@@ -92,12 +92,18 @@ internal object SearchRenderingRegression {
                 instrumentation.runOnMainSync {
                     activity.setContent {
                         SimpleChatTheme(themeMode = theme) {
+                            // 搜索命中思考内容时，MessageRow 通过 onSetThinkingExpanded 请求展开；
+                            // 这里必须像 ChatScreen 一样提供真实可写的覆盖表，否则默认
+                            // ThinkingDisplaySettings 会把思考区折叠，高亮锚点永远不会挂载。
+                            val thinkingOverrides = remember { mutableStateMapOf<String, Boolean>() }
                             var overlayHeight by remember { mutableIntStateOf(0) }
                             val overlayPadding = with(LocalDensity.current) { overlayHeight.toDp() }
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                                 CompositionLocalProvider(LocalSearchHighlightObserver provides { highlightState.set(it) }) {
                                 MessageList(listOf(message), Modifier.fillMaxSize(), listState = rememberLazyListState(),
                                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = overlayPadding + 16.dp),
+                                    thinkingOverrides = thinkingOverrides,
+                                    onSetThinkingExpanded = { id, expanded -> thinkingOverrides[id] = expanded },
                                     searchTarget = target.value, searchBottomObstructionPx = { overlayHeight },
                                     onDismissSearch = { target.value = null; finished = true })
                                 }
