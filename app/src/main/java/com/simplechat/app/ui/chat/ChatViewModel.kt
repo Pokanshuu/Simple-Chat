@@ -599,6 +599,22 @@ class ChatViewModel(
     private var previousModelMetadata: Map<String, RemoteModelMetadata> = emptyMap()
     private var previousModelOverrides: Map<String, ModelCapabilityOverride> = emptyMap()
 
+    /**
+     * 最近一次**实际拼进请求**的跨对话记忆，以及它注入的是哪条用户消息。
+     *
+     * 记忆是本地检索出来的动态文本（最多约 2400 字），不是消息库里的内容；上下文统计
+     * 必须把它单列成「记忆」，否则界面会少算一整段真实输入。只在本次发送真正用了它之后记录，
+     * 换了最后一条 user 或换了会话就不再匹配（不拿旧草稿的预取结果冒充下一轮注入）。
+     *
+     * ⚠️ 这个委托和 [activeToolContextTokens] **必须声明在 init 之前**：下面的统计协程用
+     * `Dispatchers.Main.immediate`，snapshotFlow 会同步读到这两个状态；声明在 init 之后就还是
+     * 未初始化的 null 委托（API29 真机/模拟器冷启动直接 NPE）。
+     */
+    private var injectedMemory by mutableStateOf<InjectedMemory?>(null)
+
+    /** 本轮 agent 循环里临时的 tool_use / tool_result（只在本轮流式期间计入）。 */
+    private var activeToolContextTokens by mutableStateOf(0)
+
     private val providerKind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(stored.providerId) }
             .getOrDefault(ProviderKind.DEEPSEEK)
@@ -2364,20 +2380,8 @@ class ChatViewModel(
     private var memoryPrefetchJob: Job? = null
     private var memoryPrefetch: MemoryPrefetch? = null
 
-    /**
-     * 最近一次**实际拼进请求**的跨对话记忆，以及它注入的是哪条用户消息。
-     *
-     * 记忆是本地检索出来的动态文本（最多约 2400 字），不是消息库里的内容；上下文统计
-     * 必须把它单列成「记忆」，否则界面会少算一整段真实输入。只在本次发送真正用了它之后记录，
-     * 换了最后一条 user 或换了会话就不再匹配（不拿旧草稿的预取结果冒充下一轮注入）。
-     */
     @Immutable
     private data class InjectedMemory(val conversationId: String, val messageId: String, val text: String)
-
-    private var injectedMemory by mutableStateOf<InjectedMemory?>(null)
-
-    /** 本轮 agent 循环里临时的 tool_use / tool_result（只在本轮流式期间计入）。 */
-    private var activeToolContextTokens by mutableStateOf(0)
 
     private fun rememberInjectedMemory(conversationId: String, messageId: String?, text: String) {
         val next = if (messageId != null && text.isNotBlank()) {
