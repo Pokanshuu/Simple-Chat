@@ -218,7 +218,10 @@ internal object ThemeInteractionRegression {
 
     private suspend fun verifySidebar(instrumentation: Instrumentation, activity: MainActivity) {
         val config = activity.resources.configuration
-        check(config.screenWidthDp >= 720 && config.screenWidthDp > config.screenHeightDp) { "Run on a wide landscape emulator" }
+        check(config.screenWidthDp >= 720 && config.screenWidthDp > config.screenHeightDp) {
+                "Run on a wide landscape emulator (got ${config.screenWidthDp}x${config.screenHeightDp}dp, " +
+                "orientation=${config.orientation}, density=${config.densityDpi})"
+        }
         val settings = (activity.application as App).container.settingsStore
         check(settings.flow.first().onboardingComplete) { "Complete onboarding on the test emulator first" }
         val file = File.createTempFile("sidebar-wallpaper-", ".png", activity.cacheDir)
