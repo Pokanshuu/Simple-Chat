@@ -674,13 +674,12 @@
     <string name="context_legend_title">Context composition</string>
     <string name="context_legend_expand">Expand context composition</string>
     <string name="context_legend_collapse">Collapse context composition</string>
-    <string name="context_segment_presets">Presets</string>
+    <string name="context_segment_system_prompt">System prompt</string>
     <string name="context_segment_compacted">Compacted history</string>
     <string name="context_segment_messages">Messages</string>
     <string name="context_segment_attachments">Attachments</string>
     <string name="context_segment_tools">Tools &amp; calls</string>
     <string name="context_segment_memory">Memory</string>
-    <string name="context_segment_runtime">Per-turn instructions</string>
     <string name="context_segment_memory_reserve">Memory reserve</string>
     <string name="context_segment_auto_reserve">Auto-compact reserve</string>
     <string name="context_segment_free">Free space</string>

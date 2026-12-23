@@ -1,10 +1,27 @@
 package com.simplechat.app.ui.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScrollBarTest {
+    @Test fun `end drag clears stale preview and row state`() {
+        val state = ChatScrollBarState().apply {
+            mode = ScrollBarMode.DRAGGING
+            dragUnit = 0.4f
+            dragRow = 3
+            previewText = "旧分支内容"
+        }
+
+        state.endDrag()
+
+        assertEquals(ScrollBarMode.READY, state.mode)
+        assertNull(state.dragUnit)
+        assertEquals(-1, state.dragRow)
+        assertNull(state.previewText)
+    }
+
     @Test fun `thumb advances while scrolling inside one tall message`() {
         val positions = (0..8).map { step ->
             scrollBarItemPosition(index = 2, offset = -step * 100, extent = 900, viewportEdge = 0, leadingPadding = 0)

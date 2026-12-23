@@ -61,6 +61,7 @@ import kotlinx.coroutines.delay
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.FoldAnimMs
+import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.surfaceShadow
@@ -152,7 +153,11 @@ fun InputPanel(
                             .clip(shape)
                             // 悬浮玻璃（docs/32 §32.3.3），与输入栏同一个值、同一套下限
                             .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface)
-                            .border(1.dp, colors.outline, shape)
+                            .border(
+                                1.dp,
+                                colors.outline.copy(alpha = colors.outline.alpha * InputSurfaceBorderAlpha),
+                                shape,
+                            )
                             .heightIn(max = 360.dp)
                             .verticalScroll(rememberScrollState())
                             .padding(16.dp),

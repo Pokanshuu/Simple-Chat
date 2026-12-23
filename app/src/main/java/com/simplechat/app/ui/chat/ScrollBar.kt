@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -795,6 +796,7 @@ internal fun scrollBarHitTest(
  * 带 `pointerInput` 的兄弟浮层会挡住列表的命中路径（docs/07 §34.7），挂父节点则
  * 列表、输入栏都是后代，谁也不挡。
  */
+@Composable
 internal fun Modifier.scrollBarDrag(
     state: ChatScrollBarState,
     listState: LazyListState,
@@ -809,12 +811,23 @@ internal fun Modifier.scrollBarDrag(
     /** 在细条上按住变粗时的闷声确认震动。 */
     onHold: () -> Unit = {},
     enabled: Boolean = true,
-): Modifier = this
-    .onSizeChanged {
-        state.layoutWidthPx = it.width.toFloat()
-        state.layoutHeightPx = it.height.toFloat()
-    }
-    .pointerInput(state, listState, enabled) {
+    /** 会话 / 路径 / 行结构变化：取消进行中的拖动并改用最新行集合。 */
+    contentKey: Any? = null,
+): Modifier {
+    val currentRowsProvider = rememberUpdatedState(rowsProvider)
+    val currentPreviewProvider = rememberUpdatedState(previewProvider)
+    val currentOnDetach = rememberUpdatedState(onDetach)
+    val currentOnResume = rememberUpdatedState(onResume)
+    val currentOnDetent = rememberUpdatedState(onDetent)
+    val currentOnHold = rememberUpdatedState(onHold)
+    val currentScope = rememberUpdatedState(scope)
+
+    return this
+        .onSizeChanged {
+            state.layoutWidthPx = it.width.toFloat()
+            state.layoutHeightPx = it.height.toFloat()
+        }
+        .pointerInput(state, listState, enabled, contentKey) {
         if (!enabled) return@pointerInput
         val hitWidthPx = ScrollBarHitWidth.toPx()
         val thinSlopPx = ScrollBarThinSlop.toPx()
@@ -845,7 +858,9 @@ internal fun Modifier.scrollBarDrag(
             if (hit == ScrollBarHit.NONE && !inBand) return@awaitEachGesture
             val downTime = down.uptimeMillis
             var claimed = false
+            var completed = false
             val trackTap = hit == ScrollBarHit.TRACK
+            try {
             /*
              * 细条上**按住**：只有这一种方式会变粗。
              * 命中带（右侧 32dp）内任意位置都可长按；长按在父节点 Initial 遍里消费，
@@ -858,8 +873,8 @@ internal fun Modifier.scrollBarDrag(
                     held.consume()
                     claimed = true
                     state.mode = ScrollBarMode.DRAGGING
-                    onHold()
-                    onDetach()
+                    currentOnHold.value()
+                    currentOnDetach.value()
                 } else if (hit == ScrollBarHit.NONE) {
                     return@awaitEachGesture
                 }
@@ -882,10 +897,10 @@ internal fun Modifier.scrollBarDrag(
                             state = state,
                             listState = listState,
                             unit = unit,
-                            rowsProvider = rowsProvider,
-                            previewProvider = previewProvider,
-                            scope = scope,
-                            onDetent = onDetent,
+                            rowsProvider = currentRowsProvider.value,
+                            previewProvider = currentPreviewProvider.value,
+                            scope = currentScope.value,
+                            onDetent = currentOnDetent.value,
                         )
                     }
                     break
@@ -903,7 +918,7 @@ internal fun Modifier.scrollBarDrag(
                         claimed = true
                         state.mode = ScrollBarMode.DRAGGING
                         change.consume()
-                        onDetach()
+                        currentOnDetach.value()
                     }
                 }
                 if (claimed) {
@@ -913,17 +928,22 @@ internal fun Modifier.scrollBarDrag(
                         state = state,
                         listState = listState,
                         unit = scrollBarDampedUnit(raw),
-                        rowsProvider = rowsProvider,
-                        previewProvider = previewProvider,
-                        scope = scope,
-                        onDetent = onDetent,
+                        rowsProvider = currentRowsProvider.value,
+                        previewProvider = currentPreviewProvider.value,
+                        scope = currentScope.value,
+                        onDetent = currentOnDetent.value,
                     )
                 }
             }
-            state.endDrag()
-            if (claimed) onResume()
+            completed = true
+            } finally {
+                // 路径 / 行结构变化会取消 pointerInput：取消时也必须清掉胶囊和拖动态。
+                state.endDrag()
+                if (completed && claimed) currentOnResume.value()
+            }
         }
-    }
+        }
+}
 
 /** 拖动/点轨道 → 写状态 + O(1) 定位 + 更新胶囊文本（行变化才更新）。 */
 private fun applyScrollBarTarget(

@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.ContainerShape
+import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
@@ -268,7 +269,7 @@ internal fun InputBar(
                     .border(
                         width = 1.dp,
                         color = if (voiceState.active) Color.Transparent else colors.outline.copy(
-                            alpha = colors.outline.alpha * composerReveal * InputBorderAlpha,
+                            alpha = colors.outline.alpha * composerReveal * InputSurfaceBorderAlpha,
                         ),
                         shape = shape,
                     )
@@ -538,8 +539,6 @@ internal fun InputBar(
 
 private const val ComposerRevealDelayMs = 40
 
-/** 输入框描边比全局 outline 再淡 40%：加了柔和大投影后，1px 实线会显得抢。 */
-private const val InputBorderAlpha = 0.60f
 private const val ExpandAtVisualLines = 4
 
 /** 输入栏第二行的统一控件高度。 */

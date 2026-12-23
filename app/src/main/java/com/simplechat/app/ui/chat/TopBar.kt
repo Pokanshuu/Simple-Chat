@@ -15,6 +15,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,9 +49,10 @@ fun ChatTopBar(
     readAloudAvailable: Boolean = true,
     onToggleAutoReadAloud: () -> Unit = {},
 ) {
+    val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
     Row(
         modifier = modifier
-            .pointerInput(onDoubleTap) {
+            .pointerInput(Unit) {
                 var lastTapUp = 0L
                 var lastTapPosition: androidx.compose.ui.geometry.Offset? = null
                 awaitEachGesture {
@@ -70,7 +73,7 @@ fun ChatTopBar(
                                 if (isSecondTap) {
                                     lastTapUp = 0L
                                     lastTapPosition = null
-                                    onDoubleTap()
+                                    currentOnDoubleTap()
                                 } else {
                                     lastTapUp = now
                                     lastTapPosition = change.position

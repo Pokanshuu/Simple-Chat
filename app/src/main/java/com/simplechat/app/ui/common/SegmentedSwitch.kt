@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,9 @@ fun <T> SegmentedSwitch(
 
     val segmentWidthPx = if (trackWidthPx > 0) trackWidthPx.toFloat() / options.size else 0f
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+    val currentOptions = rememberUpdatedState(options)
+    val currentSelectedIndex = rememberUpdatedState(selectedIndex)
+    val currentOnSelect = rememberUpdatedState(onSelect)
 
     // 外部切换选中项时，把指示器滑过去（拖动过程中不干预）
     LaunchedEffect(selectedIndex, segmentWidthPx) {
@@ -117,20 +121,21 @@ fun <T> SegmentedSwitch(
                     onDragStart = { dragging = true },
                     onDragCancel = {
                         dragging = false
-                        scope.launch { snap(indicator, selectedIndex * segmentWidthPx) }
+                        scope.launch { snap(indicator, currentSelectedIndex.value * segmentWidthPx) }
                     },
                     onDragEnd = {
                         dragging = false
-                        val maxIndex = options.size - 1
+                        val latestOptions = currentOptions.value
+                        val maxIndex = latestOptions.lastIndex
                         val target = (indicator.value / segmentWidthPx)
                             .roundToInt()
                             .coerceIn(0, maxIndex)
-                        onSelect(options[target])
+                        currentOnSelect.value(latestOptions[target])
                         scope.launch { snap(indicator, target * segmentWidthPx) }
                     },
                     onHorizontalDrag = { change, delta ->
                         change.consume()
-                        val maxOffset = (options.size - 1) * segmentWidthPx
+                        val maxOffset = currentOptions.value.lastIndex * segmentWidthPx
                         scope.launch {
                             indicator.snapTo(
                                 (indicator.value + delta).coerceIn(0f, maxOffset),

@@ -4,10 +4,10 @@
 
 **中文 | [English](README.en.md)**
 
-[![Version](https://img.shields.io/badge/version-1.2.8--beta.1-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
+[![Version](https://img.shields.io/badge/version-1.2.8--beta.2-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-查看 [v1.2.8-beta.1 预览版发布说明](release-notes/RELEASE_NOTES_v1.2.8-beta.1.md)，了解上下文占用明细、消息编辑、自动压缩、思考过程控制、收藏与分享等更新。
+查看 [v1.2.8-beta.2 预览版发布说明](release-notes/RELEASE_NOTES_v1.2.8-beta.2.md)，了解上下文占用归类、流式与切分支滚动稳定性、滚动条胶囊和消息索引等修复。
 
 ## 简介
 

@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -86,6 +87,8 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -722,24 +725,32 @@ private fun MessageRow(
             }
         }
 
-        if (showActions && actionable && !sharing && !isUser) {
+        if (showActions && !sharing && !isUser) {
             Spacer(Modifier.size(MessageGap))
-            MessageActions(
-                message = message,
-                peeked = peeked,
-                canContinue = canContinue,
-                speaking = speakingId == message.id,
-                readAloudAvailable = readAloudAvailable,
-                onCopy = onCopy,
-                onRegenerate = onRegenerate,
-                onContinue = onContinue,
-                onSpeak = onSpeak,
-                onEdit = onEdit,
-                onDelete = onDelete,
-                favorited = favorited,
-                onFavorite = onFavorite,
-                onFavoriteLongPress = onFavoriteLongPress,
-            )
+            if (actionable) {
+                MessageActions(
+                    message = message,
+                    peeked = peeked,
+                    canContinue = canContinue,
+                    speaking = speakingId == message.id,
+                    readAloudAvailable = readAloudAvailable,
+                    onCopy = onCopy,
+                    onRegenerate = onRegenerate,
+                    onContinue = onContinue,
+                    onSpeak = onSpeak,
+                    onEdit = onEdit,
+                    onDelete = onDelete,
+                    favorited = favorited,
+                    onFavorite = onFavorite,
+                    onFavoriteLongPress = onFavoriteLongPress,
+                )
+            } else {
+                /*
+                 * 流式结束后操作栏会原地出现。这里先占住与 MessageActions 等高的位置，
+                 * 避免结束时尾条突然增高，跟底滚动把正在读的正文整体往上顶。
+                 */
+                Spacer(Modifier.height(ActionButtonSize))
+            }
         }
     }
     }
@@ -1139,21 +1150,6 @@ fun AssistantBlock(
             )
             .padding(2.dp),
     ) {
-        /*
-         * 一直等到首条正文可见才收起加载词。思考内容或时间线先到时，答案首字
-         * 仍可能迟迟不出现；保留等待提示，避免长上下文下回复气泡再次显得空白。
-         */
-        AnimatedVisibility(
-            visible = message.streaming && answer.isBlank() && !message.imageGeneration,
-            enter = fadeIn(tween(120, easing = MotionEasing)),
-            exit = fadeOut(tween(240, easing = MotionEasing)),
-        ) {
-            Column {
-                WaitingIndicator(loadingLabel, useThemeColor = loadingWordsUseThemeColor)
-                Spacer(Modifier.size(MessageGap))
-            }
-        }
-
         if (!message.imageGeneration && message.attachments.isNotEmpty()) {
             MessageAttachments(message.attachments, onOpenImage)
             Spacer(Modifier.size(MessageGap))
@@ -1243,19 +1239,33 @@ fun AssistantBlock(
         // Fade the answer in only when it first becomes available; historical replies start visible.
         val answerVisibility = remember(message.id) { MutableTransitionState(answer.isNotBlank()) }
         answerVisibility.targetState = answer.isNotBlank()
-        AnimatedVisibility(
-            visibleState = answerVisibility,
-            enter = fadeIn(tween(220, easing = MotionEasing)),
-            exit = fadeOut(tween(120, easing = MotionEasing)),
-        ) {
-            SelectableText(selecting, selectionState) {
-                CompositionLocalProvider(LocalCitationClick provides onCitationClick, LocalSearchHighlight provides answerHighlight) {
-                    if (answer.length > LARGE_MESSAGE_CHARS) {
-                        LargeMessageBody(answer, LocalAssistantFontFamily.current)
-                    } else {
-                        MarkdownWithMath(content = answer, streaming = message.streaming)
+        /*
+         * 加载词与正文共用同一块布局槽位，而不是在内容上方另占一行：
+         * 首字到达后加载词原地淡出、正文原地淡入；否则加载词退出动画结束时
+         * 那一行高度突然消失，会把已经显示的正文整体往上顶。
+         */
+        Box(Modifier.fillMaxWidth()) {
+            androidx.compose.animation.AnimatedVisibility(
+                visibleState = answerVisibility,
+                enter = fadeIn(tween(220, delayMillis = 90, easing = MotionEasing)),
+                exit = fadeOut(tween(120, easing = MotionEasing)),
+            ) {
+                SelectableText(selecting, selectionState) {
+                    CompositionLocalProvider(LocalCitationClick provides onCitationClick, LocalSearchHighlight provides answerHighlight) {
+                        if (answer.length > LARGE_MESSAGE_CHARS) {
+                            LargeMessageBody(answer, LocalAssistantFontFamily.current)
+                        } else {
+                            MarkdownWithMath(content = answer, streaming = message.streaming)
+                        }
                     }
                 }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = message.streaming && answer.isBlank() && !message.imageGeneration,
+                enter = fadeIn(tween(120, easing = MotionEasing)),
+                exit = fadeOut(tween(90, easing = MotionEasing)),
+            ) {
+                WaitingIndicator(loadingLabel, useThemeColor = loadingWordsUseThemeColor)
             }
         }
 
@@ -1613,6 +1623,15 @@ fun VariantSwitcher(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
+    val counterStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widestCounter = "${count.coerceAtLeast(1)}/${count.coerceAtLeast(1)}"
+    val counterWidth = remember(count, counterStyle, measurer, density) {
+        with(density) {
+            measurer.measure(text = widestCounter, style = counterStyle).size.width.toDp() + 4.dp
+        }
+    }
 
     Row(
         modifier = modifier,
@@ -1634,11 +1653,15 @@ fun VariantSwitcher(
         )
         Text(
             text = "${index + 1}/$count",
-            style = MaterialTheme.typography.labelSmall,
+            style = counterStyle,
             color = colors.processText,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Clip,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .width(counterWidth)
+                .padding(horizontal = 2.dp),
         )
         IconCircleButton(
             icon = AppIcons.ChevronRight,

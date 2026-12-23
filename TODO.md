@@ -1,7 +1,7 @@
 # SimpleChat · 待办
 
-当前预览版为 v1.2.8-beta.1，参阅
-[发布说明](release-notes/RELEASE_NOTES_v1.2.8-beta.1.md)；稳定版为 v1.2.6。
+当前预览版为 v1.2.8-beta.2，参阅
+[发布说明](release-notes/RELEASE_NOTES_v1.2.8-beta.2.md)；稳定版为 v1.2.6。
 
 ## 2026-11-16 审查后的发布前重点
 

@@ -1936,9 +1936,11 @@ class ChatViewModel(
 
         /*
          * 系统提示词之外，装配层还会按当前轮追加几段真实输入：
-         * - 生成图说明（非视觉模型引用之前的图片时）、模型切换提示——归入「系统 / 预设」；
-         * - 时间上下文、官方通道的日期/地点提醒——归入「逐轮指令」。
+         * - 生成图说明（非视觉模型引用之前的图片时）、模型切换提示——归入「系统提示词」；
+         * - 时间上下文、官方通道的日期/地点提醒——同样归入「系统提示词」。
          * 以前这些和下面的记忆、工具声明一样完全没进 usedTokens，长会话里会明显低估。
+         * 官方 DeepSeek 通道在用户提示词为空时会自动补一句内置兜底提示词，它同样属于
+         * 系统提示词占用，不是用户勾选的预设。
          */
         val liveLastUser = messages.lastOrNull { it.role == MessageRole.USER }
         val explicitImageReference = liveLastUser?.let { mentionsRecentGeneratedImage(it.content) } == true
@@ -1954,7 +1956,7 @@ class ChatViewModel(
         val modelSwitchContext = modelSwitchedFrom(messages, wireModelId)?.let {
             Res.get(R.string.model_switch_context, it, wireModelId)
         }
-        val presetWeight = TokenEstimate.weight(systemText) +
+        val systemPromptWeight = TokenEstimate.weight(systemText) +
             TokenEstimate.weight(headContext) +
             (modelSwitchContext?.let { TokenEstimate.weight(it) } ?: 0L)
 
@@ -2018,7 +2020,7 @@ class ChatViewModel(
         val toolEstimate = estimateToolContext(outgoing, settings, input.route, input.apiStyle, input.webSearch)
         val toolTokens = toolEstimate.totalTokens + toolHistoryTokens + input.contextUsage.liveToolHistoryTokens
         val breakdown = usedContextSegments(
-            presetTokens = TokenEstimate.fromWeight(presetWeight),
+            systemPromptTokens = TokenEstimate.fromWeight(systemPromptWeight),
             compactedTokens = TokenEstimate.fromWeight(summaryWeight),
             messageTokens = TokenEstimate.fromWeight(messageWeight) + outgoing.size * 8,
             attachmentTokens = attachmentTokens,

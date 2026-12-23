@@ -680,13 +680,12 @@
     <string name="context_legend_title">上下文构成</string>
     <string name="context_legend_expand">展开上下文构成</string>
     <string name="context_legend_collapse">收起上下文构成</string>
-    <string name="context_segment_presets">预设</string>
+    <string name="context_segment_system_prompt">系统提示词</string>
     <string name="context_segment_compacted">已压缩对话</string>
     <string name="context_segment_messages">消息</string>
     <string name="context_segment_attachments">附件</string>
     <string name="context_segment_tools">工具与调用</string>
     <string name="context_segment_memory">记忆</string>
-    <string name="context_segment_runtime">逐轮指令</string>
     <string name="context_segment_memory_reserve">记忆预留</string>
     <string name="context_segment_auto_reserve">自动压缩预留</string>
     <string name="context_segment_free">可用空间</string>
