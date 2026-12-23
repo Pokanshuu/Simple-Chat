@@ -19,6 +19,8 @@ import dev.simpleui.android.MenuLayoutResolver
 import dev.simpleui.android.SimpleMenuPositionProvider
 import dev.simpleui.android.SimpleMenuDivider
 import dev.simpleui.android.SimpleMenuCheck
+import dev.simpleui.android.SimpleMenuItem
+import dev.simpleui.android.SimpleMenuItemColors
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.LiquidMenuState
 import dev.simpleui.android.LocalLiquidMenuState
@@ -520,7 +522,6 @@ fun CapsuleButton(
 val MenuWidth = SimpleGrid.menuWidth
 
 /** 菜单项固定行高。46dp：离 48dp 的触控下限只差一点，视觉上又不至于太松散。 */
-private val MenuItemHeight = Space.Row
 
 /** 菜单与锚点的间隙。 */
 private val MenuGap = SimpleGrid.menuAnchorGap
@@ -751,7 +752,7 @@ fun AppMenu(
 }
 
 /**
- * 菜单项：图标 + 文字，固定 [MenuItemHeight] 行高。
+ * 菜单项：图标 + 文字，固定 46dp 行高（共享 `SimpleGrid.row`）。
  *
  * Liquid 下由外层 [AppMenu] 统一接管按压拖动选中，条目只画内容；不再给
  * 单行加液态玻璃或形变。脱离 AppMenu 单独使用时仍保留普通点击。
@@ -773,68 +774,26 @@ fun AppMenuItem(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val liquidMenu = LocalLiquidMenuState.current
-    val contentColor = when {
-        !enabled -> colors.placeholder
-        destructive -> colors.danger
-        else -> MaterialTheme.colorScheme.onSurface
-    }
-    val itemRole = if (singleChoice) Role.RadioButton else Role.Button
-    // Only announce `selected` for real single-choice items: `selected = true`,
-    // or any item in a group that declared singleChoice. Ordinary
-    // action menus must not start saying "not selected".
-    val itemSelected: Boolean? = if (selected || singleChoice) selected else null
-    // Not named `selected`/`role`: inside `semantics {}` those names belong to
-    // the SemanticsPropertyReceiver, so a local with the same name would shadow
-    // the property and make the assignment fail.
-    val selectedState: Boolean? = itemSelected
-    val itemInteraction = Modifier.liquidMenuItemInteraction(liquidMenu, enabled, onClick, itemRole, itemSelected)
-
-    val itemInset = if (liquidMenu != null) LiquidGrid.menuInset else SimpleGrid.menuInset
-    val itemShape = RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.menu, itemInset))
-    Box(modifier = Modifier.padding(horizontal = itemInset, vertical = if (liquidMenu != null) 0.dp else SimpleGrid.menuItemGap)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(MenuItemHeight)
-                .then(if (liquidMenu != null) Modifier.testTag("liquid-menu-item") else Modifier)
-                .clip(itemShape)
-                .then(itemInteraction)
-                .then(if (liquidMenu == null) Modifier.simpleRowClick(contentColor, onClick, enabled) else Modifier)
-                .then(
-                    if (liquidMenu == null && (selectedState != null || singleChoice)) {
-                        Modifier.semantics {
-                            if (selectedState != null) this.selected = selectedState
-                            if (singleChoice) this.role = Role.RadioButton
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = if (liquidMenu != null) LiquidGrid.menuItemInset else SimpleGrid.menuItemInset),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (liquidMenu != null) LiquidGrid.menuItemGap else SimpleGrid.iconGap),
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // fill = true：文字吃掉剩余空间，勾才会被顶到最右边
-                modifier = Modifier.weight(1f),
-            )
-            AppMenuCheck(selected = selected, enabled = enabled)
-        }
-    }
+    // 行高/图标/文字权重/选中勾、Liquid 拖拽选择与 Simple 水波纹/单选语义
+    // 全部在共享 SimpleMenuItem；App 只注入图标、颜色、菜单圆角与 bodyMedium。
+    SimpleMenuItem(
+        label = label,
+        onClick = onClick,
+        colors = SimpleMenuItemColors(
+            onSurface = MaterialTheme.colorScheme.onSurface,
+            placeholder = colors.placeholder,
+            danger = colors.danger,
+            primary = MaterialTheme.colorScheme.primary,
+        ),
+        checkIcon = AppIcons.Check,
+        icon = icon,
+        destructive = destructive,
+        selected = selected,
+        enabled = enabled,
+        singleChoice = singleChoice,
+        menuCornerRadius = AppTheme.tokens.shapes.menu,
+        labelStyle = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 /**
