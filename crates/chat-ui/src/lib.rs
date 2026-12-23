@@ -237,6 +237,7 @@ pub mod product;
 pub mod ripple;
 pub mod selection;
 pub mod settings_nav;
+pub mod share_export;
 pub mod share_selection;
 pub mod shell;
 pub use chat_presentation::{
@@ -270,5 +271,10 @@ pub use onboarding::{
 pub use ripple::{RippleFrame, RippleSpec};
 pub use selection::{SelectionEvent, SelectionState};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
+pub use share_export::{
+    share_file_name, share_file_name_utf16, shared_markdown, shared_plain_text,
+    ShareExportAttachment, ShareExportGroup, ShareExportMessage, ShareExportRequest,
+    DEFAULT_SHARE_FILE_NAME, MAX_SHARE_FILE_NAME_UNITS,
+};
 pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};
 pub use shell::{ShellEvent, ShellRoute, ShellSettingsEntry, ShellState};

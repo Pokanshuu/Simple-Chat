@@ -157,4 +157,18 @@ internal object NativeCore {
     // returns null. Only ids, pinned flags and updatedAt timestamps cross the
     // bridge; the conversations and their rendering stay in Kotlin.
     external fun historyGroups(requestJson: String): String?
+
+    // Stateless share-export derivations (chat-ui::share_export): the share
+    // file name, the clipboard plain text and the exported Markdown document.
+    // No handle, no registry and no retained state — one pure call in and the
+    // complete result out — so the nine stateful registries above stay nine.
+    // `sharePlainText` / `shareMarkdown` take one request JSON and return the
+    // export text itself (not JSON); an invalid request returns null.
+    // `shareFileName` takes the title as a raw Java string and returns the
+    // sanitized name as raw UTF-16 units, so a `take(70)` cut may leave a lone
+    // high surrogate exactly like the old Kotlin. These derivations have no
+    // Kotlin fallback; see ShareExport.kt.
+    external fun shareFileName(title: String): String?
+    external fun sharePlainText(requestJson: String): String?
+    external fun shareMarkdown(requestJson: String): String?
 }

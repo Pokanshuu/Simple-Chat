@@ -22,8 +22,20 @@ internal fun shareDirectory(context: Context): File {
     return File(root, UUID.randomUUID().toString()).apply { check(mkdirs()) }
 }
 
-internal fun shareFileName(title: String): String = title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
-    .trim().trim('.').take(70).ifBlank { "SimpleChat" }
+/**
+ * The sanitized share file name through the stateless Rust JNI function
+ * `NativeCore.shareFileName` (`chat_ui::share_export::share_file_name_utf16`).
+ *
+ * Same rules and same signature as the old Kotlin expression: replace
+ * `\ / : * ? " < > |` and Java's ASCII-only `\p{Cntrl}` with `_`, Kotlin
+ * `trim()`, `trim('.')`, `take(70)` **UTF-16 code units** and
+ * `ifBlank { "SimpleChat" }`. The JNI function works on raw UTF-16 so emoji
+ * boundaries, combining marks and a lone surrogate left by the 70-unit cut are
+ * byte-identical to the old implementation. Throws [IllegalStateException]
+ * when native is disabled, the call fails or Rust returns `null`; there is no
+ * Kotlin fallback (see `ShareExport.kt`).
+ */
+internal fun shareFileName(title: String): String = shareExportFileName(title)
 
 internal suspend fun exportSharedMarkdown(context: Context, document: MessageShareDocument): File = withContext(Dispatchers.IO) {
     val directory = shareDirectory(context)

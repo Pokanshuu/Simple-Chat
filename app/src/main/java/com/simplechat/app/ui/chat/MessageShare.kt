@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.Attachment
 import java.io.Writer
 
 /**
@@ -143,33 +142,39 @@ internal fun shareImagePageHeight(mode: ShareImageMode, memoryClassMb: Int): Int
     if (mode == ShareImageMode.PAGES) 2400
     else (memoryClassMb.toLong() * 1024 * 1024 / 8 / (1080 * 4)).toInt().coerceIn(2400, 12_000)
 
+/**
+ * Writes the complete Markdown export through the stateless Rust JNI function
+ * `NativeCore.shareMarkdown` (`chat_ui::share_export::shared_markdown`).
+ *
+ * The signature and the output are the old Kotlin writer's: the title and
+ * attachment names replace `\n` / `\r` with spaces, groups are separated by
+ * `---`, every message gets `## <role label>` + verbatim content, images become
+ * `> <image label>: <name>` and file bodies are wrapped in a `text` fence that
+ * is `max(3, longest backtick run + 1)` long with the old newline layout
+ * exactly. Rust returns the whole document; this function only appends it to
+ * [writer] (`Writer.append` has the same `write(csq)` effect as the old
+ * per-piece appends). The file name and the `File` are still decided in
+ * `MessageShareFiles.exportSharedMarkdown`, which owns the I/O.
+ *
+ * Throws [IllegalStateException] when native is disabled, the call fails or
+ * Rust returns `null`; there is no Kotlin fallback (see `ShareExport.kt`).
+ */
 internal fun writeSharedMarkdown(document: MessageShareDocument, writer: Writer, me: String, assistant: String, image: String) {
-    writer.append("# ").append(document.title.replace('\n', ' ').replace('\r', ' ')).append("\n\n")
-    document.groups.forEachIndexed { index, group ->
-        if (index > 0) writer.append("---\n\n")
-        group.messages.forEach { message ->
-            writer.append("## ").append(if (message.role == MessageRole.USER) me else assistant).append("\n\n")
-            writer.append(message.content).append("\n\n")
-            message.attachments.forEach { attachment ->
-                val name = attachment.name.replace('\n', ' ').replace('\r', ' ')
-                if (attachment.isImage) writer.append("> ").append(image).append(": ").append(name).append("\n\n")
-                else {
-                    val fence = "`".repeat(maxOf(3, Regex("`+").findAll(attachment.data).maxOfOrNull { it.value.length + 1 } ?: 3))
-                    writer.append("### ").append(name).append("\n\n").append(fence).append("text\n")
-                        .append(attachment.data).append('\n').append(fence).append("\n\n")
-                }
-            }
-        }
-    }
+    writer.append(shareExportMarkdown(document, me, assistant, image))
 }
 
-internal fun sharedPlainText(document: MessageShareDocument, me: String, assistant: String, image: String): String = buildString {
-    appendLine(document.title)
-    document.messages.forEach { message ->
-        appendLine().appendLine(if (message.role == MessageRole.USER) me else assistant)
-        appendLine(message.content)
-        message.attachments.forEach { attachment ->
-            appendLine(if (attachment.kind == Attachment.Kind.IMAGE) "$image: ${attachment.name}" else "${attachment.name}\n${attachment.data}")
-        }
-    }
-}
+/**
+ * The plain-text export through the stateless Rust JNI function
+ * `NativeCore.sharePlainText` (`chat_ui::share_export::shared_plain_text`).
+ *
+ * The signature and the output are the old `buildString`'s: title + newline,
+ * then for every message (flattened across groups in order) a blank line, the
+ * role label, the verbatim content and one line per attachment — images as
+ * `"<image>: <name>"`, files as `"<name>\n<data>"` — with every line ending in
+ * `\n` and nothing trimmed or escaped.
+ *
+ * Throws [IllegalStateException] when native is disabled, the call fails or
+ * Rust returns `null`; there is no Kotlin fallback (see `ShareExport.kt`).
+ */
+internal fun sharedPlainText(document: MessageShareDocument, me: String, assistant: String, image: String): String =
+    shareExportPlainText(document, me, assistant, image)
