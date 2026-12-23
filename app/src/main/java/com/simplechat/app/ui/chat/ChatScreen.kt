@@ -1927,7 +1927,9 @@ fun ChatScreen(
                             panel = InputPanelState.NONE
                             pickFile()
                         },
-                        onGenerateImage = if (showImageEntry) ({
+                        // 编辑已发送消息时附件面板只负责上传/管理附件；AI 生图会切到独立
+                        // 的 imageMode，和“保存修改 / 修改并发送”的附件提交不是一条路。
+                        onGenerateImage = if (canShowImageGenerationInAttachPanel(showImageEntry, editingUserMessage = !imageMode && editingMessage != null)) ({
                             panel = InputPanelState.NONE
                             textSelection.dismiss()
                             if (imageFieldState.text.isBlank() && editingMessage == null && inputState.text.isNotBlank()) {
