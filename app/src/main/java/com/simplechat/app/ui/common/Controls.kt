@@ -12,6 +12,7 @@ import dev.simpleui.android.SimpleCapsuleButton
 import dev.simpleui.android.SimpleControlPalette
 import dev.simpleui.android.SimpleIconCircleButton
 import dev.simpleui.android.SimpleProgressRing
+import dev.simpleui.android.SimpleSwitch
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.LiquidMenuState
 import dev.simpleui.android.LocalLiquidMenuState
@@ -506,7 +507,7 @@ fun ProgressRing(
 
 /** Host palette for the shared Simple UI button / control wheels. */
 @Composable
-private fun controlPalette(): SimpleControlPalette {
+internal fun controlPalette(): SimpleControlPalette {
     val colors = LocalChatColors.current
     return SimpleControlPalette(
         primary = MaterialTheme.colorScheme.primary,
@@ -541,96 +542,24 @@ fun AppSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val colors = LocalChatColors.current
     val glassPress = rememberLiquidControlPress()
     val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
-    val parentScene = LocalBackdropSource.current?.scene
-    val density = LocalDensity.current
-    val trackWidth = 38.dp
-    val trackHeight = 22.dp
-    val thumbSize = 16.dp
-    val padding = 3.dp
-
-    val travel = trackWidth - thumbSize - padding * 2
-    val haptics = LocalHapticFeedback.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val change by rememberUpdatedState(onCheckedChange)
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val fraction by animateFloatAsState(
-        targetValue = drag ?: if (checked) 1f else 0f,
-        animationSpec = if (glassPress != null) spring(1f, 1764f) else if (drag != null) snap() else tween(SwitchThumbMs, easing = MotionEasing),
-        label = "switchThumb",
+    // 开关布局、磁吸拖动、触感、读屏 Switch 语义与 Liquid 瞬态玻璃/深色拇指
+    // 全部在共享 SimpleSwitch；App 只提供调色板、当前场景与 Rust 磁吸映射。
+    SimpleSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        palette = controlPalette(),
+        modifier = modifier,
+        enabled = enabled,
+        dragPosition = { origin, distance ->
+            if (NativeCore.enabled) NativeCore.switchPosition(origin, distance)
+            else (origin + distance).coerceIn(0f, 1f)
+        },
+        trackScene = glassTrack?.scene,
+        parentScene = LocalBackdropSource.current?.scene,
     )
-    val thumbOffset = padding + travel * fraction
-    val trackColor = if (!enabled) colors.divider else androidx.compose.ui.graphics.lerp(
-        colors.outline, MaterialTheme.colorScheme.primary, fraction,
-    )
-
-    Box(
-        modifier = modifier
-            .size(trackWidth, trackHeight)
-            .controlPress(glassPress)
-            .then(if (glassPress == null) Modifier.clip(PillShape).background(trackColor) else Modifier)
-            .pointerInput(enabled, checked, rtl) {
-                if (!enabled) return@pointerInput
-                val span = travel.toPx() * (if (rtl) -1 else 1)
-                awaitEachGesture {
-                    // Leave taps to toggleable and vertical swipes to the parent scroller.
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val origin = fraction
-                    var selected = origin >= 0.5f
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pointer = event.changes.singleOrNull()?.takeIf { it.id == down.id } ?: break
-                            if (!pointer.pressed) {
-                                if (drag != null && !pointer.isConsumed && selected != checked) change(selected)
-                                break
-                            }
-                            if (pointer.isConsumed) break
-                            val delta = pointer.position - down.position
-                            if (drag == null) {
-                                if (abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) >= abs(delta.x)) break
-                                if (abs(delta.x) <= viewConfiguration.touchSlop) continue
-                            }
-                            pointer.consume()
-                            val distance = delta.x / span
-                            val next = if (NativeCore.enabled) NativeCore.switchPosition(origin, distance)
-                                else (origin + distance).coerceIn(0f, 1f)
-                            drag = next
-                            if ((next >= 0.5f) != selected) {
-                                selected = !selected
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        }
-                    } finally {
-                        drag = null
-                    }
-                }
-            }
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                interactionSource = null,
-                indication = dev.simpleui.android.styledIndication(MaterialTheme.colorScheme.onSurface),
-                onValueChange = onCheckedChange,
-            ),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        if (glassPress != null) Box(Modifier.matchParentSize()
-            .then(glassTrack?.scene?.let { Modifier.recordControlScene(it, parentScene) } ?: Modifier)
-            .background(trackColor, PillShape))
-        Box(Modifier.offset { IntOffset(with(density) { thumbOffset.roundToPx() }, 0) }
-            .size(thumbSize).then(if (glassPress != null)
-                if (enabled) Modifier.whiteControlThumb(glassTrack?.scene ?: parentScene, glassPress)
-                else Modifier.controlThumb(colors.placeholder, glassTrack?.scene ?: parentScene, glassPress)
-            else Modifier.clip(CircleShape).background(if (enabled) Color.White else colors.placeholder)))
-    }
 }
-
-/** 滑块滑动时长。够看出"滑过去"，又不至于点完还等它。 */
-private const val SwitchThumbMs = 160
 
 // ══════════════════════════════════════════════════════════
 //  按钮：只有两种形状
