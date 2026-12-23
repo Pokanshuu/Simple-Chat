@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -548,6 +549,9 @@ internal fun ConversationRow(
                         if (selectionMode) onClick() else menuOpen = true
                     },
                 )
+                // 搜索命中/当前会话的“当前行”向无障碍暴露 selected=true，
+                // 读屏与回归测试都不必再靠按压像素差猜哪一行被选中。
+                .then(if (current) Modifier.semantics { this.selected = true } else Modifier)
                 .padding(start = 12.dp, end = if (favorited) 34.dp else 12.dp)
                 // 行高与设置页、菜单共用同一个刻度（`Space.Row`）；带片段时（搜索页）由内容撑高
                 .heightIn(min = Space.Row),

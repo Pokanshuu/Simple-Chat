@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
+import com.simplechat.app.ui.theme.sidebarBackground
 import com.simplechat.app.ui.theme.LocalUiStyle
 import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.needsLiveSurface
@@ -521,7 +522,7 @@ internal fun ChatRootContent(
                                         if (searchMode) {
                                             val searchBase = rememberBackdropSource(liquid && liveBlur)
                                             Box(Modifier.matchParentSize().recordBackdrop(searchBase)
-                                                .floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source))
+                                                .floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source))
                                             CompositionLocalProvider(LocalBackdropSource provides (searchBase ?: source)) {
                                                 SearchContent(
                                                     searchPage = searchPage,
@@ -549,7 +550,7 @@ internal fun ChatRootContent(
                                             }
                                         } else CompositionLocalProvider(LocalBackdropSource provides source) {
                                             drawer(true) {
-                                                Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source))
+                                                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source))
                                             }
                                         }
                                         }
@@ -590,7 +591,7 @@ internal fun ChatRootContent(
                                                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
                                                     CompositionLocalProvider(LocalBackdropSource provides source) {
                                                         drawer(false) {
-                                                            Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, surface, source))
+                                                            Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source))
                                                         }
                                                     }
                                                 }

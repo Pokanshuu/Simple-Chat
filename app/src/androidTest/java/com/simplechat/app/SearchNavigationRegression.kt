@@ -93,16 +93,20 @@ internal object SearchNavigationRegression {
             }
         }
         suspend fun selectedRowCount(): Int {
-            val image = checkNotNull(automation.takeScreenshot())
-            return try {
-                nodes().filter { it.text?.toString() == "Navigation target" && it.isVisibleToUser }.count { title ->
-                    var row: AccessibilityNodeInfo? = title
-                    while (row != null && !row.isClickable) row = row.parent
-                    val bounds = Rect().also { checkNotNull(row).getBoundsInScreen(it) }
-                    bounds.right > 30 && bounds.centerY() in 0 until image.height &&
-                        image.getPixel(2, bounds.centerY()) != image.getPixel(bounds.right - 24, bounds.centerY())
+            // ConversationRow 对当前搜索命中/当前会话行暴露 selected=true 语义
+            // （HistoryDrawer.ConversationRow）；不再比较左右像素差——抽屉玻璃/
+            // 壁纸带来 1 级像素差时那套启发式会把未选中行误判为选中。
+            return nodes().filter { it.text?.toString() == "Navigation target" && it.isVisibleToUser }.count { title ->
+                var row: AccessibilityNodeInfo? = title
+                var selected = false
+                while (row != null) {
+                    // Compose's `selected` semantics on a Role.Button row is exposed
+                    // by Android as checkable+checked; accept both mappings.
+                    if (row.isSelected || (row.isCheckable && row.isChecked)) { selected = true; break }
+                    row = row.parent
                 }
-            } finally { image.recycle() }
+                selected
+            }
         }
         try {
             val id = repo.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", "deepseek-flash", title = "Navigation target")
@@ -175,7 +179,16 @@ internal object SearchNavigationRegression {
             withTimeout(5000) { while (nodes().none { it.isEditable && it.text?.toString() == "NAV_NEEDLE" && it.isVisibleToUser }) delay(50) }
             check(withContext(Dispatchers.Main) { history.query } == "NAV_NEEDLE")
             check(rowKey(nodes()) == priorRow) { "Search result scroll position was lost" }
-            check(selectedRowCount() == 1) { "Returning to search must select only the clicked message" }
+            val selectedCount = selectedRowCount()
+            check(selectedCount == 1) {
+                val titles = nodes().filter { it.text?.toString() == "Navigation target" && it.isVisibleToUser }
+                val chains = titles.take(3).joinToString(" || ") { title ->
+                    generateSequence(title) { it.parent }.take(7).joinToString(" > ") { n ->
+                        "click=${n.isClickable},sel=${n.isSelected},chk=${n.isCheckable},checked=${n.isChecked},text=${n.text?.toString()?.take(10)}"
+                    }
+                }
+                "Returning to search must select only the clicked message: count=$selectedCount visibleTitles=${titles.size} chains=$chains"
+            }
             screenshot("returned-to-results")
             status("side/back navigation restores the prior query and search result page")
             nodes().firstOrNull { it.isVisibleToUser && it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)

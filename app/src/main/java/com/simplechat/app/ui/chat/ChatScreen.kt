@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.simplechat.app.ui.theme.LocalBubbleBackdrop
+import com.simplechat.app.ui.theme.sidebarBackground
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.recordBubbleBackdrop
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -1330,6 +1331,7 @@ fun ChatScreen(
     RevealScaffold(
         state = reveal,
         pageColor = colors.pageBackground,
+        backdropColor = colors.sidebarBackground,
         closeLabel = stringResource(R.string.action_close),
         modifier = modifier.onSizeChanged { revealWidth = it.width },
         startFraction = historyFraction,
@@ -1358,7 +1360,7 @@ fun ChatScreen(
                         } }
                     }
                 })
-                Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.MESSAGE_INDEX, surface, indexSource)
+                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, indexSource)
                     .statusBarsPadding().navigationBarsPadding()) {
                     GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
                         MessageIndexContent(messageIndexEntries, listState, messageRows) { entry ->

@@ -84,10 +84,15 @@ internal fun acrylicMixColor(color: Color, strength: Float): Color =
 @Composable
 internal fun floatingPanelSurface(control: InterfaceControl): Color {
     val colors = LocalChatColors.current
-    // Menus sit one surface level above cards in the dark palette.
+    // Menus sit one surface level above cards in the dark palette. Sidebars
+    // (history drawer / message index) use the subtle secondary surface so
+    // they differ from the chat page without a hard edge; this contrast is also
+    // what keeps the chat page's rounded corners visible when a reveal is
+    // fully expanded.
     val base = when (control) {
         InterfaceControl.MENU -> colors.menuBackground
         InterfaceControl.USER_BUBBLE -> colors.userBubble
+        InterfaceControl.SIDEBAR, InterfaceControl.MESSAGE_INDEX -> colors.sidebarBackground
         else -> colors.card
     }
     val effects = LocalControlEffects.current
