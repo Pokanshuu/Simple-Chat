@@ -7966,3 +7966,223 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingOverrides
         output(&env, &snapshot)
     })
 }
+
+/// Opaque chat in-conversation search navigation handles (the 13th stateful
+/// UI registry).
+///
+/// `ChatSearchController` owns one `jlong` per instance. Handles are
+/// monotonically increasing ids into a process-local registry (independent of
+/// every other registry); `0`, unknown ids and double frees are rejected
+/// without dereferencing memory. Each state is a `Box<Mutex<ChatSearchState>>`;
+/// the registry lock serializes dispatch / snapshot against free.
+mod chat_search {
+    use chat_ui::ChatSearchState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatSearchState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatSearchState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle; `None`/blank/malformed restore JSON starts from
+    /// defaults (the search jump is rebuildable UI state).
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ChatSearchState::restore(json).unwrap_or_default(),
+            None => ChatSearchState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON; malformed
+    /// events or dead handles return `None` and leave state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle; `false` for 0, unknown and already-freed handles.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"target":null,"counter":0}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"dismiss"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"dismiss"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_request_mark_ready_dismiss_close_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let first = dispatch(
+                handle,
+                r#"{"type":"request","messageId":"m1","query":"needle","reasoningMatch":true}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                first,
+                r#"{"target":{"messageId":"m1","query":"needle","request":1,"ready":false,"reasoningMatch":true},"counter":1}"#
+            );
+            // Malformed event: rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"markReady","request":"1"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(first.as_str()));
+            // Stale token: valid event, accepted, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"markReady","request":0}"#).as_deref(), Some(first.as_str()));
+            let ready = dispatch(handle, r#"{"type":"markReady","request":1}"#).unwrap();
+            assert_eq!(
+                ready,
+                r#"{"target":{"messageId":"m1","query":"needle","request":1,"ready":true,"reasoningMatch":true},"counter":1}"#
+            );
+            let second = dispatch(handle, r#"{"type":"request","messageId":"m2","query":"q","reasoningMatch":false}"#).unwrap();
+            assert_eq!(
+                second,
+                r#"{"target":{"messageId":"m2","query":"q","request":2,"ready":false,"reasoningMatch":false},"counter":2}"#
+            );
+            let dismissed = dispatch(handle, r#"{"type":"dismiss"}"#).unwrap();
+            assert_eq!(dismissed, r#"{"target":null,"counter":2}"#);
+            let third = dispatch(handle, r#"{"type":"request","messageId":"m3","query":"q","reasoningMatch":false}"#).unwrap();
+            assert!(third.contains("\"request\":3"));
+
+            // `close` resets target and counter but keeps the handle usable.
+            assert_eq!(dispatch(handle, r#"{"type":"close"}"#).as_deref(), Some(DEFAULT_JSON));
+            let after_close = dispatch(handle, r#"{"type":"request","messageId":"m4","query":"q","reasoningMatch":false}"#).unwrap();
+            assert!(after_close.contains("\"request\":1"));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"dismiss"}"#), None);
+        }
+
+        #[test]
+        fn restore_blank_or_corrupt_starts_from_defaults_and_valid_json_restores() {
+            for garbage in ["", "  ", "{", "[]", r#"{"counter":-1}"#, r#"{"target":"bad"}"#] {
+                let handle = create(Some(garbage));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+            let handle = create(Some(
+                r#"{"target":{"messageId":"m1","query":"q","request":7,"ready":true,"reasoningMatch":false},"counter":3}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"target":{"messageId":"m1","query":"q","request":7,"ready":true,"reasoningMatch":false},"counter":7}"#)
+            );
+            let next = dispatch(handle, r#"{"type":"request","messageId":"m2","query":"q","reasoningMatch":false}"#).unwrap();
+            assert!(next.contains("\"request\":8"), "restored counter must continue at 8: {next}");
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSearchNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    chat_search::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        chat_search::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSearchFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = chat_search::guarded(false, || chat_search::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSearchDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    chat_search::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = chat_search::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSearchSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    chat_search::guarded(null_mut(), || {
+        let Some(snapshot) = chat_search::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

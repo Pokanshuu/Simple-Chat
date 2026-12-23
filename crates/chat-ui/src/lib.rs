@@ -218,6 +218,7 @@ impl StyleTokens {
 }
 
 pub mod chat_presentation;
+pub mod chat_search;
 pub mod chat_selection;
 pub mod composer;
 pub mod composer_edit;
@@ -250,6 +251,7 @@ pub use chat_presentation::{
     ShareGroupsResponse, ShareMessageLite, USER_ROLE,
 };
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
+pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
 pub use composer_layout::InputStyle;
 pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};

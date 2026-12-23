@@ -142,6 +142,15 @@ internal object NativeCore {
     external fun thinkingOverridesDispatch(handle: Long, eventJson: String): String?
     external fun thinkingOverridesSnapshot(handle: Long): String?
 
+    // Rust-owned chat in-conversation search navigation state
+    // (chat-ui::chat_search): active target (message id/query/request token/
+    // ready/reasoningMatch) + monotonic request counter. Independent 13th
+    // handle registry; `chatSearchFree` releases the handle.
+    external fun chatSearchNew(restoreJson: String?): Long
+    external fun chatSearchFree(handle: Long)
+    external fun chatSearchDispatch(handle: Long, eventJson: String): String?
+    external fun chatSearchSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

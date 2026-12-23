@@ -934,15 +934,20 @@ class ChatViewModel(
      * 另外用 [switchGeneration] 丢弃过期结果：快速连点两个会话时，
      * 先发的那次加载不能覆盖后发的。
      */
-    var searchTarget by mutableStateOf<SearchTarget?>(null)
-        private set
-    private var searchRequest = 0L
+    /**
+     * 会话内搜索定位状态（当前目标 / 请求令牌 / ready / 推理命中 + 单调计数）
+     * 归 Rust `chat_ui::chat_search` 所有（第 13 个有状态 UI 注册表）。
+     * Compose 只读 [searchTarget]（由 Rust 快照映射的 SearchTarget）；高亮绘制、
+     * 滚动定位与 `repository.revealSearchMessage` 等副作用仍在 Kotlin。
+     */
+    private val searchController = ChatSearchController()
+    val searchTarget: SearchTarget? get() = searchController.target
 
     fun markSearchReady(request: Long) {
-        searchTarget?.takeIf { it.request == request }?.let { searchTarget = it.copy(ready = true) }
+        searchController.markReady(request)
     }
 
-    fun dismissSearch() { searchTarget = null }
+    fun dismissSearch() { searchController.dismiss() }
 
     /**
      * 把会话行里冻结的契约恢复成内存状态。
@@ -984,7 +989,8 @@ class ChatViewModel(
 
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
-        searchTarget = targetMessageId?.let { SearchTarget(it, query, ++searchRequest, reasoningMatch = reasoningMatch) }
+        // Rust 分配单调递增的 request 令牌并安装目标；null/空白 id 清空目标但保留计数。
+        searchController.request(targetMessageId, query, reasoningMatch)
         imageSkipNotice = null
         retrySkipNotice = null
         stop()
@@ -1023,7 +1029,7 @@ class ChatViewModel(
             repository.resolveDanglingStreams(id)
             if (targetMessageId != null && !repository.revealSearchMessage(id, targetMessageId)) {
                 // 收藏指向的消息已彻底删除 / 不在可导航树里：打开会话即可，不把定位失败当加载失败。
-                searchTarget = null
+                searchController.dismiss()
             }
 
             val loadedRaw = repository.loadActivePath(id)
@@ -1109,7 +1115,7 @@ class ChatViewModel(
     }
 
     fun newConversation() {
-        searchTarget = null
+        searchController.dismiss()
         stop()
         cancelCompaction()
         switchJob?.cancel()
@@ -2833,6 +2839,7 @@ class ChatViewModel(
      */
     override fun onCleared() {
         thinkingOverridesController.close()
+        searchController.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
