@@ -7,6 +7,7 @@ import dev.simpleui.android.LiquidGrid
 import dev.simpleui.android.SimpleGrid
 import dev.simpleui.android.UiGrid
 import dev.simpleui.android.SimpleMenuMotion
+import dev.simpleui.android.simpleRowClick
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.liquidMenuContent
 import dev.simpleui.android.rememberLiquidControlPress

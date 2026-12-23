@@ -58,7 +58,7 @@ import dev.simpleui.android.CornerGeometry
 import dev.simpleui.android.controlThumb
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.MenuBackdropHost
-import com.simplechat.app.ui.common.simpleRowClick
+import dev.simpleui.android.simpleRowClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue

@@ -45,7 +45,7 @@ import com.simplechat.app.ui.common.DialogTextAction
 import com.simplechat.app.ui.common.GlassActionButton
 import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.blockPointerFallthrough
+import dev.simpleui.android.blockPointerFallthrough
 import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.LocalAccentColor

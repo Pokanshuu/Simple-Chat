@@ -11,7 +11,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.runtime.rememberUpdatedState
-import com.simplechat.app.ui.common.simpleRowClick
+import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.GlassForeground
 import androidx.compose.animation.AnimatedVisibility

@@ -81,7 +81,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.res.vectorResource
 import com.simplechat.app.R
 import com.simplechat.app.data.NativeCore
-import com.simplechat.app.ui.common.simpleRowClick
+import dev.simpleui.android.simpleRowClick
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.common.AppIcons

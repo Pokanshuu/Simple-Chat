@@ -42,7 +42,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.neutralPressFeedback
 import com.simplechat.app.ui.common.rememberDialogMotion
-import com.simplechat.app.ui.common.simpleRowClick
+import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.rememberGlassPlate

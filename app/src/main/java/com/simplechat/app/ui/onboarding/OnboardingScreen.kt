@@ -100,7 +100,7 @@ import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.common.neutralPressFeedback
 import com.simplechat.app.ui.common.rememberDialogMotion
-import com.simplechat.app.ui.common.simpleRowClick
+import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow

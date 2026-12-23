@@ -173,7 +173,7 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
 import com.simplechat.app.ui.common.pageUnderlay
-import com.simplechat.app.ui.common.simpleRowClick
+import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
 import dev.simpleui.android.CornerGeometry
 import dev.simpleui.android.LensScene

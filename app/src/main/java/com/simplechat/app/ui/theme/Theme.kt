@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.theme
 
 import dev.simpleui.android.LiquidShape
+import dev.simpleui.android.LocalRippleSampler
 import dev.simpleui.android.LiquidSettings
 import dev.simpleui.android.NoInkIndication
 import androidx.compose.foundation.LocalIndication
@@ -548,6 +549,10 @@ fun SimpleChatTheme(
     val typographyGlobalScale = systemTextScale * fontScale
     CompositionLocalProvider(
         com.simplechat.app.ui.theme.tokens.LocalThemeTokens provides tokens,
+        // Simple UI's shared row/button wheels read the host's native frame
+        // sampler here. Without it Simple would fall back to the platform
+        // indication; Liquid rows are ripple-free either way.
+        LocalRippleSampler provides com.simplechat.app.ui.common.nativeRippleSampler,
         // 旧入口保留：LocalChatColors 与 MaterialTheme.colorScheme 都来自同一份 tokens，
         // 存量组件不用改就能吃到主题文件（迁移计划见 docs/33 §33.7）。
         LocalChatColors provides tokens.colors,

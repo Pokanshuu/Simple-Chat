@@ -61,7 +61,7 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.Space
-import com.simplechat.app.ui.common.blockPointerFallthrough
+import dev.simpleui.android.blockPointerFallthrough
 import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.theme.LocalChatColors
 import dev.simpleui.android.LocalVisualStyle
