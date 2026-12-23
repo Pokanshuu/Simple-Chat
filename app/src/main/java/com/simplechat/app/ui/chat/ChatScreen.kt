@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import dev.simpleui.android.restingSurfaceClip
 import dev.simpleui.android.SimpleBannerBar
+import com.simplechat.app.ui.common.VendorAwarePickMultipleVisualMedia
 import dev.simpleui.android.RevealScaffold
 import dev.simpleui.android.ViewportEdge
 import dev.simpleui.android.progressiveGlassEdge
@@ -616,7 +617,7 @@ fun ChatScreen(
     //
     // 三个入口都用系统能力，且**都不需要申请任何权限**：
     // - 拍照走 ACTION_IMAGE_CAPTURE + FileProvider（相机 App 自己持有相机权限）
-    // - 图片走 PickMultipleVisualMedia（系统相册选择器，可多选）
+    // - 图片走 VendorAwarePickMultipleVisualMedia（优先系统 Photo Picker，旧系统尝试厂商相册，可多选）
     // - 文件走 OpenMultipleDocuments（可多选）
     // 刻意不申请 READ_MEDIA_IMAGES 之类的权限 —— 为了一个附件功能
     // 弹一堆系统授权，性价比太差。
@@ -720,7 +721,7 @@ fun ChatScreen(
     }
 
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(),
+        VendorAwarePickMultipleVisualMedia(),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val owner = composerKey
@@ -732,7 +733,7 @@ fun ChatScreen(
         }
     }
 
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(3)) { uris ->
+    val referencePicker = rememberLauncherForActivityResult(VendorAwarePickMultipleVisualMedia(3)) { uris ->
         val owner = referencePickerOwner
         referencePickerOwner = null
         if (owner == null || uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -2142,7 +2143,12 @@ fun ChatScreen(
                                     composerUi.closePanel()
                                     pickFile()
                                 },
-                                onGenerateImage = if (showImageEntry) ({
+                                // 编辑已发送消息时附件面板只负责上传/管理附件；AI 生图会切到独立
+                                // 的 imageMode，和“保存修改 / 修改并发送”的附件提交不是一条路。
+                                onGenerateImage = if (canShowImageGenerationInAttachPanel(
+                                        showImageEntry,
+                                        editingUserMessage = !imageMode && editingMessage != null,
+                                    )) ({
                                     composerUi.closePanel()
                                     textSelection.dismiss()
                                     if (imageFieldState.text.isBlank() && editingMessage == null && inputState.text.isNotBlank()) {

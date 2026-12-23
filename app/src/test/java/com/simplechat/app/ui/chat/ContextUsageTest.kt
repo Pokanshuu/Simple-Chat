@@ -32,6 +32,32 @@ class ContextUsageTest {
     }
 
     @Test
+    fun `injected memory and per-turn notes are used context not reserves`() {
+        val segments = usedContextSegments(
+            presetTokens = 10,
+            compactedTokens = 0,
+            messageTokens = 20,
+            attachmentTokens = 0,
+            toolTokens = 30,
+            memoryTokens = 40,
+            runtimeTokens = 5,
+        )
+
+        assertEquals(
+            listOf(
+                ContextSegmentKind.PRESETS,
+                ContextSegmentKind.MESSAGES,
+                ContextSegmentKind.TOOL_CALLS,
+                ContextSegmentKind.MEMORY,
+                ContextSegmentKind.RUNTIME_CONTEXT,
+            ),
+            segments.map { it.kind },
+        )
+        assertTrue(segments.all { it.isUsed })
+        assertEquals(105, segments.sumOf { it.tokens })
+    }
+
+    @Test
     fun `reserve and free space do not affect used percentage`() {
         val stats = ContextStats(
             usedTokens = 60,

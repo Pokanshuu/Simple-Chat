@@ -551,7 +551,8 @@ internal fun InputBar(
                                             onClick = onOpenStatsPanel,
                                         )
                                         ToolbarAction.Spacer -> Spacer(Modifier.weight(1f))
-                                        ToolbarAction.Attach -> if (!editingUserMessage && (canAttach || gpt)) {
+                                        // 编辑已发送用户消息时也要能挂/换附件；main cfd0aa5。
+                                        ToolbarAction.Attach -> if (canShowAttachmentEntry(canAttach, editingUserMessage) || gpt) {
                                             val spin by animateFloatAsState(
                                                 targetValue = if (attachPanelOpen) 45f else 0f,
                                                 animationSpec = tween(200, easing = MotionEasing),

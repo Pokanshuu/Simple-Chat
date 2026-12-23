@@ -187,7 +187,10 @@ data class RequestUsage(
  */
 @Immutable
 data class ContextStats(
-    /** 下一次请求实际会占用的 token（含系统提示词、摘要、未被排除的消息）。 */
+    /**
+     * 下一次请求实际会占用的输入 token（含系统提示词、摘要、未被排除的消息、附件、
+     * 注入的跨对话记忆、工具声明与调用、逐轮指令）。仍是本地估算，不用于计费。
+     */
     val usedTokens: Int,
     /** 模型的上下文窗口。 */
     val windowTokens: Int,
