@@ -2832,6 +2832,10 @@ class ChatViewModel(
                 "tool=$imageToolEnabled references=${editReferences.size} vision=${visualFollowUp != null}")
         }
         streamJob = viewModelScope.launch {
+            // Declared before the try so the finally below can always close
+            // the Rust handle, but constructed at the original point below.
+            val accumulator = if (extended) ReplyAccumulator() else null
+            try {
             val startedAt = SystemClock.elapsedRealtime()
             var lastCheckpointAt = startedAt
             var firstTokenAt: Long? = null
@@ -2870,7 +2874,6 @@ class ChatViewModel(
              * 走原来的 StringBuilder 路径。两条通道只在**收事件**时分叉，
              * 落盘、节流、性能统计全部共用，避免为了一个功能复制一整套流式调度。
              */
-            val accumulator = if (extended) ReplyAccumulator() else null
             // 续写：以已有块开局，新内容往后面接（见 ReplyAccumulator.seed）
             if (accumulator != null && prefix != null) accumulator.seed(prefix.timeline)
             var timeline: List<ReplyBlock> = prefix?.timeline.orEmpty() + carriedThinking
@@ -3100,6 +3103,7 @@ class ChatViewModel(
                         AgentToolOutcome(AgentToolStatus.BUDGET_EXCEEDED, "Web request already attempted or budget exhausted.")
                     } else {
                         val evidence = ReplyAccumulator()
+                        try {
                         val baseUrl = route.baseUrl.ifBlank { routeProvider.defaultBaseUrl }
                         val headers = routeProvider.headersFor(openCodeSessionId)
                         val instruction = if (fetch) "Read the supplied public URL. Return concise evidence from the page."
@@ -3145,6 +3149,9 @@ class ChatViewModel(
                             AgentToolOutcome(AgentToolStatus.FAILED, "The native web request failed; no evidence was obtained.")
                         } else {
                             AgentToolOutcome(AgentToolStatus.EMPTY, "The native web tool returned no usable evidence.")
+                        }
+                        } finally {
+                            evidence.close()
                         }
                     }
                 }
@@ -3659,6 +3666,11 @@ class ChatViewModel(
              */
             if (!pendingImageTool && generation == streamGeneration && conversationId == currentConversationId && status == MessageStatus.DONE && title.isNullOrEmpty()) {
                 maybeGenerateTitle(conversationId)
+            }
+            } finally {
+                // The Rust reply accumulator owns a native handle: release it
+                // on every exit path (completion, error and cancellation).
+                accumulator?.close()
             }
         }
     }

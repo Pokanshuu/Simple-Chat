@@ -179,4 +179,25 @@ internal object NativeCore {
     external fun shareFileName(title: String): String?
     external fun sharePlainText(requestJson: String): String?
     external fun shareMarkdown(requestJson: String): String?
+
+    // Rust-owned streaming reply accumulator
+    // (chat-ui::reply_accumulator::ReplyAccumulatorState): response-scoped
+    // block index map, pending Text/Thinking accumulation, citation url
+    // dedupe, signature deltas, title/stopReason and thinking timing. This is
+    // the tenth stateful UI registry (after shell, composer_ui, selection,
+    // share_selection, history_search, favorites_ui, settings_nav, onboarding
+    // and chat_selection); ids are scoped to the reply-accumulator registry
+    // and never alias the other nine. `replyAccumulatorFree` releases the
+    // handle. `replyAccumulatorConsume` / `Seed` / `Settle` return false for a
+    // dead handle or malformed JSON and leave the state untouched;
+    // `replyAccumulatorThinkingMillis` returns JSON `null` (no contributing
+    // thinking block) or a millisecond number, and Java null for a dead
+    // handle. Block JSON is the existing `ReplyBlocks` serialization dialect.
+    external fun replyAccumulatorNew(restoreJson: String?): Long
+    external fun replyAccumulatorFree(handle: Long)
+    external fun replyAccumulatorConsume(handle: Long, eventJson: String, now: Long): Boolean
+    external fun replyAccumulatorSeed(handle: Long, blocksJson: String): Boolean
+    external fun replyAccumulatorSettle(handle: Long, now: Long): Boolean
+    external fun replyAccumulatorSnapshot(handle: Long): String?
+    external fun replyAccumulatorThinkingMillis(handle: Long, now: Long): String?
 }

@@ -234,6 +234,7 @@ pub mod motion;
 pub mod onboarding;
 pub mod outline;
 pub mod product;
+pub mod reply_accumulator;
 pub mod ripple;
 pub mod selection;
 pub mod settings_nav;
@@ -274,6 +275,9 @@ pub use onboarding::{
     OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
 };
 pub use ripple::{RippleFrame, RippleSpec};
+pub use reply_accumulator::{
+    Citation, ReplyAccumulatorEvent, ReplyAccumulatorSnapshot, ReplyAccumulatorState,
+};
 pub use selection::{SelectionEvent, SelectionState};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
 pub use share_export::{
