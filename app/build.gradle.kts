@@ -30,8 +30,8 @@ val hasReleaseSigning = keystorePropertiesFile.exists()
  * 以前 `versionName` 一个字面量、发布页上的文件名手动改，两边天然会漂；
  * 现在改一次，包名与「关于」页（读 `BuildConfig.VERSION_NAME`）同时跟上。
  */
-val appVersionCode = 79
-val appVersionName = "1.2.7"
+val appVersionCode = 80
+val appVersionName = "1.2.8-beta.1"
 
 android {
     namespace = "com.simplechat.app"
@@ -165,5 +165,4 @@ dependencies {
 
     testImplementation(libs.junit)
 }
-
 

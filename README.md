@@ -4,10 +4,10 @@
 
 **中文 | [English](README.en.md)**
 
-[![Version](https://img.shields.io/badge/version-1.2.6-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
+[![Version](https://img.shields.io/badge/version-1.2.8--beta.1-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-查看 [v1.2.6 正式版发布说明](release-notes/RELEASE_NOTES_v1.2.6.md)，了解收藏系统、可拖拽滚动条、思考过程展开策略、时间感知、应用内更新与云同步等。
+查看 [v1.2.8-beta.1 预览版发布说明](release-notes/RELEASE_NOTES_v1.2.8-beta.1.md)，了解上下文占用明细、消息编辑、自动压缩、思考过程控制、收藏与分享等更新。
 
 ## 简介
 
@@ -206,7 +206,6 @@ app/src/main/java/com/simplechat/app/
 ## 许可证
 
 基于 [MIT](LICENSE) 许可证开源。
-
 
 
 
