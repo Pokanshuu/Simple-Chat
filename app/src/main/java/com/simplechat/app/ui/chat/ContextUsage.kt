@@ -7,7 +7,7 @@ import com.simplechat.app.net.ReplyBlock
 /**
  * 上下文进度条的语义分段。
  *
- * 前五项是实际占用；后三项是展示用的预留 / 可用空间。
+ * 前七项是实际占用；后三项是展示用的预留 / 可用空间。
  * [ContextStats.usedTokens] 永远只累加实际占用项，因此预留段不会污染圆环或使用率。
  */
 enum class ContextSegmentKind {
@@ -16,6 +16,8 @@ enum class ContextSegmentKind {
     MESSAGES,
     ATTACHMENTS,
     TOOL_CALLS,
+    MEMORY,
+    RUNTIME_CONTEXT,
     MEMORY_RESERVE,
     AUTO_COMPACT_RESERVE,
     FREE_SPACE,
@@ -35,6 +37,8 @@ internal val UsedContextSegmentKinds = setOf(
     ContextSegmentKind.MESSAGES,
     ContextSegmentKind.ATTACHMENTS,
     ContextSegmentKind.TOOL_CALLS,
+    ContextSegmentKind.MEMORY,
+    ContextSegmentKind.RUNTIME_CONTEXT,
 )
 
 /** 上下文进入警告 / 危险态的已用比例。警告提前到 60%，给自动压缩留出反应时间。 */
@@ -48,12 +52,16 @@ internal fun usedContextSegments(
     messageTokens: Int,
     attachmentTokens: Int,
     toolTokens: Int,
+    memoryTokens: Int = 0,
+    runtimeTokens: Int = 0,
 ): List<ContextSegment> = listOf(
     ContextSegmentKind.PRESETS to presetTokens,
     ContextSegmentKind.COMPACTED_HISTORY to compactedTokens,
     ContextSegmentKind.MESSAGES to messageTokens,
     ContextSegmentKind.ATTACHMENTS to attachmentTokens,
     ContextSegmentKind.TOOL_CALLS to toolTokens,
+    ContextSegmentKind.MEMORY to memoryTokens,
+    ContextSegmentKind.RUNTIME_CONTEXT to runtimeTokens,
 ).mapNotNull { (kind, tokens) ->
     ContextSegment(kind, tokens).takeIf { tokens > 0 }
 }
@@ -139,4 +147,3 @@ internal fun autoCompactThresholdTokens(windowTokens: Int, reserveTokens: Int): 
 
 internal fun autoCompactRemainingTokens(usedTokens: Int, thresholdTokens: Int): Int =
     (thresholdTokens - usedTokens).coerceAtLeast(0)
-

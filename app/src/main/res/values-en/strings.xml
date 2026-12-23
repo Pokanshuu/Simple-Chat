@@ -678,7 +678,9 @@
     <string name="context_segment_compacted">Compacted history</string>
     <string name="context_segment_messages">Messages</string>
     <string name="context_segment_attachments">Attachments</string>
-    <string name="context_segment_tools">Tool calls</string>
+    <string name="context_segment_tools">Tools &amp; calls</string>
+    <string name="context_segment_memory">Memory</string>
+    <string name="context_segment_runtime">Per-turn instructions</string>
     <string name="context_segment_memory_reserve">Memory reserve</string>
     <string name="context_segment_auto_reserve">Auto-compact reserve</string>
     <string name="context_segment_free">Free space</string>
@@ -1212,5 +1214,4 @@
     <string name="theme_text_switch_to_dark">Switch to dark preview</string>
     <string name="theme_text_color_value">Current preview text color</string>
 </resources>
-
 

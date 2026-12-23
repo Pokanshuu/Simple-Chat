@@ -684,7 +684,9 @@
     <string name="context_segment_compacted">已压缩对话</string>
     <string name="context_segment_messages">消息</string>
     <string name="context_segment_attachments">附件</string>
-    <string name="context_segment_tools">工具调用</string>
+    <string name="context_segment_tools">工具与调用</string>
+    <string name="context_segment_memory">记忆</string>
+    <string name="context_segment_runtime">逐轮指令</string>
     <string name="context_segment_memory_reserve">记忆预留</string>
     <string name="context_segment_auto_reserve">自动压缩预留</string>
     <string name="context_segment_free">可用空间</string>
@@ -1223,5 +1225,4 @@
     <string name="theme_text_switch_to_dark">切换至深色预览</string>
     <string name="theme_text_color_value">当前预览文字色</string>
 </resources>
-
 

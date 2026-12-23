@@ -635,6 +635,13 @@ class ChatViewModel(
                     compaction = compaction,
                     toolHistoryModelId = toolHistoryModelId(),
                     autoCompactThresholdPercent = stored.autoCompactThresholdPercent,
+                    conversationId = currentConversationId,
+                    route = stored,
+                    apiStyle = apiStyle,
+                    webSearch = webSearch,
+                    injectedMemory = injectedMemory,
+                    memoryEnabled = conversationMemoryEnabled,
+                    liveToolHistoryTokens = activeToolContextTokens,
                 )
             }
                 .collectLatest { input ->
@@ -664,6 +671,13 @@ class ChatViewModel(
             compaction = compaction,
             toolHistoryModelId = toolHistoryModelId(),
             autoCompactThresholdPercent = stored.autoCompactThresholdPercent,
+            conversationId = currentConversationId,
+            route = stored,
+            apiStyle = apiStyle,
+            webSearch = webSearch,
+            injectedMemory = injectedMemory,
+            memoryEnabled = conversationMemoryEnabled,
+            liveToolHistoryTokens = activeToolContextTokens,
         )
         val stats = withContext(Dispatchers.Default) {
             computeContextStats(input, emptyMap()).first
@@ -1870,6 +1884,13 @@ class ChatViewModel(
         val compaction: CompactionEntity?,
         val toolHistoryModelId: String?,
         val autoCompactThresholdPercent: Int,
+        val conversationId: String?,
+        val route: StoredSettings,
+        val apiStyle: ApiStyle,
+        val webSearch: Boolean,
+        val injectedMemory: InjectedMemory?,
+        val memoryEnabled: Boolean,
+        val liveToolHistoryTokens: Int,
     )
 
     private data class MessageWeight(val text: String, val weight: Long)
@@ -1881,25 +1902,122 @@ class ChatViewModel(
         val active = validCompaction(messages, input.compaction)
 
         // —— 实际会发给 API 的部分 ——
-        val system = settings.composedSystemPrompt(presets)
+        val configuredSystem = settings.composedSystemPrompt(presets).trim()
+        val routeProviderKind = runCatching { ProviderKind.valueOf(input.route.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
+        val baseUrl = input.route.baseUrl.ifBlank { routeProviderKind.defaultBaseUrl }
+        val wireModelId = effectiveModelId(baseUrl, settings.model.id)
+        val officialDeepSeek = isOfficialDeepSeekEndpoint(baseUrl)
+        val systemText = if (input.apiStyle == ApiStyle.ANTHROPIC && officialDeepSeek) {
+            configuredSystem.ifBlank { DefaultSystemPrompt }
+        } else {
+            configuredSystem
+        }
         val outgoing = orderedOutgoingMessages(messages, active)
         val weights = messages.asSequence().filter { !it.streaming }.associate { message ->
             val cached = previous[message.id]?.takeIf { it.text === message.content }
             message.id to (cached ?: MessageWeight(message.content, TokenEstimate.weight(message.content)))
         }
-        val summaryWeight = active?.let { TokenEstimate.weight(it.summary) } ?: 0L
+        // 摘要实际以「回顾提示语 + 摘要正文」的形式发送，提示语也占输入 token。
+        val recapIntro = Res.get(R.string.prompt_recap_intro)
+        val summaryWeight = active?.let { TokenEstimate.weight(recapIntro + it.summary) } ?: 0L
         val messageWeight = outgoing.sumOf { weights.getValue(it.id).weight }
         val attachmentSummary = attachmentTokenSummary(outgoing.flatMap { it.attachments })
         val attachmentTokens = attachmentSummary.tokens
-        val toolTokens = input.toolHistoryModelId
+        val toolHistoryTokens = input.toolHistoryModelId
             ?.let { outgoingToolHistoryTokens(outgoing, it) }
             ?: 0
+
+        /*
+         * 系统提示词之外，装配层还会按当前轮追加几段真实输入：
+         * - 生成图说明（非视觉模型引用之前的图片时）、模型切换提示——归入「系统 / 预设」；
+         * - 时间上下文、官方通道的日期/地点提醒——归入「逐轮指令」。
+         * 以前这些和下面的记忆、工具声明一样完全没进 usedTokens，长会话里会明显低估。
+         */
+        val liveLastUser = messages.lastOrNull { it.role == MessageRole.USER }
+        val explicitImageReference = liveLastUser?.let { mentionsRecentGeneratedImage(it.content) } == true
+        val previousGeneratedImage = liveLastUser?.let { recentGeneratedImage(messages, it.id, explicitImageReference) }
+        val attachedImages = liveLastUser?.attachments?.any { it.isImage } == true
+        val imageIntent = if (liveLastUser == null) ImageGenerationIntent.NONE else imageGenerationIntent(
+            liveLastUser.content, attachedImages || previousGeneratedImage != null,
+        )
+        val discussingImage = imageIntent == ImageGenerationIntent.NONE && explicitImageReference
+        val headContext = headContextForGeneratedImage(
+            discussingImage && previousGeneratedImage != null && !settings.model.supportsVision,
+        )
+        val modelSwitchContext = modelSwitchedFrom(messages, wireModelId)?.let {
+            Res.get(R.string.model_switch_context, it, wireModelId)
+        }
+        val presetWeight = TokenEstimate.weight(systemText) +
+            TokenEstimate.weight(headContext) +
+            (modelSwitchContext?.let { TokenEstimate.weight(it) } ?: 0L)
+
+        val nowMillis = System.currentTimeMillis()
+        val zone = java.time.ZoneId.systemDefault()
+        val cjk = Res.bool(R.bool.ui_is_cjk)
+        val timeFacts = if (input.route.timeAwareness) {
+            com.simplechat.app.data.TimeFacts(nowMillis = nowMillis, zone = zone, cjk = cjk)
+        } else {
+            null
+        }
+        val runtimeTexts = buildList {
+            if (input.apiStyle == ApiStyle.ANTHROPIC) {
+                val reminder = if (officialDeepSeek) createLatestReminder(
+                    now = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMillis), zone),
+                    cjk = cjk,
+                    region = input.route.locationRegion,
+                    languageLabel = Res.get(R.string.prompt_language_name),
+                ) else null
+                val flashExtensions = officialDeepSeek && wireModelId == DEEPSEEK_FLASH
+                val reminderAnchor = outgoing.indexOfLast { it.role == MessageRole.USER }
+                if (reminder != null) {
+                    // Flash 的扩展通道在已有历史时把提醒作为独立角色发；其余情况作为元数据贴在最新 user 尾部。
+                    add(
+                        if (flashExtensions && reminderAnchor > 0) reminder
+                        else "Current chat metadata (date, weekday, location, platform, language): $reminder",
+                    )
+                }
+                add(
+                    com.simplechat.app.data.TimeContext.tailNote(
+                        facts = timeFacts,
+                        today = java.time.LocalDate.now(zone),
+                        includeDate = !officialDeepSeek,
+                        includeWeekday = !officialDeepSeek,
+                        dateFromReminder = officialDeepSeek,
+                    ),
+                )
+            } else {
+                add(
+                    com.simplechat.app.data.TimeContext.tailNote(
+                        facts = timeFacts,
+                        today = java.time.LocalDate.now(zone),
+                    ),
+                )
+            }
+        }
+        val runtimeTokens = TokenEstimate.ofAll(runtimeTexts.filter { it.isNotBlank() })
+
+        // 跨对话记忆只在它真正被拼进最新一条 user 消息时计入；未发送的预取、旧消息残留都不算。
+        val latestOutgoingUserId = outgoing.lastOrNull { it.role == MessageRole.USER }?.id
+        val injectedMemory = input.injectedMemory?.takeIf {
+            it.conversationId == input.conversationId &&
+                it.messageId == latestOutgoingUserId &&
+                input.route.crossChatMemory && input.route.crossChatMemoryLimit > 0 && input.memoryEnabled
+        }?.text
+        val memoryTokens = injectedMemory?.takeIf { it.isNotBlank() }?.let {
+            TokenEstimate.of(it + "\n\n")
+        } ?: 0
+
+        // 工具声明 + 工具/运行时说明 + 会回传的历史工具块 + 本轮临时工具调用。
+        val toolEstimate = estimateToolContext(outgoing, settings, input.route, input.apiStyle, input.webSearch)
+        val toolTokens = toolEstimate.totalTokens + toolHistoryTokens + input.liveToolHistoryTokens
         val breakdown = usedContextSegments(
-            presetTokens = TokenEstimate.fromWeight(TokenEstimate.weight(system)),
+            presetTokens = TokenEstimate.fromWeight(presetWeight),
             compactedTokens = TokenEstimate.fromWeight(summaryWeight),
             messageTokens = TokenEstimate.fromWeight(messageWeight) + outgoing.size * 8,
             attachmentTokens = attachmentTokens,
             toolTokens = toolTokens,
+            memoryTokens = memoryTokens,
+            runtimeTokens = runtimeTokens,
         )
         val usedTokens = breakdown.sumOf { it.tokens }
 
@@ -2247,6 +2365,30 @@ class ChatViewModel(
     private var memoryPrefetch: MemoryPrefetch? = null
 
     /**
+     * 最近一次**实际拼进请求**的跨对话记忆，以及它注入的是哪条用户消息。
+     *
+     * 记忆是本地检索出来的动态文本（最多约 2400 字），不是消息库里的内容；上下文统计
+     * 必须把它单列成「记忆」，否则界面会少算一整段真实输入。只在本次发送真正用了它之后记录，
+     * 换了最后一条 user 或换了会话就不再匹配（不拿旧草稿的预取结果冒充下一轮注入）。
+     */
+    @Immutable
+    private data class InjectedMemory(val conversationId: String, val messageId: String, val text: String)
+
+    private var injectedMemory by mutableStateOf<InjectedMemory?>(null)
+
+    /** 本轮 agent 循环里临时的 tool_use / tool_result（只在本轮流式期间计入）。 */
+    private var activeToolContextTokens by mutableStateOf(0)
+
+    private fun rememberInjectedMemory(conversationId: String, messageId: String?, text: String) {
+        val next = if (messageId != null && text.isNotBlank()) {
+            InjectedMemory(conversationId, messageId, text)
+        } else {
+            null
+        }
+        if (injectedMemory != next) injectedMemory = next
+    }
+
+    /**
      * 预取跨对话记忆。
      *
      * 检索本身有约 1s 的预算（扫描 + 按会话载入），放在发送链路上就是首 token 前的串行等待；
@@ -2569,6 +2711,7 @@ class ChatViewModel(
         if (conversationId != currentConversationId) return
         // 新一轮：时间上下文重新取一次（同一轮内的 Agent 多次请求复用）。
         turnTimeFacts = null
+        activeToolContextTokens = 0
         retrySkipNotice = if (omitAttachmentsAndTools && stored.showRetrySkipNotice) Res.get(R.string.retry_skipped_notice) else null
         lastUsage = null
         /*
@@ -2993,6 +3136,7 @@ class ChatViewModel(
                     val prefetched = if (route.crossChatMemory) prefetchedMemory(conversationId, latestQuestion) else null
                     (prefetched ?: crossChatMemoryFor(route, conversationId, latestQuestion)).also { memorySnapshot = it }
                 }
+                rememberInjectedMemory(conversationId, latestUser?.id, memoryText)
                 if (accumulator != null) {
                     val request = buildAnthropicRequestNow(
                         prefix, headContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
@@ -3013,6 +3157,7 @@ class ChatViewModel(
                             search = history.requestState.clientSearchEnabled)
                         optionalFieldsSent = prepared.tools.isNotEmpty() || prepared.title != null || hasAttachments
                         agentLog(history.round, "wire tools=${prepared.tools.joinToString(",") { it.name }} choice=-")
+                        activeToolContextTokens = liveToolHistoryTokens(history)
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
                         chatApi.streamMessage(
@@ -3111,6 +3256,7 @@ class ChatViewModel(
                         onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
                     ) { history, offer, onOutput ->
                         activeHistory = history
+                        activeToolContextTokens = liveToolHistoryTokens(history)
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
                         chatApi.streamChat(
@@ -3288,6 +3434,7 @@ class ChatViewModel(
                 }
             } finally {
                 flusher.cancel()
+                activeToolContextTokens = 0
             }
 
             val finishedAt = SystemClock.elapsedRealtime()
@@ -3446,6 +3593,7 @@ class ChatViewModel(
             if (generation == streamGeneration) {
                 isStreaming = false
                 streamJob = null
+                activeToolContextTokens = 0
                 // 生成结束：前台服务退回普通优先级，通知随之消失
                 BackgroundGeneration.sync(false)
                 if (persisted && status == MessageStatus.DONE && conversationId == currentConversationId) {
@@ -4173,11 +4321,3 @@ internal fun thinkingSeconds(ms: Long): Long = ((ms + 500) / 1000).coerceAtLeast
  * 用异常而不是布尔返回值：抛出点在最深的流收集里，只有抛出去才能同时结束这次 HTTP 流。
  */
 private class SearchSwitchFlipped : Exception("search switch changed before the answer started")
-
-
-
-
-
-
-
-
