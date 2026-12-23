@@ -19,6 +19,12 @@ val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) keystorePropertiesFile.inputStream().use { load(it) }
 }
 val hasReleaseSigning = keystorePropertiesFile.exists()
+// `-PbenchmarkTest=true` makes the androidTest variant run against a
+// release-configured, non-minified, debug-signed `benchmark` app. R8 keeps
+// stripping runtime classes the DeviceRegression harness needs, so the
+// benchmark build type is the practical way to measure release-style
+// performance with the full device regression suite. Normal builds stay debug.
+val benchmarkTestBuild = providers.gradleProperty("benchmarkTest").orNull == "true"
 
 android {
     namespace = "com.simplechat.app"
@@ -34,6 +40,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         testInstrumentationRunner = "com.simplechat.app.DeviceRegression"
+        testBuildType = if (benchmarkTestBuild) "benchmark" else "debug"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -69,6 +76,18 @@ android {
             // Same explicit policy as the retired module: use the release key
             // when present, otherwise a debug-signed release for local installs.
             signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+        create("benchmark") {
+            // Release resources/config (non-debuggable) but no shrinking, so
+            // DeviceRegression + its Kotlin/coroutines/DataStore/Room/Compose
+            // dependencies stay available and the test APK can share the
+            // debug certificate. This is a performance proxy, not the R8
+            // minified shipping artifact.
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 
