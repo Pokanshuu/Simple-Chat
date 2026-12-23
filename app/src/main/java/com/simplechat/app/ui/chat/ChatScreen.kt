@@ -307,20 +307,24 @@ fun ChatScreen(
     /** 待发送附件（图片 / 纯文本文件）。 */
     var pending by remember { mutableStateOf<List<Attachment>>(emptyList()) }
 
-    /** 附件相关的报错。与网络错误分开 —— 后者是 vm.banner，语义不同。 */
-    var attachError by remember { mutableStateOf<String?>(null) }
-    var fileUploads by remember { mutableStateOf(0) }
-
-    var speechError by remember { mutableStateOf<String?>(null) }
-    var voiceCancelling by remember { mutableStateOf(false) }
-    var voiceTapMode by remember { mutableStateOf(false) }
+    /**
+     * 附件报错 / 朗读报错 / 远端上传计数 / 语音取消与点按模式是瞬时状态，归 Rust
+     * `chat_ui::chat_status` 所有（第 17 个有状态 UI 注册表）。报错文案仍由 Compose
+     * 本地化后传入，Rust 只负责存储/清除/比较与计数饱和。
+     */
+    val chatStatus = remember { ChatStatusController() }
+    DisposableEffect(chatStatus) { onDispose { chatStatus.close() } }
+    val attachError = chatStatus.attachError
+    val fileUploads = chatStatus.fileUploads
+    val speechError = chatStatus.speechError
+    val voiceCancelling = chatStatus.voiceCancelling
+    val voiceTapMode = chatStatus.voiceTapMode
     val voice = rememberVoiceInput()
     val officialAsr = vm.officialAsr
     val haptics = LocalHapticFeedback.current
     LaunchedEffect(officialAsr) {
         voice.cancel()
-        voiceCancelling = false
-        voiceTapMode = false
+        chatStatus.resetVoice()
     }
     // 音色来自设置：设置里换一个，回到对话页立即生效（见 SpeechOutput 的 applyVoice）
     val speaker = rememberSpeechOutput(
@@ -350,18 +354,18 @@ fun ChatScreen(
     val microphonePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (!granted) speechError = Res.get(R.string.voice_permission_denied)
+        if (!granted) chatStatus.setSpeechError(Res.get(R.string.voice_permission_denied))
     }
 
     LaunchedEffect(speaker.error) {
         speaker.error?.let {
-            speechError = it
+            chatStatus.setSpeechError(it)
             speaker.consumeError()
         }
     }
     // 开始念新的一段时，上一次的朗读报错就该收掉了（失败会重新写一次）
     LaunchedEffect(speaker.speakingId) {
-        if (speaker.speakingId != null) speechError = null
+        if (speaker.speakingId != null) chatStatus.setSpeechError(null)
     }
 
     /** 全屏查看的图片：本条的全部图片 + 当前点开的那张。 */
@@ -445,8 +449,7 @@ fun ChatScreen(
         // 全归 Rust 的 controller 管。key 相同是 no-op（重新进入页面保留快照）。
         composerUi.switchConversation(composerKey)
         voice.cancel()
-        voiceCancelling = false
-        voiceTapMode = false
+        chatStatus.resetVoice()
         // ① 把上一份存回它自己的会话
         composerOwner?.let { previous ->
             val draft = draftToPersist()
@@ -467,7 +470,7 @@ fun ChatScreen(
         // ③ 这些是"指向某条消息"的瞬时状态 —— 跨会话留着是危险的，一律清掉
         chatOverlay.clear()
         viewingImage = null
-        attachError = null
+        chatStatus.setAttachError(null)
     }
 
     LaunchedEffect(composerKey) {
@@ -510,8 +513,7 @@ fun ChatScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 voice.cancel()
-                voiceCancelling = false
-                voiceTapMode = false
+                chatStatus.resetVoice()
                 flush()
             }
             if (event == Lifecycle.Event.ON_RESUME) voice.refreshAvailability()
@@ -556,8 +558,7 @@ fun ChatScreen(
     BackHandler(enabled = aiEditTarget != null) { chatOverlay.hideAiEdit() }
     BackHandler(enabled = voice.state.active) {
         voice.cancel()
-        voiceCancelling = false
-        voiceTapMode = false
+        chatStatus.resetVoice()
     }
 
 
@@ -631,7 +632,7 @@ fun ChatScreen(
 
     /** 附件读取失败/超限时的统一反馈。 */
     fun onImportFailed(message: String?) {
-        attachError = message ?: Res.get(R.string.attach_read_failed)
+        chatStatus.setAttachError(message ?: Res.get(R.string.attach_read_failed))
     }
 
     /*
@@ -682,14 +683,16 @@ fun ChatScreen(
         if (composerOwner != owner) return
 
         if (failed == 0) {
-            note?.let { attachError = it }
+            note?.let { chatStatus.setAttachError(it) }
             return
         }
-        attachError = if (uris.size == 1) {
-            firstFailure?.userMessage()
-        } else {
-            Res.get(R.string.attach_import_partial, failed, firstFailure?.userMessage().orEmpty())
-        }
+        chatStatus.setAttachError(
+            if (uris.size == 1) {
+                firstFailure?.userMessage()
+            } else {
+                Res.get(R.string.attach_import_partial, failed, firstFailure?.userMessage().orEmpty())
+            },
+        )
     }
 
     /*
@@ -762,7 +765,7 @@ fun ChatScreen(
         val owner = composerKey
         val source = vm.attachmentSettings
         scope.launch {
-            if (source.useRemoteFiles) fileUploads++
+            if (source.useRemoteFiles) chatStatus.beginFileUpload()
             try {
             /*
              * 一个入口认三种东西：PDF（渲染成图）、docx（抽文本）、
@@ -773,7 +776,7 @@ fun ChatScreen(
                     else AttachmentImport.document(context, uri)
                 imported.map { it.attachments to it.note }
             }
-            } finally { if (source.useRemoteFiles) fileUploads-- }
+            } finally { if (source.useRemoteFiles) chatStatus.endFileUpload() }
         }
     }
 
@@ -1876,7 +1879,7 @@ fun ChatScreen(
                 }
 
                 attachError?.let { message ->
-                    BannerBar(message = message, onDismiss = { attachError = null })
+                    BannerBar(message = message, onDismiss = { chatStatus.setAttachError(null) })
                 }
                 if (fileUploads > 0) Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -1886,7 +1889,7 @@ fun ChatScreen(
                 }
 
                 speechError?.let { message ->
-                    BannerBar(message = message, onDismiss = { speechError = null })
+                    BannerBar(message = message, onDismiss = { chatStatus.setSpeechError(null) })
                 }
 
                 fun submitUserEdit(action: UserMessageEditAction) {
@@ -2013,9 +2016,9 @@ fun ChatScreen(
                         return false
                     }
                     val owner = composerKey
-                    speechError = null
+                    chatStatus.setSpeechError(null)
                     val started = voice.start(officialAsr, onResult = { transcript ->
-                        voiceTapMode = false
+                        chatStatus.setVoiceTapMode(false)
                         if (owner == vm.currentConversationId.orEmpty() && composerOwner == owner &&
                             imageMode == imageVoice && field.text.isEmpty() && (imageVoice || editingMessage == null)
                         ) {
@@ -2028,14 +2031,14 @@ fun ChatScreen(
                             }
                         }
                     }, onError = {
-                        voiceTapMode = false
-                        speechError = it
+                        chatStatus.setVoiceTapMode(false)
+                        chatStatus.setSpeechError(it)
                     })
                     if (started) {
                         // 录音真正开始时给一下**沉一点**的触觉：按住说话没有其它即时反馈，
                         // 这一下是"已经开录"的确认（与新建对话同一档：LongPress，比细刻度闷）。
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        voiceTapMode = tapMode
+                        chatStatus.setVoiceTapMode(tapMode)
                         dismissInput()
                         composerUi.closePanel()
                     }
@@ -2082,8 +2085,7 @@ fun ChatScreen(
                     onCancelEdit = {
                         if (imageMode) {
                             voice.cancel()
-                            voiceTapMode = false
-                            voiceCancelling = false
+                            chatStatus.resetVoice()
                             composerUi.closePanel()
                             composerUi.setImageMode(false)
                         } else cancelEdit()
@@ -2104,7 +2106,7 @@ fun ChatScreen(
                     onVoiceHoldStart = { startVoice(tapMode = false) },
                     onVoiceHoldFinish = { send -> if (send) voice.finish() else voice.cancel() },
                     onVoiceSlide = { cancelling ->
-                        voiceCancelling = cancelling
+                        chatStatus.setVoiceCancelling(cancelling)
                         if (cancelling && voice.state.holding) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }

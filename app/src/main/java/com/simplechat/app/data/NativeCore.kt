@@ -180,6 +180,14 @@ internal object NativeCore {
     external fun chatOverlayDispatch(handle: Long, eventJson: String): String?
     external fun chatOverlaySnapshot(handle: Long): String?
 
+    // Rust-owned chat transient status (chat-ui::chat_status): attach/speech
+    // error banners, in-flight remote upload count and voice flags. Independent
+    // 17th handle registry; `chatStatusFree` releases the handle.
+    external fun chatStatusNew(restoreJson: String?): Long
+    external fun chatStatusFree(handle: Long)
+    external fun chatStatusDispatch(handle: Long, eventJson: String): String?
+    external fun chatStatusSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

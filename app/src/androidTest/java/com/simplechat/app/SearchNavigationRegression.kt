@@ -5,10 +5,12 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Build
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.InputDevice
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.setContent
 import androidx.lifecycle.viewModelScope
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -132,7 +134,18 @@ internal object SearchNavigationRegression {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "NAV_NEEDLE")
             }))
             status("navigation fixture: entered search text")
-            instrumentation.runOnMainSync { activity.window.insetsController?.show(android.view.WindowInsets.Type.ime()) }
+            // `Window.insetsController` is API 30+; on API 29 (supported device matrix)
+            // ask the input method service to show the IME so this navigation fixture
+            // can run there instead of dying with NoSuchMethodError.
+            instrumentation.runOnMainSync {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    activity.window.insetsController?.show(android.view.WindowInsets.Type.ime())
+                } else {
+                    @Suppress("DEPRECATION")
+                    activity.getSystemService(InputMethodManager::class.java)
+                        ?.showSoftInput(activity.window.decorView, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
             val readyResults = withTimeout(5000) { history.searchPage.first { it.hits.size == 25 } }
             check(readyResults.hits.first().messageId == reply)
             delay(300)
