@@ -8186,3 +8186,211 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSearchSnapsho
         output(&env, &snapshot)
     })
 }
+
+mod path_scroll {
+    use chat_ui::PathScrollState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<PathScrollState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<PathScrollState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle; `None`/blank/malformed restore JSON starts from
+    /// defaults (pending anchors are transient UI state).
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => PathScrollState::restore(json).unwrap_or_default(),
+            None => PathScrollState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON; malformed
+    /// events or dead handles return `None` and leave state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle; `false` for 0, unknown and already-freed handles.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"pending":null,"request":null}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"clear"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"clear"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_queue_resolve_oneshot_clear_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let queued = dispatch(
+                handle,
+                r#"{"type":"queueReplacement","messageId":"m1","branchKey":"branch-footer:root","replacementId":"m1-new","visibleRows":[{"key":"m0","offset":-10},{"key":"m1","offset":40},{"key":"branch-footer:root","offset":120}]}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                queued,
+                r#"{"pending":[{"key":"branch-footer:root","offset":120},{"key":"m1-new","offset":40},{"key":"m0","offset":-10}],"request":null}"#
+            );
+
+            // Malformed event: rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"resolve","rowKeys":"m1"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(queued.as_str()));
+
+            let resolved = dispatch(handle, r#"{"type":"resolve","rowKeys":["m1-new","branch-footer:root"]}"#).unwrap();
+            assert_eq!(
+                resolved,
+                r#"{"pending":null,"request":{"rowKey":"branch-footer:root","scrollOffset":-120}}"#
+            );
+            // One-shot: a second resolve never replays the request.
+            let again = dispatch(handle, r#"{"type":"resolve","rowKeys":["branch-footer:root"]}"#).unwrap();
+            assert_eq!(again, DEFAULT_JSON);
+
+            let deletion = dispatch(
+                handle,
+                r#"{"type":"queueVisible","visibleRows":[{"key":"m2","offset":80},{"key":"m2","offset":0},{"key":"m3","offset":150}]}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                deletion,
+                r#"{"pending":[{"key":"m2","offset":80},{"key":"m3","offset":150}],"request":null}"#
+            );
+            let cleared = dispatch(handle, r#"{"type":"clear"}"#).unwrap();
+            assert_eq!(cleared, DEFAULT_JSON);
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+        }
+
+        #[test]
+        fn restore_is_normalized_and_malformed_restore_falls_back() {
+            let invalid = create(Some("[]"));
+            assert_eq!(snapshot(invalid).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(invalid));
+
+            let handle = create(Some(
+                r#"{"pending":[{"key":"","offset":1},{"key":"m","offset":-7},{"key":"m","offset":9}],"request":{"rowKey":"old","scrollOffset":5}}"#,
+            ));
+            let restored = snapshot(handle).unwrap();
+            assert_eq!(restored, r#"{"pending":[{"key":"m","offset":-7}],"request":null}"#);
+            let next = dispatch(handle, r#"{"type":"resolve","rowKeys":["m"]}"#).unwrap();
+            assert_eq!(next, r#"{"pending":null,"request":{"rowKey":"m","scrollOffset":7}}"#);
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pathScrollNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    path_scroll::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        path_scroll::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pathScrollFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = path_scroll::guarded(false, || path_scroll::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pathScrollDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    path_scroll::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = path_scroll::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pathScrollSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    path_scroll::guarded(null_mut(), || {
+        let Some(snapshot) = path_scroll::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

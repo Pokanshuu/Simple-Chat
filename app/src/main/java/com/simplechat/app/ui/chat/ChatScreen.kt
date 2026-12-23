@@ -177,8 +177,6 @@ import kotlin.math.roundToInt
 /** 输入栏下方最多同时展开一个面板。 */
 internal enum class InputPanelState { NONE, THINKING, STATS, SETTINGS, ATTACH, IMAGE_MODELS, IMAGE_RATIOS }
 
-private data class MessagePathAnchor(val messageId: String, val offset: Int, val headRoom: Int)
-
 /** 切换会话的淡入时长。**快** —— 慢一点就从"过渡"变成"等待"了。 */
 private const val SwitchFadeInMs = 160
 
@@ -830,10 +828,14 @@ fun ChatScreen(
     val density = LocalDensity.current
     val inputAreaHeight = remember { mutableStateOf(0) }
     val headerInset = remember { mutableStateOf(0) }
-    val anchorTopSpace = remember(listState) { mutableStateOf(0) }
-    val messagePadding = remember(density, inputAreaHeight, anchorTopSpace, headerInset) {
+    /*
+     * 路径重建改为一次性带符号滚动锚点（Rust `chat_ui::path_scroll`），
+     * 不再往内容顶部垫 anchorTopSpace：短分支不会累积空白，完全展开/换页
+     * 的顶部间距始终只有 headerInset + 12dp。
+     */
+    val messagePadding = remember(density, inputAreaHeight, headerInset) {
         object : PaddingValues by PaddingValues(horizontal = 16.dp, vertical = 12.dp) {
-            override fun calculateTopPadding() = with(density) { (anchorTopSpace.value + headerInset.value).toDp() } + 12.dp
+            override fun calculateTopPadding() = with(density) { headerInset.value.toDp() } + 12.dp
             override fun calculateBottomPadding() = with(density) { inputAreaHeight.value.toDp() } + 12.dp
         }
     }
@@ -862,6 +864,19 @@ fun ChatScreen(
     val messageRows = remember(renderedMessages, shareSelection.active) {
         messageListEntries(renderedMessages, shareSelection.active)
     }
+    /**
+     * 滚动条几何 / 手势 / 预览共用的结构版本。
+     *
+     * 路径重建会换掉同一位置的版本，流式结束可能新增 footer 行；两者都必须让长度估计、
+     * 拖动状态和旧行闭包一起失效，不能只看会话 id。
+     */
+    val scrollBarContentKey = remember(vm.currentConversationId, vm.pathRevision, messageRows.size) {
+        Triple(vm.currentConversationId, vm.pathRevision, messageRows.size)
+    }
+    /** 手势跨分支重建必须中止；流式结束只增删 footer 行时仍可继续当前拖动。 */
+    val scrollBarGestureKey = remember(vm.currentConversationId, vm.pathRevision) {
+        vm.currentConversationId to vm.pathRevision
+    }
     /** 第一条可见消息的 id（吸附遮罩只认这一条；随滚动换行时更新）。 */
     val firstVisibleMessageId by remember(messageRows, listState) {
         androidx.compose.runtime.derivedStateOf {
@@ -877,7 +892,13 @@ fun ChatScreen(
     // 可拖拽滚动条 + 跟随胶囊（docs/41）：状态在绘制期读，拖动时不逐帧重组。
     val scrollBarState = remember { ChatScrollBarState() }
     val scrollBarPreviewLabels = remember { ScrollBarPreviewLabels() }
-    var pathAnchor by remember(listState) { mutableStateOf<MessagePathAnchor?>(null) }
+    /**
+     * 路径重建的一次性滚动锚点归 Rust `chat_ui::path_scroll` 所有（第 14 个有状态
+     * UI 注册表）。这里仅保留 controller 句柄、可见行采样与 `requestScrollToItem`
+     * 的应用；不在 Compose 里复制候选/解析状态机。
+     */
+    val pathScroll = remember { PathScrollController() }
+    DisposableEffect(pathScroll) { onDispose { pathScroll.close() } }
 
     /** 换会话期间列表还没就位 —— 用来决定要不要显示转圈。 */
     var loadingConversation by remember { mutableStateOf(false) }
@@ -902,15 +923,6 @@ fun ChatScreen(
         showLoading = true
     }
 
-    /**
-     * 路径正在重建 —— 用它挡住"追加新消息就跟随到底部"。
-     *
-     * 这些操作会重建整条路径（旧分支的下游让位给新分支的），**条数可能变**；
-     * 但那不是"来了新消息"。重建后由下面那个 `SideEffect` 把视口摆到列表末尾
-     * （= 操作栏），不需要跟底逻辑再插一脚。
-     */
-    var pathRebuilding by remember { mutableStateOf(false) }
-
     val tail = vm.messages.lastOrNull()
     val tailStreaming = tail?.streaming == true
     val tailGrowth = tail?.let { it.content.length + it.reasoning.orEmpty().length } ?: 0
@@ -930,22 +942,28 @@ fun ChatScreen(
      * 所以这里只补"追加"这一半，而且刻意做成**低频、有界**的：只在**条数**变化时滚一次。
      * 绝不订阅内容变化 —— 那才是之前那个每 80ms 转一圈的死循环。
      */
-    var detached by remember { mutableStateOf(false) }
+    /** 用户正在阅读/对比而不是等待新内容：持续关闭自动跟底，直到明确恢复。 */
+    var detached by remember(listState) { mutableStateOf(false) }
     var searchPlacementReset by remember(vm.currentConversationId) { androidx.compose.runtime.mutableLongStateOf(0L) }
     fun resumeFollowing() {
         vm.dismissSearch()
         searchPlacementReset++
-        anchorTopSpace.value = 0
+        pathScroll.clear()
         detached = false
     }
-    SideEffect { if (vm.searchTarget != null) detached = true }
+    SideEffect {
+        if (vm.searchTarget != null) {
+            detached = true
+            pathScroll.clear()
+        }
+    }
 
     /*
      * 「别跟底」的状态。
      *
      * 置位（谁要求别跟）有三个来源：
      *   ① 手指把视口拖离底部（`DragInteraction.Start`）
-     *   ② 切版本 / 删除的锚点（`anchorOnPathChange`）—— 用户在看某一条，不在等新内容
+     *   ② 切版本 / 删除的锚点（`anchorForReplacement` / `anchorVisibleRows`）—— 用户在看某一条，不在等新内容
      *   ③ 展开 / 收起折叠块（`onFoldToggle`）—— 同理，视口要留在被他点的那一行上
      *
      * ⚠️ **解禁不能写成"只要在底部就清掉"**（本版一度就是那样，是真 bug）。
@@ -1000,7 +1018,7 @@ fun ChatScreen(
      * `ScrollToBottom.followBottom`。
      */
     LaunchedEffect(listState) {
-        fun needsFollow() = !detached && vm.searchTarget == null && !vm.switching && !pathRebuilding &&
+        fun needsFollow() = !detached && vm.searchTarget == null && !vm.switching &&
             !switchingConversation && !listState.isScrollInProgress && listState.canScrollForward
         while (true) {
             // Wake on layout growth or resumed following, not on every frame spent reading history.
@@ -1021,36 +1039,27 @@ fun ChatScreen(
         if (vm.searchTarget != null) return@LaunchedEffect
         if (switchingConversation) return@LaunchedEffect
         if (detached) return@LaunchedEffect
-        /*
-         * ⚠️ **路径重建不是"来了新消息"。**
-         *
-         * 切版本 / 重新生成 / 编辑并重发 / 重试都会重建整条路径（旧分支的下游
-         * 让位给新分支的），条数因此可能变 —— 但用户是在看/对比某一条，
-         * 不是在等新内容。跟底会把他从那里甩走。
-         *
-         * 这个 effect 声明在下面那个"摆回锚点"的 effect **之前**，所以先跑，
-         * 也就能先看到这个标记（两个 effect 在同一帧按声明顺序启动）。
-         */
-        if (pathRebuilding) return@LaunchedEffect
         listState.scrollToBottom()
     }
 
-    // The branch control is at a fixed offset from the row top. Apply the placement
-    // with the new item provider in its first measure, without a second visible scroll.
+    /*
+     * 路径重建锚点的唯一消费点：与新的 item provider 同帧请求定位，避免先画错再修正。
+     *
+     * 不改内容 padding，也不依赖列表长短：带符号的 scrollOffset 在长列表里精确回位，
+     * 在短列表里由 LazyList 自动夹到顶部/底部边界，不会留下逐次累积的空白。
+     */
     val pathRev = vm.pathRevision
     val appliedPathRev = remember(listState) { intArrayOf(pathRev) }
     SideEffect {
         if (pathRev == appliedPathRev[0]) return@SideEffect
         appliedPathRev[0] = pathRev
-        pathAnchor?.let { anchor ->
-            val index = messageRows.indexOfFirst { it.key == anchor.messageId }
+        val request = pathScroll.resolve(messageRows.map { it.key })?.request
+        if (request != null) {
+            val index = messageRows.indexOfFirst { it.key == request.rowKey }
             if (index >= 0) {
-                anchorTopSpace.value = anchor.headRoom
-                listState.requestScrollToItem(index, anchor.headRoom - anchor.offset)
+                listState.requestScrollToItem(index, request.scrollOffset)
             }
         }
-        pathAnchor = null
-        pathRebuilding = false
     }
 
     /*
@@ -1072,9 +1081,8 @@ fun ChatScreen(
         val fromAnotherConversation = previousConversationId != null
         previousConversationId = id
 
-        // 换会话 = 换了一份完全不同的内容，跟随状态一律重置
-        pathAnchor = null
-        pathRebuilding = false
+        // 换会话 = 换了一份完全不同的内容，跟随状态与一次性锚点一律重置
+        pathScroll.clear()
 
         if (id == null) {
             switchingConversation = false
@@ -1172,27 +1180,25 @@ fun ChatScreen(
         }
     }
 
-    fun anchorOnPathChange(message: UiMessage, replacementId: String?, deleting: Set<String> = emptySet(),
-                           visibleItems: List<androidx.compose.foundation.lazy.LazyListItemInfo> = listState.layoutInfo.visibleItemsInfo) {
-        val targetKey = if (replacementId != null) messageBranchKey(message) else message.id
-        val target = visibleItems.firstOrNull { it.key == targetKey }
-        fun atOffset(id: String, offset: Int): MessagePathAnchor {
-            // Let the list clamp the requested position to the new content bounds.
-            // Padding below the anchor would keep the removed continuation as blank space.
-            val baseOffset = offset + anchorTopSpace.value
-            val viewportHeight = listState.layoutInfo.viewportSize.height
-            return MessagePathAnchor(id, baseOffset, baseOffset.coerceIn(0, viewportHeight))
+    fun visibleRowAnchors(): List<PathRowAnchorDto> =
+        listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+            (item.key as? String)?.let { PathRowAnchorDto(it, item.offset) }
         }
-        val anchor = if (target != null && replacementId != null) {
-            atOffset(targetKey, target.offset)
-        } else {
-            val candidates = visibleItems.filter { it.key is String && it.key !in deleting &&
-                vm.messages.any { row -> row.id == it.key && !row.deletedNavigation } }
-            val neighbor = candidates.firstOrNull { it.index > (target?.index ?: -1) } ?: candidates.lastOrNull()
-            neighbor?.let { atOffset(it.key as String, it.offset) }
-        }
-        pathAnchor = anchor
-        pathRebuilding = true
+
+    /** 切版本：候选排序（footer → 映射后的新消息 → 其余可见行）与一次性解析由 Rust 负责。 */
+    fun anchorForReplacement(message: UiMessage, replacementId: String) {
+        pathScroll.queueReplacement(
+            messageId = message.id,
+            branchKey = messageBranchKey(message),
+            replacementId = replacementId,
+            visibleRows = visibleRowAnchors(),
+        )
+        detached = true
+    }
+
+    /** 删除：锚住旧视口里第一条重建后仍存活的可见行。 */
+    fun anchorVisibleRows() {
+        pathScroll.queueVisible(visibleRowAnchors())
         detached = true
     }
 
@@ -1360,7 +1366,10 @@ fun ChatScreen(
                         } }
                     }
                 })
-                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, indexSource)
+                // 抽屉底层是全高直边侧栏，不是独立圆角卡片：完全展开时圆角只属于
+                // 前景对话页（RevealScaffold 裁剪）；否则侧栏自己也会切出一个圆角，
+                // 视觉上变成“侧栏带圆角、对话页是直角”。
+                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, indexSource, corner = 0.dp)
                     .statusBarsPadding().navigationBarsPadding()) {
                     GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
                         MessageIndexContent(messageIndexEntries, listState, messageRows) { entry ->
@@ -1666,8 +1675,9 @@ fun ChatScreen(
                             onVariantChange = { message, index ->
                                 // 切版本也重建路径（旧分支下游让位）—— 锚住操作栏那一行，
                                 // 内容够长时保留操作栏位置。短分支则按实际列表边界定位。
-                                val visibleItems = listState.layoutInfo.visibleItemsInfo
-                                vm.switchVariant(message, index) { anchorOnPathChange(message, it, visibleItems = visibleItems) }
+                                vm.switchVariant(message, index) { replacementId ->
+                                    anchorForReplacement(message, replacementId)
+                                }
                             },
                             onOpenImage = { message, attachment ->
                                 val imageEntries = vm.messages.flatMap { item ->
@@ -1744,8 +1754,8 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.CenterEnd),
                     // 轨道/胶囊到输入栏上沿为止，避免被输入栏和其他浮层盖住
                     bottomInsetPx = { inputAreaHeight.value },
-                    // 换会话时丢掉上一条会话的条目高度样本（滚动条长度估计用）
-                    contentKey = vm.currentConversationId,
+                    // 换会话 / 切分支 / 增删行时丢掉旧内容的高度样本（滚动条长度估计用）
+                    contentKey = scrollBarContentKey,
                 )
 
                 /*
@@ -2329,6 +2339,7 @@ fun ChatScreen(
                     // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
                     onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
                     enabled = !shareSelection.active && !textSelection.isActive && !reveal.active,
+                    contentKey = scrollBarGestureKey,
                 ),
             contents = listOf(backdrop, {
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -2486,19 +2497,19 @@ fun ChatScreen(
             onConfirm = {
                 deleteTarget = null
                 vm.deleteMessage(target, MessageDeletionScope.CURRENT_KEEP_BRANCHES) {
-                    anchorOnPathChange(target, it, setOf(target.id))
+                    anchorVisibleRows()
                 }
             },
             onSecondary = {
                 deleteTarget = null
                 vm.deleteMessage(target, MessageDeletionScope.ALL_VERSIONS) {
-                    anchorOnPathChange(target, it, setOf(target.id))
+                    anchorVisibleRows()
                 }
             },
             onTertiary = {
                 deleteTarget = null
                 vm.deleteMessage(target, MessageDeletionScope.CURRENT_AND_DESCENDANTS) {
-                    anchorOnPathChange(target, it, setOf(target.id))
+                    anchorVisibleRows()
                 }
             },
         )
@@ -2529,7 +2540,7 @@ fun ChatScreen(
                 shareSelection.close()
                 chatSelection.setDeleteSelectionMode(false)
                 vm.deleteSelectedVersions(messageIds) {
-                    selectedGroups.firstOrNull()?.messages?.firstOrNull()?.let { anchorOnPathChange(it, null, messageIds.toSet()) }
+                    anchorVisibleRows()
                 }
             },
         )

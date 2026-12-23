@@ -311,12 +311,15 @@ internal fun Modifier.floatingGlassBackground(
     source: BackdropSource? = LocalBackdropSource.current,
     extendIntoBottomInset: Int = 0,
     plate: BackdropSource? = null,
+    /** Optional corner override for full-bleed underlays. */
+    corner: Dp = Dp.Unspecified,
 ): Modifier {
     if (LocalUiStyle.current == UiStylePreset.LIQUID && surface.alpha < 1f) {
         return styledSurface(
             surface, control.surfaceRole,
             source?.scene?.takeIf { LocalControlEffects.current.usesAcrylic(control) },
             plate = plate?.scene,
+            corner = corner,
         )
     }
     val acrylic = LocalAcrylicEnabled.current

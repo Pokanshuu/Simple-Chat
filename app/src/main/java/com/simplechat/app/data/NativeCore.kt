@@ -151,6 +151,17 @@ internal object NativeCore {
     external fun chatSearchDispatch(handle: Long, eventJson: String): String?
     external fun chatSearchSnapshot(handle: Long): String?
 
+    // Rust-owned one-shot path-rebuild scroll anchoring
+    // (chat-ui::path_scroll): pending visible-row candidates (replacement
+    // priority: branch/footer row, mapped replacement, remaining rows; or
+    // deletion's first surviving visible row) plus the single resolved signed
+    // scroll request. Independent 14th handle registry; `pathScrollFree`
+    // releases the handle.
+    external fun pathScrollNew(restoreJson: String?): Long
+    external fun pathScrollFree(handle: Long)
+    external fun pathScrollDispatch(handle: Long, eventJson: String): String?
+    external fun pathScrollSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

@@ -67,6 +67,7 @@ class DeviceRegression : Instrumentation() {
     private var agentSwitchTests = false
     private var memoryTests = false
     private var promptPrefixTests = false
+    private var pathScrollTests = false
     override fun onCreate(arguments: Bundle?) {
         liquidTests = arguments?.getString("liquid") == "true"
         ui20Tests = arguments?.getString("ui20") == "true"
@@ -110,6 +111,7 @@ class DeviceRegression : Instrumentation() {
         agentSwitchTests = arguments?.getString("agentSwitches") == "true"
         memoryTests = arguments?.getString("crossChatMemory") == "true"
         promptPrefixTests = arguments?.getString("promptPrefix") == "true"
+        pathScrollTests = arguments?.getString("pathScroll") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -187,6 +189,7 @@ class DeviceRegression : Instrumentation() {
                     NewFeaturesUiRegression.run(this@DeviceRegression, ::passed)
                 }
                 else if (uiOnly) LargeMessageUiRegression.run(this@DeviceRegression, ::passed)
+                else if (pathScrollTests) PathScrollRegression.run(this@DeviceRegression, ::passed)
                 else if (source == null) regression()
                 else RealArchiveStress.run(targetContext, source, ::passed)
             }

@@ -184,9 +184,7 @@ fun HistoryDrawerContent(
         if (conversations.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(top = headerInset)) {
                 if (selectionMode) SelectionHeader(count = selectedIds.size)
-                if (noPinned) {
-                    PinnedGroupHeader(pinnedGroupExpanded, false, onTogglePinnedGroup, onManageSelection.takeUnless { selectionMode })
-                }
+                // 空会话列表没有可折叠/可置顶的内容：不显示孤立的 Pinned 标题。
                 EmptyPlaceholder(
                     icon = AppIcons.MessageSquare,
                     text = stringResource(R.string.hist_empty),
