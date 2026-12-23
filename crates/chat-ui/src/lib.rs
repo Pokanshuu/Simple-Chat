@@ -217,6 +217,7 @@ impl StyleTokens {
     }
 }
 
+pub mod chat_presentation;
 pub mod chat_selection;
 pub mod composer;
 pub mod composer_layout;
@@ -237,6 +238,12 @@ pub mod selection;
 pub mod settings_nav;
 pub mod share_selection;
 pub mod shell;
+pub use chat_presentation::{
+    deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
+    DeletionMessageIdsResponse, ListEntryMessageLite, MessageListEntriesRequest,
+    MessageListEntriesResponse, MessageListEntry, ShareGroup, ShareGroupsRequest,
+    ShareGroupsResponse, ShareMessageLite, USER_ROLE,
+};
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use composer_layout::InputStyle;
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};

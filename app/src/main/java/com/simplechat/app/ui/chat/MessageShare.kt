@@ -3,33 +3,52 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.data.Attachment
 import java.io.Writer
 
-/** The current visible branch, in conversation order. An orphan answer is its own group. */
-data class MessageShareGroup(val id: String, val messages: List<UiMessage>) {
-    val available: Boolean get() = messages.none { it.streaming } &&
-        messages.any { it.content.isNotBlank() || it.attachments.isNotEmpty() }
-}
+/**
+ * The current visible branch, in conversation order. An orphan answer is its own group.
+ *
+ * [available] is derived by Rust (`chat_ui::chat_presentation::message_share_groups`)
+ * and carried through from the native result for groups returned by
+ * [messageShareGroups]: the old computed rule, evaluated over the group's own
+ * messages only — no streaming member and at least one member with non-blank
+ * content or an attachment. The flag is stored from Rust's response instead of
+ * being recalculated on every read; it is never double-computed for a group
+ * returned by [messageShareGroups].
+ *
+ * The default only exists so ad-hoc one-message groups constructed directly in
+ * ChatScreen (per-message delete groups and excerpt quotes) keep their exact
+ * pre-migration availability. It is not used for groups derived from the chat
+ * branch and is not a second derivation path for them.
+ */
+data class MessageShareGroup(
+    val id: String,
+    val messages: List<UiMessage>,
+    val available: Boolean = legacyShareGroupAvailable(messages),
+)
 
-fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> {
-    val groups = mutableListOf<MutableList<UiMessage>>()
-    messages.forEach { message ->
-        /*
-         * 分组 = 一条提问 + 它后面**一条**回复；连续两条助手消息必须拆开。
-         *
-         * 助手消息只会在"提问还在"时紧跟提问；一旦中间的用户消息被删除/隐藏，
-         * 剩下的两条助手回复在可见列表里就会挨在一起。以前按"直到下一条用户消息"
-         * 归组，会把它们塞进同一组：分享时点一条，两条 AI 回复一起被勾选
-         * （用户反馈的 bug）。现在规则改成：
-         * - 用户消息永远开新组；
-         * - 助手消息只有在上一组最后一条是**用户消息**时才并进去，否则它是孤儿，自己一组。
-         */
-        val appendToPrevious = groups.isNotEmpty() &&
-            message.role != MessageRole.USER &&
-            groups.last().last().role == MessageRole.USER
-        if (!appendToPrevious) groups += mutableListOf<UiMessage>()
-        groups.last() += message
-    }
-    return groups.map { MessageShareGroup(it.first().id, it.toList()) }
-}
+/**
+ * The old computed `MessageShareGroup.available` expression, kept only as the
+ * default for direct `MessageShareGroup(id, listOf(message))` constructions
+ * outside [messageShareGroups].
+ */
+private fun legacyShareGroupAvailable(messages: List<UiMessage>): Boolean =
+    messages.none { it.streaming } &&
+        messages.any { it.content.isNotBlank() || it.attachments.isNotEmpty() }
+
+/**
+ * 分享 / 多选删除的分组：一条提问 + 紧跟在它后面**一条**回复；连续两条助手消息必须拆开。
+ *
+ * 助手消息只会在"提问还在"时紧跟提问；一旦中间的用户消息被删除/隐藏，
+ * 剩下的两条助手回复在可见列表里就会挨在一起。以前按"直到下一条用户消息"
+ * 归组，会把它们塞进同一组：分享时点一条，两条 AI 回复一起被勾选
+ * （用户反馈的 bug）。所以规则是：
+ * - 用户消息永远开新组；
+ * - 助手消息只有在上一组最后一条是**用户消息**时才并进去，否则它是孤儿，自己一组；
+ * - 组 id = 组首条消息 id；`available` 只看本组（有流式成员 → 不可选；全空白且无附件 → 不可选）。
+ *
+ * 纯派生由 Rust `chat_ui::chat_presentation::message_share_groups` 计算，经无状态 JNI
+ * `NativeCore.chatShareGroups` 返回；这里只保留原公开签名（见 `ChatPresentation.kt`）。
+ */
+fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> = chatShareGroups(messages)
 
 /**
  * 多选删除时，把选中的消息展开成**真正要删的 id 集合**。
@@ -43,20 +62,13 @@ fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> {
  *   用户可以只清掉一条不满意的回答，再用「重新生成」要一条新的；
  * - 同一组里两条都选了 → 自然去重。
  *
- * 纯函数，有单测（`MessageDeletionTest`）。
+ * 纯函数由 Rust `chat_ui::chat_presentation::deletion_message_ids` 计算（与
+ * `messageShareGroups` 共用同一分组规则），经无状态 JNI
+ * `NativeCore.chatDeletionMessageIds` 返回；这里只保留原签名。单测见
+ * `MessageDeletionTest`。
  */
-internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<String>): Set<String> {
-    if (selectedIds.isEmpty()) return emptySet()
-    val out = LinkedHashSet<String>()
-    messageShareGroups(messages).forEach { group ->
-        val selected = group.messages.filter { it.id in selectedIds }
-        if (selected.isEmpty()) return@forEach
-        // 只要选了提问，就按"整轮问答"删；否则只删被选中的那几条回复。
-        val expanded = if (selected.any { it.role == MessageRole.USER }) group.messages else selected
-        expanded.forEach { out += it.id }
-    }
-    return out
-}
+internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<String>): Set<String> =
+    chatDeletionMessageIds(messages, selectedIds)
 
 /**
  * Compose-facing facade over the Rust-owned chat share / multi-select delete

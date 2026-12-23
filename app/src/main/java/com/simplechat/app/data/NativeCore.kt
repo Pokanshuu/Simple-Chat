@@ -136,4 +136,16 @@ internal object NativeCore {
     // null. The favorites rows, folders, memberships and rendering stay in
     // Kotlin; only ids cross the bridge.
     external fun favoritesView(requestJson: String): String?
+
+    // Stateless chat-presentation derivations (chat-ui::chat_presentation):
+    // share groups, multi-select delete expansion and the rendered message-row
+    // list. No handle, no registry and no retained state — one request JSON in,
+    // one response JSON out — so the nine stateful registries above stay nine.
+    // An invalid request returns null. Message bodies stay in Kotlin; only ids,
+    // indices and flags cross the bridge. `messageShareGroups`,
+    // `deletionMessageIds` and `messageListEntries` remain the public Kotlin
+    // entry points (see ChatPresentation.kt).
+    external fun chatShareGroups(requestJson: String): String?
+    external fun chatDeletionMessageIds(requestJson: String): String?
+    external fun chatMessageListEntries(requestJson: String): String?
 }

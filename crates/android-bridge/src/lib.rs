@@ -6217,3 +6217,279 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesView(
         }
     })
 }
+
+/// Stateless chat-presentation derivations (`chat-ui::chat_presentation`):
+/// share groups, multi-select delete expansion and the chat message-row list.
+///
+/// This module is deliberately **not** a state registry: there is no handle, no
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
+/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// request JSON, runs one pure derivation and returns one response JSON; there
+/// is no shared mutable state, so it is safe from any thread and safe to call
+/// concurrently.
+///
+/// A null Java string, malformed JSON, a missing required field or a wrong
+/// field type returns Java `null`. A panic is caught at the FFI boundary and
+/// also returns `null`, without affecting any other call.
+mod chat_presentation {
+    use chat_ui::chat_presentation::{
+        deletion_message_ids, message_list_entries, message_share_groups,
+        DeletionMessageIdsRequest, MessageListEntriesRequest, ShareGroupsRequest,
+    };
+
+    /// Parses one share-groups request JSON, derives the groups and serializes
+    /// the response. `None` for an invalid request (or a serialization failure,
+    /// which cannot happen for the owned response structs).
+    pub(super) fn share_groups(request_json: &str) -> Option<String> {
+        let request: ShareGroupsRequest = serde_json::from_str(request_json).ok()?;
+        serde_json::to_string(&message_share_groups(&request)).ok()
+    }
+
+    /// Parses one deletion-expansion request JSON, derives the ids to delete and
+    /// serializes the response. `None` for an invalid request.
+    pub(super) fn deletion_ids(request_json: &str) -> Option<String> {
+        let request: DeletionMessageIdsRequest = serde_json::from_str(request_json).ok()?;
+        serde_json::to_string(&deletion_message_ids(&request)).ok()
+    }
+
+    /// Parses one message-row request JSON, derives the rows and serializes the
+    /// response. `None` for an invalid request.
+    pub(super) fn list_entries(request_json: &str) -> Option<String> {
+        let request: MessageListEntriesRequest = serde_json::from_str(request_json).ok()?;
+        serde_json::to_string(&message_list_entries(&request)).ok()
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI boundary.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const SHARE_REQUEST: &str = concat!(
+            r#"{"messages":["#,
+            r#"{"id":"orphan","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"u2","role":"USER","streaming":false,"hasContent":false,"hasAttachments":false},"#,
+            r#"{"id":"a2","role":"ASSISTANT","streaming":true,"hasContent":false,"hasAttachments":false},"#,
+            r#"{"id":"a3","role":"ASSISTANT","streaming":false,"hasContent":false,"hasAttachments":true}"#,
+            r#"]}"#,
+        );
+
+        const DELETION_REQUEST: &str = concat!(
+            r#"{"messages":["#,
+            r#"{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"u2","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"a2","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false},"#,
+            r#"{"id":"a3","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}"#,
+            r#"],"selectedIds":["u1","a2"]}"#,
+        );
+
+        const ENTRIES_REQUEST: &str = concat!(
+            r#"{"messages":["#,
+            r#"{"id":"u0","parentId":"","streaming":false,"variantCount":2,"deletedNavigation":false},"#,
+            r#"{"id":"hidden","parentId":"u0","streaming":false,"variantCount":2,"deletedNavigation":true},"#,
+            r#"{"id":"a0","parentId":"u0","streaming":false,"variantCount":1,"deletedNavigation":false}"#,
+            r#"],"selecting":false}"#,
+        );
+
+        #[test]
+        fn share_groups_round_trip_through_the_wire_json() {
+            assert_eq!(
+                share_groups(SHARE_REQUEST).as_deref(),
+                Some(concat!(
+                    r#"{"groups":["#,
+                    r#"{"id":"orphan","messageIds":["orphan"],"available":true},"#,
+                    r#"{"id":"u1","messageIds":["u1","a1"],"available":true},"#,
+                    r#"{"id":"u2","messageIds":["u2","a2"],"available":false},"#,
+                    r#"{"id":"a3","messageIds":["a3"],"available":true}]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn deletion_ids_round_trip_through_the_wire_json() {
+            // u1 expands its own exchange to u1+a1; a2 is an answer-only pick;
+            // the orphan a3 and the unselected group u2 are untouched.
+            assert_eq!(
+                deletion_ids(DELETION_REQUEST).as_deref(),
+                Some(r#"{"ids":["u1","a1","a2"]}"#),
+            );
+        }
+
+        #[test]
+        fn message_list_entries_round_trip_through_the_wire_json() {
+            assert_eq!(
+                list_entries(ENTRIES_REQUEST).as_deref(),
+                Some(concat!(
+                    r#"{"entries":["#,
+                    r#"{"key":"u0","messageId":"u0","messageIndex":0,"lastOnPath":false,"footer":false,"separateActions":true},"#,
+                    r#"{"key":"branch-footer:","messageId":"u0","messageIndex":0,"lastOnPath":false,"footer":true,"separateActions":false},"#,
+                    r#"{"key":"branch-footer:u0","messageId":"hidden","messageIndex":1,"lastOnPath":false,"footer":true,"separateActions":false},"#,
+                    r#"{"key":"a0","messageId":"a0","messageIndex":2,"lastOnPath":true,"footer":false,"separateActions":false}"#,
+                    r#"]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn selecting_request_suppresses_deleted_navigation_and_footers() {
+            let selecting = ENTRIES_REQUEST.replace(r#""selecting":false"#, r#""selecting":true"#);
+            assert_eq!(
+                list_entries(&selecting).as_deref(),
+                Some(concat!(
+                    r#"{"entries":["#,
+                    r#"{"key":"u0","messageId":"u0","messageIndex":0,"lastOnPath":false,"footer":false,"separateActions":false},"#,
+                    r#"{"key":"a0","messageId":"a0","messageIndex":2,"lastOnPath":true,"footer":false,"separateActions":false}"#,
+                    r#"]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn unknown_fields_are_ignored() {
+            let share = concat!(
+                r#"{"future":1,"messages":["#,
+                r#"{"id":"u1","role":"USER","streaming":false,"hasContent":true,"#,
+                r#""hasAttachments":false,"future":true}"#,
+                r#"]}"#,
+            );
+            assert_eq!(
+                share_groups(share).as_deref(),
+                Some(r#"{"groups":[{"id":"u1","messageIds":["u1"],"available":true}]}"#),
+            );
+
+            let delete = concat!(
+                r#"{"future":1,"messages":["#,
+                r#"{"id":"u1","role":"USER","streaming":false,"hasContent":true,"#,
+                r#""hasAttachments":false,"future":true}"#,
+                r#"],"selectedIds":["u1"],"futureSelected":"ignored"}"#,
+            );
+            assert_eq!(
+                deletion_ids(delete).as_deref(),
+                Some(r#"{"ids":["u1"]}"#),
+            );
+
+            let entries = concat!(
+                r#"{"future":1,"messages":["#,
+                r#"{"id":"m0","parentId":"p0","streaming":false,"variantCount":2,"#,
+                r#""deletedNavigation":false,"future":true}"#,
+                r#"],"selecting":true,"futureSelecting":false}"#,
+            );
+            assert_eq!(
+                list_entries(entries).as_deref(),
+                Some(r#"{"entries":[{"key":"m0","messageId":"m0","messageIndex":0,"lastOnPath":true,"footer":false,"separateActions":false}]}"#),
+            );
+        }
+
+        #[test]
+        fn invalid_requests_return_none_without_panicking() {
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "null",
+                "[]",
+                "{}",
+                r#"{"messages":{}}"#,
+                // Same message DTO as A: id, role, streaming, hasContent and
+                // hasAttachments are all required.
+                r#"{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true}]}"#,
+                r#"{"messages":[{"id":"u1","role":"USER","streaming":"no","hasContent":true,"hasAttachments":false}]}"#,
+            ] {
+                assert_eq!(share_groups(bad), None, "bad share-groups request: {bad}");
+            }
+
+            for bad in [
+                "",
+                "not json",
+                "null",
+                "[]",
+                "{}",
+                r#"{"messages":[]}"#,
+                r#"{"messages":[],"selectedIds":"u1"}"#,
+                r#"{"messages":[],"selectedIds":[1]}"#,
+                r#"{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}]}"#,
+            ] {
+                assert_eq!(deletion_ids(bad), None, "bad deletion request: {bad}");
+            }
+
+            for bad in [
+                "",
+                "not json",
+                "null",
+                "[]",
+                "{}",
+                r#"{"messages":[]}"#,
+                r#"{"messages":[],"selecting":"false"}"#,
+                r#"{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":"2","deletedNavigation":false}],"selecting":false}"#,
+                r#"{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":2}],"selecting":false}"#,
+            ] {
+                assert_eq!(list_entries(bad), None, "bad list-entries request: {bad}");
+            }
+        }
+
+        #[test]
+        fn guarded_catches_a_panic_at_the_ffi_boundary() {
+            assert_eq!(guarded(7_u32, || panic!("simulated derivation panic")), 7);
+            assert_eq!(guarded(7_u32, || 11), 11);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatShareGroups(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    chat_presentation::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_presentation::share_groups(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatDeletionMessageIds(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    chat_presentation::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_presentation::deletion_ids(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatMessageListEntries(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    chat_presentation::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_presentation::list_entries(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}

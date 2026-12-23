@@ -847,8 +847,16 @@ fun ChatScreen(
     val canDeleteMessages = !vm.isStreaming && !vm.switching
     // LazyColumn may measure its previous item provider before recomposition applies.
     // Keep the row indices and the messages they index in the same immutable snapshot.
-    val renderedMessages = vm.messages.toList()
-    val messageRows = messageListEntries(renderedMessages, shareSelection.active)
+    // derivedStateOf keeps the same immutable list instance across unrelated
+    // recompositions; messageRows below is keyed on it and would otherwise
+    // re-run the Rust row derivation on every streaming/recomposition tick.
+    val renderedMessages by remember(vm) { derivedStateOf { vm.messages.toList() } }
+    // Row derivation is a Rust JNI round-trip; cache it per rendered path and
+    // selection mode so ordinary recompositions (streaming ticks, panels,
+    // highlights) do not re-encode every message.
+    val messageRows = remember(renderedMessages, shareSelection.active) {
+        messageListEntries(renderedMessages, shareSelection.active)
+    }
     /** 第一条可见消息的 id（吸附遮罩只认这一条；随滚动换行时更新）。 */
     val firstVisibleMessageId by remember(messageRows, listState) {
         androidx.compose.runtime.derivedStateOf {
