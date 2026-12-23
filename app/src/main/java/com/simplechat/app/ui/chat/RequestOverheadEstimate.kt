@@ -2,22 +2,15 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.TokenEstimate
-import com.simplechat.app.data.nativeImageAdapter
-import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.ApiStyle
-import com.simplechat.app.net.DEEPSEEK_FLASH
 import com.simplechat.app.net.FunctionDefinitionDto
-import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.WebToolHistory
-import com.simplechat.app.net.effectiveModelId
 import com.simplechat.app.net.imageToolDefinition
 import com.simplechat.app.net.imageToolInstruction
-import com.simplechat.app.net.isOfficialDeepSeekEndpoint
-import com.simplechat.app.net.isOfficialOpenAiEndpoint
+import com.simplechat.app.net.mentionsRecentGeneratedImage
 import com.simplechat.app.net.serverSearchInstruction
 import com.simplechat.app.net.supportsOpenAiSearchTool
-import com.simplechat.app.net.usesAutomaticOpenAiSearch
 import com.simplechat.app.net.webToolInstruction
 import com.simplechat.app.net.webTools
 
@@ -29,8 +22,9 @@ import com.simplechat.app.net.webTools
  * - 工具使用说明（生图 / 联网 / 读链 / 运行时工具状态）；
  * - 当前这一轮 agent 循环里产生的临时工具调用与结果（见 [liveToolHistoryTokens]）。
  *
- * 这里按请求装配层同样的条件推导「下一轮普通请求」会带哪些工具，只做**本地量级估算**，
- * 不参与实际请求构造，也不用于计费。文案与 schema 都取自真实常量，避免两处手写漂移。
+ * 路由、图片/搜索/客户端工具准入统一来自 [resolveTurnToolPolicy]（与真实 startStream 同一份），
+ * 本文件只把政策翻译成 token 估算，不参与实际请求构造，也不用于计费。
+ * 文案与 schema 取自真实常量，避免两处手写漂移。
  */
 internal data class ToolContextEstimate(
     val declarationTokens: Int = 0,
@@ -56,8 +50,8 @@ private fun serverToolTokens(name: String): Int = TokenEstimate.of(name) + Serve
  * 估算下一轮普通请求的工具声明与说明 token。
  *
  * [messages] 传**已按压缩与活跃分支筛选后的待发消息**（`orderedOutgoingMessages` 的结果），
- * [webSwitchOn] 是用户当前的联网开关。真正的工具准入还会受本轮运行时状态、预算恢复重试等影响，
- * 这里按正常首轮（未降级、无续写）近似。
+ * [webSwitchOn] 是用户当前的联网开关。这里按正常首轮（未降级、无续写）取
+ * [TurnToolPolicy.runtimeState]；每轮预算消耗造成的动态撤回仍由真实 loop 处理。
  */
 internal fun estimateToolContext(
     messages: List<UiMessage>,
@@ -70,70 +64,38 @@ internal fun estimateToolContext(
     val latestUser = messages.lastOrNull { it.role == MessageRole.USER } ?: return ToolContextEstimate()
     val latestQuestion = latestUser.content
 
-    val provider = runCatching { ProviderKind.valueOf(route.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-    val baseUrl = route.baseUrl.ifBlank { provider.defaultBaseUrl }
-    val wireModelId = effectiveModelId(baseUrl, settings.model.id)
-    val resolvedRoute = route.copy(baseUrl = baseUrl, modelId = wireModelId)
-    val hasUrl = HttpLink.containsMatchIn(latestQuestion)
-
-    val nativeAdapter = resolvedRoute.nativeImageAdapter(wireModelId)
-    val imageRouteAvailable = if (resolvedRoute.imageGenApi.enabled) {
-        resolvedRoute.imageGenApi.modelId.isNotBlank()
-    } else {
-        nativeAdapter != null
-    }
-    val automaticSearch = isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(wireModelId, apiStyle)
-    // 统计的是「下一条普通消息」的占用：忽略上一条恰好是生图意图而走原生生图的分支。
-    val imageToolEnabled = imageRouteAvailable && !automaticSearch
-    val searchRoute = AgentSearchRoute.resolve(
-        baseUrl, wireModelId, apiStyle, imageToolEnabled, resolvedRoute.hasConfiguredSearchApi,
+    // 与真实 startStream 共用同一份纯策略解析；本函数不再复制路由、图片能力、工具开关条件。
+    val explicitReference = mentionsRecentGeneratedImage(latestQuestion)
+    val previousImage = recentGeneratedImage(messages, latestUser.id, explicitReference)
+    val intent = TurnIntentContext(
+        question = latestQuestion,
+        hasAttachedImages = latestUser.attachments.any { it.isImage },
+        hasPreviousGeneratedImage = previousImage != null,
+        allowClientTools = true,
     )
-
-    /*
-     * 与 ChatViewModel.startStream / WebToolLoop 第一轮相同的运行时状态推导。
-     * 只有首轮准入后真正被发送的声明与说明才计费；预算重试轮撤回工具的细节不在这里模拟。
-     */
-    val clientSearch = webSwitchOn && (searchRoute == AgentSearchRoute.INDEPENDENT || searchRoute == AgentSearchRoute.FLASH_BRIDGE)
-    val clientFetch = webSwitchOn && (
-        searchRoute == AgentSearchRoute.INDEPENDENT ||
-            (searchRoute == AgentSearchRoute.FLASH_BRIDGE && resolvedRoute.officialFlash && imageToolEnabled && hasUrl)
-        )
-    val nativeSearch = webSwitchOn && (searchRoute == AgentSearchRoute.FLASH_NATIVE || searchRoute == AgentSearchRoute.RESPONSES_NATIVE)
-    val nativeFetch = webSwitchOn && resolvedRoute.officialFlash && !imageToolEnabled && hasUrl
-    val offerWeb = clientSearch || clientFetch
-    val runtime = AgentRuntimeState(
-        webConfigured = searchRoute != AgentSearchRoute.UNAVAILABLE,
-        webFetchEnabled = offerWeb && clientFetch,
-        imageConfigured = imageRouteAvailable,
-        imageExposed = imageToolEnabled,
-        clientSearchEnabled = offerWeb && clientSearch,
-        webSwitchOn = webSwitchOn,
-        nativeSearchEnabled = nativeSearch,
-        nativeFetchEnabled = nativeFetch,
-        automaticSearchEnabled = automaticSearch,
-    )
+    val policy = resolveTurnToolPolicy(settings, route, apiStyle, intent)
+    val runtime = policy.runtimeState(webSwitchOn = webSwitchOn, textOnly = false)
+    val offerWeb = runtime.clientSearchEnabled || runtime.webFetchEnabled
     val runtimeInstructionTokens = TokenEstimate.of(runtime.instruction())
 
     var declarationTokens = 0
     var instructionTokens = runtimeInstructionTokens
 
-    when (apiStyle) {
+    when (policy.apiStyle) {
         ApiStyle.ANTHROPIC -> {
-            val deepSeekExtensions = isOfficialDeepSeekEndpoint(baseUrl)
-            val flashExtensions = deepSeekExtensions && wireModelId == DEEPSEEK_FLASH
             val thinkingEnabled = settings.thinkingEnabled
 
             // 官方 Flash 的内置工具：按当前开关与生图态过滤后仍保留的那部分才真正发出。
-            val flashSearchTool = flashExtensions && searchRoute == AgentSearchRoute.FLASH_NATIVE && webSwitchOn &&
-                (!imageToolEnabled || thinkingEnabled)
+            val flashSearchTool = policy.flashExtensions && policy.searchRoute == AgentSearchRoute.FLASH_NATIVE &&
+                webSwitchOn && (!policy.imageToolEnabled || thinkingEnabled)
             if (flashSearchTool) {
                 declarationTokens += serverToolTokens("deepseek_web_search")
                 instructionTokens += TokenEstimate.of(serverSearchInstruction)
             }
-            if (flashExtensions && nativeFetch && !imageToolEnabled) {
+            if (policy.flashExtensions && runtime.nativeFetchEnabled && !policy.imageToolEnabled) {
                 declarationTokens += serverToolTokens("deepseek_read_url")
             }
-            if (imageToolEnabled) {
+            if (policy.imageToolEnabled) {
                 declarationTokens += functionToolTokens(imageToolDefinition)
                 instructionTokens += TokenEstimate.of(imageToolInstruction)
             }
@@ -145,16 +107,17 @@ internal fun estimateToolContext(
         }
 
         ApiStyle.OPENAI, ApiStyle.OPENAI_RESPONSES -> {
-            val flashExtensions = isOfficialDeepSeekEndpoint(baseUrl) && wireModelId == DEEPSEEK_FLASH
-            val flashSearchTool = flashExtensions && searchRoute == AgentSearchRoute.FLASH_NATIVE && webSwitchOn &&
-                (!imageToolEnabled || settings.thinkingEnabled)
-            val openAiSearchEnabled = apiStyle == ApiStyle.OPENAI_RESPONSES &&
-                searchRoute == AgentSearchRoute.RESPONSES_NATIVE && webSwitchOn &&
-                supportsOpenAiSearchTool(baseUrl, wireModelId, apiStyle)
+            val flashSearchTool = policy.flashExtensions && policy.searchRoute == AgentSearchRoute.FLASH_NATIVE &&
+                webSwitchOn && (!policy.imageToolEnabled || settings.thinkingEnabled)
+            val openAiSearchEnabled = policy.apiStyle == ApiStyle.OPENAI_RESPONSES &&
+                policy.searchRoute == AgentSearchRoute.RESPONSES_NATIVE && webSwitchOn &&
+                supportsOpenAiSearchTool(policy.baseUrl, policy.wireModelId, policy.apiStyle)
 
             if (flashSearchTool) declarationTokens += serverToolTokens("deepseek_web_search")
-            if (flashExtensions && nativeFetch && !imageToolEnabled) declarationTokens += serverToolTokens("deepseek_read_url")
-            if (imageToolEnabled) {
+            if (policy.flashExtensions && runtime.nativeFetchEnabled && !policy.imageToolEnabled) {
+                declarationTokens += serverToolTokens("deepseek_read_url")
+            }
+            if (policy.imageToolEnabled) {
                 declarationTokens += functionToolTokens(imageToolDefinition)
                 instructionTokens += TokenEstimate.of(imageToolInstruction)
             }
@@ -164,7 +127,7 @@ internal fun estimateToolContext(
                     .forEach { declarationTokens += functionToolTokens(it) }
                 instructionTokens += TokenEstimate.of(webToolInstruction)
             }
-            if (flashSearchTool || openAiSearchEnabled || automaticSearch) {
+            if (flashSearchTool || openAiSearchEnabled || policy.automaticSearch) {
                 instructionTokens += TokenEstimate.of(serverSearchInstruction)
             }
         }

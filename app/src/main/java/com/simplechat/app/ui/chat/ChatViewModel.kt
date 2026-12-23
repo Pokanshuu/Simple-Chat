@@ -600,20 +600,13 @@ class ChatViewModel(
     private var previousModelOverrides: Map<String, ModelCapabilityOverride> = emptyMap()
 
     /**
-     * 最近一次**实际拼进请求**的跨对话记忆，以及它注入的是哪条用户消息。
+     * 上下文占用的生成侧状态（记忆注入、临时工具历史）。
      *
-     * 记忆是本地检索出来的动态文本（最多约 2400 字），不是消息库里的内容；上下文统计
-     * 必须把它单列成「记忆」，否则界面会少算一整段真实输入。只在本次发送真正用了它之后记录，
-     * 换了最后一条 user 或换了会话就不再匹配（不拿旧草稿的预取结果冒充下一轮注入）。
-     *
-     * ⚠️ 这个委托和 [activeToolContextTokens] **必须声明在 init 之前**：下面的统计协程用
-     * `Dispatchers.Main.immediate`，snapshotFlow 会同步读到这两个状态；声明在 init 之后就还是
-     * 未初始化的 null 委托（API29 真机/模拟器冷启动直接 NPE）。
+     * 状态机与 generation 校验都在 [ContextUsageTracker] 里；这里只保留一个普通属性，
+     * 不直接读写它的内部字段也不在 `finally` 里手工清零。必须在 init 之前初始化：
+     * 下面的统计协程会在当前线程同步读取 [ContextUsageTracker.state]。
      */
-    private var injectedMemory by mutableStateOf<InjectedMemory?>(null)
-
-    /** 本轮 agent 循环里临时的 tool_use / tool_result（只在本轮流式期间计入）。 */
-    private var activeToolContextTokens by mutableStateOf(0)
+    private val contextUsageTracker = ContextUsageTracker()
 
     private val providerKind: ProviderKind
         get() = runCatching { ProviderKind.valueOf(stored.providerId) }
@@ -655,9 +648,8 @@ class ChatViewModel(
                     route = stored,
                     apiStyle = apiStyle,
                     webSearch = webSearch,
-                    injectedMemory = injectedMemory,
+                    contextUsage = contextUsageTracker.state,
                     memoryEnabled = conversationMemoryEnabled,
-                    liveToolHistoryTokens = activeToolContextTokens,
                 )
             }
                 .collectLatest { input ->
@@ -691,9 +683,8 @@ class ChatViewModel(
             route = stored,
             apiStyle = apiStyle,
             webSearch = webSearch,
-            injectedMemory = injectedMemory,
+            contextUsage = contextUsageTracker.state,
             memoryEnabled = conversationMemoryEnabled,
-            liveToolHistoryTokens = activeToolContextTokens,
         )
         val stats = withContext(Dispatchers.Default) {
             computeContextStats(input, emptyMap()).first
@@ -1904,9 +1895,8 @@ class ChatViewModel(
         val route: StoredSettings,
         val apiStyle: ApiStyle,
         val webSearch: Boolean,
-        val injectedMemory: InjectedMemory?,
+        val contextUsage: TurnContextState,
         val memoryEnabled: Boolean,
-        val liveToolHistoryTokens: Int,
     )
 
     private data class MessageWeight(val text: String, val weight: Long)
@@ -2014,7 +2004,7 @@ class ChatViewModel(
 
         // 跨对话记忆只在它真正被拼进最新一条 user 消息时计入；未发送的预取、旧消息残留都不算。
         val latestOutgoingUserId = outgoing.lastOrNull { it.role == MessageRole.USER }?.id
-        val injectedMemory = input.injectedMemory?.takeIf {
+        val injectedMemory = input.contextUsage.injectedMemory?.takeIf {
             it.conversationId == input.conversationId &&
                 it.messageId == latestOutgoingUserId &&
                 input.route.crossChatMemory && input.route.crossChatMemoryLimit > 0 && input.memoryEnabled
@@ -2025,7 +2015,7 @@ class ChatViewModel(
 
         // 工具声明 + 工具/运行时说明 + 会回传的历史工具块 + 本轮临时工具调用。
         val toolEstimate = estimateToolContext(outgoing, settings, input.route, input.apiStyle, input.webSearch)
-        val toolTokens = toolEstimate.totalTokens + toolHistoryTokens + input.liveToolHistoryTokens
+        val toolTokens = toolEstimate.totalTokens + toolHistoryTokens + input.contextUsage.liveToolHistoryTokens
         val breakdown = usedContextSegments(
             presetTokens = TokenEstimate.fromWeight(presetWeight),
             compactedTokens = TokenEstimate.fromWeight(summaryWeight),
@@ -2380,18 +2370,6 @@ class ChatViewModel(
     private var memoryPrefetchJob: Job? = null
     private var memoryPrefetch: MemoryPrefetch? = null
 
-    @Immutable
-    private data class InjectedMemory(val conversationId: String, val messageId: String, val text: String)
-
-    private fun rememberInjectedMemory(conversationId: String, messageId: String?, text: String) {
-        val next = if (messageId != null && text.isNotBlank()) {
-            InjectedMemory(conversationId, messageId, text)
-        } else {
-            null
-        }
-        if (injectedMemory != next) injectedMemory = next
-    }
-
     /**
      * 预取跨对话记忆。
      *
@@ -2534,6 +2512,7 @@ class ChatViewModel(
         if (!isStreaming) return
         if (compacting) cancelCompaction()
         stoppedByUser = true
+        contextUsageTracker.settle(streamGeneration)
         ++streamGeneration
         isStreaming = false
         streamJob?.cancel()
@@ -2715,7 +2694,6 @@ class ChatViewModel(
         if (conversationId != currentConversationId) return
         // 新一轮：时间上下文重新取一次（同一轮内的 Agent 多次请求复用）。
         turnTimeFacts = null
-        activeToolContextTokens = 0
         retrySkipNotice = if (omitAttachmentsAndTools && stored.showRetrySkipNotice) Res.get(R.string.retry_skipped_notice) else null
         lastUsage = null
         /*
@@ -2731,6 +2709,8 @@ class ChatViewModel(
             return
         }
         val generation = ++streamGeneration
+        // 新 generation 才是当前 owner；旧回合任何迟到的回调/收尾都无法再写统计状态。
+        contextUsageTracker.begin(generation)
         if (prefix == null) {
             val phrase = stored.loadingWords.randomOrNull() ?: Res.strings(R.array.reply_waiting_phrases).random()
             loadingLabel = replyId to phrase
@@ -2740,18 +2720,28 @@ class ChatViewModel(
         BackgroundGeneration.sync(true)
         stoppedByUser = false
         val routeProvider = providerKind
-        val baseUrl = stored.baseUrl.ifBlank { routeProvider.defaultBaseUrl }
-        val wireModelId = effectiveModelId(baseUrl, settings.model.id)
-        val options = settings.copy(model = settings.model.copy(id = wireModelId))
-        val route = stored.copy(baseUrl = baseUrl, modelId = wireModelId)
         val latestUser = messages.lastOrNull { it.role == MessageRole.USER }
         val latestQuestion = latestUser?.content.orEmpty()
         val explicitReference = mentionsRecentGeneratedImage(latestQuestion)
         val previousImage = latestUser?.let { recentGeneratedImage(messages, it.id, explicitReference) }
         val attachedImages = latestUser?.attachments.orEmpty().filter { it.isImage }
-        val imageIntent = if (prefix == null && !omitAttachmentsAndTools) {
-            imageGenerationIntent(latestQuestion, attachedImages.isNotEmpty() || previousImage != null)
-        } else ImageGenerationIntent.NONE
+        val toolPolicy = resolveTurnToolPolicy(
+            settings = settings,
+            route = stored,
+            apiStyle = apiStyle,
+            intent = TurnIntentContext(
+                question = latestQuestion,
+                hasAttachedImages = attachedImages.isNotEmpty(),
+                hasPreviousGeneratedImage = previousImage != null,
+                allowClientTools = prefix == null && !omitAttachmentsAndTools,
+            ),
+        )
+        val selectedApiStyle = toolPolicy.apiStyle
+        val baseUrl = toolPolicy.baseUrl
+        val wireModelId = toolPolicy.wireModelId
+        val options = settings.copy(model = settings.model.copy(id = wireModelId))
+        val route = toolPolicy.resolvedRoute
+        val imageIntent = toolPolicy.imageIntent
         val inheritedImage = previousImage.takeIf { attachedImages.isEmpty() }
         val editReferences = attachedImages.ifEmpty { inheritedImage?.attachments.orEmpty().filter { it.isImage } }
         val discussingImage = imageIntent == ImageGenerationIntent.NONE && explicitReference
@@ -2760,18 +2750,14 @@ class ChatViewModel(
                 (discussingImage || imageIntent == ImageGenerationIntent.EDIT)
         }
         val wantsImage = imageIntent == ImageGenerationIntent.CREATE || imageIntent == ImageGenerationIntent.EDIT
-        val nativeImageAdapter = route.nativeImageAdapter(options.model.id)
-        val imageRouteAvailable = if (route.imageGenApi.enabled) route.imageGenApi.modelId.isNotBlank() else nativeImageAdapter != null
-        val nativeGeminiTurn = wantsImage && !route.imageGenApi.enabled && nativeImageAdapter == "GEMINI"
-        val selectedApiStyle = apiStyle
+        val nativeImageAdapter = toolPolicy.nativeImageAdapter
+        val imageRouteAvailable = toolPolicy.imageRouteAvailable
+        val nativeGeminiTurn = toolPolicy.nativeGeminiTurn
         val extended = selectedApiStyle == ApiStyle.ANTHROPIC
 
-        val automaticSearch = com.simplechat.app.net.isOfficialOpenAiEndpoint(baseUrl) &&
-            com.simplechat.app.net.usesAutomaticOpenAiSearch(wireModelId, selectedApiStyle)
-        // The model decides intent when a client image tool is available.
-        val imageToolEnabled = imageRouteAvailable && !nativeGeminiTurn && !automaticSearch &&
-            prefix == null && !omitAttachmentsAndTools
-        val searchRoute = AgentSearchRoute.resolve(baseUrl, wireModelId, selectedApiStyle, imageToolEnabled, route.hasConfiguredSearchApi)
+        val automaticSearch = toolPolicy.automaticSearch
+        val imageToolEnabled = toolPolicy.imageToolEnabled
+        val searchRoute = toolPolicy.searchRoute
         val contextualEdit = requestsContextualImageEdit(latestQuestion)
         val turnId = java.util.UUID.randomUUID().toString()
         val turnDate = java.time.LocalDate.now()
@@ -3043,9 +3029,7 @@ class ChatViewModel(
                     }
                 } else null
                 val nativeQueries = mutableSetOf<String>()
-                val pageUrls = HttpLink.findAll(latestQuestion).take(6).mapNotNull {
-                    com.simplechat.app.net.publicPage(it.value.trimEnd('.', ',', '。', '，', ')', '）'))
-                }.toSet()
+                val pageUrls = toolPolicy.readablePageUrls
                 suspend fun lookupThroughFlash(input: String, fetch: Boolean): AgentToolOutcome {
                     return if (nativeQueries.size >= 3 || !nativeQueries.add(if (fetch) input else input.lowercase())) {
                         AgentToolOutcome(AgentToolStatus.BUDGET_EXCEEDED, "Web request already attempted or budget exhausted.")
@@ -3108,26 +3092,8 @@ class ChatViewModel(
                     if (url == null) AgentToolOutcome(AgentToolStatus.BLOCKED, "Only public URLs supplied in the current request can be read.")
                     else lookupThroughFlash(url, fetch = true)
                 } else null
-                val nativeReadAvailable = !textOnly && route.officialFlash && !imageToolEnabled &&
-                    HttpLink.containsMatchIn(latestQuestion)
-                fun runtimeState(): AgentRuntimeState {
-                    val switchOn = liveSearchSwitch()
-                    val clientSearch = !textOnly && switchOn && (webSession != null || searchThroughFlash != null)
-                    val clientFetch = !textOnly && switchOn && (webSession != null || fetchThroughFlash != null)
-                    val nativeSearch = !textOnly && switchOn && searchRoute.native
-                    val automatic = !textOnly && automaticSearch
-                    return AgentRuntimeState(
-                        webConfigured = searchRoute != AgentSearchRoute.UNAVAILABLE,
-                        webFetchEnabled = clientFetch,
-                        imageConfigured = imageRouteAvailable,
-                        imageExposed = imageToolEnabled && !textOnly,
-                        clientSearchEnabled = clientSearch,
-                        webSwitchOn = switchOn,
-                        automaticSearchEnabled = automatic,
-                        nativeSearchEnabled = nativeSearch,
-                        nativeFetchEnabled = switchOn && nativeReadAvailable,
-                    )
-                }
+                // 与统计侧共用同一份工具政策；只在每轮读取实时开关和本次是否 textOnly。
+                fun runtimeState(): AgentRuntimeState = toolPolicy.runtimeState(liveSearchSwitch(), textOnly)
                 fun resolveSearchAnswerFailure() {
                     discardStaleSearchAnswer()
                     failure = Res.get(R.string.search_answer_unresolved)
@@ -3140,7 +3106,7 @@ class ChatViewModel(
                     val prefetched = if (route.crossChatMemory) prefetchedMemory(conversationId, latestQuestion) else null
                     (prefetched ?: crossChatMemoryFor(route, conversationId, latestQuestion)).also { memorySnapshot = it }
                 }
-                rememberInjectedMemory(conversationId, latestUser?.id, memoryText)
+                contextUsageTracker.recordInjectedMemory(generation, conversationId, latestUser?.id, memoryText)
                 if (accumulator != null) {
                     val request = buildAnthropicRequestNow(
                         prefix, headContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
@@ -3161,7 +3127,7 @@ class ChatViewModel(
                             search = history.requestState.clientSearchEnabled)
                         optionalFieldsSent = prepared.tools.isNotEmpty() || prepared.title != null || hasAttachments
                         agentLog(history.round, "wire tools=${prepared.tools.joinToString(",") { it.name }} choice=-")
-                        activeToolContextTokens = liveToolHistoryTokens(history)
+                        contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
                         chatApi.streamMessage(
@@ -3260,7 +3226,7 @@ class ChatViewModel(
                         onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
                     ) { history, offer, onOutput ->
                         activeHistory = history
-                        activeToolContextTokens = liveToolHistoryTokens(history)
+                        contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
                         agentTranscript = history.transcript
                         imageCallHandled = imageCallHandled || history.imageHandled
                         chatApi.streamChat(
@@ -3438,7 +3404,7 @@ class ChatViewModel(
                 }
             } finally {
                 flusher.cancel()
-                activeToolContextTokens = 0
+                contextUsageTracker.clearLiveToolHistory(generation)
             }
 
             val finishedAt = SystemClock.elapsedRealtime()
@@ -3597,7 +3563,7 @@ class ChatViewModel(
             if (generation == streamGeneration) {
                 isStreaming = false
                 streamJob = null
-                activeToolContextTokens = 0
+                contextUsageTracker.settle(generation)
                 // 生成结束：前台服务退回普通优先级，通知随之消失
                 BackgroundGeneration.sync(false)
                 if (persisted && status == MessageStatus.DONE && conversationId == currentConversationId) {
