@@ -76,12 +76,7 @@ class MessageEditingTest {
             timeline = listOf(ReplyBlock.Thinking("旧思考", signature = "old-signature", startedAt = 10, endedAt = 90)),
         )
         val editedText = "修改后思考"
-        val edited = original.copy(
-            reasoning = editedText,
-            timeline = rewriteTimelineReasoning(original.timeline, editedText),
-        )
-
-        val carried = inheritedThinkingFrom(edited)
+        val carried = inheritedThinkingForEdit(original, editedText)
         assertEquals("修改后思考$InheritedThinkingSuffix", carried.single().thinking)
         assertNull(carried.single().signature)
         assertTrue(carried.single().inherited)
@@ -105,14 +100,35 @@ class MessageEditingTest {
     }
 
     @Test
-    fun `沿用思考与新思考并存时两段都保留且只加空行分隔`() {
-        assertEquals("旧思考", combineInheritedReasoning("旧思考", ""))
-        assertEquals("新思考", combineInheritedReasoning("", "新思考"))
-        assertEquals("旧思考\n\n新思考", combineInheritedReasoning("旧思考", "新思考"))
-        assertEquals("旧思考\n新思考", combineInheritedReasoning("旧思考\n", "新思考"))
-        assertEquals(5_000L, sumThinkingMillis(2_000L, 3_000L))
-        assertEquals(2_000L, sumThinkingMillis(2_000L, null))
-        assertNull(sumThinkingMillis(null, null))
+    fun `编辑用户消息修改并发送不沿用旧AI回复的思维链`() {
+        // 被编辑的用户消息即使带有异常残留的思考字段，也不能作为 AI 链的来源。
+        val editedUser = UiMessage(
+            id = "edited-user-message",
+            role = MessageRole.USER,
+            content = "改过的问题",
+            reasoning = "不是可沿用的 AI 思维",
+            timeline = listOf(ReplyBlock.Thinking("用户消息里不应存在的思考")),
+        )
+        assertTrue(inheritedThinkingForEdit(editedUser, editedReasoning = null).isEmpty())
+        assertTrue(inheritedThinkingForEdit(editedUser, editedReasoning = "也不存在可编辑的思维框").isEmpty())
+    }
+
+    @Test
+    fun `编辑AI回复时未改动的思维链原样沿用，清空后不再沿用`() {
+        val original = reply(
+            reasoning = "原思考",
+            timeline = listOf(
+                ReplyBlock.Thinking("原思考", signature = "sig", startedAt = 10, endedAt = 90),
+                ReplyBlock.Text("旧正文"),
+            ),
+        )
+        val untouched = inheritedThinkingForEdit(original, editedReasoning = null)
+        assertEquals("原思考$InheritedThinkingSuffix", untouched.single().thinking)
+        assertEquals("sig", untouched.single().signature)
+        assertTrue(untouched.single().inherited)
+
+        val cleared = inheritedThinkingForEdit(original, editedReasoning = "")
+        assertTrue(cleared.isEmpty())
     }
 
     @Test

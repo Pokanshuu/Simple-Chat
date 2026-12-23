@@ -64,19 +64,27 @@ internal fun inheritedThinkingFrom(reply: UiMessage?): List<ReplyBlock.Thinking>
     )
 }
 
-/** 旧回复的思考 + 新回复自己的思考（若有）。落库的 `reasoning` 摘要使用，两段之间空一行便于阅读。 */
-internal fun combineInheritedReasoning(inherited: String, fresh: String): String = when {
-    inherited.isEmpty() -> fresh
-    fresh.isEmpty() -> inherited
-    inherited.endsWith('\n') || fresh.startsWith('\n') -> inherited + fresh
-    else -> "$inherited\n\n$fresh"
-}
-
-/** 思考用时相加；任一段未知就只报已知部分，全都未知返回 null（不编秒数）。 */
-internal fun sumThinkingMillis(first: Long?, second: Long?): Long? = when {
-    first == null -> second
-    second == null -> first
-    else -> first + second
+/**
+ * 编辑后是否沿用旧思维链，以及沿用哪一条。
+ *
+ * **只有 AI 回复自己的「修改并续写」**才取被编辑回复的思考（若用户改了思维过程，取编辑后的版本）；
+ * 用户消息的「修改并发送」是一个新请求，随后的新 AI 回复必须从空思维链开始，不能拿被替换的旧回复来垫。
+ * 把角色分流放在这里，聊天流只消费结果，不再需要猜测“用户消息后面那条 AI 是不是要沿用”。
+ */
+internal fun inheritedThinkingForEdit(target: UiMessage, editedReasoning: String?): List<ReplyBlock.Thinking> {
+    if (target.role != MessageRole.ASSISTANT) return emptyList()
+    val submittedReasoning = editedReasoning?.trim()?.ifEmpty { null }
+    val reasoningChanged = editedReasoning != null &&
+        editedReasoning.trim() != editableReasoningOf(target)?.trim().orEmpty()
+    val editedReply = if (reasoningChanged) {
+        target.copy(
+            reasoning = submittedReasoning,
+            timeline = rewriteTimelineReasoning(target.timeline, submittedReasoning),
+        )
+    } else {
+        target
+    }
+    return inheritedThinkingFrom(editedReply)
 }
 
 /**
