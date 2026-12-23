@@ -187,6 +187,13 @@ import dev.simpleui.android.liveWindowBackdrop
 import dev.simpleui.android.rememberLiquidControlPress
 import dev.simpleui.android.styledClickable
 import dev.simpleui.android.styledSelectable
+import dev.simpleui.android.SimpleSettingsActionRow
+import dev.simpleui.android.SimpleSettingsCard
+import dev.simpleui.android.SimpleSettingsChoiceRow
+import dev.simpleui.android.SimpleSettingsRowDivider
+import dev.simpleui.android.SimpleSettingsSectionLabel
+import dev.simpleui.android.SimpleSettingsStyle
+import dev.simpleui.android.SimpleSettingsValueRow
 import dev.simpleui.android.styledSurface
 import dev.simpleui.android.progressiveGlassEdge
 import dev.simpleui.android.LiquidGrid
@@ -2485,38 +2492,14 @@ internal fun SettingsChoiceRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .styledSelectable(MaterialTheme.colorScheme.onSurface, selected = selected, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(Space.Icon),
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Icon(
-                imageVector = AppIcons.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(Space.Icon),
-            )
-        }
-    }
+    SimpleSettingsChoiceRow(
+        icon = icon,
+        label = label,
+        selected = selected,
+        checkIcon = AppIcons.Check,
+        onClick = onClick,
+        style = settingsStyle(),
+    )
 }
 
 // ══════════════════════════════════════════════════════════
@@ -3712,37 +3695,44 @@ private fun Modifier.settingsSectionGrid(): Modifier =
 
 @Composable
 fun SettingsSectionLabel(text: String) {
-    val colors = LocalChatColors.current
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        // §7.1 分组小标签是次级文字色，不是占位符色（docs/32 §32.4.5）
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.settingsSectionGrid(),
-    )
+    // 分组标签的次级文字色、排版与 4dp/24dp/8dp 间距来自共享 SimpleSettingsSectionLabel。
+    SimpleSettingsSectionLabel(text = text, style = settingsStyle())
 }
 
 @Composable
 fun SettingsCard(content: @Composable () -> Unit) {
-    val colors = LocalChatColors.current
     val liquid = LocalVisualStyle.current == UiStylePreset.LIQUID
-    Column(
-        Modifier.fillMaxWidth()
-            .clip(MenuShape)
-            .background(colors.card)
-            .padding(vertical = if (liquid) 4.dp else 0.dp),
+    SimpleSettingsCard(
+        style = settingsStyle(),
+        shape = MenuShape,
+        verticalPadding = if (liquid) 4.dp else 0.dp,
     ) { content() }
 }
 
 @Composable
 internal fun RowDivider(inset: androidx.compose.ui.unit.Dp = Space.Screen + Space.Icon + Space.IconGap) {
+    SimpleSettingsRowDivider(
+        color = LocalChatColors.current.divider,
+        inset = inset,
+    )
+}
+
+/** 宿主主题 → 共享设置页/列表行轮子的调色板与排版。 */
+@Composable
+private fun settingsStyle(): SimpleSettingsStyle {
     val colors = LocalChatColors.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = inset)
-            .height(1.dp)
-            .background(colors.divider),
+    return SimpleSettingsStyle(
+        cardColor = colors.card,
+        dividerColor = colors.divider,
+        primary = MaterialTheme.colorScheme.primary,
+        onSurface = MaterialTheme.colorScheme.onSurface,
+        muted = colors.placeholder,
+        onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant,
+        danger = colors.danger,
+        titleStyle = MaterialTheme.typography.titleSmall,
+        bodyStyle = MaterialTheme.typography.bodyMedium,
+        labelStyle = MaterialTheme.typography.labelMedium,
+        hintStyle = MaterialTheme.typography.labelSmall,
     )
 }
 
@@ -3913,51 +3903,16 @@ private fun SettingsValueRow(
     trailingIcon: ImageVector,
     onClick: () -> Unit,
 ) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            // Liquid 普通行：按下 / hover / 焦点只画一层中性灰遮罩，裁剪由外层
-            // SettingsCard 的 MenuShape clip 负责；Simple 仍走原来的水波纹。
-            .styledClickable(MaterialTheme.colorScheme.onSurface, neutralFeedback = true, onClick = onClick)
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(Space.Icon),
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            // 标题吃掉全部剩余空间 → 值 + 箭头被顶到最右，形成一条整齐的右边线
-            modifier = Modifier.weight(1f),
-        )
-        if (value != null) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.placeholder,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 190.dp),
-            )
-        }
-        Icon(
-            imageVector = trailingIcon,
-            contentDescription = null,
-            tint = colors.placeholder,
-            modifier = Modifier.size(16.dp),
-        )
-    }
+    // 行高/图标/文字权重/值省略与中性按压遮罩全部在共享 SimpleSettingsValueRow；
+    // App 只提供图标、文案与 settingsStyle（titleSmall/bodyMedium/主题色）。
+    SimpleSettingsValueRow(
+        icon = icon,
+        label = label,
+        value = value,
+        trailingIcon = trailingIcon,
+        onClick = onClick,
+        style = settingsStyle(),
+    )
 }
 
 /** 二级页面的动作行：标题 +（可选）说明，无图标。 */
@@ -3971,37 +3926,15 @@ internal fun SettingsActionRow(
     enabled: Boolean = true,
     icon: ImageVector? = null,
 ) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .styledClickable(MaterialTheme.colorScheme.onSurface, enabled = enabled, neutralFeedback = true, onClick = onClick)
-            .heightIn(min = Space.Row)
-            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
-    ) {
-        if (icon != null) Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(Space.Icon),
-            tint = if (destructive) colors.danger else MaterialTheme.colorScheme.onSurface,
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (destructive) colors.danger else MaterialTheme.colorScheme.onSurface,
-            )
-            if (hint != null) {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.placeholder,
-                )
-            }
-        }
-    }
+    SimpleSettingsActionRow(
+        label = label,
+        hint = hint,
+        icon = icon,
+        onClick = onClick,
+        style = settingsStyle(),
+        destructive = destructive,
+        enabled = enabled,
+    )
 }
 
 @Composable
