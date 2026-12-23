@@ -2805,14 +2805,14 @@ mod favorites_ui {
         use super::*;
         use chat_ui::FavoritesUiEvent;
 
-        const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
+        const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
         const SEARCHING_JSON: &str =
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
         const FILTERED_JSON: &str =
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
         const REFRESHED_JSON: &str =
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
-        const DELETED_JSON: &str = r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
+        const DELETED_JSON: &str = r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
         const GROUPS_JSON: &str = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
 
         #[test]
@@ -2885,7 +2885,7 @@ mod favorites_ui {
             let f2 = dispatch(handle, r#"{"type":"selectFolder","id":"f2"}"#).unwrap();
             assert_eq!(
                 f2,
-                r#"{"query":"needle","folderFilter":"f2","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"needle","folderFilter":"f2","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             let all = dispatch(handle, r#"{"type":"selectFolder"}"#);
             assert_eq!(all.as_deref(), Some(DELETED_JSON));
@@ -2900,7 +2900,7 @@ mod favorites_ui {
             let same = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
             assert_eq!(
                 same.as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
 
             // Clearing the query is an event, not a close: the handle stays
@@ -2908,7 +2908,7 @@ mod favorites_ui {
             let cleared = dispatch(handle, r#"{"type":"updateQuery","value":""}"#);
             assert_eq!(
                 cleared.as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert_eq!(snapshot(handle), cleared);
 
@@ -2929,7 +2929,7 @@ mod favorites_ui {
 
         #[test]
         fn restore_uses_saved_state_and_falls_back_to_default() {
-            let saved = r#"{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
+            let saved = r#"{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
             let handle = create(Some(saved));
             assert_ne!(handle, 0);
             assert_eq!(snapshot(handle).as_deref(), Some(saved));
@@ -2937,12 +2937,12 @@ mod favorites_ui {
             let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#).unwrap();
             assert_eq!(
                 refreshed,
-                r#"{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             let deleted = dispatch(handle, r#"{"type":"folderDeleted","id":"f1"}"#).unwrap();
             assert_eq!(
                 deleted,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert!(free(handle));
 
@@ -2977,27 +2977,27 @@ mod favorites_ui {
             // blank filters become "all", raw queries and non-blank filters
             // are preserved verbatim, and the generation is kept.
             let blank_filter = create(Some(
-                r#"{"query":"needle","folderFilter":"   ","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+                r#"{"query":"needle","folderFilter":"   ","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
             ));
             assert_eq!(
                 snapshot(blank_filter).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert!(free(blank_filter));
 
             let verbatim = create(Some(
-                r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+                r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
             ));
             assert_eq!(
                 snapshot(verbatim).as_deref(),
-                Some(r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert!(free(verbatim));
 
             let partial = create(Some(r#"{"query":"needle","futureField":{"nested":true}}"#));
             assert_eq!(
                 snapshot(partial).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert!(free(partial));
         }
@@ -3011,7 +3011,7 @@ mod favorites_ui {
             let a_next = dispatch(a, r#"{"type":"updateQuery","value":"alpha"}"#).unwrap();
             assert_eq!(
                 a_next,
-                r#"{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
 
@@ -3020,26 +3020,26 @@ mod favorites_ui {
             let b_filtered = dispatch(b, r#"{"type":"selectFolder","id":"fb"}"#).unwrap();
             assert_eq!(
                 b_filtered,
-                r#"{"query":"","folderFilter":"fb","searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"","folderFilter":"fb","searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert_eq!(
                 snapshot(a).as_deref(),
-                Some(r#"{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
 
             let b_next = dispatch(b, r#"{"type":"updateQuery","value":"beta"}"#).unwrap();
             assert_eq!(
                 b_next,
-                r#"{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             let a_refreshed = dispatch(a, r#"{"type":"refreshSearch"}"#).unwrap();
             assert_eq!(
                 a_refreshed,
-                r#"{"query":"alpha","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"alpha","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert_eq!(
                 snapshot(b).as_deref(),
-                Some(r#"{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
 
             // Closing one handle never invalidates the other.
@@ -3048,7 +3048,7 @@ mod favorites_ui {
             let b_refreshed = dispatch(b, r#"{"type":"refreshSearch"}"#).unwrap();
             assert_eq!(
                 b_refreshed,
-                r#"{"query":"beta","folderFilter":"fb","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"beta","folderFilter":"fb","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert!(free(b));
         }
@@ -3176,7 +3176,7 @@ mod favorites_ui {
             }
             assert_eq!(
                 snapshot(handle).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":200,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":200,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert!(free(handle));
         }
@@ -3264,7 +3264,7 @@ mod favorites_ui {
             }
             assert_eq!(
                 snapshot(handle).as_deref(),
-                Some(r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
 
             // Selecting the same folder is a true no-op on the wire (same
@@ -3276,7 +3276,7 @@ mod favorites_ui {
                 dispatch(handle, r#"{"type":"updateQuery","value":"  raw  "}"#).unwrap();
             assert_eq!(
                 same_query,
-                r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert_eq!(snapshot(handle).as_deref(), Some(same_query.as_str()));
             assert!(free(handle));
@@ -3284,9 +3284,9 @@ mod favorites_ui {
 
         #[test]
         fn preferences_cross_the_handle_and_survive_restore() {
-            const DEFAULT: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
-            const FOLDER_NEWEST: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"#;
-            const FOLDER_MESSAGE_OLDEST: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#;
+            const DEFAULT: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
+            const FOLDER_NEWEST: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
+            const FOLDER_MESSAGE_OLDEST: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#;
 
             let handle = create(None);
             assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT));
@@ -3331,7 +3331,7 @@ mod favorites_ui {
             let query = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
             assert_eq!(
                 query,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
             );
             let hydrated = dispatch(
                 handle,
@@ -3340,7 +3340,7 @@ mod favorites_ui {
             .unwrap();
             assert_eq!(
                 hydrated,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
             );
 
             // hydratePreferences: invalid / blank / omitted ids fall back per
@@ -3352,19 +3352,19 @@ mod favorites_ui {
             .unwrap();
             assert_eq!(
                 invalid,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             let partial =
                 dispatch(handle, r#"{"type":"hydratePreferences","groupModeId":"FOLDER"}"#)
                     .unwrap();
             assert_eq!(
                 partial,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             let restored_defaults = dispatch(handle, r#"{"type":"hydratePreferences"}"#).unwrap();
             assert_eq!(
                 restored_defaults,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
             );
             assert_eq!(
                 snapshot(handle).as_deref(),
@@ -3400,7 +3400,7 @@ mod favorites_ui {
             .unwrap();
             assert_eq!(
                 with_prefs,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}"#
             );
             assert!(free(handle));
 
@@ -3409,13 +3409,13 @@ mod favorites_ui {
             let next = dispatch(restored, r#"{"type":"refreshSearch"}"#).unwrap();
             assert_eq!(
                 next,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}"#
             );
             let flipped =
                 dispatch(restored, r#"{"type":"setSortMode","id":"OLDEST"}"#).unwrap();
             assert_eq!(
                 flipped,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"OLDEST"}"#
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
             );
             assert!(free(restored));
 
@@ -3424,7 +3424,122 @@ mod favorites_ui {
             ));
             assert_eq!(
                 snapshot(legacy).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
+            );
+            assert!(free(legacy));
+        }
+
+        #[test]
+        fn collapsed_groups_cross_the_handle_and_survive_restore() {
+            const DEFAULT: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
+            const ONE_KEY: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["CONVERSATION:c1"]}"#;
+            const TWO_KEYS: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["CONVERSATION:c1","FOLDER:f1"]}"#;
+            const REORDERED_KEYS: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#;
+
+            let handle = create(None);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT));
+
+            // Toggling appends the exact composite key in first-collapse order.
+            let one = dispatch(
+                handle,
+                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
+            )
+            .unwrap();
+            assert_eq!(one, ONE_KEY);
+            let two = dispatch(
+                handle,
+                r#"{"type":"toggleGroupCollapsed","key":"FOLDER:f1"}"#,
+            )
+            .unwrap();
+            assert_eq!(two, TWO_KEYS);
+            assert_eq!(snapshot(handle).as_deref(), Some(TWO_KEYS));
+
+            // Toggling a present key removes it; blank keys are ignored (the
+            // same snapshot comes back, not an error).
+            for blank in ["", " ", "   ", "\\t"] {
+                let event = format!(r#"{{"type":"toggleGroupCollapsed","key":"{blank}"}}"#);
+                assert_eq!(
+                    dispatch(handle, &event).as_deref(),
+                    Some(TWO_KEYS),
+                    "blank key {blank:?}"
+                );
+            }
+            let reopened = dispatch(
+                handle,
+                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                reopened,
+                r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1"]}"#
+            );
+            // Re-collapsing appends after the key that is still collapsed.
+            let re_collapsed = dispatch(
+                handle,
+                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
+            )
+            .unwrap();
+            assert_eq!(re_collapsed, REORDERED_KEYS);
+
+            // Malformed collapse events are rejected (None) and leave the state
+            // alone.
+            for bad in [
+                r#"{"type":"toggleGroupCollapsed"}"#,
+                r#"{"type":"toggleGroupCollapsed","key":1}"#,
+                r#"{"type":"toggleGroupCollapsed","key":null}"#,
+                r#"{"type":"toggleGroupCollapsed","key":[]}"#,
+                r#"{"type":"toggleGroupCollapsed","key":{}}"#,
+                r#"{"type":"toggle_group_collapsed","key":"FOLDER:f1"}"#,
+                r#"{"type":"clear_collapsed_groups"}"#,
+            ] {
+                assert_eq!(dispatch(handle, bad), None, "bad collapse event: {bad}");
+                assert_eq!(snapshot(handle).as_deref(), Some(REORDERED_KEYS));
+            }
+
+            // Search and preference events keep the collapsed keys and their
+            // order; collapse events never bump the generation.
+            let searched =
+                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
+            assert_eq!(
+                searched,
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#
+            );
+            let pref =
+                dispatch(handle, r#"{"type":"setSortMode","id":"MESSAGE_OLDEST"}"#).unwrap();
+            assert_eq!(
+                pref,
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#
+            );
+            assert!(free(handle));
+
+            // A saved snapshot keeps the keys through restore.
+            let restored = create(Some(pref.as_str()));
+            assert_eq!(snapshot(restored).as_deref(), Some(pref.as_str()));
+            let cleared =
+                dispatch(restored, r#"{"type":"clearCollapsedGroups"}"#).unwrap();
+            assert_eq!(
+                cleared,
+                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
+            );
+            assert!(free(restored));
+
+            // Restore deduplicates keys and drops blanks, keeping first order.
+            let dirty = create(Some(
+                r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":["FOLDER:f1","FOLDER:f1","","   ","CONVERSATION:c1","FOLDER:f1"]}"#,
+            ));
+            assert_eq!(
+                snapshot(dirty).as_deref(),
+                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#)
+            );
+            assert!(free(dirty));
+
+            // A legacy snapshot without collapsedGroupKeys starts fully expanded.
+            let legacy = create(Some(
+                r#"{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"OLDEST"}"#,
+            ));
+            assert_eq!(
+                snapshot(legacy).as_deref(),
+                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#)
             );
             assert!(free(legacy));
         }
@@ -3862,7 +3977,7 @@ mod settings_nav {
             assert_eq!(opened, PROFILE_JSON);
             assert_eq!(
                 super::super::favorites_ui::snapshot(favorites).as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert_eq!(
                 super::super::history_search::snapshot(history).as_deref(),
@@ -4744,7 +4859,7 @@ mod onboarding {
             assert_eq!(parsed(onboarding).selected_theme_id, OnboardingTheme::Green);
             assert_eq!(
                 super::super::favorites_ui::snapshot(favorites).as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert_eq!(
                 super::super::history_search::snapshot(history).as_deref(),
@@ -5494,7 +5609,7 @@ mod chat_selection {
             assert_eq!(snapshot(chat).as_deref(), Some(FULL_JSON));
             assert_eq!(
                 super::super::favorites_ui::snapshot(favorites).as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#)
+                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
             );
             assert_eq!(
                 super::super::history_search::snapshot(history).as_deref(),

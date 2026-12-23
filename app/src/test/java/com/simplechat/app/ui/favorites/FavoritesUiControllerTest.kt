@@ -15,9 +15,10 @@ import org.junit.Test
 
 /**
  * Cross-language contract + controller behaviour for the Rust favorites-page
- * UI state (`chat_ui::favorites_ui::FavoritesUiState`: search/filter/generation
- * plus the grouping and sorting preference ids), and the compatibility commit
- * protocol the `FavoritesViewModel` uses to keep its Kotlin `results` payload.
+ * UI state (`chat_ui::favorites_ui::FavoritesUiState`: search/filter/generation,
+ * the grouping and sorting preference ids, and the collapsed group keys), and
+ * the compatibility commit protocol the `FavoritesViewModel` uses to keep its
+ * Kotlin `results` payload.
  *
  * The DTO/wire tests run everywhere. The controller and commit-protocol tests
  * exercise the real `android-bridge` JNI library and therefore only run where
@@ -40,13 +41,13 @@ class FavoritesUiControllerTest {
         // Byte-for-byte shapes locked in `crates/chat-ui/src/favorites_ui.rs`
         // (`default_state_json_is_locked` / `state_json_is_locked_and_camel_case`).
         const val DEFAULT_JSON =
-            """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
+            """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
         const val SEARCHING_JSON =
-            """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
+            """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
         const val FILTERED_JSON =
-            """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
+            """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
         const val REFRESHED_JSON =
-            """{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
+            """{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
     }
 
     private fun requireNative() {
@@ -80,6 +81,7 @@ class FavoritesUiControllerTest {
         assertEquals(FavoriteSort.NEWEST.id, dto.sortModeId)
         assertEquals("CONVERSATION", dto.groupModeId)
         assertEquals("NEWEST", dto.sortModeId)
+        assertEquals(emptyList<String>(), dto.collapsedGroupKeys)
 
         assertEquals(DEFAULT_JSON, FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), dto))
         assertEquals(dto, FavoritesUiJson.decodeFromString(FavoritesUiStateDto.serializer(), DEFAULT_JSON))
@@ -96,8 +98,9 @@ class FavoritesUiControllerTest {
         assertEquals(4L, filtered.searchGeneration)
         assertEquals("CONVERSATION", filtered.groupModeId)
         assertEquals("NEWEST", filtered.sortModeId)
+        assertEquals(emptyList<String>(), filtered.collapsedGroupKeys)
         assertEquals(
-            """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
             FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), filtered),
         )
 
@@ -105,14 +108,14 @@ class FavoritesUiControllerTest {
         // non-default fields; the default DTO encodes it too.
         val unfiltered = FavoritesUiStateDto(query = "needle", folderFilter = null, searchGeneration = 4)
         assertEquals(
-            """{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            """{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
             FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), unfiltered),
         )
         assertEquals(
             unfiltered,
             FavoritesUiJson.decodeFromString(
                 FavoritesUiStateDto.serializer(),
-                """{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
             ),
         )
     }
@@ -127,8 +130,9 @@ class FavoritesUiControllerTest {
         )
         assertEquals("CONVERSATION", legacy.groupModeId)
         assertEquals("NEWEST", legacy.sortModeId)
+        assertEquals(emptyList<String>(), legacy.collapsedGroupKeys)
         assertEquals(
-            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
             FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), legacy),
         )
 
@@ -138,12 +142,53 @@ class FavoritesUiControllerTest {
         // the enum defaults for anything that is not an exact valid id.
         val foreign = FavoritesUiJson.decodeFromString(
             FavoritesUiStateDto.serializer(),
-            """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"future","sortModeId":"future"}""",
+            """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"future","sortModeId":"future","collapsedGroupKeys":[]}""",
         )
         assertEquals("future", foreign.groupModeId)
         assertEquals("future", foreign.sortModeId)
         assertEquals(FavoriteGroupMode.CONVERSATION, FavoriteGroupMode.fromId(foreign.groupModeId))
         assertEquals(FavoriteSort.NEWEST, FavoriteSort.fromId(foreign.sortModeId))
+
+        // A newer snapshot with preferences but without collapsedGroupKeys
+        // (saved before collapse state moved to Rust) keeps its preferences and
+        // starts with every group expanded.
+        val beforeCollapse = FavoritesUiJson.decodeFromString(
+            FavoritesUiStateDto.serializer(),
+            """{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+        )
+        assertEquals("FOLDER", beforeCollapse.groupModeId)
+        assertEquals("MESSAGE_OLDEST", beforeCollapse.sortModeId)
+        assertEquals(emptyList<String>(), beforeCollapse.collapsedGroupKeys)
+        assertEquals(
+            """{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
+            FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), beforeCollapse),
+        )
+    }
+
+    @Test
+    fun dtoRoundTripsCollapsedGroupKeysInOrder() {
+        val collapsed = FavoritesUiStateDto(
+            query = "needle",
+            collapsedGroupKeys = listOf("CONVERSATION:c1", "FOLDER:f1", "FOLDER:__unfiled__"),
+        )
+        val encoded = FavoritesUiJson.encodeToString(FavoritesUiStateDto.serializer(), collapsed)
+        assertEquals(
+            """{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["CONVERSATION:c1","FOLDER:f1","FOLDER:__unfiled__"]}""",
+            encoded,
+        )
+        assertEquals(
+            collapsed,
+            FavoritesUiJson.decodeFromString(FavoritesUiStateDto.serializer(), encoded),
+        )
+        // A collapsed list that arrives beside unknown future fields still
+        // decodes, and missing preference fields keep their enum defaults.
+        val legacy = FavoritesUiJson.decodeFromString(
+            FavoritesUiStateDto.serializer(),
+            """{"query":"needle","collapsedGroupKeys":["FOLDER:f1"],"futureField":[1,2]}""",
+        )
+        assertEquals(listOf("FOLDER:f1"), legacy.collapsedGroupKeys)
+        assertEquals("CONVERSATION", legacy.groupModeId)
+        assertEquals("NEWEST", legacy.sortModeId)
     }
 
     @Test
@@ -190,6 +235,9 @@ class FavoritesUiControllerTest {
             assertEquals(FavoriteSort.NEWEST, ui.sortMode)
             assertEquals("CONVERSATION", ui.groupModeId)
             assertEquals("NEWEST", ui.sortModeId)
+            assertEquals(emptyList<String>(), ui.collapsedGroupKeys)
+            assertFalse(ui.isGroupCollapsed("CONVERSATION:c1"))
+            assertFalse(ui.isGroupCollapsed(""))
             assertEquals(DEFAULT_JSON, ui.saveJson())
             assertFalse(ui.closed)
         }
@@ -215,7 +263,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", same?.query)
             assertEquals(2L, same?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -224,7 +272,7 @@ class FavoritesUiControllerTest {
             assertEquals("  needle  ", spaced?.query)
             assertEquals(3L, spaced?.searchGeneration)
             assertEquals(
-                """{"query":"  needle  ","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"  needle  ","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertEquals(spaced, ui.stateFlow.value)
@@ -234,7 +282,7 @@ class FavoritesUiControllerTest {
             assertEquals("   ", spaces?.query)
             assertEquals(4L, spaces?.searchGeneration)
             assertEquals(
-                """{"query":"   ","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"   ","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -243,7 +291,7 @@ class FavoritesUiControllerTest {
             assertEquals("", cleared?.query)
             assertEquals(5L, cleared?.searchGeneration)
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"","folderFilter":null,"searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertFalse(ui.closed)
@@ -270,7 +318,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", searching?.query)
             assertEquals(1L, searching?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -299,7 +347,7 @@ class FavoritesUiControllerTest {
             assertEquals("other", all?.query)
             assertEquals(3L, all?.searchGeneration)
             assertEquals(
-                """{"query":"other","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"other","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
         }
@@ -317,7 +365,7 @@ class FavoritesUiControllerTest {
             assertEquals(" f1 ", padded?.folderFilter)
             assertEquals(1L, padded?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":" f1 ","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":" f1 ","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -361,7 +409,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", deleted?.query)
             assertEquals(2L, deleted?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertEquals(deleted, ui.stateFlow.value)
@@ -373,7 +421,7 @@ class FavoritesUiControllerTest {
             assertEquals("needle", refreshed?.query)
             assertEquals(3L, refreshed?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
         }
@@ -465,7 +513,7 @@ class FavoritesUiControllerTest {
             assertEquals("f1", second?.folderFilter)
             assertEquals(3L, second?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertEquals(second, ui.state)
@@ -482,7 +530,7 @@ class FavoritesUiControllerTest {
             assertNull(first?.folderFilter)
             assertEquals(1L, first?.searchGeneration)
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -499,7 +547,7 @@ class FavoritesUiControllerTest {
             assertEquals("f1", refreshed?.folderFilter)
             assertEquals(4L, refreshed?.searchGeneration)
             assertEquals(
-                """{"query":"   ","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"   ","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
         }
@@ -538,7 +586,7 @@ class FavoritesUiControllerTest {
             assertEquals(8L, ui.searchGeneration)
 
             assertEquals(
-                """{"query":"b","folderFilter":null,"searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"b","folderFilter":null,"searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
         }
@@ -557,14 +605,14 @@ class FavoritesUiControllerTest {
             assertEquals(REFRESHED_JSON, ui.saveJson())
             assertNotNull(ui.dispatch("""{"type":"folderDeleted","id":"f1"}"""))
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertNotNull(ui.dispatch("""{"type":"selectFolder","id":"f2"}"""))
             val before = ui.state
             val beforeJson = ui.saveJson()
             assertEquals(
-                """{"query":"needle","folderFilter":"f2","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":"f2","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 beforeJson,
             )
 
@@ -598,6 +646,13 @@ class FavoritesUiControllerTest {
                 """{"type":"setSortMode","id":null}""",
                 """{"type":"setSortMode","id":[]}""",
                 """{"type":"set_sort_mode","id":"OLDEST"}""",
+                """{"type":"toggle_group_collapsed","key":"FOLDER:f1"}""",
+                """{"type":"toggleGroupCollapsed"}""",
+                """{"type":"toggleGroupCollapsed","key":1}""",
+                """{"type":"toggleGroupCollapsed","key":null}""",
+                """{"type":"toggleGroupCollapsed","key":[]}""",
+                """{"type":"toggleGroupCollapsed","key":{}}""",
+                """{"type":"clear_collapsed_groups"}""",
             )) {
                 assertNull("event must be rejected: $bad", ui.dispatch(bad))
                 assertEquals("rejected event must not change state: $bad", before, ui.state)
@@ -617,7 +672,7 @@ class FavoritesUiControllerTest {
             original.updateQuery("needle") // 3 (same value still bumps)
             val json = original.saveJson()
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 json,
             )
             json
@@ -651,7 +706,7 @@ class FavoritesUiControllerTest {
         FavoritesUiController.restore(saved).use { restored ->
             restored.refresh()
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 restored.saveJson(),
             )
             FavoritesUiController.restore(saved).use { untouched ->
@@ -690,6 +745,14 @@ class FavoritesUiControllerTest {
             """{"sortModeId":null}""",
             """{"sortModeId":false}""",
             """{"sortModeId":[]}""",
+            """{"collapsedGroupKeys":null}""",
+            """{"collapsedGroupKeys":"FOLDER:f1"}""",
+            """{"collapsedGroupKeys":1}""",
+            """{"collapsedGroupKeys":{}}""",
+            """{"collapsedGroupKeys":[1]}""",
+            """{"collapsedGroupKeys":["ok",null]}""",
+            """{"collapsedGroupKeys":[["nested"]]}""",
+            """{"collapsedGroupKeys":[{}]}""",
         )) {
             FavoritesUiController.restore(bad).use { ui ->
                 assertNotNull("restore must always produce a usable controller: $bad", ui)
@@ -707,10 +770,10 @@ class FavoritesUiControllerTest {
         // A blank folder filter becomes "all favorites"; query and generation
         // are kept, and the restored controller keeps advancing from there.
         FavoritesUiController.restore(
-            """{"query":"needle","folderFilter":"   ","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            """{"query":"needle","folderFilter":"   ","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertNull(ui.folderFilter)
@@ -722,10 +785,10 @@ class FavoritesUiControllerTest {
         }
 
         FavoritesUiController.restore(
-            """{"folderFilter":"","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            """{"folderFilter":"","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
         }
@@ -733,10 +796,10 @@ class FavoritesUiControllerTest {
         // A raw blank query and a non-blank padded filter are preserved
         // verbatim (only blank filters are repaired).
         FavoritesUiController.restore(
-            """{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+            """{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertEquals("   ", ui.query)
@@ -748,7 +811,7 @@ class FavoritesUiControllerTest {
             """{"query":"needle","futureField":{"nested":true}}""",
         ).use { ui ->
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertEquals("needle", ui.query)
@@ -756,7 +819,7 @@ class FavoritesUiControllerTest {
         }
 
         // A consistent snapshot survives untouched.
-        val consistent = """{"query":"needle","folderFilter":"f1","searchGeneration":12,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"""
+        val consistent = """{"query":"needle","folderFilter":"f1","searchGeneration":12,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
         FavoritesUiController.restore(consistent).use { ui ->
             assertEquals(consistent, ui.saveJson())
             assertEquals("needle", ui.query)
@@ -792,6 +855,8 @@ class FavoritesUiControllerTest {
         assertNull("preference calls after close must be rejected", ui.setGroupMode(FavoriteGroupMode.FOLDER))
         assertNull(ui.setSortMode(FavoriteSort.OLDEST))
         assertNull(ui.hydratePreferences(FavoriteGroupMode.FOLDER, FavoriteSort.OLDEST))
+        assertNull("collapse calls after close must be rejected", ui.toggleGroupCollapsed("FOLDER:f1"))
+        assertNull(ui.clearCollapsedGroups())
 
         // The last published snapshot stays readable and saveable.
         assertEquals(before, ui.state)
@@ -802,6 +867,8 @@ class FavoritesUiControllerTest {
         assertEquals(2L, ui.searchGeneration)
         assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
         assertEquals(FavoriteSort.NEWEST, ui.sortMode)
+        assertEquals(emptyList<String>(), ui.collapsedGroupKeys)
+        assertFalse(ui.isGroupCollapsed("FOLDER:f1"))
 
         // A late database answer into a closed controller leaves the payload
         // alone even though its captured generation/query still match.
@@ -832,11 +899,11 @@ class FavoritesUiControllerTest {
                 assertEquals("fb", second.folderFilter)
                 assertEquals(1L, second.searchGeneration)
                 assertEquals(
-                    """{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                    """{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                     first.saveJson(),
                 )
                 assertEquals(
-                    """{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                    """{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                     second.saveJson(),
                 )
 
@@ -897,6 +964,18 @@ class FavoritesUiControllerTest {
             assertSynced()
             assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
             assertEquals(FavoriteSort.OLDEST, ui.sortMode)
+            ui.toggleGroupCollapsed("CONVERSATION:c1")
+            assertSynced()
+            ui.toggleGroupCollapsed("FOLDER:f1")
+            assertSynced()
+            ui.toggleGroupCollapsed("CONVERSATION:c1")
+            assertSynced()
+            assertEquals(listOf("FOLDER:f1"), ui.collapsedGroupKeys)
+            assertTrue(ui.isGroupCollapsed("FOLDER:f1"))
+            assertFalse(ui.isGroupCollapsed("CONVERSATION:c1"))
+            ui.clearCollapsedGroups()
+            assertSynced()
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
 
             // Rejected events leave Compose state, the flow and native state alone.
             val before = ui.state
@@ -920,7 +999,7 @@ class FavoritesUiControllerTest {
             assertEquals("first", first.query)
             assertEquals(1L, first.generation)
             assertEquals(
-                """{"query":"first","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"first","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -931,7 +1010,7 @@ class FavoritesUiControllerTest {
             assertEquals(2L, second.generation)
             assertNull(results.value)
             assertEquals(
-                """{"query":"second","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"second","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -1147,7 +1226,7 @@ class FavoritesUiControllerTest {
             assertEquals(1L, first.generation)
             assertEquals(2L, second.generation)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -1200,7 +1279,7 @@ class FavoritesUiControllerTest {
                 assertEquals(next, ui.state)
                 assertEquals(next, ui.stateFlow.value)
                 assertEquals(
-                    """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"${mode.id}","sortModeId":"NEWEST"}""",
+                    """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"${mode.id}","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                     ui.saveJson(),
                 )
                 // Re-selecting the active mode is a snapshotted no-op.
@@ -1222,7 +1301,7 @@ class FavoritesUiControllerTest {
             ui.selectFolder("f1")
             ui.setGroupMode(FavoriteGroupMode.FOLDER)
             val before =
-                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"""
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
             assertEquals(before, ui.saveJson())
 
             for (sort in FavoriteSort.entries) {
@@ -1239,7 +1318,7 @@ class FavoritesUiControllerTest {
                 assertEquals(next, ui.state)
                 assertEquals(next, ui.stateFlow.value)
                 assertEquals(
-                    """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"${sort.id}"}""",
+                    """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"${sort.id}","collapsedGroupKeys":[]}""",
                     ui.saveJson(),
                 )
                 // Re-selecting the active sort is a snapshotted no-op.
@@ -1260,7 +1339,7 @@ class FavoritesUiControllerTest {
             ui.setGroupMode(FavoriteGroupMode.FOLDER)
             ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -1270,7 +1349,7 @@ class FavoritesUiControllerTest {
             ui.setSortMode(FavoriteSort.OLDEST)
             assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
             assertEquals(
-                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}""",
+                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"OLDEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             // Neither choice creates a search generation.
@@ -1287,7 +1366,7 @@ class FavoritesUiControllerTest {
             ui.setGroupMode(FavoriteGroupMode.FOLDER) // optimistic
             ui.setSortMode(FavoriteSort.MESSAGE_OLDEST) // optimistic
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -1303,7 +1382,7 @@ class FavoritesUiControllerTest {
             assertEquals("f1", hydrated?.folderFilter)
             assertEquals(1L, hydrated?.searchGeneration)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"OLDEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -1333,7 +1412,7 @@ class FavoritesUiControllerTest {
             ui.setGroupMode(FavoriteGroupMode.FOLDER)
             ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
 
@@ -1409,7 +1488,7 @@ class FavoritesUiControllerTest {
             val before = ui.state
             val beforeJson = ui.saveJson()
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"OLDEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":[]}""",
                 beforeJson,
             )
 
@@ -1506,7 +1585,7 @@ class FavoritesUiControllerTest {
             assertEquals(FavoriteGroupMode.CONVERSATION, ui.groupMode)
             assertEquals(FavoriteSort.NEWEST, ui.sortMode)
             assertEquals(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
                 ui.saveJson(),
             )
             assertEquals("needle", ui.query)
@@ -1516,7 +1595,7 @@ class FavoritesUiControllerTest {
 
         // Valid ids survive restore verbatim and keep working as a live state.
         val saved =
-            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"""
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"""
         FavoritesUiController.restore(saved).use { ui ->
             assertEquals(saved, ui.saveJson())
             assertEquals(FavoriteGroupMode.FOLDER, ui.groupMode)
@@ -1543,32 +1622,32 @@ class FavoritesUiControllerTest {
         // defaults on restore, keeping everything else.
         for ((raw, expectedGroup, expectedSort) in listOf(
             Triple(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"bogus","sortModeId":"OLDEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"bogus","sortModeId":"OLDEST","collapsedGroupKeys":[]}""",
                 "CONVERSATION",
                 "OLDEST",
             ),
             Triple(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"FOLDER","sortModeId":"bogus"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"FOLDER","sortModeId":"bogus","collapsedGroupKeys":[]}""",
                 "FOLDER",
                 "NEWEST",
             ),
             Triple(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"","sortModeId":""}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"","sortModeId":"","collapsedGroupKeys":[]}""",
                 "CONVERSATION",
                 "NEWEST",
             ),
             Triple(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"folder","sortModeId":"newest"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"folder","sortModeId":"newest","collapsedGroupKeys":[]}""",
                 "CONVERSATION",
                 "NEWEST",
             ),
             Triple(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":" FOLDER","sortModeId":"MESSAGE_NEWEST "}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":" FOLDER","sortModeId":"MESSAGE_NEWEST ","collapsedGroupKeys":[]}""",
                 "CONVERSATION",
                 "NEWEST",
             ),
             Triple(
-                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}""",
+                """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}""",
                 "FOLDER",
                 "MESSAGE_NEWEST",
             ),
@@ -1582,7 +1661,7 @@ class FavoritesUiControllerTest {
                 assertEquals("f1", ui.folderFilter)
                 assertEquals(9L, ui.searchGeneration)
                 assertEquals(
-                    """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"$expectedGroup","sortModeId":"$expectedSort"}""",
+                    """{"query":"needle","folderFilter":"f1","searchGeneration":9,"groupModeId":"$expectedGroup","sortModeId":"$expectedSort","collapsedGroupKeys":[]}""",
                     ui.saveJson(),
                 )
             }
@@ -1598,7 +1677,7 @@ class FavoritesUiControllerTest {
             original.updateQuery("needle")
             val json = original.saveJson()
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}""",
                 json,
             )
             json
@@ -1611,7 +1690,7 @@ class FavoritesUiControllerTest {
             // saved snapshot untouched.
             restored.setGroupMode(FavoriteGroupMode.CONVERSATION)
             assertEquals(
-                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_NEWEST"}""",
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}""",
                 restored.saveJson(),
             )
             FavoritesUiController.restore(saved).use { untouched ->
@@ -1662,6 +1741,335 @@ class FavoritesUiControllerTest {
                     assertEquals(sort, ui.sortMode)
                 }
             }
+            assertEquals(0L, ui.searchGeneration)
+        }
+    }
+
+    // ── Collapsed groups: collapsedGroupKeys in the Rust snapshot ────────────
+
+    @Test
+    fun toggleGroupCollapsedAppendsAndRemovesKeysInInsertionOrder() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.selectFolder("f1")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            val before = ui.state
+            val beforeJson = ui.saveJson()
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
+                beforeJson,
+            )
+            // Every group starts expanded; unknown keys are simply not collapsed.
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
+            assertFalse(ui.isGroupCollapsed("FOLDER:f1"))
+            assertFalse(ui.isGroupCollapsed(""))
+
+            // First tap on a group header collapses it: its composite key is appended.
+            val first = ui.toggleGroupCollapsed("FOLDER:f1")
+            assertNotNull(first)
+            assertEquals(listOf("FOLDER:f1"), first?.collapsedGroupKeys)
+            assertEquals(listOf("FOLDER:f1"), ui.collapsedGroupKeys)
+            assertTrue(ui.isGroupCollapsed("FOLDER:f1"))
+            assertFalse(ui.isGroupCollapsed("FOLDER:f2"))
+            assertEquals(first, ui.state)
+            assertEquals(first, ui.stateFlow.value)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1"]}""",
+                ui.saveJson(),
+            )
+
+            // A second group is appended after the first (first-collapse order).
+            val second = ui.toggleGroupCollapsed("FOLDER:__unfiled__")
+            assertEquals(listOf("FOLDER:f1", "FOLDER:__unfiled__"), second?.collapsedGroupKeys)
+
+            // Tapping the first header again expands it: only that key is removed.
+            val reopened = ui.toggleGroupCollapsed("FOLDER:f1")
+            assertEquals(listOf("FOLDER:__unfiled__"), reopened?.collapsedGroupKeys)
+            assertFalse(ui.isGroupCollapsed("FOLDER:f1"))
+            assertTrue(ui.isGroupCollapsed("FOLDER:__unfiled__"))
+
+            // Re-collapsing appends after the key that is still collapsed.
+            val reCollapsed = ui.toggleGroupCollapsed("FOLDER:f1")
+            assertEquals(
+                listOf("FOLDER:__unfiled__", "FOLDER:f1"),
+                reCollapsed?.collapsedGroupKeys,
+            )
+
+            // The same key under the other grouping mode is a distinct entry
+            // (the page key is "${groupMode.id}:${group.key}").
+            val otherMode = ui.toggleGroupCollapsed("CONVERSATION:f1")
+            assertEquals(
+                listOf("FOLDER:__unfiled__", "FOLDER:f1", "CONVERSATION:f1"),
+                otherMode?.collapsedGroupKeys,
+            )
+
+            // Toggling everything off returns to the pre-toggle snapshot: the
+            // query, filter, preferences and generation were never touched.
+            ui.toggleGroupCollapsed("FOLDER:__unfiled__")
+            ui.toggleGroupCollapsed("FOLDER:f1")
+            ui.toggleGroupCollapsed("CONVERSATION:f1")
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
+            assertEquals(before, ui.state)
+            assertEquals(beforeJson, ui.saveJson())
+            assertEquals(1L, ui.searchGeneration)
+        }
+    }
+
+    @Test
+    fun toggleGroupCollapsedIgnoresBlankKeysAndKeepsPaddedKeysVerbatim() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.toggleGroupCollapsed("FOLDER:f1")
+            val before = ui.state
+            val beforeJson = ui.saveJson()
+
+            // Blank keys are ignored by Rust: the unchanged snapshot is returned
+            // (not null, not an error, no duplicate, no generation bump).
+            for (blank in listOf("", " ", "   ", "\t", "\n", " \t\n ")) {
+                assertEquals(
+                    "blank key (${blank.length} chars) must be ignored",
+                    before,
+                    ui.toggleGroupCollapsed(blank),
+                )
+                assertEquals(before, ui.state)
+                assertEquals(beforeJson, ui.saveJson())
+                assertEquals(1L, ui.searchGeneration)
+                assertFalse(ui.isGroupCollapsed(blank))
+            }
+            assertEquals(listOf("FOLDER:f1"), ui.collapsedGroupKeys)
+
+            // Non-blank keys are opaque and kept verbatim (not trimmed): padded
+            // and unprefixed keys are distinct entries, only the exact key toggles.
+            val padded = ui.toggleGroupCollapsed(" FOLDER:f1 ")
+            assertEquals(listOf("FOLDER:f1", " FOLDER:f1 "), padded?.collapsedGroupKeys)
+            assertTrue(ui.isGroupCollapsed(" FOLDER:f1 "))
+            assertTrue(ui.isGroupCollapsed("FOLDER:f1"))
+
+            val unprefixed = ui.toggleGroupCollapsed("f1")
+            assertEquals(
+                listOf("FOLDER:f1", " FOLDER:f1 ", "f1"),
+                unprefixed?.collapsedGroupKeys,
+            )
+
+            // Toggling "FOLDER:f1" removes only the exact entry; the padded and
+            // unprefixed keys stay collapsed.
+            val reopened = ui.toggleGroupCollapsed("FOLDER:f1")
+            assertEquals(listOf(" FOLDER:f1 ", "f1"), reopened?.collapsedGroupKeys)
+            assertEquals(
+                """{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[" FOLDER:f1 ","f1"]}""",
+                ui.saveJson(),
+            )
+        }
+    }
+
+    @Test
+    fun clearCollapsedGroupsOnlyEmptiesCollapsedKeys() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.updateQuery("needle")
+            ui.selectFolder("f1")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            ui.toggleGroupCollapsed("FOLDER:f1")
+            ui.toggleGroupCollapsed("FOLDER:__unfiled__")
+            val beforeClear = ui.state
+            assertNotNull(ui.clearCollapsedGroups())
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
+            assertFalse(ui.isGroupCollapsed("FOLDER:f1"))
+            assertFalse(ui.isGroupCollapsed("FOLDER:__unfiled__"))
+            // Only the collapsed keys changed; search, prefs and generation stay.
+            assertEquals(beforeClear.copy(collapsedGroupKeys = emptyList()), ui.state)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
+                ui.saveJson(),
+            )
+            // Clearing again is a no-op (same snapshot, same generation).
+            val cleared = ui.state
+            assertEquals(cleared, ui.clearCollapsedGroups())
+            assertEquals(1L, ui.searchGeneration)
+            // The same key can be collapsed again after a clear.
+            assertEquals(
+                listOf("FOLDER:f1"),
+                ui.toggleGroupCollapsed("FOLDER:f1")?.collapsedGroupKeys,
+            )
+        }
+    }
+
+    @Test
+    fun collapseChangesNeverInvalidateAnInFlightSearchAndSurviveOtherEvents() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            val results = mutableStateOf<List<FavoriteEntity>?>(null)
+            val request = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
+            assertEquals(1L, request.generation)
+
+            // Collapsing / expanding while the search is in flight keeps the
+            // (query, generation) token valid: the answer can still commit.
+            ui.toggleGroupCollapsed("CONVERSATION:c1")
+            ui.toggleGroupCollapsed("FOLDER:f1")
+            ui.toggleGroupCollapsed("CONVERSATION:c1")
+            assertEquals(1L, ui.searchGeneration)
+            assertEquals("needle", ui.query)
+            val rows = listOf(favorite("a"))
+            ui.commitFavoritesResults(results, request, rows)
+            assertEquals(rows, results.value)
+
+            // Search, filter and preference events keep the collapsed keys and
+            // their order.
+            val rows2 = listOf(favorite("b"))
+            val refreshed = ui.refresh()!!
+            assertEquals(2L, refreshed.searchGeneration)
+            assertEquals(listOf("FOLDER:f1"), refreshed.collapsedGroupKeys)
+            ui.selectFolder("f1")
+            ui.setGroupMode(FavoriteGroupMode.FOLDER)
+            ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
+            ui.hydratePreferences(FavoriteGroupMode.CONVERSATION, FavoriteSort.NEWEST)
+            assertEquals(listOf("FOLDER:f1"), ui.collapsedGroupKeys)
+            assertEquals(2L, ui.searchGeneration)
+            // The refresh answer commits; the earlier request is stale.
+            ui.commitFavoritesResults(results, request, listOf(favorite("stale")))
+            assertEquals(rows, results.value)
+            ui.commitFavoritesResults(results, beginFavoritesSearch(refreshed, results)!!, rows2)
+            assertEquals(rows2, results.value)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1"]}""",
+                ui.saveJson(),
+            )
+
+            // A folder deletion still bumps the generation but keeps the keys;
+            // collapse changes keep the new generation.
+            ui.folderDeleted("f1")
+            assertEquals(3L, ui.searchGeneration)
+            ui.toggleGroupCollapsed("CONVERSATION:c1")
+            assertEquals(3L, ui.searchGeneration)
+            assertEquals(listOf("FOLDER:f1", "CONVERSATION:c1"), ui.collapsedGroupKeys)
+        }
+    }
+
+    @Test
+    fun restoreDeduplicatesCollapsedKeysDropsBlanksAndFillsLegacyDefaults() {
+        requireNative()
+        // Duplicates keep their first occurrence, blanks are dropped, order is
+        // first-collapse order; every other field is kept.
+        FavoritesUiController.restore(
+            """{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1","FOLDER:f1","","   ","FOLDER:__unfiled__","CONVERSATION:c1","\t"]}""",
+        ).use { ui ->
+            assertEquals(
+                listOf("FOLDER:f1", "CONVERSATION:c1", "FOLDER:__unfiled__"),
+                ui.collapsedGroupKeys,
+            )
+            assertTrue(ui.isGroupCollapsed("FOLDER:f1"))
+            assertTrue(ui.isGroupCollapsed("CONVERSATION:c1"))
+            assertTrue(ui.isGroupCollapsed("FOLDER:__unfiled__"))
+            assertFalse(ui.isGroupCollapsed(""))
+            assertFalse(ui.isGroupCollapsed("   "))
+            assertEquals("needle", ui.query)
+            assertEquals("f1", ui.folderFilter)
+            assertEquals(6L, ui.searchGeneration)
+            assertEquals(FavoriteGroupMode.FOLDER, ui.groupMode)
+            assertEquals(FavoriteSort.MESSAGE_OLDEST, ui.sortMode)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1","FOLDER:__unfiled__"]}""",
+                ui.saveJson(),
+            )
+            // The restored state is live: toggling works from the deduped order.
+            assertEquals(
+                listOf("FOLDER:f1", "FOLDER:__unfiled__"),
+                ui.toggleGroupCollapsed("CONVERSATION:c1")?.collapsedGroupKeys,
+            )
+        }
+
+        // A legacy snapshot saved before collapsedGroupKeys existed (with
+        // preferences) restores with everything expanded and keeps the rest.
+        FavoritesUiController.restore(
+            """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}""",
+        ).use { ui ->
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
+            assertFalse(ui.isGroupCollapsed("FOLDER:f1"))
+            assertEquals("FOLDER", ui.groupModeId)
+            assertEquals("MESSAGE_OLDEST", ui.sortModeId)
+            assertEquals("needle", ui.query)
+            assertEquals("f1", ui.folderFilter)
+            assertEquals(5L, ui.searchGeneration)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}""",
+                ui.saveJson(),
+            )
+        }
+
+        // The oldest snapshot (no preferences either) gets defaults for both.
+        FavoritesUiController.restore(
+            """{"query":"needle","folderFilter":"f1","searchGeneration":4}""",
+        ).use { ui ->
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
+            assertEquals("CONVERSATION", ui.groupModeId)
+            assertEquals("NEWEST", ui.sortModeId)
+            assertEquals(
+                """{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
+                ui.saveJson(),
+            )
+        }
+
+        // Padded non-blank keys are kept verbatim (not trimmed) and survive a
+        // save/restore round-trip.
+        FavoritesUiController().use { original ->
+            original.toggleGroupCollapsed(" FOLDER:f1 ")
+            original.toggleGroupCollapsed("FOLDER:f1")
+            val saved = original.saveJson()
+            assertEquals(
+                """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[" FOLDER:f1 ","FOLDER:f1"]}""",
+                saved,
+            )
+            FavoritesUiController.restore(saved).use { restored ->
+                assertEquals(saved, restored.saveJson())
+                assertEquals(listOf(" FOLDER:f1 ", "FOLDER:f1"), restored.collapsedGroupKeys)
+                assertTrue(restored.isGroupCollapsed(" FOLDER:f1 "))
+                assertFalse(restored.isGroupCollapsed("FOLDER:f1 "))
+                assertTrue(restored.isGroupCollapsed("FOLDER:f1"))
+            }
+        }
+        // An all-blank restored list normalizes to [].
+        FavoritesUiController.restore(
+            """{"query":"needle","collapsedGroupKeys":["","   ","\t"]}""",
+        ).use { ui ->
+            assertTrue(ui.collapsedGroupKeys.isEmpty())
+            assertEquals("needle", ui.query)
+            assertEquals(
+                """{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}""",
+                ui.saveJson(),
+            )
+        }
+    }
+
+    @Test
+    fun malformedCollapseEventsAreRejectedWithoutChangingState() {
+        requireNative()
+        FavoritesUiController().use { ui ->
+            ui.toggleGroupCollapsed("FOLDER:f1")
+            val before = ui.state
+            val beforeJson = ui.saveJson()
+            assertEquals(0L, ui.searchGeneration)
+
+            // Wrong event name / missing or wrong-typed key: rejected (null),
+            // leaving Compose state, the flow and the native snapshot untouched.
+            for (bad in listOf(
+                """{"type":"toggleGroupCollapsed"}""",
+                """{"type":"toggleGroupCollapsed","key":1}""",
+                """{"type":"toggleGroupCollapsed","key":null}""",
+                """{"type":"toggleGroupCollapsed","key":[]}""",
+                """{"type":"toggleGroupCollapsed","key":{}}""",
+                """{"type":"toggle_group_collapsed","key":"FOLDER:f1"}""",
+                """{"type":"clear_collapsed_groups"}""",
+            )) {
+                assertNull("malformed collapse event must be rejected: $bad", ui.dispatch(bad))
+                assertEquals("rejected event must not change state: $bad", before, ui.state)
+                assertEquals("rejected event must not change stateFlow: $bad", before, ui.stateFlow.value)
+                assertEquals("rejected event must not change native state: $bad", beforeJson, ui.saveJson())
+            }
+            assertEquals(listOf("FOLDER:f1"), ui.collapsedGroupKeys)
             assertEquals(0L, ui.searchGeneration)
         }
     }

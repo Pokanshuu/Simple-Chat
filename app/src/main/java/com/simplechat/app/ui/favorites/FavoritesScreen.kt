@@ -73,7 +73,6 @@ import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -293,8 +292,6 @@ fun FavoritesScreen(
             }
         }
     }
-    val collapsed = remember { mutableStateMapOf<String, Boolean>() }
-
     val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     val live = liquid && rememberLiveBlurAvailable()
     val sheetBackdrop = rememberBackdropSource(live)
@@ -521,7 +518,15 @@ fun FavoritesScreen(
                     contentPadding = PaddingValues(top = if (liquid) headerInset else 0.dp, bottom = if (selectionActive) 96.dp else 24.dp),
                 ) {
                     groups.forEach { group ->
-                        val expanded = collapsed["${groupMode.id}:${group.key}"] ?: true
+                        /*
+                         * 分组折叠状态由 Rust FavoritesUiState.collapsedGroupKeys 持有
+                         * （默认展开，只存已折叠的 key；组 key 与旧 remember map 一致）。
+                         * isGroupCollapsed 读的是 controller.state 这个 Compose 快照
+                         * state，折叠/展开会触发本项重组；Rust toggle 不改查询、不改
+                         * generation，也不会重新查库。
+                         */
+                        val collapseKey = "${groupMode.id}:${group.key}"
+                        val expanded = !vm.isGroupCollapsed(collapseKey)
                         /*
                          * 组头**吸附**在列表顶部：长的分组滑到一半时仍能看见组名与折叠箭头，
                          * 也随时能把这一组收起来（与对话里吸附的「已思考」同一条规则，docs/47 §47.8）。
@@ -532,7 +537,7 @@ fun FavoritesScreen(
                                 count = group.items.size,
                                 expanded = expanded,
                                 onClick = {
-                                    collapsed["${groupMode.id}:${group.key}"] = !expanded
+                                    vm.toggleGroupCollapsed(collapseKey)
                                 },
                             )
                         }

@@ -1,16 +1,19 @@
 //! Favorites-page UI state: the search-box query, the active folder filter, the
 //! generation token that keeps stale favorites-search results from overwriting
-//! newer UI state, and the grouping / sorting preference ids the page renders.
+//! newer UI state, the grouping / sorting preference ids the page renders, and
+//! the set of group keys the user collapsed.
 //!
 //! `FavoritesViewModel` used to keep all of this in Kotlin next to the
 //! `results` payload: `query`, `folderFilter`, a `searchJob` and a
 //! `refreshSearch()` that cancelled the previous job and queried Room again;
 //! `groupMode` / `sortMode` were two `StateFlow`s mapped from
-//! `SettingsStore.flow`. The search/filter state, the staleness rule and the
-//! displayed grouping / sorting ids now live in [`FavoritesUiState`]; Compose
-//! still reads the snapshot through the Kotlin `FavoritesUiController`, while
-//! `vm.query`, `vm.folderFilter`, `vm.groupMode`, `vm.sortMode` and
-//! `vm.results` keep their old shapes.
+//! `SettingsStore.flow`; `collapsed` was a `remember { mutableStateMapOf<String,
+//! Boolean>() }` inside `FavoritesScreen` (missing key = expanded, only
+//! collapsed keys carried state). The search/filter state, the staleness rule,
+//! the displayed grouping / sorting ids and the collapsed group keys now live
+//! in [`FavoritesUiState`]; Compose still reads the snapshot through the Kotlin
+//! `FavoritesUiController`, while `vm.query`, `vm.folderFilter`, `vm.groupMode`,
+//! `vm.sortMode` and `vm.results` keep their old shapes.
 //!
 //! What deliberately stays in Kotlin (data and side effects, not UI state):
 //! the Room results payload (`List<FavoriteEntity>?`), calling
@@ -23,16 +26,24 @@
 //! `FavoriteSort` enums stay as the UI mapping; Rust validates the same id
 //! lists and the tests cross-check every enum id.
 //!
+//! Collapsed groups are a pure UI convenience and are **not** persisted in
+//! `SettingsStore` (the old map was not saveable either): they live for the
+//! lifetime of the `FavoritesViewModel`, so leaving the page and coming back
+//! keeps them (the old `remember` map reset on leaving; query/folder filter
+//! already persisted this long).
+//!
 //! Wire format is fixed and covered by tests:
 //! - the state uses camelCase fields: `query`, `folderFilter`,
-//!   `searchGeneration`, `groupModeId`, `sortModeId`;
+//!   `searchGeneration`, `groupModeId`, `sortModeId`, `collapsedGroupKeys`;
 //! - events are internally tagged with `type` and camelCase variant/field
 //!   names: `{"type":"updateQuery","value":"needle"}`,
 //!   `{"type":"selectFolder","id":"f1"}` (or `"id":null` / omitted),
 //!   `{"type":"folderDeleted","id":"f1"}`, `{"type":"refreshSearch"}`,
 //!   `{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":"OLDEST"}`,
-//!   `{"type":"setGroupMode","id":"FOLDER"}` and
-//!   `{"type":"setSortMode","id":"MESSAGE_OLDEST"}`.
+//!   `{"type":"setGroupMode","id":"FOLDER"}`,
+//!   `{"type":"setSortMode","id":"MESSAGE_OLDEST"}`,
+//!   `{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}` and
+//!   `{"type":"clearCollapsedGroups"}`.
 //!
 //! ## Events
 //!
@@ -84,6 +95,23 @@
 //!   `NEWEST` / `OLDEST` / `MESSAGE_NEWEST` / `MESSAGE_OLDEST`; anything else
 //!   is ignored. An accepted id only updates `sortModeId`; it never touches
 //!   the query, the folder filter or the generation.
+//! - `toggleGroupCollapsed { key }` — the user tapped a group header. The page
+//!   keys groups by `"${groupMode.id}:${group.key}"` (for example
+//!   `"CONVERSATION:c1"`, `"FOLDER:f1"` or `"FOLDER:__unfiled__"`), and the
+//!   old map only ever carried the "collapsed" state (`missing`/`true` both
+//!   rendered expanded), so this state is a list of collapsed keys, not a
+//!   boolean map. A non-blank key already present is **removed** (expanded
+//!   again); a non-blank key absent is **appended** (collapsed), keeping the
+//!   first-collapse order of the remaining/present keys. A blank or
+//!   whitespace-only key is **ignored** and the state stays untouched;
+//!   non-blank keys are kept verbatim (they are opaque composite keys, not
+//!   trimmed) so only the exact same key toggles. It never touches the query,
+//!   folder filter, preferences or generation.
+//! - `clearCollapsedGroups` — expand every group at once (empty the list).
+//!   Optional convenience event; the page does not call it (the old map was
+//!   never cleared on filter/group/search changes either), but it keeps the
+//!   state machine complete and lets a caller reset collapse state. It only
+//!   empties `collapsedGroupKeys` and never bumps the generation.
 //!
 //! ## Invariants (enforced by [`FavoritesUiState::normalized`] after every
 //! event and restore)
@@ -105,6 +133,13 @@
 //!    events never change the two preference ids. Changing grouping or sort
 //!    order therefore never invalidates an in-flight search: the Kotlin
 //!    commit guard captures `(query, searchGeneration)` and both stay intact.
+//! 6. `collapsed_group_keys` holds no blank keys and no duplicates, in
+//!    first-collapse order: restore drops blank entries and keeps the first
+//!    occurrence of each key; `toggleGroupCollapsed` never appends a duplicate
+//!    and never leaves a blank key behind. Collapse events never touch the
+//!    query, folder filter, preferences or generation, and no other event
+//!    changes the collapsed keys (the old map likewise survived filter,
+//!    search and grouping/sorting changes).
 //!
 //! ## Staleness (generation) policy
 //!
@@ -148,7 +183,8 @@ pub fn is_valid_sort_mode_id(id: &str) -> bool {
 /// the Room results payload. Missing JSON fields fall back to [`Default`], so
 /// older snapshots keep restoring after new fields are added; in particular a
 /// snapshot saved before grouping / sorting moved here restores with the
-/// default `CONVERSATION` / `NEWEST` ids.
+/// default `CONVERSATION` / `NEWEST` ids, and a snapshot saved before
+/// `collapsedGroupKeys` existed restores with every group expanded (`[]`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FavoritesUiState {
@@ -164,6 +200,10 @@ pub struct FavoritesUiState {
     /// Sort order currently rendered (`NEWEST`, `OLDEST`, `MESSAGE_NEWEST` or
     /// `MESSAGE_OLDEST`).
     pub sort_mode_id: String,
+    /// Composite group keys (`"${groupModeId}:${groupKey}"`) currently
+    /// collapsed, in first-collapse order. Never contains blank keys or
+    /// duplicates; a missing key means that group is expanded (the default).
+    pub collapsed_group_keys: Vec<String>,
 }
 
 impl Default for FavoritesUiState {
@@ -174,6 +214,7 @@ impl Default for FavoritesUiState {
             search_generation: 0,
             group_mode_id: DEFAULT_GROUP_MODE_ID.to_owned(),
             sort_mode_id: DEFAULT_SORT_MODE_ID.to_owned(),
+            collapsed_group_keys: Vec::new(),
         }
     }
 }
@@ -212,6 +253,14 @@ pub enum FavoritesUiEvent {
     /// User picked a sort order: only ids in [`SORT_MODE_IDS`] apply, anything
     /// else is ignored. Never bumps the search generation.
     SetSortMode { id: String },
+    /// A group header was tapped: a non-blank key already in
+    /// `collapsedGroupKeys` is removed (expanded), a non-blank key not present
+    /// is appended (collapsed). Blank keys are ignored. Never bumps the search
+    /// generation and never touches the search state or preferences.
+    ToggleGroupCollapsed { key: String },
+    /// Expand every group (clear `collapsedGroupKeys`). Never bumps the search
+    /// generation and never touches the search state or preferences.
+    ClearCollapsedGroups,
 }
 
 impl FavoritesUiState {
@@ -290,6 +339,24 @@ impl FavoritesUiState {
                     next.sort_mode_id = id.clone();
                 }
             }
+            FavoritesUiEvent::ToggleGroupCollapsed { key } => {
+                // Old `collapsed[key] = !expanded`: missing/true both rendered
+                // expanded, so only the collapsed keys are state. Ignore blank
+                // keys; keep non-blank keys verbatim. A present key is removed
+                // (first occurrence only — normalized state has no duplicates),
+                // an absent key is appended, preserving insertion order.
+                if !key.trim().is_empty() {
+                    if let Some(index) = next.collapsed_group_keys.iter().position(|k| k == key) {
+                        next.collapsed_group_keys.remove(index);
+                    } else {
+                        next.collapsed_group_keys.push(key.clone());
+                    }
+                }
+            }
+            FavoritesUiEvent::ClearCollapsedGroups => {
+                // Expand every group; nothing else changes, no generation bump.
+                next.collapsed_group_keys.clear();
+            }
         }
         next.normalized()
     }
@@ -307,9 +374,19 @@ impl FavoritesUiState {
             .folder_filter
             .as_deref()
             .is_none_or(|id| !id.trim().is_empty());
+        let collapsed_shape = self
+            .collapsed_group_keys
+            .iter()
+            .all(|key| !key.trim().is_empty())
+            && self
+                .collapsed_group_keys
+                .iter()
+                .enumerate()
+                .all(|(index, key)| !self.collapsed_group_keys[..index].contains(key));
         filter_shape
             && is_valid_group_mode_id(&self.group_mode_id)
             && is_valid_sort_mode_id(&self.sort_mode_id)
+            && collapsed_shape
     }
 
     /// Repairs every invariant deterministically:
@@ -318,6 +395,8 @@ impl FavoritesUiState {
     ///   match the stored folder id exactly;
     /// - a blank / unknown / wrong-case `groupModeId` or `sortModeId` becomes
     ///   that field's default; valid ids are kept verbatim;
+    /// - `collapsedGroupKeys` drops blank keys and later duplicates while
+    ///   keeping the first occurrence of every non-blank key in order;
     /// - the raw query is never rewritten.
     fn normalized(mut self) -> Self {
         if self
@@ -333,6 +412,9 @@ impl FavoritesUiState {
         if !is_valid_sort_mode_id(&self.sort_mode_id) {
             self.sort_mode_id = DEFAULT_SORT_MODE_ID.to_owned();
         }
+        let mut seen = std::collections::HashSet::new();
+        self.collapsed_group_keys
+            .retain(|key| !key.trim().is_empty() && seen.insert(key.clone()));
         self
     }
 }
@@ -341,7 +423,7 @@ impl FavoritesUiState {
 mod tests {
     use super::*;
 
-    const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#;
+    const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
 
     fn state(json: &str) -> FavoritesUiState {
         FavoritesUiState::restore(json).expect("valid state json")
@@ -409,6 +491,14 @@ mod tests {
         }
     }
 
+    fn toggle_group(key: &str) -> FavoritesUiEvent {
+        FavoritesUiEvent::ToggleGroupCollapsed { key: key.into() }
+    }
+
+    fn clear_groups() -> FavoritesUiEvent {
+        FavoritesUiEvent::ClearCollapsedGroups
+    }
+
     // ── Wire shape ───────────────────────────────────────────────────────────
 
     #[test]
@@ -423,6 +513,7 @@ mod tests {
         assert_eq!(default.sort_mode_id, "NEWEST");
         assert_eq!(default.group_mode_id, DEFAULT_GROUP_MODE_ID);
         assert_eq!(default.sort_mode_id, DEFAULT_SORT_MODE_ID);
+        assert!(default.collapsed_group_keys.is_empty());
         assert!(default.invariants_hold());
     }
 
@@ -431,27 +522,27 @@ mod tests {
         let searching = apply(&FavoritesUiState::default(), &query("needle"));
         assert_eq!(
             searching.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
         assert_eq!(state(&searching.to_json().unwrap()), searching);
 
         let filtered = apply(&searching, &folder(Some("f1")));
         assert_eq!(
             filtered.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
         assert_eq!(state(&filtered.to_json().unwrap()), filtered);
 
         let refreshed = apply(&filtered, &refresh());
         assert_eq!(
             refreshed.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         let deleted = apply(&refreshed, &deleted("f1"));
         assert_eq!(
             deleted.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
         assert_eq!(state(&deleted.to_json().unwrap()), deleted);
     }
@@ -479,6 +570,11 @@ mod tests {
                 set_sort("OLDEST"),
                 r#"{"type":"setSortMode","id":"OLDEST"}"#,
             ),
+            (
+                toggle_group("CONVERSATION:c1"),
+                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
+            ),
+            (clear_groups(), r#"{"type":"clearCollapsedGroups"}"#),
         ];
         for (value, json) in cases {
             assert_eq!(serde_json::to_string(&value).unwrap(), json);
@@ -529,7 +625,7 @@ mod tests {
         assert_eq!(same.search_generation, 2);
         assert_eq!(
             same.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         let again = apply(&same, &query("needle"));
@@ -642,7 +738,7 @@ mod tests {
         assert_eq!(deleted_state.search_generation, 2);
         assert_eq!(
             deleted_state.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         // The ViewModel follows with `refreshSearch`, bumping once more; the
@@ -675,7 +771,7 @@ mod tests {
         assert_eq!(next.search_generation, 1);
         assert_eq!(
             next.to_json().unwrap(),
-            r#"{"query":"","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
     }
 
@@ -732,7 +828,7 @@ mod tests {
         assert_eq!(second_refresh.search_generation, 3);
         assert_eq!(
             second_refresh.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
     }
 
@@ -794,7 +890,7 @@ mod tests {
         assert!(current.invariants_hold());
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"b","folderFilter":null,"searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"b","folderFilter":null,"searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
     }
 
@@ -838,7 +934,7 @@ mod tests {
     #[test]
     fn generation_saturates_instead_of_wrapping() {
         let max = state(
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":18446744073709551615,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":18446744073709551615,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
         );
         assert_eq!(max.search_generation, u64::MAX);
 
@@ -913,7 +1009,7 @@ mod tests {
         assert_eq!(folder_mode.search_generation, 2);
         assert_eq!(
             folder_mode.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         // Choosing the active mode again is a true no-op; the other preference
@@ -978,7 +1074,7 @@ mod tests {
         let oldest = apply(&current, &set_sort("OLDEST"));
         assert_eq!(
             oldest.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"OLDEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
         );
 
         for invalid in [
@@ -1025,7 +1121,7 @@ mod tests {
         );
         assert_eq!(
             hydrated.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
         );
 
         // Hydrating the values already stored is a true no-op (echo-loop guard).
@@ -1173,7 +1269,191 @@ mod tests {
         assert_eq!(with_prefs.search_generation, 4);
         assert_eq!(
             with_prefs.to_json().unwrap(),
-            r#"{"query":"","folderFilter":null,"searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#
+            r#"{"query":"","folderFilter":null,"searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
+        );
+    }
+
+    // ── collapsed groups: toggleGroupCollapsed / clearCollapsedGroups ────────
+
+    #[test]
+    fn toggle_group_collapsed_appends_and_removes_keys_in_order() {
+        // Every group starts expanded: the collapsed list is empty by default.
+        let mut current = FavoritesUiState::default();
+        assert!(current.collapsed_group_keys.is_empty());
+
+        // First tap collapses a group: its composite key is appended.
+        current = apply(&current, &toggle_group("CONVERSATION:c1"));
+        assert_eq!(current.collapsed_group_keys, vec!["CONVERSATION:c1"]);
+        assert_eq!(
+            current.to_json().unwrap(),
+            r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["CONVERSATION:c1"]}"#
+        );
+        assert_eq!(state(&current.to_json().unwrap()), current);
+
+        // A second key is appended after the first (first-collapse order).
+        current = apply(&current, &toggle_group("FOLDER:f1"));
+        assert_eq!(
+            current.collapsed_group_keys,
+            vec!["CONVERSATION:c1", "FOLDER:f1"]
+        );
+
+        // Tapping the first key again expands it: remove it, keep the order of
+        // the remaining keys.
+        let expanded_first = apply(&current, &toggle_group("CONVERSATION:c1"));
+        assert_eq!(expanded_first.collapsed_group_keys, vec!["FOLDER:f1"]);
+        assert!(!expanded_first
+            .collapsed_group_keys
+            .contains(&"CONVERSATION:c1".to_string()));
+        // Re-collapsing appends it after the keys that are still collapsed.
+        let re_collapsed = apply(&expanded_first, &toggle_group("CONVERSATION:c1"));
+        assert_eq!(
+            re_collapsed.collapsed_group_keys,
+            vec!["FOLDER:f1", "CONVERSATION:c1"]
+        );
+
+        // Toggling every key off again returns to the default JSON.
+        let mut expanded_all = current.clone();
+        expanded_all = apply(&expanded_all, &toggle_group("CONVERSATION:c1"));
+        expanded_all = apply(&expanded_all, &toggle_group("FOLDER:f1"));
+        assert!(expanded_all.collapsed_group_keys.is_empty());
+        assert_eq!(expanded_all, FavoritesUiState::default());
+        assert_eq!(expanded_all.to_json().unwrap(), DEFAULT_JSON);
+    }
+
+    #[test]
+    fn toggle_group_collapsed_ignores_blank_keys_and_keeps_non_blank_keys_verbatim() {
+        let start = apply(&prefs("FOLDER", "OLDEST"), &toggle_group("FOLDER:f1"));
+        let before_json = start.to_json().unwrap();
+
+        // Empty / whitespace-only keys are ignored entirely (same state, same
+        // JSON, no duplicate, no generation change).
+        for blank in ["", " ", "   ", "\t\n", " \t "] {
+            let after = apply(&start, &toggle_group(blank));
+            assert_eq!(after, start, "blank key {blank:?} must be ignored");
+            assert_eq!(after.to_json().unwrap(), before_json);
+        }
+
+        // Non-blank keys are opaque and kept verbatim (not trimmed): " f1 " and
+        // "FOLDER:f1" are different keys, and only the exact same key toggles.
+        let padded = apply(&start, &toggle_group(" FOLDER:f1 "));
+        assert_eq!(
+            padded.collapsed_group_keys,
+            vec!["FOLDER:f1", " FOLDER:f1 "]
+        );
+        assert_eq!(
+            apply(&padded, &toggle_group("FOLDER:f1")).collapsed_group_keys,
+            vec![" FOLDER:f1 "]
+        );
+        assert_eq!(
+            apply(&padded, &toggle_group(" FOLDER:f1 ")).collapsed_group_keys,
+            vec!["FOLDER:f1"]
+        );
+        // A key without the mode prefix is a distinct key too.
+        let unprefixed = apply(&start, &toggle_group("f1"));
+        assert_eq!(unprefixed.collapsed_group_keys, vec!["FOLDER:f1", "f1"]);
+        // The same key under another grouping mode is also distinct (the page
+        // keys by "${groupMode.id}:${group.key}"); grouping mode changes do
+        // not rewrite existing keys.
+        let other_mode = apply(&start, &toggle_group("CONVERSATION:f1"));
+        assert_eq!(
+            other_mode.collapsed_group_keys,
+            vec!["FOLDER:f1", "CONVERSATION:f1"]
+        );
+    }
+
+    #[test]
+    fn clear_collapsed_groups_only_empties_the_collapsed_keys() {
+        let mut current = apply(&FavoritesUiState::default(), &query("needle"));
+        current = apply(&current, &folder(Some("f1")));
+        current = apply(&current, &refresh()); // generation 2
+        current = apply(&current, &set_group("FOLDER"));
+        current = apply(&current, &set_sort("MESSAGE_OLDEST"));
+        current = apply(&current, &toggle_group("FOLDER:f1"));
+        current = apply(&current, &toggle_group("FOLDER:__unfiled__"));
+        assert_eq!(current.collapsed_group_keys.len(), 2);
+
+        let cleared = apply(&current, &clear_groups());
+        assert!(cleared.collapsed_group_keys.is_empty());
+        assert!(cleared.invariants_hold());
+        // Everything else is untouched: search, preferences, generation.
+        assert_eq!(cleared.query, "needle");
+        assert_eq!(cleared.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(cleared.search_generation, 2);
+        assert_eq!(cleared.group_mode_id, "FOLDER");
+        assert_eq!(cleared.sort_mode_id, "MESSAGE_OLDEST");
+        assert_eq!(
+            cleared.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
+        );
+
+        // Clearing an already-empty list is a true no-op.
+        assert_eq!(apply(&cleared, &clear_groups()), cleared);
+        assert_eq!(
+            apply(&FavoritesUiState::default(), &clear_groups()),
+            FavoritesUiState::default()
+        );
+    }
+
+    #[test]
+    fn group_collapse_events_are_orthogonal_to_search_and_preferences() {
+        // Mirrors the Kotlin commit guard: collapsing a group while a search is
+        // in flight keeps the `(query, generation)` token valid.
+        let mut current = apply(&FavoritesUiState::default(), &query("needle"));
+        let request = (current.query.clone(), current.search_generation);
+        assert_eq!(request.1, 1);
+
+        for event in [
+            toggle_group("CONVERSATION:c1"),
+            toggle_group("FOLDER:f1"),
+            toggle_group("   "), // ignored
+            clear_groups(),
+            toggle_group("CONVERSATION:c1"),
+        ] {
+            current = apply(&current, &event);
+            assert_eq!(
+                current.search_generation, 1,
+                "generation changed by {event:?}"
+            );
+            assert_eq!(current.query, "needle");
+            assert_eq!(
+                (current.query.clone(), current.search_generation),
+                request,
+                "in-flight request token invalidated by {event:?}"
+            );
+        }
+        assert_eq!(current.collapsed_group_keys, vec!["CONVERSATION:c1"]);
+        // Collapse events never touch the folder filter or preferences either.
+        assert_eq!(current.folder_filter, None);
+        assert_eq!(current.group_mode_id, "CONVERSATION");
+        assert_eq!(current.sort_mode_id, "NEWEST");
+
+        // Search events and preference events, in turn, never change the
+        // collapsed keys (the old `remember` map survived all of them too).
+        let mut with_collapsed = apply(&FavoritesUiState::default(), &set_group("FOLDER"));
+        with_collapsed = apply(&with_collapsed, &set_sort("MESSAGE_OLDEST"));
+        with_collapsed = apply(&with_collapsed, &toggle_group("FOLDER:f1"));
+        with_collapsed = apply(&with_collapsed, &toggle_group("CONVERSATION:c1"));
+        for event in [
+            query("needle"),
+            folder(Some("f1")),
+            refresh(),
+            deleted("f1"),
+            query(""),
+            set_group("CONVERSATION"),
+            set_sort("OLDEST"),
+            hydrate("CONVERSATION", "NEWEST"),
+        ] {
+            with_collapsed = apply(&with_collapsed, &event);
+            assert_eq!(
+                with_collapsed.collapsed_group_keys,
+                vec!["FOLDER:f1", "CONVERSATION:c1"],
+                "collapsed keys changed by {event:?}"
+            );
+        }
+        assert_eq!(with_collapsed.search_generation, 4);
+        assert_eq!(
+            with_collapsed.to_json().unwrap(),
+            r#"{"query":"","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#
         );
     }
 
@@ -1187,7 +1467,7 @@ mod tests {
         let json = current.to_json().unwrap();
         assert_eq!(
             json,
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         let restored = state(&json);
@@ -1230,6 +1510,14 @@ mod tests {
             r#"{"sortModeId":null}"#,
             r#"{"sortModeId":false}"#,
             r#"{"sortModeId":[]}"#,
+            r#"{"collapsedGroupKeys":null}"#,
+            r#"{"collapsedGroupKeys":"FOLDER:f1"}"#,
+            r#"{"collapsedGroupKeys":1}"#,
+            r#"{"collapsedGroupKeys":{}}"#,
+            r#"{"collapsedGroupKeys":[1]}"#,
+            r#"{"collapsedGroupKeys":["ok",null]}"#,
+            r#"{"collapsedGroupKeys":[["nested"]]}"#,
+            r#"{"collapsedGroupKeys":[{}]}"#,
         ] {
             assert!(
                 FavoritesUiState::restore(bad).is_err(),
@@ -1261,7 +1549,7 @@ mod tests {
         // the query and generation.
         for blank in ["", "   ", "\\t"] {
             let repaired = state(&format!(
-                r#"{{"query":"needle","folderFilter":"{blank}","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}}"#
+                r#"{{"query":"needle","folderFilter":"{blank}","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}}"#
             ));
             assert_eq!(repaired.folder_filter, None, "blank filter {blank:?}");
             assert_eq!(repaired.query, "needle");
@@ -1271,14 +1559,14 @@ mod tests {
 
         // A raw blank query is preserved as typed; generation is kept.
         let blank_query = state(
-            r#"{"query":"   ","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+            r#"{"query":"   ","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
         );
         assert_eq!(blank_query.query, "   ");
         assert_eq!(blank_query.search_generation, 2);
 
         // A non-blank filter is kept verbatim (not trimmed) and survives.
         let padded = state(
-            r#"{"folderFilter":" f1 ","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+            r#"{"folderFilter":" f1 ","searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
         );
         assert_eq!(padded.folder_filter.as_deref(), Some(" f1 "));
         assert_eq!(padded.query, "");
@@ -1287,7 +1575,7 @@ mod tests {
 
         // A fully consistent snapshot survives untouched.
         let active = state(
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":12,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":12,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
         );
         assert_eq!(active.query, "needle");
         assert_eq!(active.folder_filter.as_deref(), Some("f1"));
@@ -1313,13 +1601,13 @@ mod tests {
         assert_eq!(legacy.sort_mode_id, "NEWEST");
         assert_eq!(
             legacy.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
         assert_eq!(state(&legacy.to_json().unwrap()), legacy);
 
         // Valid ids survive restore verbatim and round-trip.
         let stored = state(
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#,
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#,
         );
         assert_eq!(stored.group_mode_id, "FOLDER");
         assert_eq!(stored.sort_mode_id, "MESSAGE_OLDEST");
@@ -1387,6 +1675,97 @@ mod tests {
         assert_eq!(live.sort_mode_id, "MESSAGE_OLDEST");
     }
 
+    #[test]
+    fn restore_deduplicates_collapsed_keys_and_drops_blank_ones() {
+        // Duplicates keep their first occurrence; blank entries are dropped;
+        // order is the first-collapse order of the surviving keys.
+        let restored = state(
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1","FOLDER:f1","","   ","FOLDER:__unfiled__","CONVERSATION:c1","\t"]}"#,
+        );
+        assert_eq!(
+            restored.collapsed_group_keys,
+            vec!["FOLDER:f1", "CONVERSATION:c1", "FOLDER:__unfiled__"]
+        );
+        assert!(restored.invariants_hold());
+        assert_eq!(restored.query, "needle");
+        assert_eq!(restored.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(restored.search_generation, 6);
+        assert_eq!(restored.group_mode_id, "FOLDER");
+        assert_eq!(restored.sort_mode_id, "MESSAGE_OLDEST");
+        // The canonical JSON is deduped and round-trips unchanged.
+        let json = restored.to_json().unwrap();
+        assert_eq!(
+            json,
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1","FOLDER:__unfiled__"]}"#
+        );
+        assert_eq!(state(&json), restored);
+
+        // Non-blank keys are kept verbatim (not trimmed), so a padded key is a
+        // different collapsed group and survives as-is.
+        let padded = state(r#"{"collapsedGroupKeys":[" FOLDER:f1 ","FOLDER:f1"," FOLDER:f1 "]}"#);
+        assert_eq!(
+            padded.collapsed_group_keys,
+            vec![" FOLDER:f1 ", "FOLDER:f1"]
+        );
+
+        // All-blank lists normalize to the empty default.
+        for raw in [
+            r#"{"collapsedGroupKeys":[]}"#,
+            r#"{"collapsedGroupKeys":["","   ","\t"]}"#,
+        ] {
+            let cleaned = state(raw);
+            assert!(cleaned.collapsed_group_keys.is_empty(), "for {raw}");
+            assert_eq!(cleaned, FavoritesUiState::default());
+        }
+
+        // A restored snapshot is live: toggling works from the deduped order.
+        let mut live = restored.clone();
+        live = apply(&live, &toggle_group("CONVERSATION:c1"));
+        assert_eq!(
+            live.collapsed_group_keys,
+            vec!["FOLDER:f1", "FOLDER:__unfiled__"]
+        );
+        live = apply(&live, &toggle_group("CONVERSATION:c1"));
+        assert_eq!(
+            live.collapsed_group_keys,
+            vec!["FOLDER:f1", "FOLDER:__unfiled__", "CONVERSATION:c1"]
+        );
+    }
+
+    #[test]
+    fn restore_fills_default_collapsed_keys_for_legacy_snapshots() {
+        // Snapshot saved before collapsedGroupKeys existed (with preferences):
+        // every group is expanded and nothing else changes.
+        let legacy_with_prefs = state(
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#,
+        );
+        assert!(legacy_with_prefs.collapsed_group_keys.is_empty());
+        assert_eq!(legacy_with_prefs.query, "needle");
+        assert_eq!(legacy_with_prefs.folder_filter.as_deref(), Some("f1"));
+        assert_eq!(legacy_with_prefs.search_generation, 7);
+        assert_eq!(legacy_with_prefs.group_mode_id, "FOLDER");
+        assert_eq!(legacy_with_prefs.sort_mode_id, "MESSAGE_OLDEST");
+        assert_eq!(
+            legacy_with_prefs.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
+        );
+        assert_eq!(
+            state(&legacy_with_prefs.to_json().unwrap()),
+            legacy_with_prefs
+        );
+
+        // Even older snapshot without the preference fields as well.
+        let oldest = state(r#"{"query":"needle","folderFilter":"f1","searchGeneration":7}"#);
+        assert!(oldest.collapsed_group_keys.is_empty());
+        assert_eq!(oldest.group_mode_id, "CONVERSATION");
+        assert_eq!(oldest.sort_mode_id, "NEWEST");
+        assert_eq!(
+            oldest.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
+        );
+        assert_eq!(state(&oldest.to_json().unwrap()), oldest);
+    }
+
     // ── JSON events ──────────────────────────────────────────────────────────
 
     #[test]
@@ -1397,7 +1776,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         current = current
@@ -1405,13 +1784,13 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         current = current.apply_json(r#"{"type":"refreshSearch"}"#).unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         current = current
@@ -1419,7 +1798,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
 
         current = current
@@ -1434,14 +1813,14 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"NEWEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
         );
         current = current
             .apply_json(r#"{"type":"setSortMode","id":"MESSAGE_OLDEST"}"#)
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
         );
         current = current
             .apply_json(
@@ -1450,7 +1829,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             current.to_json().unwrap(),
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
         );
         // An ignored invalid set and an invalid hydrate fallback still go
         // through apply_json successfully (they are valid events).
@@ -1466,6 +1845,38 @@ mod tests {
         assert_eq!(current.group_mode_id, "CONVERSATION");
         assert_eq!(current.sort_mode_id, "NEWEST");
         assert_eq!(current.search_generation, 3);
+
+        // Collapse events go through apply_json with the same semantics as
+        // apply: toggle adds/removes one exact key, clear empties the list, and
+        // neither bumps the search generation.
+        current = current
+            .apply_json(r#"{"type":"toggleGroupCollapsed","key":"FOLDER:f1"}"#)
+            .unwrap();
+        assert_eq!(current.collapsed_group_keys, vec!["FOLDER:f1"]);
+        assert_eq!(current.search_generation, 3);
+        assert_eq!(
+            current.to_json().unwrap(),
+            r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1"]}"#
+        );
+        current = current
+            .apply_json(r#"{"type":"toggleGroupCollapsed","key":"   "}"#)
+            .unwrap();
+        assert_eq!(current.collapsed_group_keys, vec!["FOLDER:f1"]);
+        current = current
+            .apply_json(r#"{"type":"toggleGroupCollapsed","key":"FOLDER:f1"}"#)
+            .unwrap();
+        assert!(current.collapsed_group_keys.is_empty());
+        current = current
+            .apply_json(r#"{"type":"toggleGroupCollapsed","key":"FOLDER:f2"}"#)
+            .unwrap();
+        current = current
+            .apply_json(r#"{"type":"clearCollapsedGroups"}"#)
+            .unwrap();
+        assert!(current.collapsed_group_keys.is_empty());
+        assert_eq!(current.search_generation, 3);
+        assert_eq!(current.query, "needle");
+        assert_eq!(current.group_mode_id, "CONVERSATION");
+        assert_eq!(current.sort_mode_id, "NEWEST");
     }
 
     #[test]
@@ -1505,6 +1916,13 @@ mod tests {
             r#"{"type":"setSortMode","id":null}"#,
             r#"{"type":"setSortMode","id":[]}"#,
             r#"{"type":"set_sort_mode","id":"OLDEST"}"#,
+            r#"{"type":"toggle_group_collapsed","key":"FOLDER:f1"}"#,
+            r#"{"type":"toggleGroupCollapsed"}"#,
+            r#"{"type":"toggleGroupCollapsed","key":1}"#,
+            r#"{"type":"toggleGroupCollapsed","key":null}"#,
+            r#"{"type":"toggleGroupCollapsed","key":["FOLDER:f1"]}"#,
+            r#"{"type":"toggleGroupCollapsed","key":{}}"#,
+            r#"{"type":"clear_collapsed_groups"}"#,
         ] {
             assert!(current.apply_json(bad).is_err(), "bad event: {bad}");
             // Parsing fails before any transition, so the state is untouched

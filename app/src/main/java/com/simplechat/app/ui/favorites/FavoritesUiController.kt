@@ -39,12 +39,19 @@ import java.io.Closeable
  * - [sortModeId] ↔ the old `sortMode` `StateFlow` derived from
  *   `SettingsStore.favoritesSortId` (`NEWEST` / `OLDEST` / `MESSAGE_NEWEST` /
  *   `MESSAGE_OLDEST`)
+ * - [collapsedGroupKeys] ↔ the old `remember { mutableStateMapOf<String,
+ *   Boolean>() }` inside `FavoritesScreen`: only collapsed groups carried
+ *   state (a missing key meant expanded), so this is an ordered, duplicate-free
+ *   list of collapsed composite keys (`"${groupModeId}:${groupKey}"`) — not a
+ *   boolean map. Default `[]` = every group expanded.
  *
  * The results payload (`List<FavoriteEntity>?`) deliberately stays in Kotlin:
  * Rust only knows the query, the filter, how many searches were started and
- * the two preference ids shown by the page. `SettingsStore` remains the
- * persisted source of truth for the preferences; the ViewModel hydrates them
- * from the settings flow and writes settings on change.
+ * the two preference ids shown by the page, plus the collapsed group keys.
+ * `SettingsStore` remains the persisted source of truth for the preferences;
+ * the ViewModel hydrates them from the settings flow and writes settings on
+ * change. Collapsed keys are deliberately *not* persisted (the old map was not
+ * saveable either): they live as long as the ViewModel.
  */
 @Serializable
 data class FavoritesUiStateDto(
@@ -53,6 +60,7 @@ data class FavoritesUiStateDto(
     val searchGeneration: Long = 0L,
     val groupModeId: String = FavoriteGroupMode.CONVERSATION.id,
     val sortModeId: String = FavoriteSort.NEWEST.id,
+    val collapsedGroupKeys: List<String> = emptyList(),
 )
 
 /**
@@ -74,8 +82,9 @@ internal val FavoritesUiJson: Json = Json {
  * The controller is thin on purpose: it owns one native handle, turns each
  * semantic method into an explicit `{"type": ...}` JSON event, and publishes the
  * snapshot Rust returns. `query`, `folderFilter`, `searchGeneration`,
- * `groupModeId` and `sortModeId` live only in Rust; nothing here retains a
- * second Kotlin state machine, an Android `Context`, `ViewModel` or `Activity`.
+ * `groupModeId`, `sortModeId` and `collapsedGroupKeys` live only in Rust;
+ * nothing here retains a second Kotlin state machine, an Android `Context`,
+ * `ViewModel` or `Activity`.
  *
  * ### Reading state
  * [state] is a Compose `mutableStateOf` snapshot, so reading it inside
@@ -109,6 +118,19 @@ internal val FavoritesUiJson: Json = Json {
  * change. Hydrating the values already stored is a no-op, and hydrating never
  * writes settings back, so there is no echo loop.
  *
+ * ### Collapsed groups
+ * Groups are keyed by `"${groupMode.id}:${group.key}"` (for example
+ * `"CONVERSATION:c1"`, `"FOLDER:f1"` or `"FOLDER:__unfiled__"`), exactly like
+ * the old `remember` map. `toggleGroupCollapsed(key)` appends a non-blank key
+ * that is not collapsed yet (collapses it) and removes a non-blank key that is
+ * already in the list (expands it); blank keys are ignored by Rust, and
+ * non-blank keys are kept verbatim. [isGroupCollapsed] is a pure read over the
+ * snapshot (`false` = expanded = the default). Neither toggling nor
+ * [clearCollapsedGroups] touches the query, folder filter, preferences or
+ * search generation, so collapsing a group never invalidates an in-flight
+ * search. Keys survive search/filter/preference changes and restore, like the
+ * old map did inside one composition.
+ *
  * ### Generations
  * `updateQuery` bumps [FavoritesUiStateDto.searchGeneration] **every** time,
  * even for a value equal to the stored query (the old `updateQuery` always
@@ -136,6 +158,10 @@ internal val FavoritesUiJson: Json = Json {
  * not saved either). `groupModeId` / `sortModeId` are persisted separately in
  * `SettingsStore` by the ViewModel and re-hydrated from the settings flow on
  * every start, so a controller restored from default does not lose them.
+ * `collapsedGroupKeys` are not persisted anywhere: like the old `remember`
+ * map they start expanded again after the ViewModel is gone, but they now
+ * survive leaving and re-entering the favorites page (and rotation) for as
+ * long as the ViewModel lives.
  *
  * ### Native availability
  * A real native library is required. If [NativeCore.enabled] is `false`
@@ -205,6 +231,16 @@ class FavoritesUiController(restoreJson: String? = null) : Closeable {
 
     /** Raw sort-order id from the Rust snapshot. */
     val sortModeId: String get() = state.sortModeId
+
+    /** Collapsed group keys in first-collapse order (empty = all expanded). */
+    val collapsedGroupKeys: List<String> get() = state.collapsedGroupKeys
+
+    /**
+     * Whether the group identified by the composite [key]
+     * (`"${groupModeId}:${groupKey}"`) is collapsed. A key that was never
+     * recorded is expanded: the default for every group.
+     */
+    fun isGroupCollapsed(key: String): Boolean = state.collapsedGroupKeys.contains(key)
 
     private fun publish(next: FavoritesUiStateDto) {
         state = next
@@ -335,6 +371,26 @@ class FavoritesUiController(restoreJson: String? = null) : Closeable {
      */
     fun setSortMode(sort: FavoriteSort): FavoritesUiStateDto? =
         dispatch(favoritesUiEvent("setSortMode") { put("id", sort.id) })
+
+    /**
+     * `{"type":"toggleGroupCollapsed","key":"..."}`: the group header was
+     * tapped. A non-blank key already collapsed is removed (expanded); a
+     * non-blank key not yet collapsed is appended (collapsed), keeping
+     * first-collapse order. Blank keys are ignored by Rust (same snapshot
+     * returned, no error). Never bumps [searchGeneration] and never touches
+     * the query, folder filter or preferences.
+     */
+    fun toggleGroupCollapsed(key: String): FavoritesUiStateDto? =
+        dispatch(favoritesUiEvent("toggleGroupCollapsed") { put("key", key) })
+
+    /**
+     * `{"type":"clearCollapsedGroups"}`: expand every group. Only empties
+     * `collapsedGroupKeys`; never bumps [searchGeneration]. The page does not
+     * call this (the old map was never cleared on filter/group/search changes
+     * either), it is a reset hook for callers.
+     */
+    fun clearCollapsedGroups(): FavoritesUiStateDto? =
+        dispatch(favoritesUiEvent("clearCollapsedGroups"))
 
     companion object {
         /**

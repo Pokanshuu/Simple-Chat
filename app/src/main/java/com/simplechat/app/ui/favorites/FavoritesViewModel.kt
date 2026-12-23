@@ -36,11 +36,13 @@ class FavoritesViewModel(
 
     /**
      * 收藏页界面状态（query / folderFilter / searchGeneration / groupModeId /
-     * sortModeId）由 Rust `chat-ui::favorites_ui::FavoritesUiState` 持有；
-     * Kotlin 只保留结果数据负载 [results]、数据库副作用与 `SettingsStore`
-     * 持久化。`query` / `folderFilter` / `groupMode` / `sortMode` 是读取 Rust
-     * 快照的兼容 getter（controller.state 是 Compose 快照 state，读它即订阅
-     * 重组），`FavoritesScreen` 直接读取即可。
+     * sortModeId / collapsedGroupKeys）由 Rust
+     * `chat-ui::favorites_ui::FavoritesUiState` 持有；Kotlin 只保留结果数据
+     * 负载 [results]、数据库副作用与 `SettingsStore` 持久化。`query` /
+     * `folderFilter` / `groupMode` / `sortMode` 是读取 Rust 快照的兼容 getter
+     * （controller.state 是 Compose 快照 state，读它即订阅重组），
+     * `FavoritesScreen` 直接读取即可。折叠 key 与旧 `remember` map 一样不写入
+     * settings（仅在 ViewModel 存活期内保留，离开收藏页再回来/旋转仍保持）。
      */
     private val ui = FavoritesUiController()
 
@@ -151,6 +153,21 @@ class FavoritesViewModel(
     }
 
     fun selectFolder(id: String?) { ui.selectFolder(id) }
+
+    /**
+     * 该分组当前是否折叠。key 与旧 `collapsed` map 相同：
+     * `"${groupMode.id}:${group.key}"`；未记录 = 展开（默认）。读取 Rust 快照
+     * （controller.state 是 Compose 快照 state），在组合中读取即订阅重组。
+     */
+    fun isGroupCollapsed(key: String): Boolean = ui.isGroupCollapsed(key)
+
+    /**
+     * 点组头：切换该 key 的折叠状态。等价于旧的
+     * `collapsed[key] = !expanded`（旧 map 的 `true` 与缺失都渲染为展开，所以
+     * 现在只维护折叠 key 集合）。只派发 Rust 事件，不写 settings、不 bump
+     * searchGeneration、不触发查库。
+     */
+    fun toggleGroupCollapsed(key: String) { ui.toggleGroupCollapsed(key) }
 
     /**
      * 乐观更新分组：先让 Rust 快照立即切换（界面当帧按新分组重组，不闪回），
