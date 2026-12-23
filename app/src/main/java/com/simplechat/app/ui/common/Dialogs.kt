@@ -61,6 +61,7 @@ import dev.simpleui.android.SimpleGlassSheetCard
 import dev.simpleui.android.SurfaceRole
 import dev.simpleui.android.VisualStyle
 import dev.simpleui.android.liveWindowBackdrop
+import dev.simpleui.android.neutralMenuSelectionFill
 import dev.simpleui.android.rememberSimpleDialogMotion
 import dev.simpleui.android.simpleDialogMotion
 import dev.simpleui.android.styledSurface
@@ -455,7 +456,7 @@ internal fun GlassActionButton(
  * Liquid 普通可点行 / 选项的中性按压（与指针悬停）反馈。
  *
  * 不恢复 Simple 水波纹，也不给整行套 lens：只在 [shape] 内叠一层中性灰
- * （[neutralSelectionFill]），选中行保持同一层灰不跳变。调用方用同一个
+ * （[neutralMenuSelectionFill]），选中行保持同一层灰不跳变。调用方用同一个
  * [interaction] 挂 `clickable` / `selectable` / `toggleable`（`indication = null`），
  * Simple 下本函数原样返回，调用方继续走原来的点击与反馈。
  */
@@ -469,7 +470,7 @@ internal fun Modifier.neutralPressFeedback(
     if (LocalVisualStyle.current != VisualStyle.LIQUID) return this
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()
-    val base = neutralSelectionFill()
+    val base = neutralMenuSelectionFill()
     val fill = when {
         !enabled -> Color.Transparent
         pressed || selected -> base

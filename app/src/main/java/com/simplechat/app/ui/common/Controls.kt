@@ -13,7 +13,12 @@ import dev.simpleui.android.SimpleControlPalette
 import dev.simpleui.android.SimpleIconCircleButton
 import dev.simpleui.android.SimpleProgressRing
 import dev.simpleui.android.LiquidMenuMotion
+import dev.simpleui.android.LiquidMenuState
+import dev.simpleui.android.LocalLiquidMenuState
+import dev.simpleui.android.liquidMenuInteraction
+import dev.simpleui.android.liquidMenuItemInteraction
 import dev.simpleui.android.liquidMenuContent
+import dev.simpleui.android.neutralMenuSelectionFill
 import dev.simpleui.android.rememberLiquidControlPress
 import dev.simpleui.android.controlPress
 import dev.simpleui.android.styledIconAction
@@ -1086,7 +1091,7 @@ fun AppMenu(
     val velocity = remember(liquid) { FloatArray(1) }
     /*
      * 整组按压反馈：按压/拖动时只由下面外层唯一的 graphicsLayer 变换整张菜单
-     * （玻璃壳 + 文字 + 图标 + 选中遮罩）。menuInteraction.pressing 是快照状态，
+     * （玻璃壳 + 文字 + 图标 + 选中遮罩）。menuInteraction.pressed 是快照状态，
      * 这里用 snapshotFlow 驱动 0→1 的轻量弹簧，再在 graphicsLayer 的 lambda 里
      * 读取，避免拖动每帧重组菜单行。松手/取消时 reset() 把 pressing 置回 false，
      * 弹簧回 0，外层变换随之复位；开启/关闭仍沿用 progress 的既有弹簧。
@@ -1099,7 +1104,7 @@ fun AppMenu(
             press.snapTo(0f)
             return@LaunchedEffect
         }
-        snapshotFlow { menuInteraction.pressing }.collectLatest { down ->
+        snapshotFlow { menuInteraction.pressed }.collectLatest { down ->
             press.animateTo(if (down) 1f else 0f, pressSpec)
         }
     }
@@ -1163,7 +1168,7 @@ fun AppMenu(
                                 val groupScale = LiquidMenuMotion.pressScale(pressure)
                                 scaleX = openX * groupScale
                                 scaleY = openY * groupScale
-                                val follow = LiquidMenuMotion.pressFollow(menuInteraction.drag, pressure, density.density)
+                                val follow = LiquidMenuMotion.pressFollow(menuInteraction.dragOffset, pressure, density.density)
                                 translationX = follow.x
                                 translationY = follow.y
                                 alpha = (phase * 3f).coerceIn(0f, 1f)
@@ -1201,7 +1206,7 @@ fun AppMenu(
                     Column(
                         Modifier.fillMaxWidth()
                             .then(if (liquid) Modifier.liquidMenuContent { progress.value } else Modifier)
-                            .then(if (liquid) Modifier.liquidMenuInteraction(menuInteraction, neutralSelectionFill()) else Modifier)
+                            .then(if (liquid) Modifier.liquidMenuInteraction(menuInteraction, neutralMenuSelectionFill()) else Modifier)
                             .padding(vertical = if (liquid) LiquidGrid.menuInset else SimpleGrid.menuInset - SimpleGrid.menuItemGap),
                         content = content,
                     )

@@ -8,6 +8,7 @@ import dev.simpleui.android.rememberLiquidControlPress
 import dev.simpleui.android.controlPress
 import dev.simpleui.android.controlThumb
 import dev.simpleui.android.recordControlScene
+import dev.simpleui.android.neutralMenuSelectionFill
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
@@ -97,7 +98,7 @@ fun <T> SegmentedSwitch(
         contactElevation = 0.dp,
     )
     val foreground = MaterialTheme.colorScheme.onSurface
-    val indicatorFill = neutralSelectionFill()
+    val indicatorFill = neutralMenuSelectionFill()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val commit by rememberUpdatedState(onSelect)
     val selectedIndex = options.indexOf(selected).coerceAtLeast(0)

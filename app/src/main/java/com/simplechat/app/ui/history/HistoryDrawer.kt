@@ -2,7 +2,7 @@ package com.simplechat.app.ui.history
 
 import dev.simpleui.android.styledIconAction
 import dev.simpleui.android.LiquidGrid
-import com.simplechat.app.ui.common.neutralSelectionFill
+import dev.simpleui.android.neutralMenuSelectionFill
 import androidx.compose.ui.platform.testTag
 import dev.simpleui.android.styledSurface
 import dev.simpleui.android.SurfaceRole
@@ -510,7 +510,7 @@ internal fun ConversationRow(
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     // 高亮跟着主题色（Material 的 primary 就是设置页里选的品牌色）
     val highlightColor = MaterialTheme.colorScheme.primary
-    val currentFill = if (LocalUiStyle.current == UiStylePreset.LIQUID) neutralSelectionFill() else colors.capsuleSelected
+    val currentFill = if (LocalUiStyle.current == UiStylePreset.LIQUID) neutralMenuSelectionFill() else colors.capsuleSelected
     var menuOpen by remember { mutableStateOf(false) }
 
     // 长按落点：菜单跟手从这里弹出，而不是贴到行边缘

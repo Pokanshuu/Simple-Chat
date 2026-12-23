@@ -52,7 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import dev.simpleui.android.LocalVisualStyle
 import dev.simpleui.android.LocalLiquidSettings
 import dev.simpleui.android.LiquidGrid
-import com.simplechat.app.ui.common.neutralSelectionFill
+import dev.simpleui.android.neutralMenuSelectionFill
 import dev.simpleui.android.VisualStyle
 import dev.simpleui.android.rememberLiquidControlPress
 import dev.simpleui.android.controlPress
@@ -1446,7 +1446,7 @@ private fun FolderSheetRow(
     val manageable = onRename != null || onDelete != null
     val fill = when {
         manageOnly || !checked -> Color.Transparent
-        LocalVisualStyle.current == VisualStyle.LIQUID -> neutralSelectionFill()
+        LocalVisualStyle.current == VisualStyle.LIQUID -> neutralMenuSelectionFill()
         else -> colors.capsuleSelected
     }
 
