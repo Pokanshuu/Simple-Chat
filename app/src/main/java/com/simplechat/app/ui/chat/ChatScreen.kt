@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import dev.simpleui.android.restingSurfaceClip
+import dev.simpleui.android.SimpleBannerBar
 import dev.simpleui.android.RevealScaffold
 import dev.simpleui.android.ViewportEdge
 import dev.simpleui.android.progressiveGlassEdge
@@ -131,6 +132,7 @@ import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
 import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.controlPalette
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentImport
 import com.simplechat.app.data.Res
@@ -2710,32 +2712,28 @@ private fun copyToClipboard(context: android.content.Context, text: String) {
 @Composable
 internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: (() -> Unit)? = null) {
     val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(SoftShape)
-            .background(colors.capsuleSelected)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        if (onNeverRemind != null) TextButton(onClick = onNeverRemind) {
-            Text(stringResource(R.string.images_never_remind), maxLines = 1)
-        }
-        Spacer(Modifier.size(6.dp))
-        IconCircleButton(
-            icon = AppIcons.Close,
-            contentDescription = stringResource(R.string.chat_banner_close),
-            onClick = onDismiss,
-            size = 26.dp,
-            iconSize = 15.dp,
-            tint = colors.processText,
-        )
-    }
+    // 提示条布局、圆角底色、消息单行权重与小型圆形关闭钮全部来自共享
+    // SimpleBannerBar；App 只注入主题色/字体、关闭文案与“不再提醒”Material 按钮槽位。
+    SimpleBannerBar(
+        message = message,
+        onDismiss = onDismiss,
+        closeIcon = AppIcons.Close,
+        closeContentDescription = stringResource(R.string.chat_banner_close),
+        palette = controlPalette(),
+        shape = SoftShape,
+        containerColor = colors.capsuleSelected,
+        textColor = MaterialTheme.colorScheme.onSurface,
+        closeTint = colors.processText,
+        textStyle = MaterialTheme.typography.labelMedium,
+        backdrop = com.simplechat.app.ui.theme.LocalBackdropSource.current?.scene,
+        action = if (onNeverRemind != null) {
+            {
+                TextButton(onClick = onNeverRemind) {
+                    Text(stringResource(R.string.images_never_remind), maxLines = 1)
+                }
+            }
+        } else {
+            null
+        },
+    )
 }
