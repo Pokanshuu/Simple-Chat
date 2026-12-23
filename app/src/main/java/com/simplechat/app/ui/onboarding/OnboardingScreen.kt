@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,7 @@ import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.common.OperationGate
 import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
@@ -125,15 +127,21 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     var selectedTheme by remember { mutableStateOf(AccentColor.BLUE) }
     var crossChatMemory by remember { mutableStateOf(false) }
     var thinkingDisplay by remember { mutableStateOf(ThinkingDisplaySettings()) }
-    var busy by remember { mutableStateOf(false) }
-    val progressFlow = remember { MutableStateFlow<Float?>(null) }
-    val progress by progressFlow.collectAsState()
+    val activityGate = remember { OperationGate() }
+    var activity by remember { mutableStateOf<OnboardingActivity>(OnboardingActivity.Idle) }
+    val busy = activity.isBusy()
+    val progress = (activity as? OnboardingActivity.Importing)?.progress
     var error by remember { mutableStateOf<String?>(null) }
     var imported by remember { mutableStateOf(false) }
-    var pendingFile by remember { mutableStateOf<File?>(null) }
-    var showImportModes by remember { mutableStateOf(false) }
+    val choosingImport = activity as? OnboardingActivity.ChoosingImport
+    val showImportModes = choosingImport != null
     var selectedImportMode by remember { mutableStateOf(ImportMode.MERGE) }
     val dark = LocalIsDarkTheme.current
+
+    // 还没被导入流程接手的临时归档，在页面销毁时兜底清理。
+    DisposableEffect(Unit) {
+        onDispose { (activity as? OnboardingActivity.ChoosingImport)?.file?.delete() }
+    }
 
     suspend fun finish() {
         if (apiKey.isNotBlank()) {
@@ -169,24 +177,43 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     }
 
     fun verifyKey() {
-        if (busy) return
         if (!apiKey.startsWith("sk-") || apiKey.length < 12 || apiKey.any { it.code !in 0x21..0x7e }) {
             error = context.getString(R.string.onboarding_key_invalid)
-        } else scope.launch {
-            busy = true
-            error = null
-            val result = chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, apiKey.trim())
-            busy = false
-            if (result.isSuccess) next() else error = context.getString(R.string.onboarding_key_rejected)
+            return
+        }
+        val requestId = activityGate.tryBegin() ?: return
+        error = null
+        activity = OnboardingActivity.VerifyingKey(requestId)
+        scope.launch {
+            try {
+                val result = chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, apiKey.trim())
+                if (!activityGate.isActive(requestId)) return@launch
+                if (result.isSuccess) {
+                    activity = OnboardingActivity.Idle
+                    next()
+                } else {
+                    error = context.getString(R.string.onboarding_key_rejected)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                if (activityGate.isActive(requestId)) {
+                    error = context.getString(R.string.onboarding_key_rejected)
+                }
+            } finally {
+                if (activityGate.finish(requestId)) activity = OnboardingActivity.Idle
+            }
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val requestId = activityGate.tryBegin() ?: return@rememberLauncherForActivityResult
+        error = null
+        activity = OnboardingActivity.ReadingImport(requestId)
         scope.launch {
-            busy = true
-            error = null
             var staged: File? = null
+            var keepChoosing = false
             try {
                 val file = withContext(Dispatchers.IO) {
                     File.createTempFile("onboarding-import-", ".zip", context.cacheDir).also { target ->
@@ -195,44 +222,63 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                             ?: error(context.getString(R.string.import_read_failed))
                     }
                 }
-                pendingFile = file
-                showImportModes = true
-            } catch (e: Exception) {
-                error = context.getString(R.string.error_import_failed, e.userMessage())
+                if (!activityGate.isActive(requestId)) {
+                    file.delete()
+                    return@launch
+                }
+                staged = null
+                activity = OnboardingActivity.ChoosingImport(requestId, file)
+                keepChoosing = true
+            } catch (cancel: CancellationException) {
                 staged?.delete()
-                busy = false
+                throw cancel
+            } catch (e: Exception) {
+                staged?.delete()
+                if (activityGate.isActive(requestId)) {
+                    error = context.getString(R.string.error_import_failed, e.userMessage())
+                }
+            } finally {
+                if (activityGate.finish(requestId) && !keepChoosing) activity = OnboardingActivity.Idle
             }
         }
     }
 
     fun startImport(mode: ImportMode) {
-        showImportModes = false
+        val choosing = activity as? OnboardingActivity.ChoosingImport ?: return
+        val requestId = activityGate.tryBegin() ?: return
+        val file = choosing.file
+        activity = OnboardingActivity.Importing(requestId, 0f)
         scope.launch {
-            val file = pendingFile
-            pendingFile = null
-            if (file == null) { busy = false; return@launch }
-            progressFlow.value = 0f
             try {
                 withContext(Dispatchers.IO) {
-                    repository.importExternal(file, context.cacheDir, mode) { progressFlow.value = it }
+                    repository.importExternal(file, context.cacheDir, mode) { progress ->
+                        // 导入在 IO 线程回调；切回 Compose 主线程再发布进度，ticket 失效则丢弃。
+                        scope.launch {
+                            if (activityGate.isActive(requestId)) {
+                                activity = OnboardingActivity.Importing(requestId, progress)
+                            }
+                        }
+                    }
                 }
-                imported = true
+                if (activityGate.isActive(requestId)) imported = true
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = context.getString(R.string.error_import_failed, e.userMessage()) }
+            catch (e: Exception) {
+                if (activityGate.isActive(requestId)) {
+                    error = context.getString(R.string.error_import_failed, e.userMessage())
+                }
+            }
             finally {
                 file.delete()
-                busy = false
-                // 仅界面状态：清掉进度，下一次选文件时先显示「读取中」而不是上次的百分比
-                progressFlow.value = null
+                if (activityGate.finish(requestId)) activity = OnboardingActivity.Idle
             }
         }
     }
 
     fun cancelImportMode() {
-        showImportModes = false
-        pendingFile?.delete()
-        pendingFile = null
-        busy = false
+        val choosing = activity as? OnboardingActivity.ChoosingImport ?: return
+        activityGate.finish(choosing.requestId)
+        choosing.file.delete()
+        activity = OnboardingActivity.Idle
     }
 
     // 返回键必须有人接（§15.7），否则直接落到 Activity.finish()
@@ -292,7 +338,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                     OnboardingStep.MODEL -> ModelPage(selected = selectedModel, onSelect = { selectedModel = it })
                     OnboardingStep.BACKUP -> BackupPage(
                         busy = busy,
-                        reading = busy && progress == null && pendingFile == null,
+                        reading = activity is OnboardingActivity.ReadingImport,
                         progress = if (busy) progress else null,
                         imported = imported,
                         error = error,
@@ -346,10 +392,14 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         container = selectedTheme.primary(dark),
                         enabled = !busy,
                         onClick = {
-                            if (!busy) {
-                                busy = true
+                            val requestId = activityGate.tryBegin()
+                            if (requestId != null) {
+                                activity = OnboardingActivity.Finishing(requestId)
                                 scope.launch {
-                                    try { finish() } finally { busy = false }
+                                    try { finish() }
+                                    finally {
+                                        if (activityGate.finish(requestId)) activity = OnboardingActivity.Idle
+                                    }
                                 }
                             }
                         },

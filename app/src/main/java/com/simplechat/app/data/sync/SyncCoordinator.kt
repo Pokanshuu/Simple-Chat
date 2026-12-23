@@ -200,10 +200,15 @@ class SyncCoordinator(
         val conflictIds = plan.conflicts.mapTo(mutableSetOf()) { it.conversationId }
         val totalActions = plan.actions.size.coerceAtLeast(1)
         val localById = localShards.associateBy { it.conversationId }
+        fun checkpoint(now: Long) {
+            // 每个成功动作自己的持久化边界；不依赖整轮计划的最后一行。
+            store.write(SyncCheckpointSnapshot(baselines.toMap(), pending.toList()).toState(now))
+        }
 
         plan.actions.forEachIndexed { actionIndex, action ->
             _status.value = Status.Running(0.45f + 0.5f * actionIndex / totalActions)
             val now = System.currentTimeMillis()
+            val before = SyncCheckpointSnapshot(baselines.toMap(), pending.toList())
             try {
                 when (action) {
                     is SyncAction.Push -> {
@@ -350,6 +355,11 @@ class SyncCoordinator(
                 } else {
                     failed++
                     if (firstFailure == null) firstFailure = error.toAppText()
+                }
+            } finally {
+                val after = SyncCheckpointSnapshot(baselines.toMap(), pending.toList())
+                if (after.differsFrom(before)) {
+                    runCatching { checkpoint(System.currentTimeMillis()) }
                 }
             }
         }

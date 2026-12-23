@@ -64,15 +64,15 @@ internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<Stri
 
 @Stable
 class MessageShareSelection {
-    var active by mutableStateOf(false)
-        private set
     var selectedIds by mutableStateOf<Set<String>>(emptySet())
         private set
+
+    /** 是否处于多选模式只由选中集合推导，不存在 active=true 但一项都没选的非法态。 */
+    val active: Boolean get() = selectedIds.isNotEmpty()
 
     fun begin(messageId: String, groups: List<MessageShareGroup>) {
         val group = groups.firstOrNull { it.available && it.messages.any { message -> message.id == messageId } } ?: return
         selectedIds = setOf(group.id)
-        active = true
     }
 
     fun toggle(group: MessageShareGroup) {
@@ -92,7 +92,7 @@ class MessageShareSelection {
     fun selected(groups: List<MessageShareGroup>): List<MessageShareGroup> =
         groups.filter { it.available && it.id in selectedIds }
 
-    fun close() { active = false; selectedIds = emptySet() }
+    fun close() { selectedIds = emptySet() }
 }
 
 /** A fixed snapshot taken when an export action starts; streaming/branch changes cannot alter it. */

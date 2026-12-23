@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.simplechat.app.R
 import com.simplechat.app.data.ApiKey
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.AutoCompactThreshold
 import com.simplechat.app.data.BackgroundGeneration
 import com.simplechat.app.data.ImageRequest
 import com.simplechat.app.data.Attachment
@@ -643,7 +644,7 @@ class ChatViewModel(
                     presets = presets,
                     compaction = compaction,
                     toolHistoryModelId = toolHistoryModelId(),
-                    autoCompactThresholdPercent = stored.autoCompactThresholdPercent,
+                    autoCompactThreshold = stored.autoCompactThreshold,
                     conversationId = currentConversationId,
                     route = stored,
                     apiStyle = apiStyle,
@@ -678,7 +679,7 @@ class ChatViewModel(
             presets = presets,
             compaction = compaction,
             toolHistoryModelId = toolHistoryModelId(),
-            autoCompactThresholdPercent = stored.autoCompactThresholdPercent,
+            autoCompactThreshold = stored.autoCompactThreshold,
             conversationId = currentConversationId,
             route = stored,
             apiStyle = apiStyle,
@@ -700,7 +701,7 @@ class ChatViewModel(
                 input.messages,
                 validCompaction(input.messages, input.compaction),
                 stats.windowTokens,
-                input.autoCompactThresholdPercent,
+                input.autoCompactThreshold,
             )
         ) {
             return false
@@ -1575,7 +1576,7 @@ class ChatViewModel(
                 val regularRecentBudget = compactionRecentTokenBudget(
                     model.contextWindow,
                     requestWindow,
-                    stored.autoCompactThresholdPercent,
+                    stored.autoCompactThreshold,
                 )
                 val estimatedUncompressedTokens =
                     (existing?.summary?.let(TokenEstimate::of) ?: 0) +
@@ -1872,7 +1873,7 @@ class ChatViewModel(
         autoCompactReserveTokens = compactionRecentTokenBudget(
             settings.model.contextWindow,
             null,
-            stored.autoCompactThresholdPercent,
+            stored.autoCompactThreshold,
         ),
     )
 
@@ -1890,7 +1891,7 @@ class ChatViewModel(
         val presets: List<Preset>,
         val compaction: CompactionEntity?,
         val toolHistoryModelId: String?,
-        val autoCompactThresholdPercent: Int,
+        val autoCompactThreshold: AutoCompactThreshold,
         val conversationId: String?,
         val route: StoredSettings,
         val apiStyle: ApiStyle,
@@ -2064,7 +2065,7 @@ class ChatViewModel(
             autoCompactReserveTokens = compactionRecentTokenBudget(
                 settings.model.contextWindow,
                 null,
-                input.autoCompactThresholdPercent,
+                input.autoCompactThreshold,
             ),
             unknownAttachmentCount = attachmentSummary.unknownCount,
         ) to weights
@@ -2774,10 +2775,7 @@ class ChatViewModel(
             var firstTokenAt: Long? = null
             var contentChars = 0
             var optionalFieldsSent = false
-            var canDegrade = false
-            var pendingImageTool = false
-            var generatedImageAttached = false
-            var imageToolFailed = false
+            var signals = TurnSignals()
             var imageCallHandled = false
             var agentTranscript: AgentTranscript? = null
             var agentAttempt = 0
@@ -2887,11 +2885,9 @@ class ChatViewModel(
                 if (rejected.kind == CompactionFailureKind.INPUT_LIMIT) contextRejection = rejected
                 if (optionalFieldsSent &&
                     com.simplechat.app.net.canRetryWithoutAttachmentsAndTools(event.code, event.rawMessage ?: event.message)
-                ) canDegrade = true
+                ) signals = signals.markDegradable()
                 return if (event.code != null) event.message else serverErrorText(event.message)
             }
-            var failure: String? = null
-            var cancelled = false
             var serverTitle: String? = null
 
             fun turnImageRequest(prompt: String, edit: Boolean): ImageRequest {
@@ -2906,8 +2902,7 @@ class ChatViewModel(
             }
 
             suspend fun generateTurnImage(request: ImageRequest) {
-                canDegrade = false
-                pendingImageTool = true
+                signals = signals.clearDegradable().beginImageTool()
                 noteBody()
                 val imageReferences = if (request.usesReferences) editReferences else emptyList()
                 repository.markImageGeneration(replyId, request)
@@ -2916,7 +2911,7 @@ class ChatViewModel(
                 val result = executeImageRequest(request, route, imageReferences)
                 ensureActive()
                 val attachment = repository.attachGeneratedImage(replyId, result.bytes)
-                generatedImageAttached = true
+                signals = signals.markImageAttached()
                 patch(replyId) { it.copy(attachments = listOf(attachment), imageGeneration = true) }
                 Diagnostics.log("IMG", "attached")
                 dirty = true
@@ -3010,7 +3005,7 @@ class ChatViewModel(
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
-                                    imageToolFailed = true
+                                    signals = signals.markImageFailed()
                                     Diagnostics.log("IMG", "tool request failed: ${error.javaClass.simpleName}")
                                     AgentToolOutcome(AgentToolStatus.FAILED, "Image generation failed. No image was attached. Tell the user they can retry.")
                                 }
@@ -3096,7 +3091,7 @@ class ChatViewModel(
                 fun runtimeState(): AgentRuntimeState = toolPolicy.runtimeState(liveSearchSwitch(), textOnly)
                 fun resolveSearchAnswerFailure() {
                     discardStaleSearchAnswer()
-                    failure = Res.get(R.string.search_answer_unresolved)
+                    signals = signals.fail(Res.get(R.string.search_answer_unresolved))
                 }
                 /*
                  * 记忆检索有约 1s 的预算（扫描 + 载入），放在发送链路上就是首 token 前的串行等待。
@@ -3200,7 +3195,9 @@ class ChatViewModel(
                                     "stream error code=${event.code} " +
                                         "retryable=${event.retryable} msg=${event.message.take(300)}",
                                 )
-                                failure = sendError(event)
+                                // 先求值 sendError：它可能把 canDegrade 置位；不可在旧快照上再 fail 覆盖掉。
+                                val streamErrorText = sendError(event)
+                                signals = signals.fail(streamErrorText)
                             }
 
                             // 块通道不该出现这两类增量；出现了说明通道配错，忽略
@@ -3308,7 +3305,8 @@ class ChatViewModel(
                                     "stream error code=${event.code} " +
                                         "retryable=${event.retryable} msg=${event.message.take(300)}",
                                 )
-                                failure = sendError(event)
+                                val streamErrorText = sendError(event)
+                                signals = signals.fail(streamErrorText)
                             }
 
                             is StreamEvent.Stopped -> imageTool.consume(event)
@@ -3319,7 +3317,7 @@ class ChatViewModel(
                     }
                 }
                 if (imageToolEnabled && !textOnly && !imageCallHandled) {
-                    if (failure == null && imageTool.endedWithoutCall) {
+                    if (signals.failure == null && imageTool.endedWithoutCall) {
                         if (contextualEdit && explicitReference && editReferences.isEmpty()) {
                             localAnswer = Res.get(R.string.image_tool_reference_missing)
                         } else if (isExplicitImageRequest(latestQuestion, imageIntent)) {
@@ -3338,7 +3336,7 @@ class ChatViewModel(
                 } catch (error: com.simplechat.app.data.AppTextException) {
                     if (error.text.resId != R.string.error_context_budget) throw error
                     contextRejection = CompactionRequestFailure(CompactionFailureKind.INPUT_LIMIT)
-                    failure = error.userMessage()
+                    signals = signals.fail(error.userMessage())
                 } catch (flipped: SearchSwitchFlipped) {
                     /*
                      * 首 token 前拨开搜索开关：撤回到本轮起点，按新状态重发一次。
@@ -3353,17 +3351,19 @@ class ChatViewModel(
                 }
             }
 
-            fun canRetryThisTurn(): Boolean = research.blocks.isEmpty() && !pendingImageTool && prefix == null && contentChars == 0 && reasonBuf.isEmpty() &&
-                accumulator?.answer.isNullOrEmpty() && accumulator?.thinking.isNullOrEmpty() &&
-                generation == streamGeneration && !stoppedByUser
+            fun canRetryThisTurn(): Boolean = signals.canRetryTurn(
+                research.blocks.isEmpty() && prefix == null && contentChars == 0 && reasonBuf.isEmpty() &&
+                    accumulator?.answer.isNullOrEmpty() && accumulator?.thinking.isNullOrEmpty() &&
+                    generation == streamGeneration && !stoppedByUser,
+            )
 
             try {
                 sendAttempt(omitAttachmentsAndTools)
                 var textOnly = omitAttachmentsAndTools
-                if (canDegrade && !textOnly && !wantsImage && canRetryThisTurn()) {
+                if (signals.canDegrade && !textOnly && !wantsImage && canRetryThisTurn()) {
                     textOnly = true
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    failure = null
+                    signals = signals.clearFailure()
                     research = com.simplechat.app.net.SearchAugmentation()
                     timeline = emptyList()
                     accumulator?.seed(timeline)
@@ -3382,7 +3382,7 @@ class ChatViewModel(
                                 routeProvider.headersFor(openCodeSessionId), selectedApiStyle, recoveryWindow,
                             ) && canRetryThisTurn()
                         ) {
-                            failure = null
+                            signals = signals.clearFailure()
                             if (route.showRetrySkipNotice) retrySkipNotice = Res.get(R.string.context_recovery_applied)
                             Diagnostics.log("AGENT", "turn=$turnId transition reason=context_compacted")
                             sendAttempt(textOnly)
@@ -3390,17 +3390,17 @@ class ChatViewModel(
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        failure = listOfNotNull(failure, compactionErrorText(error)).joinToString("\n")
+                        signals = signals.fail(listOfNotNull(signals.failure, compactionErrorText(error)).joinToString("\n"))
                     }
                 }
             } catch (t: kotlinx.coroutines.CancellationException) {
-                cancelled = true
+                signals = signals.markCancelled()
             } catch (t: Throwable) {
                 if (!stoppedByUser) {
                     val category = (t as? com.simplechat.app.data.AppTextException)?.text?.resId
                     val http = (t as? com.simplechat.app.net.ServiceApi.HttpFailure)?.status
                     android.util.Log.w("SimpleChat/Send", "protocol=$apiStyle error=${t.javaClass.simpleName} http=$http category=${Res.nameOrNull(category)}")
-                    failure = t.userMessage()
+                    signals = signals.fail(t.userMessage())
                 }
             } finally {
                 flusher.cancel()
@@ -3424,19 +3424,20 @@ class ChatViewModel(
              * "refusal 时丢弃已下发内容"做过一次，结果是一段已经写完的回复在收尾瞬间被吞掉，
              * 用户看到的只有"写完了，然后没了"。那是数据丢失，客户端没有理由替服务端做这件事。
              */
-            if (failure == null && !cancelled && generation == streamGeneration &&
-                !pendingImageTool && !generatedImageAttached && !imageToolFailed &&
-                localAnswer == null && contentText.isBlank()
+            if (signals.isEmptyAnswer(
+                    generationCurrent = generation == streamGeneration,
+                    hasLocalAnswer = localAnswer != null,
+                    contentBlank = contentText.isBlank(),
+                )
             ) {
                 Diagnostics.log("CHAT", "model stream ended without answer stop=${accumulator?.stopReason}")
-                failure = Res.get(R.string.error_no_content)
+                signals = signals.fail(Res.get(R.string.error_no_content))
             }
-            val status = when {
-                cancelled || generation != streamGeneration -> MessageStatus.STOPPED
-                generatedImageAttached -> MessageStatus.DONE
-                imageToolFailed -> MessageStatus.ERROR
-                failure != null -> MessageStatus.ERROR
-                else -> MessageStatus.DONE
+            val outcome = signals.status(generation == streamGeneration)
+            val status = when (outcome) {
+                TurnOutcome.STOPPED -> MessageStatus.STOPPED
+                TurnOutcome.STREAMED, TurnOutcome.GENERATED_IMAGE -> MessageStatus.DONE
+                TurnOutcome.FAILED -> MessageStatus.ERROR
             }
             if (status == MessageStatus.DONE && com.simplechat.app.net.hasSuccessfulWebSearch(timeline) &&
                 com.simplechat.app.net.deniesSearchCapability(contentText)
@@ -3450,14 +3451,14 @@ class ChatViewModel(
             // 粗估：中文约 1 token ≈ 1.6 字符，仅用于性能仪表展示
             val tps = if (contentChars > 0) (contentChars / 1.6f) / seconds else null
             val finalContent = when {
-                generatedImageAttached -> contentText.ifBlank { Res.get(R.string.image_generated) }
-                imageToolFailed -> contentText.ifBlank { Res.get(R.string.image_generate_failed) }
-                pendingImageTool -> ""
+                signals.generatedImageAttached -> contentText.ifBlank { Res.get(R.string.image_generated) }
+                signals.imageToolFailed -> contentText.ifBlank { Res.get(R.string.image_generate_failed) }
+                signals.pendingImageTool -> ""
                 localAnswer != null && status == MessageStatus.DONE -> localAnswer.orEmpty()
                 else -> contentText
             }
             val directImageRequest = imageFallback.takeIf { status == MessageStatus.DONE }
-            if ((pendingImageTool && !generatedImageAttached && !imageToolFailed) || localAnswer != null) {
+            if (signals.clearsTransientBlocks(hasLocalAnswer = localAnswer != null)) {
                 timeline = timeline.filterNot { it is ReplyBlock.Text }
             }
             val finalReasoning = reasoningText
@@ -3482,7 +3483,7 @@ class ChatViewModel(
                     content = finalContent,
                     reasoning = finalReasoning.ifEmpty { null },
                     status = status,
-                    errorMessage = failure,
+                    errorMessage = signals.failure,
                     ttftMs = ttft,
                     tps = tps,
                     reasoningSeconds = thinkingMs?.let { thinkingSeconds(it) },
@@ -3503,7 +3504,7 @@ class ChatViewModel(
                             content = finalContent,
                             reasoning = finalReasoning,
                             status = status,
-                            errorMessage = failure,
+                            errorMessage = signals.failure,
                             ttftMs = ttft,
                             tps = tps,
                             thinkingMs = thinkingMs,
@@ -3579,7 +3580,7 @@ class ChatViewModel(
              *
              * 扩展通道已经由服务端给了标题（[serverTitle]），就不再自己发一轮请求。
              */
-            if (!pendingImageTool && generation == streamGeneration && conversationId == currentConversationId && status == MessageStatus.DONE && title.isNullOrEmpty()) {
+            if (!signals.pendingImageTool && generation == streamGeneration && conversationId == currentConversationId && status == MessageStatus.DONE && title.isNullOrEmpty()) {
                 maybeGenerateTitle(conversationId)
             }
         }

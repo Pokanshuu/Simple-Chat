@@ -199,7 +199,7 @@ data class StoredSettings(
      * 25 = 经济，50 = 平衡；100 不是“窗口用满”，而是“按默认保留 32k 反推阈值”
      * 的哨兵值。阈值越低，保留空间越大，圆环越早变色并触发压缩。
      */
-    val autoCompactThresholdPercent: Int = DefaultAutoCompactThresholdSentinel,
+    val autoCompactThreshold: AutoCompactThreshold = AutoCompactThreshold.Default,
     /** 云同步：是否已启用（保存配置即启用）。 */
     val syncEnabled: Boolean = false,
     /** WebDAV 服务器地址，如 `https://dav.jianguoyun.com/dav/`。 */
@@ -417,10 +417,9 @@ class SettingsStore(
             thinkingDisplay = thinkingDisplay,
             timeAwareness = prefs[Keys.TIME_AWARENESS] ?: StoredSettings().timeAwareness,
             banEnglishThinking = prefs[Keys.BAN_ENGLISH_THINKING] ?: StoredSettings().banEnglishThinking,
-            autoCompactThresholdPercent = (prefs[Keys.AUTO_COMPACT_THRESHOLD_PERCENT]
-                ?: StoredSettings().autoCompactThresholdPercent).coerceIn(
-                MinAutoCompactThresholdPercent,
-                DefaultAutoCompactThresholdSentinel,
+            autoCompactThreshold = AutoCompactThreshold.fromStored(
+                prefs[Keys.AUTO_COMPACT_THRESHOLD_PERCENT]
+                    ?: StoredSettings().autoCompactThreshold.storedValue,
             ),
             syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
             syncBaseUrl = prefs[Keys.SYNC_BASE_URL].orEmpty(),
@@ -705,13 +704,13 @@ class SettingsStore(
     }
 
     /** 自动压缩阈值：25 / 50 / 默认 32k 是三个阻尼点，中间值允许用户自定义。 */
+    suspend fun setAutoCompactThreshold(threshold: AutoCompactThreshold) {
+        preferences.edit { it[Keys.AUTO_COMPACT_THRESHOLD_PERCENT] = threshold.storedValue }
+    }
+
+    /** 兼容旧调用方的原始整数入口；新代码应直接传类型化阈值。 */
     suspend fun setAutoCompactThresholdPercent(percent: Int) {
-        preferences.edit {
-            it[Keys.AUTO_COMPACT_THRESHOLD_PERCENT] = percent.coerceIn(
-                MinAutoCompactThresholdPercent,
-                DefaultAutoCompactThresholdSentinel,
-            )
-        }
+        setAutoCompactThreshold(AutoCompactThreshold.fromStored(percent))
     }
 
     // ── 云同步配置（docs/40 §50.8.5）──────────────────────

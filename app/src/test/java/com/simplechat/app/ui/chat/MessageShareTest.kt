@@ -59,6 +59,20 @@ class MessageShareTest {
         assertTrue(selection.selectedIds.isEmpty())
     }
 
+    @Test fun `selection mode is derived from selected ids so empty selection is never active`() {
+        val groups = messageShareGroups(listOf(user("q1"), answer("a1"), user("q2"), answer("a2")))
+        val selection = MessageShareSelection()
+        selection.begin("a1", groups)
+        assertTrue(selection.active)
+        selection.toggle(groups[0])
+        assertTrue(selection.selectedIds.isEmpty())
+        assertFalse(selection.active)
+        selection.toggleAll(groups)
+        assertTrue(selection.active)
+        selection.reconcile(emptyList())
+        assertFalse(selection.active)
+    }
+
     @Test fun `markdown contains only selected bodies and attachments without private metadata`() {
         val messages = listOf(user("u", "Question\n中文😀"), answer("a", "# Title\n\n**Answer**\n\n```kt\ncode\n```").copy(
             reasoning = "PRIVATE_THINKING", model = "PRIVATE_MODEL", errorMessage = "PRIVATE_ERROR",

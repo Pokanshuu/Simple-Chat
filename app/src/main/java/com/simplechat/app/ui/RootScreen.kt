@@ -117,11 +117,6 @@ import kotlinx.coroutines.launch
  *
  * [depth] 用来判断转场方向：更深的一层从右侧进来、退出时原路返回。
  */
-private enum class Route(val depth: Int) {
-    CHAT(0),
-    FAVORITES(1), SETTINGS(1), IMAGE_SETTINGS(1), API_SETTINGS(1),
-}
-
 /** 抽屉平时的宽度。 */
 private const val DrawerWidthFraction = 0.78f
 private const val WideChatMinWidthDp = 720
@@ -182,8 +177,10 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     val configuration = LocalConfiguration.current
     val wideChatLayout = configuration.screenWidthDp >= WideChatMinWidthDp &&
         (configuration.screenWidthDp > configuration.screenHeightDp || configuration.screenWidthDp >= 1000)
-    var wideSidebarVisible by rememberSaveable { mutableStateOf(true) }
-    var searchWasDocked by remember { mutableStateOf(false) }
+    var navState by rememberSaveable(stateSaver = RootNavStateSaver) { mutableStateOf(RootNavState()) }
+    val route = navState.route
+    val wideSidebarVisible = navState.wideSidebarVisible
+    val searchWasDocked = navState.searchDocked
     androidx.compose.runtime.LaunchedEffect(wideChatLayout) {
         if (wideChatLayout && drawerState.targetValue == DrawerValue.Open) drawerState.close()
     }
@@ -193,15 +190,13 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
      * 普通 `remember` 会把导航状态丢掉 —— 表现就是"切个语言，人被送回对话页"。
      * 存档过一次实例状态，重建后就还停在原来那一页（设置）。
      */
-    var route by rememberSaveable { mutableStateOf(Route.CHAT) }
-
-    /** 抽屉是否处于搜索态。见类注释：它是抽屉的状态，不是一条路由。 */
-    var searchMode by rememberSaveable { mutableStateOf(false) }
+    /** 抽屉是否处于搜索态；由 [navState] 派生，不再单独存布尔。 */
+    val searchMode = navState.searchActive
     // 搜索切换会移除普通抽屉列表，折叠状态留在根界面。
     var pinnedGroupExpanded by rememberSaveable { mutableStateOf(true) }
-    var readingSearchResult by rememberSaveable { mutableStateOf(false) }
-    var openingSearchResult by remember { mutableStateOf(false) }
-    var selectedSearchResultKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val readingSearchResult = navState.readingSearchResult
+    val openingSearchResult = navState.openingSearchResult
+    val selectedSearchResultKey = navState.selectedSearchResultKey
     val searchListState = rememberLazyListState()
     var horizontalRegionPressed by remember { mutableStateOf(false) }
     var drawerOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -229,19 +224,15 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
      */
 
     BackHandler(enabled = route != Route.CHAT) {
-        route = Route.CHAT
+        navState = navState.withRoute(Route.CHAT)
     }
 
     fun exitSearch() {
         historyViewModel.updateQuery("")
-        searchMode = false
-        readingSearchResult = false
-        selectedSearchResultKey = null
-        if (searchWasDocked) wideSidebarVisible = true
-        searchWasDocked = false
+        navState = navState.exitSearch()
     }
 
-    BackHandler(enabled = route == Route.FAVORITES) { route = Route.CHAT }
+    BackHandler(enabled = route == Route.FAVORITES) { navState = navState.withRoute(Route.CHAT) }
     BackHandler(enabled = !wideChatLayout && route == Route.CHAT && readingSearchResult && !drawerState.isOpen) {
         scope.launch { drawerState.open() }
     }
@@ -273,20 +264,22 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                     autoFocus = !readingSearchResult && (docked || drawerState.targetValue == DrawerValue.Open),
                     selectedResultKey = selectedSearchResultKey,
                     query = displayedPage.query,
-                    onQueryChange = { selectedSearchResultKey = null; historyViewModel.updateQuery(it) },
+                    onQueryChange = {
+                        navState = navState.onSearchQueryChanged()
+                        historyViewModel.updateQuery(it)
+                    },
                     onBack = { exitSearch() },
                     onClick = { hit ->
-                        if (!openingSearchResult && displayedPage.query == historyViewModel.query) {
-                            openingSearchResult = true
-                            selectedSearchResultKey = hit.searchResultKey
-                            readingSearchResult = true
+                        val next = navState.beginOpenSearchResult(hit.searchResultKey)
+                        if (next != null && displayedPage.query == historyViewModel.query) {
+                            navState = next
                             historyViewModel.exitSelection()
                             scope.launch {
                                 try {
                                     if (!docked) drawerState.close()
                                     chatViewModel.openConversation(hit.conversation.id, hit.messageId, displayedPage.query.trim(), hit.reasoningMatch)
                                 } finally {
-                                    openingSearchResult = false
+                                    navState = navState.finishOpenSearchResult(hit.searchResultKey)
                                 }
                             }
                         }
@@ -304,9 +297,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                     pinnedGroupExpanded = pinnedGroupExpanded,
                     onTogglePinnedGroup = { pinnedGroupExpanded = !pinnedGroupExpanded },
                     onSearchClick = {
-                        readingSearchResult = false
-                        searchWasDocked = docked
-                        searchMode = true
+                        navState = navState.enterSearch(docked)
                     },
                     onClick = { conversation ->
                         if (!docked) closeDrawer()
@@ -323,11 +314,11 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                     onDeleteSelected = { confirmBatchDelete = true },
                     onOpenFavorites = {
                         if (!docked) closeDrawer()
-                        route = Route.FAVORITES
+                        navState = navState.withRoute(Route.FAVORITES)
                     },
                     onOpenSettings = {
                         closeDrawer()
-                        route = Route.SETTINGS
+                        navState = navState.withRoute(Route.SETTINGS)
                     },
                 )
             }
@@ -522,15 +513,16 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                                 historyViewModel = historyViewModel,
                                                 onBack = { exitSearch() },
                                                 onOpenSearchResult = { hit, keyword ->
-                                                    if (!openingSearchResult) {
-                                                        openingSearchResult = true
-                                                        selectedSearchResultKey = hit.searchResultKey
-                                                        readingSearchResult = true
+                                                    val next = navState.beginOpenSearchResult(hit.searchResultKey)
+                                                    if (next != null) {
+                                                        navState = next
                                                         scope.launch {
                                                             try {
                                                                 chatViewModel.openConversation(hit.conversation.id, hit.messageId, keyword, hit.reasoningMatch)
                                                                 if (!searchWasDocked) exitSearch()
-                                                            } finally { openingSearchResult = false }
+                                                            } finally {
+                                                                navState = navState.finishOpenSearchResult(hit.searchResultKey)
+                                                            }
                                                         }
                                                     }
                                                 },
@@ -553,11 +545,11 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                                     onOpenDrawer = {
                                         if (wideChatLayout) {
                                             if (wideSidebarVisible) historyViewModel.exitSelection()
-                                            wideSidebarVisible = !wideSidebarVisible
+                                            navState = navState.toggleWideSidebar()
                                         } else scope.launch { drawerState.open() }
                                     },
-                                    onConfigureApi = { route = Route.API_SETTINGS },
-                                    onConfigureImageApi = { route = Route.IMAGE_SETTINGS },
+                                    onConfigureApi = { navState = navState.withRoute(Route.API_SETTINGS) },
+                                    onConfigureImageApi = { navState = navState.withRoute(Route.IMAGE_SETTINGS) },
                                     onNewConversation = {
                                         exitSearch()
                                         chatViewModel.newConversation()
@@ -574,12 +566,12 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
 
                         Route.FAVORITES -> FavoritesScreen(
                             vm = favoritesViewModel,
-                            onBack = { route = Route.CHAT },
+                            onBack = { navState = navState.withRoute(Route.CHAT) },
                             onOpen = { favorite ->
                                 // 原消息被删（或会话没了）时只提示，不要跳到一个陌生的新对话
                                 chatViewModel.canJumpToFavorite(favorite.conversationId, favorite.messageId) { reachable ->
                                     if (reachable) {
-                                        route = Route.CHAT
+                                        navState = navState.withRoute(Route.CHAT)
                                         chatViewModel.openConversation(favorite.conversationId, favorite.messageId)
                                     } else {
                                         Toast.makeText(
@@ -593,7 +585,7 @@ fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
                         )
 
                         Route.SETTINGS, Route.IMAGE_SETTINGS, Route.API_SETTINGS -> SettingsScreen(
-                            onBack = { route = Route.CHAT }, startAtImageApi = target == Route.IMAGE_SETTINGS,
+                            onBack = { navState = navState.withRoute(Route.CHAT) }, startAtImageApi = target == Route.IMAGE_SETTINGS,
                             startAtApiProfiles = target == Route.API_SETTINGS,
                             onMessagesRestored = chatViewModel::refreshRestoredMessages,
                         )

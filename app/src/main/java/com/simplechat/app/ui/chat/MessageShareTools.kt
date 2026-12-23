@@ -40,6 +40,7 @@ import com.simplechat.app.data.copyExportFile
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.OperationGate
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.LocalAccentColor
 import com.simplechat.app.ui.theme.LocalTypographySettings
@@ -52,6 +53,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private enum class ShareExportTask {
+    MARKDOWN, SHARE_MARKDOWN, COPY, IMAGES, SHARE_IMAGES, SAVE_MARKDOWN, SAVE_IMAGES, EXCERPT,
+}
 
 @Composable
 internal fun MessageShareTools(
@@ -67,7 +72,9 @@ internal fun MessageShareTools(
     val systemFontScale = LocalSystemTextScale.current ?: LocalDensity.current.fontScale
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    val exportGate = remember { OperationGate() }
+    var exportTask by remember { mutableStateOf<ShareExportTask?>(null) }
+    val busy = exportTask != null
     var hint by remember { mutableStateOf<String?>(null) }
     var markdownFile by remember { mutableStateOf<File?>(null) }
     var images by remember { mutableStateOf<List<File>>(emptyList()) }
@@ -93,15 +100,23 @@ internal fun MessageShareTools(
         showCatMark = stored?.useSimpleCatIcon ?: true,
     )
 
-    fun runExport(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true; hint = null
-        scope.launch {
-            try { block() }
-            catch (error: CancellationException) { throw error }
-            catch (error: Exception) { hint = resources.getString(R.string.share_failed, error.userMessage()) }
-            finally { busy = false }
+    suspend fun performExport(task: ShareExportTask, requestId: Long, block: suspend (Long) -> Unit) {
+        try {
+            block(requestId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (exportGate.isActive(requestId)) {
+                hint = resources.getString(R.string.share_failed, error.userMessage())
+            }
+        } finally {
+            if (exportGate.finish(requestId) && exportTask == task) exportTask = null
         }
+    }
+    fun runExport(task: ShareExportTask, block: suspend (Long) -> Unit) {
+        val requestId = exportGate.tryBegin() ?: return
+        exportTask = task; hint = null
+        scope.launch { performExport(task, requestId, block) }
     }
     fun document() = MessageShareDocument(title, selection.selected(groups)).also { require(it.groups.isNotEmpty()) }
     fun openChooser(intent: Intent) {
@@ -109,10 +124,10 @@ internal fun MessageShareTools(
     }
     val saveMarkdown = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
         val file = markdownFile
-        if (uri != null && file != null) runExport {
+        if (uri != null && file != null) runExport(ShareExportTask.SAVE_MARKDOWN) { requestId ->
             try {
                 withContext(Dispatchers.IO) { copyExportFile(file, { checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) }) }
-                hint = resources.getString(R.string.share_saved)
+                if (exportGate.isActive(requestId)) hint = resources.getString(R.string.share_saved)
             } catch (error: Exception) {
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
                 throw error
@@ -121,7 +136,7 @@ internal fun MessageShareTools(
     }
     val saveImages = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         val snapshot = images
-        if (tree != null && snapshot.isNotEmpty()) runExport {
+        if (tree != null && snapshot.isNotEmpty()) runExport(ShareExportTask.SAVE_IMAGES) { requestId ->
             withContext(Dispatchers.IO) {
                 val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
                 val created = mutableListOf<android.net.Uri>()
@@ -137,18 +152,24 @@ internal fun MessageShareTools(
                     throw error
                 }
             }
-            hint = resources.getString(R.string.share_saved)
+            if (exportGate.isActive(requestId)) hint = resources.getString(R.string.share_saved)
         }
     }
 
     if (excerpt != null) {
         androidx.compose.runtime.LaunchedEffect(excerpt) {
-            runExport {
-                images = exportSharedImages(context, excerpt, ShareImageMode.LONG, accent,
+            val requestId = exportGate.beginOrReplace()
+            exportTask = ShareExportTask.EXCERPT
+            hint = null
+            performExport(ShareExportTask.EXCERPT, requestId) { id ->
+                val exported = exportSharedImages(context, excerpt, ShareImageMode.LONG, accent,
                     typography = typography, typographyFonts = typographyFonts,
                     fontScale = globalFontScale, systemFontScale = systemFontScale, style = shareStyle())
-                generatedWallpaper = shareStyle()?.wallpaper != null
-                preview = true
+                if (exportGate.isActive(id)) {
+                    images = exported
+                    generatedWallpaper = shareStyle()?.wallpaper != null
+                    preview = true
+                }
             }
         }
         if (!preview) AlertDialog(
@@ -169,15 +190,17 @@ internal fun MessageShareTools(
         },
         onMarkdown = {
             val snapshot = document()
-            runExport {
+            runExport(ShareExportTask.MARKDOWN) { requestId ->
                 val file = exportSharedMarkdown(context, snapshot)
-                markdownFile = file
-                saveMarkdown.launch(file.name)
+                if (exportGate.isActive(requestId)) {
+                    markdownFile = file
+                    saveMarkdown.launch(file.name)
+                }
             }
         },
         onCopy = {
             val snapshot = document()
-            runExport {
+            runExport(ShareExportTask.COPY) { requestId ->
                 val text = withContext(Dispatchers.Default) {
                     require(snapshot.messages.sumOf { it.content.length.toLong() + it.attachments.filterNot { a -> a.isImage }.sumOf { a -> a.data.length.toLong() } } <= MAX_SHARE_TEXT_CHARS) {
                         resources.getString(R.string.share_copy_too_long)
@@ -187,12 +210,12 @@ internal fun MessageShareTools(
                     }
                 }
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(title, text))
-                hint = resources.getString(R.string.share_copied)
+                if (exportGate.isActive(requestId)) hint = resources.getString(R.string.share_copied)
             }
         },
         onShare = {
             val snapshot = document()
-            runExport {
+            runExport(ShareExportTask.SHARE_MARKDOWN) {
                 val file = exportSharedMarkdown(context, snapshot)
                 openChooser(messageShareIntent(context, listOf(file), "text/markdown", snapshot.title))
             }
@@ -225,13 +248,16 @@ internal fun MessageShareTools(
                 val mode = imageMode
                 val branding = hideBranding
                 val style = shareStyle()
-                generatedWallpaper = style?.wallpaper != null
                 imageDocument = null
-                runExport {
-                    images = exportSharedImages(context, snapshot, mode, accent, hideBranding = branding,
+                runExport(ShareExportTask.IMAGES) { requestId ->
+                    val exported = exportSharedImages(context, snapshot, mode, accent, hideBranding = branding,
                         hideReasoning = hideReasoning, typography = typography, typographyFonts = typographyFonts,
                         fontScale = globalFontScale, systemFontScale = systemFontScale, style = style)
-                    preview = true
+                    if (exportGate.isActive(requestId)) {
+                        images = exported
+                        generatedWallpaper = style?.wallpaper != null
+                        preview = true
+                    }
                 }
             },
         )
@@ -292,7 +318,11 @@ internal fun MessageShareTools(
             if (hint != null) Text(hint!!, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = { saveImages.launch(null) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.share_save_images)) }
-                Button(onClick = { runExport { openChooser(messageShareIntent(context, images, "image/png", title)) } },
+                Button(onClick = {
+                    runExport(ShareExportTask.SHARE_IMAGES) {
+                        openChooser(messageShareIntent(context, images, "image/png", title))
+                    }
+                },
                     enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_share)) }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

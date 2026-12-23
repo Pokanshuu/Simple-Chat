@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.AutoCompactThreshold
 import com.simplechat.app.data.DefaultAutoCompactThresholdSentinel
 import com.simplechat.app.data.CompactionCheckpoint
 import com.simplechat.app.data.MinAutoCompactThresholdPercent
@@ -33,10 +34,19 @@ internal fun autoCompactDefaultThresholdPercent(modelWindow: Int): Float {
 internal fun autoCompactThresholdPercent(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
+): Float = autoCompactThresholdPercent(modelWindow, AutoCompactThreshold.fromStored(settingPercent))
+
+/** 类型化入口：Default 走窗口自适应 32k 保留，Percent 才是字面阈值。 */
+internal fun autoCompactThresholdPercent(
+    modelWindow: Int,
+    threshold: AutoCompactThreshold,
 ): Float {
     val defaultPercent = autoCompactDefaultThresholdPercent(modelWindow)
-    if (settingPercent >= DefaultAutoCompactThresholdSentinel) return defaultPercent
-    return settingPercent.toFloat().coerceIn(MinAutoCompactThresholdPercent.toFloat(), defaultPercent)
+    return when (threshold) {
+        AutoCompactThreshold.Default -> defaultPercent
+        is AutoCompactThreshold.Percent -> threshold.value.toFloat()
+            .coerceIn(MinAutoCompactThresholdPercent.toFloat(), defaultPercent)
+    }
 }
 
 internal fun autoCompactThresholdTokensForSetting(
@@ -45,6 +55,14 @@ internal fun autoCompactThresholdTokensForSetting(
 ): Int = autoCompactThresholdTokensForPercent(
     modelWindow,
     autoCompactThresholdPercent(modelWindow, settingPercent),
+)
+
+internal fun autoCompactThresholdTokensForSetting(
+    modelWindow: Int,
+    threshold: AutoCompactThreshold,
+): Int = autoCompactThresholdTokensForPercent(
+    modelWindow,
+    autoCompactThresholdPercent(modelWindow, threshold),
 )
 
 internal fun autoCompactThresholdTokensForPercent(
@@ -77,6 +95,18 @@ internal fun compactionRecentTokenBudget(
     return autoCompactReserveTokens(effectiveWindow, thresholdPercent)
 }
 
+internal fun compactionRecentTokenBudget(
+    modelWindow: Int,
+    requestWindow: Int?,
+    threshold: AutoCompactThreshold,
+): Int {
+    if (modelWindow <= 0) return 0
+    val effectiveWindow = minOf(modelWindow, requestWindow ?: modelWindow)
+    val thresholdPercent = autoCompactThresholdPercent(effectiveWindow, threshold)
+    return (effectiveWindow - autoCompactThresholdTokensForPercent(effectiveWindow, thresholdPercent))
+        .coerceAtLeast(1)
+}
+
 /** Messages that are still eligible to be folded into the summary. */
 internal fun compactionCandidates(
     path: List<UiMessage>,
@@ -104,6 +134,17 @@ internal fun hasCompactableHistory(
     if (modelWindow <= 0) return false
     val candidates = compactionCandidates(path, compaction)
     return compactionCutIndex(candidates, compactionRecentTokenBudget(modelWindow, null, thresholdPercent)) > 0
+}
+
+internal fun hasCompactableHistory(
+    path: List<UiMessage>,
+    compaction: CompactionEntity?,
+    modelWindow: Int,
+    threshold: AutoCompactThreshold,
+): Boolean {
+    if (modelWindow <= 0) return false
+    val candidates = compactionCandidates(path, compaction)
+    return compactionCutIndex(candidates, compactionRecentTokenBudget(modelWindow, null, threshold)) > 0
 }
 
 /** Keep six messages when practical, but allow recovery even when a few messages fill the window. */
