@@ -552,7 +552,8 @@ fun ChatScreen(
         // if GPT else NONE；其余 → NONE），与 InputPanels.kt 的 InputPanelState.back 一致。
         composerUi.backPanel(gptTools)
     }
-    BackHandler(enabled = reveal.target == RevealSide.END) { reveal.close() }
+    // 独立小 composable 读取 reveal.target：抽屉松手关闭时不再整页重组 ChatScreen。
+    RevealEndBackHandler(reveal)
     BackHandler(enabled = editingMessage != null && panel == InputPanelState.NONE) { cancelEdit() }
     BackHandler(enabled = composerExpanded && panel == InputPanelState.NONE) { composerUi.setExpanded(false) }
     BackHandler(enabled = aiEditTarget != null) { chatOverlay.hideAiEdit() }
@@ -1724,7 +1725,8 @@ fun ChatScreen(
                             detached = true
                         },
                         onClipInsetChange = { stickyClipPx = it },
-                        enabled = !shareSelection.active && !textSelection.isActive && !reveal.active,
+                        // 以 lambda 传给吸附标题自身：reveal.active 只在其重组范围内读取。
+                        enabled = { !shareSelection.active && !textSelection.isActive && !reveal.active },
                         modifier = Modifier.align(Alignment.TopStart).offset { IntOffset(0, headerInset.value) },
                     )
                 }
@@ -2347,7 +2349,7 @@ fun ChatScreen(
                     onDetent = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                     // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
                     onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                    enabled = !shareSelection.active && !textSelection.isActive && !reveal.active,
+                    enabled = { !shareSelection.active && !textSelection.isActive && !reveal.active },
                     contentKey = scrollBarGestureKey,
                 ),
             contents = listOf(backdrop, {
@@ -2766,4 +2768,10 @@ internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: ((
             null
         },
     )
+}
+
+/** 右侧会话抽屉打开时返回键先收起抽屉。只在本小组件内读取 `reveal.target`。 */
+@Composable
+private fun RevealEndBackHandler(reveal: RevealState) {
+    BackHandler(enabled = reveal.target == RevealSide.END) { reveal.close() }
 }

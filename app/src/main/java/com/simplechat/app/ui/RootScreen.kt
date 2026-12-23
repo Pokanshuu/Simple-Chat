@@ -2,6 +2,7 @@ package com.simplechat.app.ui
 
 import androidx.activity.compose.BackHandler
 import dev.simpleui.android.RevealSide
+import dev.simpleui.android.RevealState
 import dev.simpleui.android.rememberRevealState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -268,22 +269,27 @@ internal fun ChatRootContent(
         historyViewModel.updateQuery("")
         shell.backToChat()
     }
-    BackHandler(enabled = !wideChatLayout && route == Route.CHAT && readingSearchResult && reveal.side == null) {
-        reveal.open(RevealSide.START)
-    }
-    BackHandler(enabled = !wideChatLayout && reveal.side == RevealSide.START) {
-        if (historyViewModel.selectionMode) historyViewModel.exitSelection() else closeDrawer()
-    }
-    androidx.compose.runtime.LaunchedEffect(reveal.side) {
-        if (reveal.side != RevealSide.START && !wideChatLayout) historyViewModel.exitSelection()
-    }
     BackHandler(enabled = wideChatLayout && route == Route.CHAT && wideSidebarVisible && historyViewModel.selectionMode) {
         historyViewModel.exitSelection()
     }
-    BackHandler(enabled = route == Route.CHAT && searchMode &&
-        (if (wideChatLayout) (wideSidebarVisible || searchWasDocked) else (reveal.target == RevealSide.START))) {
-        exitSearch()
-    }
+    /*
+     * 抽屉状态（reveal.side / reveal.target）只在独立的窄 composable 里读取：
+     * RootScreen 自身与 ChatScreen 的重组范围因此不再随抽屉开合的每一帧/状态点
+     * 整页重组；搜索 autoFocus 仍在 searchUi 自己的重组范围里读 reveal.target。
+     */
+    RootRevealNavigation(
+        reveal = reveal,
+        wideChatLayout = wideChatLayout,
+        route = route,
+        readingSearchResult = readingSearchResult,
+        searchMode = searchMode,
+        wideSidebarVisible = wideSidebarVisible,
+        searchWasDocked = searchWasDocked,
+        selectionMode = historyViewModel.selectionMode,
+        onExitSearch = { exitSearch() },
+        onCloseDrawer = { closeDrawer() },
+        onExitSelection = { historyViewModel.exitSelection() },
+    )
 
     // Narrow drawer search content. The wide dock still uses SearchContent
     // above with its own wallpaper-slice source.
@@ -722,5 +728,43 @@ internal fun ChatRootContent(
                 historyOverlay.dismiss()
             },
         )
+    }
+}
+
+/**
+ * 抽屉/搜索导航的返回处理与退出选择 effect。
+ *
+ * 单独成一个小重组范围：`reveal.side` / `reveal.target` 是 Compose 状态，
+ * 若在 [ChatRootContent] 顶层读取，抽屉开始拖动、松手、回弹结束都会让包含
+ * 会话页、历史抽屉、收藏页的整个 RootScreen 重组（shellPerf 里
+ * history_swipe_close 的 ANIMATION 峰值即来自此）。这里只重跑几条返回键
+ * 与一个 LaunchedEffect，RootScreen 主体保持跳过。
+ */
+@Composable
+private fun RootRevealNavigation(
+    reveal: RevealState,
+    wideChatLayout: Boolean,
+    route: Route,
+    readingSearchResult: Boolean,
+    searchMode: Boolean,
+    wideSidebarVisible: Boolean,
+    searchWasDocked: Boolean,
+    selectionMode: Boolean,
+    onExitSearch: () -> Unit,
+    onCloseDrawer: () -> Unit,
+    onExitSelection: () -> Unit,
+) {
+    BackHandler(enabled = !wideChatLayout && route == Route.CHAT && readingSearchResult && reveal.side == null) {
+        reveal.open(RevealSide.START)
+    }
+    BackHandler(enabled = !wideChatLayout && reveal.side == RevealSide.START) {
+        if (selectionMode) onExitSelection() else onCloseDrawer()
+    }
+    androidx.compose.runtime.LaunchedEffect(reveal.side) {
+        if (reveal.side != RevealSide.START && !wideChatLayout) onExitSelection()
+    }
+    BackHandler(enabled = route == Route.CHAT && searchMode &&
+        (if (wideChatLayout) (wideSidebarVisible || searchWasDocked) else (reveal.target == RevealSide.START))) {
+        onExitSearch()
     }
 }

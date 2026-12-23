@@ -820,7 +820,8 @@ internal fun Modifier.scrollBarDrag(
     onDetent: () -> Unit = {},
     /** 在细条上按住变粗时的闷声确认震动。 */
     onHold: () -> Unit = {},
-    enabled: Boolean = true,
+    /** 读取放在手势检测内（调用方可传 lambda），避免外层大页面因手势开关状态重组。 */
+    enabled: () -> Boolean = { true },
     /** 会话 / 路径 / 行结构变化：取消进行中的拖动并改用最新行集合。 */
     contentKey: Any? = null,
 ): Modifier {
@@ -831,19 +832,20 @@ internal fun Modifier.scrollBarDrag(
     val currentOnDetent = rememberUpdatedState(onDetent)
     val currentOnHold = rememberUpdatedState(onHold)
     val currentScope = rememberUpdatedState(scope)
+    val currentEnabled = rememberUpdatedState(enabled)
 
     return this
         .onSizeChanged {
             state.layoutWidthPx = it.width.toFloat()
             state.layoutHeightPx = it.height.toFloat()
         }
-        .pointerInput(state, listState, enabled, contentKey) {
-        if (!enabled) return@pointerInput
+        .pointerInput(state, listState, contentKey) {
         val hitWidthPx = ScrollBarHitWidth.toPx()
         val thinSlopPx = ScrollBarThinSlop.toPx()
         val minThumbPx = ScrollBarReadyMinThumb.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (!currentEnabled.value()) return@awaitEachGesture
             if (state.layoutHeightPx <= 0f) return@awaitEachGesture
             val geometry = scrollBarGeometry(
                 listState = listState,

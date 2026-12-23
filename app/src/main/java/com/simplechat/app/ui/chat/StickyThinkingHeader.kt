@@ -44,7 +44,8 @@ internal fun StickyThinkingHeader(
     /** 需要从消息列表顶部裁掉的高度（px）：标题条高度 × 透明度。 */
     onClipInsetChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    /** 读取放在本组件内（调用方可传 lambda），避免外层大页面因手势开关状态重组。 */
+    enabled: () -> Boolean = { true },
 ) {
     val density = LocalDensity.current
     val headerHeightPx = with(density) { StickyHeaderHeight.toPx() }
@@ -68,7 +69,7 @@ internal fun StickyThinkingHeader(
      * 直接算，不要包 derivedStateOf：bounds/viewportTop 都是普通值，derivedStateOf 里
      * 没有可跟踪的 State 读取，算过一次就会被永久缓存成 0（实测踩过这个坑）。
      */
-    val alpha = if (!enabled || !thinkingBlock || bounds == null) {
+    val alpha = if (!enabled() || !thinkingBlock || bounds == null) {
         0f
     } else {
         val enter = ((viewportTop - bounds.top) / fadeInPx).coerceIn(0f, 1f)
