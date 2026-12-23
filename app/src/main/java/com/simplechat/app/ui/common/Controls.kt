@@ -15,6 +15,10 @@ import dev.simpleui.android.SimpleProgressRing
 import dev.simpleui.android.SimpleSwitch
 import dev.simpleui.android.SimpleSlider
 import dev.simpleui.android.SimpleHeaderAction
+import dev.simpleui.android.MenuLayoutResolver
+import dev.simpleui.android.SimpleMenuPositionProvider
+import dev.simpleui.android.SimpleMenuDivider
+import dev.simpleui.android.SimpleMenuCheck
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.LiquidMenuState
 import dev.simpleui.android.LocalLiquidMenuState
@@ -531,122 +535,20 @@ private val MenuGap = SimpleGrid.menuAnchorGap
 private val MenuShadowBleed = 36.dp
 
 /**
- * 菜单定位。两条规则，按触发方式区分：
- *
- * - **点击控件触发**（外观、模型列表…）：贴在锚点下方，且**右边缘对齐锚点右边缘**。
- *   左对齐会让菜单从控件左侧"长出来"，和控件右对齐的布局（数值 + 箭头）对不上。
- * - **长按触发**：**跟手** —— 从手指落点弹出，而不是从控件左边缘。
- *
- * 横向越界钳回窗口内，下方放不下则翻到上方。
+ * App 提供的 Rust 菜单布局解析器：`NativeCore.enabled` 时由 Rust 返回卡片窗口
+ * 矩形与支点；返回 null 或 Rust 关闭时共享定位器使用 Compose 内建规则。
  */
-private class AppMenuPositionProvider(
-    private val gapPx: Int,
-    /** 浮层内为阴影预留的空白（上下左右各一份，px）。 */
-    private val bleedPx: Int,
-    /** 长按落点（相对锚点，px）。非空即"跟手"模式。 */
-    private val touchPoint: IntOffset?,
-    /** 右对齐锚点右边缘。 */
-    private val alignEnd: Boolean,
-    private val cornerOrigin: Boolean,
-    /** 回报菜单最终落在落点的**哪一侧**（true = 被翻到了上方），用于选缩放支点。 */
-    private val onSide: (above: Boolean) -> Unit = {},
-    /** 回报相对 Popup 内容（含 bleed）的归一化缩放支点；fallback 时传 null。 */
-    private val onPivot: (x: Float?, y: Float?) -> Unit = { _, _ -> },
-) : PopupPositionProvider {
-
-    override fun calculatePosition(
-        anchorBounds: IntRect,
-        windowSize: IntSize,
-        layoutDirection: LayoutDirection,
-        popupContentSize: IntSize,
-    ): IntOffset {
-        // popupContentSize 含 bleed，先还原出**卡片本身**的尺寸
-        val cardWidth = popupContentSize.width - bleedPx * 2
-        val cardHeight = popupContentSize.height - bleedPx * 2
-        onPivot(null, null)
-        val pointX = anchorBounds.left + (touchPoint?.x ?: 0)
-        val pointOpensLeft = cornerOrigin && touchPoint != null &&
-            pointX + cardWidth * 1.08f + bleedPx > windowSize.width && pointX > windowSize.width / 2
-        val alignment = when {
-            cornerOrigin && touchPoint != null -> if (pointOpensLeft) 2 else 0
-            touchPoint != null -> 1
-            alignEnd -> 2
-            else -> 0
-        }
-
-        if (NativeCore.enabled) {
-            val anchorX = if (touchPoint != null) anchorBounds.left + touchPoint.x else anchorBounds.left
-            val anchorY = if (touchPoint != null) anchorBounds.top + touchPoint.y else anchorBounds.top
-            val anchorWidth = if (touchPoint != null) 0 else anchorBounds.width
-            val anchorHeight = if (touchPoint != null) 0 else anchorBounds.height
-            val layout = NativeCore.popupLayout(
-                anchorX.toFloat(), anchorY.toFloat(), anchorWidth.toFloat(), anchorHeight.toFloat(),
-                windowSize.width.toFloat(), windowSize.height.toFloat(),
-                cardWidth.toFloat(), cardHeight.toFloat(), 0,
-                alignment,
-                gapPx.toFloat(), bleedPx.toFloat(),
-            )
-            if (layout != null && layout.size >= 6) {
-                val above = layout[4] > 0f
-                onSide(above)
-                // Rust returns the card rect in window coordinates. Compose positions
-                // the whole Popup, which also contains the shadow bleed around the card.
-                val popupWidth = popupContentSize.width.toFloat().coerceAtLeast(1f)
-                val popupHeight = popupContentSize.height.toFloat().coerceAtLeast(1f)
-                val pivot = if (cornerOrigin && touchPoint != null) {
-                    if (pointOpensLeft) 1f else 0f
-                } else layout[2]
-                val pivotX = (bleedPx + pivot * cardWidth) / popupWidth
-                val pivotY = (bleedPx + layout[3] * cardHeight) / popupHeight
-                onPivot(pivotX.coerceIn(0f, 1f), pivotY.coerceIn(0f, 1f))
-                return IntOffset(
-                    (layout[0] - bleedPx).roundToInt(),
-                    (layout[1] - bleedPx).roundToInt(),
-                )
-            }
-        }
-
-        // 让卡片连同阴影一起留在窗口内
-        val minX = bleedPx
-        val maxX = (windowSize.width - cardWidth - bleedPx).coerceAtLeast(minX)
-        val minY = bleedPx
-        val maxY = (windowSize.height - cardHeight - bleedPx).coerceAtLeast(minY)
-
-        // A Liquid context menu keeps its opening corner at the press point.
-        val desiredX = when {
-            touchPoint != null && cornerOrigin -> pointX - (if (pointOpensLeft) cardWidth else 0)
-            touchPoint != null -> pointX - cardWidth / 2
-            alignEnd -> anchorBounds.right - cardWidth
-            else -> anchorBounds.left
-        }
-        val cardX = desiredX.coerceIn(minX, maxX)
-
-        // ── 纵向：优先在下方 ────────────────────────────────
-        val belowY = when {
-            touchPoint != null -> anchorBounds.top + touchPoint.y + gapPx
-            else -> anchorBounds.bottom + gapPx
-        }
-        val cardY = if (belowY <= maxY) {
-            belowY
-        } else {
-            // 翻到上方：长按模式下以落点为准，否则以锚点顶部为准
-            val aboveY = when {
-                touchPoint != null -> anchorBounds.top + touchPoint.y - cardHeight - gapPx
-                else -> anchorBounds.top - cardHeight - gapPx
-            }
-            aboveY
-        }
-        // 根据菜单在锚点的上方还是下方选择缩放支点。
-        onSide(cardY != belowY)
-        val clampedY = cardY.coerceIn(minY, maxY)
-        if (cornerOrigin && touchPoint != null) {
-            onPivot(
-                (bleedPx + if (pointOpensLeft) cardWidth.toFloat() else 0f) / popupContentSize.width,
-                (bleedPx + if (cardY != belowY) cardHeight.toFloat() else 0f) / popupContentSize.height,
-            )
-        }
-
-        return IntOffset(cardX - bleedPx, clampedY - bleedPx)
+private val rustMenuLayoutResolver = MenuLayoutResolver {
+        anchorX, anchorY, anchorWidth, anchorHeight, windowWidth, windowHeight,
+        cardWidth, cardHeight, alignment, gapPx, bleedPx,
+    ->
+    if (!NativeCore.enabled) {
+        null
+    } else {
+        NativeCore.popupLayout(
+            anchorX, anchorY, anchorWidth, anchorHeight, windowWidth, windowHeight,
+            cardWidth, cardHeight, 0, alignment, gapPx, bleedPx,
+        )
     }
 }
 
@@ -808,13 +710,14 @@ fun AppMenu(
     val nativePivot = remember { floatArrayOf(Float.NaN, Float.NaN) }
 
     val positionProvider = remember(gapPx, bleedPx, touchPoint, alignEnd, liquid, aboveAnchor, nativePivot) {
-        AppMenuPositionProvider(
-            gapPx, bleedPx, touchPoint, alignEnd, cornerOrigin = liquid,
+        SimpleMenuPositionProvider(
+            gapPx = gapPx, bleedPx = bleedPx, touchPoint = touchPoint, alignEnd = alignEnd, cornerOrigin = liquid,
             onSide = { above -> aboveAnchor[0] = above },
             onPivot = { x, y ->
                 nativePivot[0] = x ?: Float.NaN
                 nativePivot[1] = y ?: Float.NaN
             },
+            resolver = rustMenuLayoutResolver,
         )
     }
 
@@ -1045,29 +948,18 @@ fun AppMenuItem(
  */
 @Composable
 fun AppMenuDivider() {
-    val colors = LocalChatColors.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .height(1.dp)
-            .background(colors.divider),
-    )
+    SimpleMenuDivider(color = LocalChatColors.current.divider)
 }
 
 /** 菜单里的选中勾（用于外观 / 模型等单选菜单）。 */
 @Composable
 fun AppMenuCheck(selected: Boolean, enabled: Boolean = true) {
-    Box(modifier = Modifier.size(19.dp), contentAlignment = Alignment.Center) {
-        Icon(
-            imageVector = AppIcons.Check,
-            contentDescription = null,
-            tint = when {
-                !enabled -> LocalChatColors.current.placeholder
-                selected -> MaterialTheme.colorScheme.primary
-                else -> Color.Transparent
-            },
-            modifier = Modifier.size(17.dp),
-        )
-    }
+    val colors = LocalChatColors.current
+    SimpleMenuCheck(
+        checkIcon = AppIcons.Check,
+        selected = selected,
+        enabled = enabled,
+        activeColor = MaterialTheme.colorScheme.primary,
+        disabledColor = colors.placeholder,
+    )
 }
