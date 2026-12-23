@@ -6493,3 +6493,166 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatMessageListEn
         }
     })
 }
+
+/// Stateless history-drawer time grouping (`chat-ui::history_groups`): pinned
+/// conversations first, then TODAY / YESTERDAY / LAST_7_DAYS / EARLIER by how
+/// long ago each non-pinned conversation was updated.
+///
+/// This module is deliberately **not** a state registry: there is no handle, no
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
+/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// request JSON, runs the pure derivation and returns one response JSON; there
+/// is no shared mutable state, so it is safe from any thread and safe to call
+/// concurrently.
+///
+/// A null Java string, malformed JSON, a missing required field or a wrong
+/// field type returns Java `null`. A panic is caught at the FFI boundary and
+/// also returns `null`, without affecting any other call.
+mod history_groups {
+    use chat_ui::history_groups::{history_groups, HistoryGroupsRequest};
+
+    /// Parses one request JSON, derives the history groups and serializes the
+    /// response. `None` for an invalid request (or a serialization failure,
+    /// which cannot happen for the owned response structs).
+    pub(super) fn derive(request_json: &str) -> Option<String> {
+        let request: HistoryGroupsRequest = serde_json::from_str(request_json).ok()?;
+        let response = history_groups(&request);
+        serde_json::to_string(&response).ok()
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI boundary.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const REQUEST: &str = concat!(
+            r#"{"conversations":["#,
+            r#"{"id":"old","pinned":false,"updatedAt":1699395200000},"#,
+            r#"{"id":"p1","pinned":true,"updatedAt":1699999000000},"#,
+            r#"{"id":"today","pinned":false,"updatedAt":1699999999999},"#,
+            r#"{"id":"yesterday","pinned":false,"updatedAt":1699913600000},"#,
+            r#"{"id":"week","pinned":false,"updatedAt":1699827200000},"#,
+            r#"{"id":"p2","pinned":true,"updatedAt":0},"#,
+            r#"{"id":"today2","pinned":false,"updatedAt":1699999500000}"#,
+            r#"],"now":1700000000000}"#,
+        );
+
+        #[test]
+        fn history_groups_round_trip_through_the_wire_json() {
+            assert_eq!(
+                derive(REQUEST).as_deref(),
+                Some(concat!(
+                    r#"{"groups":["#,
+                    r#"{"group":"PINNED","ids":["p1","p2"]},"#,
+                    r#"{"group":"TODAY","ids":["today","today2"]},"#,
+                    r#"{"group":"YESTERDAY","ids":["yesterday"]},"#,
+                    r#"{"group":"LAST_7_DAYS","ids":["week"]},"#,
+                    r#"{"group":"EARLIER","ids":["old"]}]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn exact_boundaries_and_pinned_priority_round_trip() {
+            // now = 1_000_000_000_000; updatedAt = now - DAY / -2*DAY / -7*DAY
+            // land in YESTERDAY / LAST_7_DAYS / EARLIER, and a pinned future
+            // conversation stays PINNED instead of falling into TODAY.
+            let json = concat!(
+                r#"{"conversations":["#,
+                r#"{"id":"pinned-future","pinned":true,"updatedAt":9999999999999},"#,
+                r#"{"id":"today","pinned":false,"updatedAt":9999999999999},"#,
+                r#"{"id":"yesterday","pinned":false,"updatedAt":999913600000},"#,
+                r#"{"id":"week","pinned":false,"updatedAt":999827200000},"#,
+                r#"{"id":"earlier","pinned":false,"updatedAt":999395200000}"#,
+                r#"],"now":1000000000000}"#,
+            );
+            assert_eq!(
+                derive(json).as_deref(),
+                Some(concat!(
+                    r#"{"groups":["#,
+                    r#"{"group":"PINNED","ids":["pinned-future"]},"#,
+                    r#"{"group":"TODAY","ids":["today"]},"#,
+                    r#"{"group":"YESTERDAY","ids":["yesterday"]},"#,
+                    r#"{"group":"LAST_7_DAYS","ids":["week"]},"#,
+                    r#"{"group":"EARLIER","ids":["earlier"]}]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn empty_conversations_round_trip_to_no_groups() {
+            assert_eq!(
+                derive(r#"{"conversations":[],"now":0}"#).as_deref(),
+                Some(r#"{"groups":[]}"#),
+            );
+        }
+
+        #[test]
+        fn unknown_fields_are_ignored() {
+            let json = concat!(
+                r#"{"future":1,"conversations":["#,
+                r#"{"id":"t1","pinned":false,"updatedAt":1700000000000,"future":true}"#,
+                r#"],"now":1700000000000,"futureNow":false}"#,
+            );
+            assert_eq!(
+                derive(json).as_deref(),
+                Some(r#"{"groups":[{"group":"TODAY","ids":["t1"]}]}"#),
+            );
+        }
+
+        #[test]
+        fn invalid_requests_return_none_without_panicking() {
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "null",
+                "[]",
+                "{}",
+                // Missing required fields.
+                r#"{"conversations":[]}"#,
+                r#"{"now":1700000000000}"#,
+                r#"{"conversations":[{"id":"a","updatedAt":0}],"now":0}"#,
+                r#"{"conversations":[{"id":"a","pinned":false}],"now":0}"#,
+                r#"{"conversations":[{"pinned":false,"updatedAt":0}],"now":0}"#,
+                // Wrong field types.
+                r#"{"conversations":"nope","now":0}"#,
+                r#"{"conversations":[],"now":"0"}"#,
+                r#"{"conversations":[],"now":0.5}"#,
+                r#"{"conversations":[{"id":"a","pinned":"false","updatedAt":0}],"now":0}"#,
+                r#"{"conversations":[{"id":"a","pinned":false,"updatedAt":"0"}],"now":0}"#,
+            ] {
+                assert_eq!(derive(bad), None, "bad request: {bad}");
+            }
+        }
+
+        #[test]
+        fn guarded_catches_a_panic_at_the_ffi_boundary() {
+            assert_eq!(guarded(7_u32, || panic!("simulated derivation panic")), 7);
+            assert_eq!(guarded(7_u32, || 11), 11);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyGroups(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    history_groups::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match history_groups::derive(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}

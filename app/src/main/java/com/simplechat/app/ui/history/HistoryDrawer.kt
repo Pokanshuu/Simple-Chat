@@ -672,10 +672,11 @@ private fun highlightedTitle(
     }
 }
 
-/** 按时间分组。置顶恒在最前。 */
-fun groupConversations(    conversations: List<ConversationEntity>,
+/**
+ * 按时间分组。置顶恒在最前；分组规则由 Rust `chat-ui::history_groups` 经无状态 JNI
+ * 派生（见 [HistoryGrouping.kt]），Kotlin 只保留这个签名并映射回原始会话对象。
+ */
+fun groupConversations(
+    conversations: List<ConversationEntity>,
     now: Long = System.currentTimeMillis(),
-): List<Pair<HistoryGroup, List<ConversationEntity>>> =
-    HistoryGroup.entries
-        .map { group -> group to conversations.filter { groupOf(it, now) == group } }
-        .filter { it.second.isNotEmpty() }
+): List<Pair<HistoryGroup, List<ConversationEntity>>> = historyGroups(conversations, now)

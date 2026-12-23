@@ -48,69 +48,48 @@ internal suspend fun buildMessageIndexSnapshot(
  * 用户说的话是"章节标记"，AI 回复是"展开"；长会话里想找的是"我当初是怎么说的"。
  * 顺带把预览文本**在这里算完** —— 索引是快照，别在组合里现算（每次重组跑一遍
  * `take(N)` 是白烧）。
+ *
+ * 哪些消息成为章节、被收藏的 AI 回复如何把角标挂回所属用户提问，以及
+ * `deletedNavigation` 的过滤，都由 Rust `chat-ui::outline::sections` 经
+ * `NativeCore.indexSections` 决定；这里只打包每行的元数据字节，并把返回下标
+ * 映射回原始消息（负数 = 取反后的下标，且该章节被收藏）。Kotlin 不再保留
+ * fallback 副本。
  */
 internal fun buildMessageIndexEntries(
     messages: List<UiMessage>,
     labels: MessageIndexLabels = MessageIndexLabels(),
     favoriteIds: Set<String> = emptySet(),
 ): List<MessageIndexEntry> {
-    if (NativeCore.enabled) {
-        // One metadata byte per row. Only visible headings need preview strings.
-        val flags = ByteArray(messages.size) { i ->
-            val row = messages[i]
-            var bits = if (row.role == MessageRole.USER) 1 else 0
-            if (row.deletedNavigation) bits = bits or 2
-            if (row.id in favoriteIds) bits = bits or 4
-            bits.toByte()
-        }
-        return NativeCore.indexSections(flags).map { encoded ->
-            val index = if (encoded < 0) encoded.inv() else encoded
-            val row = messages[index]
-            MessageIndexEntry(row.id, index, messageIndexPreview(row, labels), favorited = encoded < 0)
-        }
+    requireMessageIndexNative()
+    // One metadata byte per row. Only visible headings need preview strings.
+    val flags = ByteArray(messages.size) { i ->
+        val row = messages[i]
+        var bits = if (row.role == MessageRole.USER) 1 else 0
+        if (row.deletedNavigation) bits = bits or 2
+        if (row.id in favoriteIds) bits = bits or 4
+        bits.toByte()
     }
-    val favoritedUsers = favoritedUserMessageIds(messages, favoriteIds)
-    return messages.mapIndexedNotNull { index, message ->
-        if (message.role != MessageRole.USER || message.deletedNavigation) return@mapIndexedNotNull null
-        MessageIndexEntry(
-            id = message.id,
-            index = index,
-            preview = messageIndexPreview(message, labels),
-            favorited = message.id in favoritedUsers,
-        )
+    return NativeCore.indexSections(flags).map { encoded ->
+        val index = if (encoded < 0) encoded.inv() else encoded
+        val row = messages[index]
+        MessageIndexEntry(row.id, index, messageIndexPreview(row, labels), favorited = encoded < 0)
     }
 }
 
 /**
- * 大纲只列用户消息；一条 AI 回复被收藏时，把角标挂回它所属的用户提问。
+ * Fails loudly when native is unavailable. There is no Kotlin message-index
+ * fallback: silently returning an empty index would hide every chapter of the
+ * conversation, and the section derivation lives in Rust only
+ * (`chat-ui::outline::sections`).
  *
- * “所属”按当前分支上的最近一条用户消息计算，直到下一条用户消息为止。这样
- * 收藏第二版回复、或中间夹着工具/思考块时，大纲仍落在正确的章节上。
+ * [enabled] exists only as a test seam; production callers always use the
+ * default [NativeCore.enabled].
  */
-internal fun favoritedUserMessageIds(
-    messages: List<UiMessage>,
-    favoriteIds: Set<String>,
-): Set<String> {
-    if (favoriteIds.isEmpty()) return emptySet()
-    val out = LinkedHashSet<String>()
-    var currentUserId: String? = null
-    for (message in messages) {
-        if (message.deletedNavigation) {
-            if (message.role == MessageRole.USER) currentUserId = null
-            continue
-        }
-        when (message.role) {
-            MessageRole.USER -> {
-                currentUserId = message.id
-                if (message.id in favoriteIds) out += message.id
-            }
-            MessageRole.ASSISTANT -> {
-                val userId = currentUserId
-                if (userId != null && message.id in favoriteIds) out += userId
-            }
-        }
+internal fun requireMessageIndexNative(enabled: Boolean = NativeCore.enabled) {
+    check(enabled) {
+        "buildMessageIndexEntries requires the Rust android_bridge library, but NativeCore.enabled is false " +
+            "(RUST_ENABLED=false). Message-index sections live in Rust only and are not duplicated in Kotlin."
     }
-    return out
 }
 
 /**

@@ -148,4 +148,13 @@ internal object NativeCore {
     external fun chatShareGroups(requestJson: String): String?
     external fun chatDeletionMessageIds(requestJson: String): String?
     external fun chatMessageListEntries(requestJson: String): String?
+
+    // Stateless history-drawer time grouping (chat-ui::history_groups): pinned
+    // conversations first, then TODAY / YESTERDAY / LAST_7_DAYS / EARLIER by
+    // how long ago each non-pinned conversation was updated. No handle, no
+    // registry and no retained state — one request JSON in, one response JSON
+    // out — so the nine stateful registries above stay nine. An invalid request
+    // returns null. Only ids, pinned flags and updatedAt timestamps cross the
+    // bridge; the conversations and their rendering stay in Kotlin.
+    external fun historyGroups(requestJson: String): String?
 }

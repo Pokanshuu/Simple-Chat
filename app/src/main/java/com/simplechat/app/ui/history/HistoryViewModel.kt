@@ -370,15 +370,3 @@ enum class HistoryGroup(@StringRes private val labelRes: Int) {
 
     val label: String get() = Res.get(labelRes)
 }
-
-fun groupOf(conversation: ConversationEntity, now: Long): HistoryGroup {
-    if (conversation.pinned) return HistoryGroup.PINNED
-    val day = 24 * 60 * 60 * 1000L
-    val delta = now - conversation.updatedAt
-    return when {
-        delta < day -> HistoryGroup.TODAY
-        delta < 2 * day -> HistoryGroup.YESTERDAY
-        delta < 7 * day -> HistoryGroup.LAST_7_DAYS
-        else -> HistoryGroup.EARLIER
-    }
-}

@@ -226,6 +226,7 @@ pub mod controls;
 pub mod edge_sheet;
 pub mod favorites_ui;
 pub mod favorites_view;
+pub mod history_groups;
 pub mod history_search;
 pub mod liquid;
 pub mod message_list;

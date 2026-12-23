@@ -2,6 +2,8 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import androidx.compose.runtime.mutableStateListOf
 import java.util.concurrent.CountDownLatch
@@ -162,5 +164,22 @@ class MessageIndexModelTest {
             proceed.countDown()
         }
         assertEquals(listOf("u1"), task.await().map { it.id })
+    }
+
+    // ── 失败策略 ───────────────────────────────────────────
+
+    @Test
+    fun `native disabled fails loudly instead of using a Kotlin fallback`() {
+        // `:android-app` always builds with RUST_ENABLED=true, so the index
+        // derivation tests above run through the real NativeCore.indexSections
+        // JNI function; the test seam locks the disabled branch's message.
+        // There is no Kotlin fallback (favoritedUserMessageIds was deleted).
+        requireMessageIndexNative(enabled = true)
+        val failure = assertThrows(IllegalStateException::class.java) {
+            requireMessageIndexNative(enabled = false)
+        }
+        assertTrue(failure.message!!.contains("buildMessageIndexEntries"))
+        assertTrue(failure.message!!.contains("NativeCore.enabled is false"))
+        assertTrue(failure.message!!.contains("RUST_ENABLED=false"))
     }
 }
