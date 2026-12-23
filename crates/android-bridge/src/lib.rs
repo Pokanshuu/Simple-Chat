@@ -6074,3 +6074,146 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionSnap
         output(&env, &snapshot)
     })
 }
+
+/// Stateless favorites-page view derivation (`chat-ui::favorites_view`): the
+/// visible favorites set, its sort order and the conversation / folder display
+/// groups used by `FavoritesScreen`.
+///
+/// This module is deliberately **not** a state registry: there is no handle, no
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
+/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// request JSON, runs the pure derivation and returns one response JSON; there
+/// is no shared mutable state, so it is safe from any thread and safe to call
+/// concurrently.
+///
+/// A null Java string, malformed JSON, a missing required field or a wrong
+/// field type returns Java `null`. A panic is caught at the FFI boundary and
+/// also returns `null`, without affecting any other call.
+mod favorites_view {
+    use chat_ui::favorites_view::{favorites_view, FavoritesViewRequest};
+
+    /// Parses one request JSON, derives the view and serializes the response.
+    /// `None` for an invalid request (or a serialization failure, which cannot
+    /// happen for the owned response structs).
+    pub(super) fn derive(request_json: &str) -> Option<String> {
+        let request: FavoritesViewRequest = serde_json::from_str(request_json).ok()?;
+        let response = favorites_view(&request);
+        serde_json::to_string(&response).ok()
+    }
+
+    /// Runs one JNI entry point without letting a panic cross the FFI boundary.
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const REQUEST: &str = concat!(
+            r#"{"favorites":["#,
+            r#"{"favoriteId":"a","conversationId":"c1","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000},"#,
+            r#"{"favoriteId":"b","conversationId":"c1","conversationTitle":"Alpha","createdAt":200,"messageCreatedAt":2000}"#,
+            r#"],"searchResultIds":null,"folders":[{"id":"f1","name":"Folder 1"}],"#,
+            r#""memberships":[{"favoriteId":"b","folderId":"f1"}],"folderFilter":null,"#,
+            r#""groupModeId":"FOLDER","sortModeId":"NEWEST","unfiledTitle":"未分类"}"#,
+        );
+
+        #[test]
+        fn stateless_derivation_round_trips_through_the_wire_json() {
+            assert_eq!(
+                derive(REQUEST).as_deref(),
+                Some(concat!(
+                    r#"{"groups":[{"key":"f1","title":"Folder 1","folderId":"f1","itemIds":["b"]},"#,
+                    r#"{"key":"__unfiled__","title":"未分类","folderId":null,"itemIds":["a"]}],"#,
+                    r#""visibleIds":["b","a"]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn omitted_optional_fields_are_treated_as_no_search_and_no_filter() {
+            let json = concat!(
+                r#"{"favorites":["#,
+                r#"{"favoriteId":"a","conversationId":"c1","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000},"#,
+                r#"{"favoriteId":"b","conversationId":"c1","conversationTitle":"Alpha","createdAt":200,"messageCreatedAt":2000}"#,
+                r#"],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","#,
+                r#""sortModeId":"OLDEST","unfiledTitle":"未分类"}"#,
+            );
+            assert_eq!(
+                derive(json).as_deref(),
+                Some(concat!(
+                    r#"{"groups":[{"key":"c1","title":"Alpha","folderId":null,"itemIds":["a","b"]}],"#,
+                    r#""visibleIds":["a","b"]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn invalid_requests_return_none_without_panicking() {
+            for bad in [
+                "",
+                "   ",
+                "not json",
+                "null",
+                "[]",
+                "{}",
+                // missing required fields
+                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
+                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","unfiledTitle":"U"}"#,
+                r#"{"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U"}"#,
+                // wrong types
+                r#"{"favorites":"nope","folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U"}"#,
+                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U","searchResultIds":[1]}"#,
+                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U","folderFilter":7}"#,
+            ] {
+                assert_eq!(derive(bad), None, "bad request: {bad}");
+            }
+        }
+
+        #[test]
+        fn unknown_mode_and_sort_ids_fall_back_instead_of_failing() {
+            let json = concat!(
+                r#"{"favorites":["#,
+                r#"{"favoriteId":"a","conversationId":"c1","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000},"#,
+                r#"{"favoriteId":"b","conversationId":"c2","conversationTitle":"Bravo","createdAt":200,"messageCreatedAt":2000}"#,
+                r#"],"folders":[{"id":"f1","name":"Folder 1"}],"memberships":[],"#,
+                r#""groupModeId":"garbage","sortModeId":"garbage","unfiledTitle":"未分类"}"#,
+            );
+            // Unknown group → CONVERSATION; unknown sort → NEWEST (b first).
+            assert_eq!(
+                derive(json).as_deref(),
+                Some(concat!(
+                    r#"{"groups":[{"key":"c2","title":"Bravo","folderId":null,"itemIds":["b"]},"#,
+                    r#"{"key":"c1","title":"Alpha","folderId":null,"itemIds":["a"]}],"#,
+                    r#""visibleIds":["b","a"]}"#,
+                )),
+            );
+        }
+
+        #[test]
+        fn guarded_catches_a_panic_at_the_ffi_boundary() {
+            assert_eq!(guarded(7_u32, || panic!("simulated derivation panic")), 7);
+            assert_eq!(guarded(7_u32, || 11), 11);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesView(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    favorites_view::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match favorites_view::derive(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}

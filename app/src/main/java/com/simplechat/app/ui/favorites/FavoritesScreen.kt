@@ -119,7 +119,6 @@ import com.simplechat.app.data.Attachments
 import com.simplechat.app.data.FavoriteContent
 import com.simplechat.app.data.FavoriteGroupMode
 import com.simplechat.app.data.FavoriteSort
-import com.simplechat.app.data.sortFavorites
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.ui.chat.AttachmentViewerDialog
@@ -234,64 +233,30 @@ fun FavoritesScreen(
     val unfiledTitle = stringResource(R.string.favorites_uncategorized)
     val membershipsByFavorite = remember(memberships) { memberships.groupBy { it.favoriteId } }
     /*
-     * 可见集合 = 搜索/筛选结果 → 排序。排序放在分组之前：分组内部顺序、
-     * 以及「按会话分组」时的组顺序都由它决定（docs/47）。
+     * 可见集合 = 搜索/筛选结果 → 排序；分组 = 按会话 / 按收藏夹 + 未归类兜底。
+     * 这两步都是纯派生，整体由 Rust `chat_ui::favorites_view` 经无状态 JNI
+     * `NativeCore.favoritesView` 计算（不新增 UI 状态注册表）：排序放在分组
+     * 之前，分组内部顺序、以及「按会话分组」时的组顺序都由它决定（docs/47）。
+     *
+     * `view.visibleIds` 只用于复刻旧的 `visible.isEmpty()` 空态判断：folder
+     * 模式下筛选指向不存在的夹时，旧页面 groups 为空但 visible 非空，会渲染
+     * 空列表而不是空态。
      */
-    val visible = remember(favorites, vm.results, vm.folderFilter, membershipsByFavorite, sortMode) {
-        val filter = vm.folderFilter
-        val filtered = (vm.results ?: favorites).filter { favorite ->
-            filter == null || membershipsByFavorite[favorite.id].orEmpty().any { it.folderId == filter }
-        }
-        sortFavorites(filtered, sortMode)
+    val view = remember(
+        favorites, vm.results, vm.folderFilter, memberships, sortMode, groupMode, folders, unfiledTitle,
+    ) {
+        favoritesView(
+            favorites = favorites,
+            searchResults = vm.results,
+            folders = folders,
+            memberships = memberships,
+            folderFilter = vm.folderFilter,
+            groupMode = groupMode,
+            sortMode = sortMode,
+            unfiledTitle = unfiledTitle,
+        )
     }
-    val groups = remember(visible, groupMode, folders, folderNames, membershipsByFavorite, vm.folderFilter) {
-        when (groupMode) {
-            FavoriteGroupMode.CONVERSATION -> visible
-                .groupBy { it.conversationId }
-                .map { (conversationId, items) ->
-                    FavoriteGroup(
-                        key = conversationId,
-                        title = items.first().conversationTitle.takeIf { it.isNotBlank() }
-                            ?: "",
-                        items = items,
-                    )
-                }
-
-            FavoriteGroupMode.FOLDER -> {
-                val folderIds = folders.mapTo(HashSet()) { it.id }
-                val groupsInFolders = folders
-                    .filter { folder -> vm.folderFilter == null || folder.id == vm.folderFilter }
-                    .map { folder ->
-                        FavoriteGroup(
-                            key = folder.id,
-                            title = folder.name,
-                            items = visible.filter { favorite ->
-                                membershipsByFavorite[favorite.id].orEmpty().any { it.folderId == folder.id }
-                            },
-                            folderId = folder.id,
-                        )
-                    }
-                /*
-                 * 兜底分组：归属指向已不存在的夹（导入/手改数据库）或根本没有归属的收藏，
-                 * 在"按收藏夹分组"下不能凭空消失 —— 用户只会看到"我的收藏不见了"。
-                 * 它们只在「全部」下出现；选中某个夹时本来就不属于那个夹。
-                 */
-                val unfiled = if (vm.folderFilter == null) {
-                    visible.filter { favorite ->
-                        membershipsByFavorite[favorite.id].orEmpty().none { it.folderId in folderIds }
-                    }
-                } else {
-                    emptyList()
-                }
-                if (unfiled.isEmpty()) groupsInFolders
-                else groupsInFolders + FavoriteGroup(
-                    key = "__unfiled__",
-                    title = unfiledTitle,
-                    items = unfiled,
-                )
-            }
-        }
-    }
+    val groups = view.groups
     val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     val live = liquid && rememberLiveBlurAvailable()
     val sheetBackdrop = rememberBackdropSource(live)
@@ -510,7 +475,7 @@ fun FavoritesScreen(
                     .then(if (liquid) Modifier else Modifier.background(colors.pageBackground))) {
             if (favorites.isEmpty() && vm.query.isBlank()) {
                 FavoritesEmptyState(searching = false)
-            } else if (visible.isEmpty()) {
+            } else if (view.visibleIds.isEmpty()) {
                 FavoritesEmptyState(searching = vm.query.isNotBlank(), folderEmpty = vm.folderFilter != null)
             } else {
                 LazyColumn(
@@ -715,13 +680,6 @@ private sealed interface FolderSheetRequest {
     data object Batch : FolderSheetRequest
 }
 
-private data class FavoriteGroup(
-    val key: String,
-    val title: String,
-    val items: List<FavoriteEntity>,
-    val folderId: String? = null,
-)
-
 @Composable
 private fun FavoriteGroupHeader(
     title: String,
@@ -734,7 +692,7 @@ private fun FavoriteGroupHeader(
         if (expanded) R.string.favorites_group_expanded else R.string.favorites_group_collapsed,
     )
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
+        Modifier.fillMaxWidth().testTag("favorites-group-header").clickable(onClick = onClick)
             .background(colors.pageBackground)
             .semantics {
                 heading()

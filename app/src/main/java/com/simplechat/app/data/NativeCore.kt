@@ -127,4 +127,13 @@ internal object NativeCore {
     external fun chatSelectionFree(handle: Long)
     external fun chatSelectionDispatch(handle: Long, eventJson: String): String?
     external fun chatSelectionSnapshot(handle: Long): String?
+
+    // Stateless favorites-page view derivation (chat-ui::favorites_view): the
+    // visible favorites set (search results → folder filter → sort) and the
+    // conversation / folder display groups. No handle, no registry and no
+    // retained state — one request JSON in, one response JSON out — so the
+    // nine stateful registries above stay nine. An invalid request returns
+    // null. The favorites rows, folders, memberships and rendering stay in
+    // Kotlin; only ids cross the bridge.
+    external fun favoritesView(requestJson: String): String?
 }
