@@ -110,6 +110,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.simplechat.app.ui.common.VendorAwarePickMultipleVisualMedia
 import dev.chrisbanes.haze.hazeSource
 import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
@@ -542,7 +543,7 @@ fun ChatScreen(
     //
     // 三个入口都用系统能力，且**都不需要申请任何权限**：
     // - 拍照走 ACTION_IMAGE_CAPTURE + FileProvider（相机 App 自己持有相机权限）
-    // - 图片走 PickMultipleVisualMedia（系统相册选择器，可多选）
+    // - 图片走 VendorAwarePickMultipleVisualMedia（优先系统 Photo Picker，旧系统尝试厂商相册，可多选）
     // - 文件走 OpenMultipleDocuments（可多选）
     // 刻意不申请 READ_MEDIA_IMAGES 之类的权限 —— 为了一个附件功能
     // 弹一堆系统授权，性价比太差。
@@ -646,7 +647,7 @@ fun ChatScreen(
     }
 
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(),
+        VendorAwarePickMultipleVisualMedia(),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val owner = composerKey
@@ -658,7 +659,7 @@ fun ChatScreen(
         }
     }
 
-    val referencePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(3)) { uris ->
+    val referencePicker = rememberLauncherForActivityResult(VendorAwarePickMultipleVisualMedia(3)) { uris ->
         val owner = referencePickerOwner
         referencePickerOwner = null
         if (owner == null || uris.isEmpty()) return@rememberLauncherForActivityResult

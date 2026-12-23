@@ -50,6 +50,7 @@ import com.simplechat.app.data.SettingsStore
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.WallpaperFiles
 import com.simplechat.app.ui.common.BubbleShapeOut
+import com.simplechat.app.ui.common.VendorAwarePickVisualMedia
 import com.simplechat.app.ui.common.cropTo
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.BubbleBackdrop
@@ -216,7 +217,7 @@ private fun WallpaperEditDialog(
             WallpaperFiles.loadSource(context, path)
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val picker = rememberLauncherForActivityResult(VendorAwarePickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val image = withContext(Dispatchers.IO) { WallpaperFiles.decodeSource(context, uri) }
