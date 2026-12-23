@@ -32,7 +32,7 @@ check(simpleUiAndroid.resolve("build.gradle.kts").isFile) {
 // The shared Android library is part of this product's UI surface. Pin its
 // expected commit when a git checkout is present so an unrelated local edit or
 // a stale sibling checkout cannot silently change the application build.
-val expectedSimpleUiCommit = "8a250f06016c8a07b323920bca02017afbe4a14c"
+val expectedSimpleUiCommit = "624ddb6062b231344ec85d0a5c8682259fbe057f"
 if (simpleUiRoot.resolve(".git").exists()) {
     val head = providers.exec {
         commandLine("git", "-C", simpleUiRoot.absolutePath, "rev-parse", "HEAD")

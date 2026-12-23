@@ -21,6 +21,8 @@ import dev.simpleui.android.SimpleMenuDivider
 import dev.simpleui.android.SimpleMenuCheck
 import dev.simpleui.android.SimpleMenuItem
 import dev.simpleui.android.SimpleMenuItemColors
+import dev.simpleui.android.SimpleMenuHost
+import dev.simpleui.android.SimpleMenuSurfaceAppearance
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.LiquidMenuState
 import dev.simpleui.android.LocalLiquidMenuState
@@ -524,7 +526,6 @@ val MenuWidth = SimpleGrid.menuWidth
 /** 菜单项固定行高。46dp：离 48dp 的触控下限只差一点，视觉上又不至于太松散。 */
 
 /** 菜单与锚点的间隙。 */
-private val MenuGap = SimpleGrid.menuAnchorGap
 
 /**
  * 为阴影预留的绘制空间。
@@ -589,166 +590,32 @@ fun AppMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val liquid = com.simplechat.app.ui.theme.LocalUiStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID
-    val menuShape = MenuShape
-    val density = LocalDensity.current
-    val gapPx = with(density) { (if (liquid) LiquidGrid.menuAnchorGap else MenuGap).roundToPx() }
-    val bleedPx = with(density) { MenuShadowBleed.roundToPx() }
-    // One parent-owned selection gesture for the whole Liquid popup.
-    val menuInteraction = remember { LiquidMenuState() }
-
-    /*
-     * 支点的 y 要跟着"菜单落在落点上方还是下方"走 —— 位置提供者才知道，
-     * 所以用一个普通容器接它回报的值。
-     *
-     * 刻意**不用** Compose 状态：`graphicsLayer` 的 lambda 每帧都会重跑
-     * （`progress.value` 在变），届时自然会读到最新值；而写成状态会在
-     * layout 期间触发重组，得不偿失。
-     */
-    val aboveAnchor = remember { booleanArrayOf(false) }
-    val nativePivot = remember { floatArrayOf(Float.NaN, Float.NaN) }
-
-    val positionProvider = remember(gapPx, bleedPx, touchPoint, alignEnd, liquid, aboveAnchor, nativePivot) {
-        SimpleMenuPositionProvider(
-            gapPx = gapPx, bleedPx = bleedPx, touchPoint = touchPoint, alignEnd = alignEnd, cornerOrigin = liquid,
-            onSide = { above -> aboveAnchor[0] = above },
-            onPivot = { x, y ->
-                nativePivot[0] = x ?: Float.NaN
-                nativePivot[1] = y ?: Float.NaN
-            },
-            resolver = rustMenuLayoutResolver,
-        )
-    }
-
-    var mounted by remember { mutableStateOf(expanded) }
-    val progress = remember { Animatable(0f) }
-    // Animatable clears its internal velocity on cancellation. Capture the last
-    // frame so reversing this LaunchedEffect does not arrest the Liquid spring.
-    val velocity = remember(liquid) { FloatArray(1) }
-    /*
-     * 整组按压反馈：按压/拖动时只由下面外层唯一的 graphicsLayer 变换整张菜单
-     * （玻璃壳 + 文字 + 图标 + 选中遮罩）。menuInteraction.pressed 是快照状态，
-     * 这里用 snapshotFlow 驱动 0→1 的轻量弹簧，再在 graphicsLayer 的 lambda 里
-     * 读取，避免拖动每帧重组菜单行。松手/取消时 reset() 把 pressing 置回 false，
-     * 弹簧回 0，外层变换随之复位；开启/关闭仍沿用 progress 的既有弹簧。
-     * 玻璃壳本身在 Liquid 下不再单独按压形变（SurfaceRole.MENU 非 interactive）。
-     */
-    val press = remember { Animatable(0f) }
-    val pressSpec = remember { spring<Float>(dampingRatio = .84f, stiffness = 720f) }
-    LaunchedEffect(menuInteraction, liquid) {
-        if (!liquid) {
-            press.snapTo(0f)
-            return@LaunchedEffect
-        }
-        snapshotFlow { menuInteraction.pressed }.collectLatest { down ->
-            press.animateTo(if (down) 1f else 0f, pressSpec)
-        }
-    }
-
-    LaunchedEffect(expanded, liquid) {
-        if (expanded) {
-            val attaching = !mounted || progress.value == 0f
-            mounted = true
-            /*
-             * ⚠️ 等两帧再起动画。`Popup` 是**新建一个窗口**，从 `mounted = true`
-             * 到它真正上屏要一两帧；不等的话 140ms 的动画已经跑掉一截，
-             * 看起来就"没有从手指处放大"这一步，只剩淡入。
-             */
-            if (attaching || !liquid) {
-                withFrameNanos { }
-                withFrameNanos { }
-            }
-            if (liquid) {
-                progress.animateTo(1f, LiquidMenuMotion.opening, initialVelocity = velocity[0]) {
-                    velocity[0] = this.velocity
-                }
-                velocity[0] = 0f
-            } else progress.animateTo(1f, SimpleMenuMotion.transition)
-        } else {
-            menuInteraction.reset()
-            if (liquid) {
-                progress.animateTo(0f, LiquidMenuMotion.closing, initialVelocity = velocity[0]) {
-                    velocity[0] = this.velocity
-                }
-                velocity[0] = 0f
-            } else progress.animateTo(0f, SimpleMenuMotion.transition)
-            mounted = false
-        }
-    }
-    LaunchedEffect(liquid) { if (!liquid) menuInteraction.reset() }
-
-    if (!mounted) return
-
-    Popup(
-        popupPositionProvider = positionProvider,
+    // 菜单定位/翻转/支点、进出场弹簧、整组按压跟手、阴影留白、表面裁切/描边与
+    // Liquid 单一拖拽选择手势全部在共享 SimpleMenuHost；App 只注入主题适配：
+    // GlassForeground 对比度、玻璃/亚克力/实时模糊背景、描边色与面板投影 token。
+    SimpleMenuHost(
+        expanded = expanded,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true),
-    ) {
-        GlassForeground(InterfaceControl.MENU) {
+        modifier = modifier,
+        width = width,
+        touchPoint = touchPoint,
+        alignEnd = alignEnd,
+        liquid = liquid,
+        shape = MenuShape,
+        shadowBleed = MenuShadowBleed,
+        resolver = rustMenuLayoutResolver,
+        foreground = { foregroundContent -> GlassForeground(InterfaceControl.MENU) { foregroundContent() } },
+        appearance = {
             val colors = LocalChatColors.current
-            val surface = floatingPanelSurface(InterfaceControl.MENU)
-            // 所有弹出菜单共用一档，和输入栏同宽而柔的投影；面积差异交给面积系数。
-            val shadow = AppTheme.tokens.shadow.panel
-            CompositionLocalProvider(LocalLiquidMenuState provides menuInteraction.takeIf { liquid }) {
-                Column(
-                    modifier = modifier
-                        // 淡入时 graphicsLayer 会按自身尺寸合成，所以阴影留白也要包含在该图层内。
-                        .graphicsLayer {
-                            val phase = progress.value
-                            if (liquid) {
-                                val openX = LiquidMenuMotion.scale(phase, (size.width - 2f * bleedPx).coerceAtLeast(1f) / density.density)
-                                val openY = LiquidMenuMotion.scale(phase, (size.height - 2f * bleedPx).coerceAtLeast(1f) / density.density)
-                                // 按压与拖拽共用同一个外层图层、同一个支点和同一个压力值：
-                                // 整张菜单一起放大 3.5% 并小幅跟随指针，壳/内容/遮罩绝不各变一套。
-                                val pressure = press.value
-                                val groupScale = LiquidMenuMotion.pressScale(pressure)
-                                scaleX = openX * groupScale
-                                scaleY = openY * groupScale
-                                val follow = LiquidMenuMotion.pressFollow(menuInteraction.dragOffset, pressure, density.density)
-                                translationX = follow.x
-                                translationY = follow.y
-                                alpha = (phase * 3f).coerceIn(0f, 1f)
-                            } else {
-                                scaleX = SimpleMenuMotion.scale(phase)
-                                scaleY = scaleX
-                                alpha = phase
-                            }
-
-                            // 图层包含两侧留白，缩放支点仍以菜单卡片的边缘和中心为准。
-                            val insetX = bleedPx / size.width.coerceAtLeast(1f)
-                            val insetY = bleedPx / size.height.coerceAtLeast(1f)
-                            val pivotX = nativePivot[0].takeUnless { it.isNaN() }
-                                ?: if (touchPoint != null) 0.5f else 1f - insetX
-                            val pivotY = nativePivot[1].takeUnless { it.isNaN() }
-                                ?: if (aboveAnchor[0]) 1f - insetY else insetY
-                            transformOrigin = TransformOrigin(
-                                pivotX,
-                                pivotY,
-                            )
-                        }
-                        .padding(MenuShadowBleed)
-                        .width(if (liquid && width == MenuWidth) LiquidGrid.menuWidth else width)
-                        .then(if (liquid) Modifier.semantics { testTagsAsResourceId = true }.testTag("liquid-menu-surface") else Modifier)
-                        .surfaceShadow(
-                            shape = menuShape,
-                            spec = shadow,
-                            opacity = surface.alpha,
-                        )
-                        // Liquid 的半透明动态玻璃不叠固定 clip；只有 Simple 或实色回退才裁切。
-                        .restingSurfaceClip(menuShape, surface)
-                        .menuGlassBackground(colors.menuBackground)
-                        .then(if (liquid) Modifier else Modifier.border(1.dp, colors.outline, menuShape)),
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .then(if (liquid) Modifier.liquidMenuContent { progress.value } else Modifier)
-                            .then(if (liquid) Modifier.liquidMenuInteraction(menuInteraction, neutralMenuSelectionFill()) else Modifier)
-                            .padding(vertical = if (liquid) LiquidGrid.menuInset else SimpleGrid.menuInset - SimpleGrid.menuItemGap),
-                        content = content,
-                    )
-                }
-            }
-        }
-    }
+            SimpleMenuSurfaceAppearance(
+                surface = floatingPanelSurface(InterfaceControl.MENU),
+                background = Modifier.menuGlassBackground(colors.menuBackground),
+                outline = colors.outline,
+                shadowSpec = AppTheme.tokens.shadow.panel,
+            )
+        },
+        content = content,
+    )
 }
 
 /**
