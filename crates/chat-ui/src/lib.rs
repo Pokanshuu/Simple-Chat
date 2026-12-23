@@ -223,7 +223,6 @@ pub mod composer;
 pub mod composer_layout;
 pub mod composer_ui;
 pub mod controls;
-pub mod edge_sheet;
 pub mod favorites_ui;
 pub mod favorites_view;
 pub mod history_groups;

@@ -391,8 +391,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerView(
         | ((v.tools_active as i32) << 4)
 }
 
-mod outline;
-
 /// Writes into one reusable per-node draw buffer. 0 = gone, 1 = held, 2 = animate.
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rippleFrame(
@@ -7020,11 +7018,10 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareMarkdown(
 /// A null Java string, malformed JSON, a missing required field or a wrong
 /// field type returns Java `null`. A panic is caught at the FFI boundary and
 /// also returns `null`, without affecting any other call. This entry point
-/// replaces the two-step `indexSections(flags)` + Kotlin preview path used by
-/// `buildMessageIndexEntries`; the legacy `outline::sections` /
-/// `NativeCore.indexSections` entry is kept unchanged for the old direct
-/// outline contract, and `message_index_entries` itself still derives its
-/// sections through `chat_ui::outline::sections`.
+/// replaces the old two-step section-index + Kotlin preview path used by
+/// `buildMessageIndexEntries`; the entries still derive their sections through
+/// `chat_ui::outline::sections`, and `chat_ui::outline` stays in place for
+/// that shared rule.
 mod message_index {
     use chat_ui::message_index::{message_index_entries, MessageIndexEntriesRequest};
 

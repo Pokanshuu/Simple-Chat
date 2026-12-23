@@ -9,16 +9,6 @@ internal object NativeCore {
     external fun rippleFrame(
         width: Float, height: Float, x: Float, y: Float, ageMs: Float, releasedAt: Float, output: FloatArray,
     ): Int
-    external fun indexMove(state: Long, width: Float, visible: Float, dx: Float, slop: Float): Long
-    external fun indexOpen(width: Float, visible: Float, velocity: Float): Boolean
-    external fun indexFrame(start: Float, open: Boolean, width: Float, seconds: Float): Float
-    // Legacy low-level outline entry: one metadata byte per row (bit 0 = USER,
-    // bit 1 = deletedNavigation, bit 2 = favorite) → section indices, with a
-    // starred section encoded as the complemented (negative) index. Kept for
-    // the old direct outline contract (`crates/android-bridge/src/outline.rs`);
-    // `buildMessageIndexEntries` no longer calls it — the whole entry
-    // derivation now goes through `messageIndexEntries` below.
-    external fun indexSections(flags: ByteArray): IntArray
     external fun treeIndices(metadata: String, op: Int): IntArray?
     external fun composerView(
         hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,

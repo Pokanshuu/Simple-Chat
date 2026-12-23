@@ -13,7 +13,10 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -21,16 +24,19 @@ import androidx.compose.ui.graphics.toArgb
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.data.ControlEffects
 import com.simplechat.app.data.InterfaceControl
-import com.simplechat.app.ui.chat.MessageIndexOverlay
+import com.simplechat.app.ui.chat.MessageIndexContent
 import com.simplechat.app.ui.chat.MessageIndexEntry
-import com.simplechat.app.ui.chat.rememberMessageIndexDragState
 import com.simplechat.app.ui.chat.MessageList
 import com.simplechat.app.ui.chat.MessageRole
 import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.app.ui.chat.messageListEntries
+import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalBubbleBackdrop
 import com.simplechat.app.ui.theme.LocalControlEffects
 import com.simplechat.app.ui.theme.backdropSource
+import com.simplechat.app.ui.theme.floatingGlassBackground
+import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.sharedSceneBackground
@@ -41,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.RootScreen
 import com.simplechat.app.ui.chat.ContextStats
 import com.simplechat.app.ui.chat.InputBar
@@ -81,6 +88,9 @@ internal object ThemeInteractionRegression {
         val outline = InterfaceControl.MESSAGE_INDEX
         var effects by mutableStateOf(ControlEffects().withAccent(bubble, false).withAccent(outline, false)
             .withAcrylic(bubble, false).withAcrylic(outline, false))
+        // The production outline panel is right-aligned and covers most of the
+        // width; keep it hidden while the user bubble is sampled, then show it
+        // for the outline opacity/tint/acrylic checks.
         var outlineOpen by mutableStateOf(false)
         var originalBubbleColor = Color.TRANSPARENT
         instrumentation.runOnMainSync {
@@ -98,21 +108,33 @@ internal object ThemeInteractionRegression {
                         val bubbleBackdrop = rememberBubbleBackdrop(true)
                         val backdrop = rememberBackdropSource(true)
                         val list = rememberLazyListState()
-                        val drag = rememberMessageIndexDragState()
-                        androidx.compose.runtime.LaunchedEffect(outlineOpen) {
-                            if (outlineOpen) {
-                                androidx.compose.runtime.snapshotFlow { drag.panelWidthPx }.first { it > 0f }
-                                drag.onDragDelta(-drag.panelWidthPx)
-                            }
-                        }
+                        val messages = remember { listOf(UiMessage("bubble", MessageRole.USER, "Bubble fixture")) }
+                        val rows = remember(messages) { messageListEntries(messages, false) }
+                        val indexEntries = remember { listOf(MessageIndexEntry("bubble", 0, "Outline fixture")) }
+                        val colors = LocalChatColors.current
+                        val surface = floatingPanelSurface(InterfaceControl.MESSAGE_INDEX)
                         Box(Modifier.fillMaxSize()) {
                             Box(Modifier.matchParentSize()
                                 .then(if (bubbleBackdrop != null) Modifier.hazeSource(bubbleBackdrop.haze) else Modifier)
                                 .sharedSceneBackground(wallpaperLayer) { drawRect(wallpaper) })
                             CompositionLocalProvider(LocalBubbleBackdrop provides bubbleBackdrop, LocalBackdropSource provides backdrop) {
-                                MessageList(listOf(UiMessage("bubble", MessageRole.USER, "Bubble fixture")), listState = list,
+                                MessageList(messages, listState = list,
                                     modifier = Modifier.fillMaxSize().backdropSource(backdrop) { drawRect(wallpaper) })
-                                MessageIndexOverlay(drag, listOf(MessageIndexEntry("bubble", 0, "Outline fixture")), list, {})
+                                // The production outline panel itself: a right-aligned sheet over
+                                // the same wallpaper/bubble fixtures, without the removed drag overlay.
+                                if (outlineOpen) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(0.8f)
+                                            .floatingGlassBackground(colors.card, InterfaceControl.MESSAGE_INDEX, surface, backdrop),
+                                    ) {
+                                        GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
+                                            MessageIndexContent(indexEntries, list, rows) {}
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
