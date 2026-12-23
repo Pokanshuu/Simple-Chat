@@ -9596,3 +9596,203 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteOverlaySn
         output(&env, &snapshot)
     })
 }
+
+mod favorite_folders_sheet {
+    use chat_ui::FavoriteFoldersSheetState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<FavoriteFoldersSheetState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<FavoriteFoldersSheetState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => FavoriteFoldersSheetState::restore(json).unwrap_or_default(),
+            None => FavoriteFoldersSheetState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"checked":[],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":false}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"reset"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"reset"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_sheet_flow_round_trip_and_finally_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let seeded = dispatch(handle, r#"{"type":"setChecked","ids":["a","b","a"," "]}"#).unwrap();
+            assert_eq!(
+                seeded,
+                r#"{"checked":["a","b"],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":false}"#
+            );
+            let toggled = dispatch(handle, r#"{"type":"toggle","id":"a"}"#).unwrap();
+            assert!(toggled.contains(r#""checked":["b"]"#));
+            let creating = dispatch(handle, r#"{"type":"openCreate"}"#).unwrap();
+            assert!(creating.contains(r#""creating":true"#));
+            let renaming = dispatch(handle, r#"{"type":"openRename","folderId":"f1"}"#).unwrap();
+            assert!(renaming.contains(r#""renameTargetId":"f1""#));
+            let closing = dispatch(handle, r#"{"type":"beginClosing"}"#).unwrap();
+            assert!(closing.contains(r#""closing":true"#));
+
+            // Closing guards opens; malformed events rejected without mutating.
+            assert_eq!(dispatch(handle, r#"{"type":"openDelete","folderId":"f2"}"#).as_deref(), Some(closing.as_str()));
+            assert_eq!(dispatch(handle, r#"{"type":"unknown"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(closing.as_str()));
+            // Close events still clear their open target.
+            let closed_rename = dispatch(handle, r#"{"type":"closeRename"}"#).unwrap();
+            assert!(closed_rename.contains(r#""renameTargetId":null"#));
+            assert_eq!(
+                dispatch(handle, r#"{"type":"reset"}"#).as_deref(),
+                Some(DEFAULT_JSON)
+            );
+            let _ = dispatch(handle, r#"{"type":"openCreate"}"#);
+            assert_eq!(
+                dispatch(handle, r#"{"type":"close"}"#).as_deref(),
+                Some(DEFAULT_JSON)
+            );
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+        }
+
+        #[test]
+        fn seed_and_restore_normalize_and_bad_restore_falls_back() {
+            let invalid = create(Some("[]"));
+            assert_eq!(snapshot(invalid).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(invalid));
+
+            let handle = create(Some(r#"{"checked":["b","a","b"," "],"closing":true,"future":1}"#));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"checked":["b","a"],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":true}"#)
+            );
+            assert_eq!(
+                dispatch(handle, r#"{"type":"toggle","id":"c"}"#).as_deref(),
+                Some(r#"{"checked":["b","a"],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":true}"#)
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    favorite_folders_sheet::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        favorite_folders_sheet::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = favorite_folders_sheet::guarded(false, || favorite_folders_sheet::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    favorite_folders_sheet::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = favorite_folders_sheet::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    favorite_folders_sheet::guarded(null_mut(), || {
+        let Some(snapshot) = favorite_folders_sheet::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

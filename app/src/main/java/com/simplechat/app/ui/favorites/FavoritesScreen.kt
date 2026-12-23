@@ -1149,11 +1149,18 @@ internal fun FavoriteFoldersSheet(
     )
     val liquidSheetShape = RoundedCornerShape(SurfaceRole.PANEL.cornerDp.dp)
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
-    var checked by remember(selected) { mutableStateOf(selected.toSet()) }
-    var creating by remember { mutableStateOf(false) }
-    var renameTarget by remember { mutableStateOf<FavoriteFolderEntity?>(null) }
-    var deleteTarget by remember { mutableStateOf<FavoriteFolderEntity?>(null) }
-    var error by remember { mutableStateOf(false) }
+    /*
+     * 面板内部 UI 状态（临时勾选、新建/重命名/删除目标、失败提示、退出锁存）归 Rust
+     * `chat_ui::favorite_folders_sheet` 所有（第 21 个有状态 UI 注册表）。Compose
+     * 仍按实时 `folders` 解析目标、播放 Liquid 折叠动画并执行 onCreate/onRename/onDelete/onApply。
+     */
+    val sheetUi = remember(selected) { FavoriteFoldersSheetController.seeded(selected) }
+    DisposableEffect(sheetUi) { onDispose { sheetUi.close() } }
+    val checked = sheetUi.checked
+    val creating = sheetUi.creating
+    val renameTarget = sheetUi.renameTargetId?.let { id -> folders.firstOrNull { it.id == id } }
+    val deleteTarget = sheetUi.deleteTargetId?.let { id -> folders.firstOrNull { it.id == id } }
+    val error = sheetUi.nameError
 
     // The source is the page below this Dialog, never its scrim or contents.
     val surfaceBackdrop = backdrop
@@ -1166,10 +1173,9 @@ internal fun FavoriteFoldersSheet(
      */
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(if (liquid) 0f else 1f) }
-    var closing by remember { mutableStateOf(false) }
     fun closeThen(action: () -> Unit) {
-        if (closing) return
-        closing = true
+        if (sheetUi.closing) return
+        sheetUi.beginClosing()
         if (!liquid) {
             action()
             return
@@ -1184,7 +1190,7 @@ internal fun FavoriteFoldersSheet(
             // 新建的 Dialog 窗口要一两帧才上屏；不等的话进场动画会在不可见时跑掉一截。
             withFrameNanos { }
             withFrameNanos { }
-            if (!closing) progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
+            if (!sheetUi.closing) progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
         }
     }
 
@@ -1255,7 +1261,7 @@ internal fun FavoriteFoldersSheet(
                         IconCircleButton(
                             AppIcons.PlusCircle,
                             stringResource(R.string.favorites_new_folder),
-                            onClick = { if (!closing) creating = true },
+                            onClick = { if (!sheetUi.closing) sheetUi.openCreate() },
                             size = 30.dp,
                             iconSize = 16.dp,
                         )
@@ -1287,13 +1293,13 @@ internal fun FavoriteFoldersSheet(
                             count = counts[folder.id] ?: 0,
                             manageOnly = manageOnly,
                             checked = folder.id in checked,
-                            enabled = !closing,
+                            enabled = !sheetUi.closing,
                             onClick = {
                                 if (manageOnly) return@FolderSheetRow
-                                checked = if (folder.id in checked) checked - folder.id else checked + folder.id
+                                sheetUi.toggle(folder.id)
                             },
-                            onRename = onRename?.let { { if (!closing) renameTarget = folder } },
-                            onDelete = onDelete?.let { { if (!closing) deleteTarget = folder } },
+                            onRename = onRename?.let { { if (!sheetUi.closing) sheetUi.openRename(folder.id) } },
+                            onDelete = onDelete?.let { { if (!sheetUi.closing) sheetUi.openDelete(folder.id) } },
                         )
                     }
                 }
@@ -1313,7 +1319,7 @@ internal fun FavoriteFoldersSheet(
                             closeThen(onDismiss)
                         }
                         SheetPrimaryButton(confirmText) {
-                            val ids = checked.toList()
+                            val ids = sheetUi.checked
                             closeThen { onApply(ids) }
                         }
                     } else {
@@ -1331,16 +1337,16 @@ internal fun FavoriteFoldersSheet(
         AppTextInputDialog(
             title = stringResource(R.string.favorites_new_folder),
             initial = "",
-            onDismiss = { creating = false },
-            onConfirm = { name -> onCreate(name) { ok -> error = !ok; if (ok) creating = false } },
+            onDismiss = { sheetUi.closeCreate() },
+            onConfirm = { name -> onCreate(name) { ok -> sheetUi.setNameError(!ok); if (ok) sheetUi.closeCreate() } },
         )
     }
     renameTarget?.let { folder -> onRename?.let { rename ->
         AppTextInputDialog(
             title = stringResource(R.string.action_rename),
             initial = folder.name,
-            onDismiss = { renameTarget = null },
-            onConfirm = { name -> rename(folder.id, name) { ok -> error = !ok; if (ok) renameTarget = null } },
+            onDismiss = { sheetUi.closeRename() },
+            onConfirm = { name -> rename(folder.id, name) { ok -> sheetUi.setNameError(!ok); if (ok) sheetUi.closeRename() } },
         )
     } }
     deleteTarget?.let { folder -> onDelete?.let { delete ->
@@ -1349,8 +1355,8 @@ internal fun FavoriteFoldersSheet(
             message = stringResource(R.string.favorites_delete_folder_body),
             confirmText = stringResource(R.string.action_delete),
             destructive = true,
-            onDismiss = { deleteTarget = null },
-            onConfirm = { delete(folder.id); deleteTarget = null },
+            onDismiss = { sheetUi.closeDelete() },
+            onConfirm = { delete(folder.id); sheetUi.closeDelete() },
         )
     } }
 }
