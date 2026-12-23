@@ -216,6 +216,14 @@ val MenuShape
 val ContainerShape
     @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.containerShape
 
+/**
+ * 输入栏与输入面板共用的描边强度。
+ *
+ * 两块容器使用同一个形状和面板投影；全局 outline 直接画上去会显得抢，
+ * 统一降到 80% 后展开面板时上下边框观感一致。
+ */
+internal const val InputSurfaceBorderAlpha = 0.80f
+
 /** 消息气泡：靠近发出侧的一角收紧，给内容一个方向感。 */
 val BubbleShapeOut
     @Composable @ReadOnlyComposable get() = AppTheme.tokens.shapes.bubbleOut

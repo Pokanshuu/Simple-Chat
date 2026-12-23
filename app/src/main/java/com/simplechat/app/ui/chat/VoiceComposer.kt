@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -30,12 +31,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 
+@Composable
 internal fun Modifier.holdToSpeak(
     onTap: () -> Unit,
     start: () -> Boolean,
     finish: (Boolean) -> Unit,
     onSlide: (Boolean) -> Unit,
-): Modifier = pointerInput(Unit) {
+): Modifier {
+    val currentOnTap = rememberUpdatedState(onTap)
+    val currentStart = rememberUpdatedState(start)
+    val currentFinish = rememberUpdatedState(finish)
+    val currentOnSlide = rememberUpdatedState(onSlide)
+    return pointerInput(Unit) {
     val cancelDistance = 56.dp.toPx()
     val returnDistance = 44.dp.toPx()
     awaitEachGesture {
@@ -56,10 +63,10 @@ internal fun Modifier.holdToSpeak(
             released
         }
         if (tapped != null) {
-            if (tapped) onTap()
+            if (tapped) currentOnTap.value()
             return@awaitEachGesture
         }
-        if (!start()) return@awaitEachGesture
+        if (!currentStart.value()) return@awaitEachGesture
         var sliding = false
         var released = false
         var distance = 0f
@@ -73,7 +80,7 @@ internal fun Modifier.holdToSpeak(
                 val newSliding = distance >= if (sliding) returnDistance else cancelDistance
                 if (newSliding != sliding) {
                     sliding = newSliding
-                    onSlide(sliding)
+                    currentOnSlide.value(sliding)
                 }
                 change.consume()
                 if (!change.pressed) {
@@ -82,10 +89,11 @@ internal fun Modifier.holdToSpeak(
                 }
             }
         } finally {
-            onSlide(false)
-            finish(released && !sliding)
+            currentOnSlide.value(false)
+            currentFinish.value(released && !sliding)
         }
     }
+}
 }
 
 @Composable

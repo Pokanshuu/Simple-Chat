@@ -12,7 +12,7 @@ class ContextUsageTest {
     @Test
     fun `used segments preserve request order and skip empty categories`() {
         val segments = usedContextSegments(
-            presetTokens = 120,
+            systemPromptTokens = 120,
             compactedTokens = 0,
             messageTokens = 900,
             attachmentTokens = 200,
@@ -21,7 +21,7 @@ class ContextUsageTest {
 
         assertEquals(
             listOf(
-                ContextSegmentKind.PRESETS,
+                ContextSegmentKind.SYSTEM_PROMPT,
                 ContextSegmentKind.MESSAGES,
                 ContextSegmentKind.ATTACHMENTS,
                 ContextSegmentKind.TOOL_CALLS,
@@ -32,9 +32,9 @@ class ContextUsageTest {
     }
 
     @Test
-    fun `injected memory and per-turn notes are used context not reserves`() {
+    fun `per-turn notes fold into system prompt and memory stays separate`() {
         val segments = usedContextSegments(
-            presetTokens = 10,
+            systemPromptTokens = 10,
             compactedTokens = 0,
             messageTokens = 20,
             attachmentTokens = 0,
@@ -45,15 +45,15 @@ class ContextUsageTest {
 
         assertEquals(
             listOf(
-                ContextSegmentKind.PRESETS,
+                ContextSegmentKind.SYSTEM_PROMPT,
                 ContextSegmentKind.MESSAGES,
                 ContextSegmentKind.TOOL_CALLS,
                 ContextSegmentKind.MEMORY,
-                ContextSegmentKind.RUNTIME_CONTEXT,
             ),
             segments.map { it.kind },
         )
         assertTrue(segments.all { it.isUsed })
+        assertEquals(15, segments.first().tokens)
         assertEquals(105, segments.sumOf { it.tokens })
     }
 

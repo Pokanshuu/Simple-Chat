@@ -7,17 +7,16 @@ import com.simplechat.app.net.ReplyBlock
 /**
  * 上下文进度条的语义分段。
  *
- * 前七项是实际占用；后三项是展示用的预留 / 可用空间。
+ * 前六项是实际占用；后三项是展示用的预留 / 可用空间。
  * [ContextStats.usedTokens] 永远只累加实际占用项，因此预留段不会污染圆环或使用率。
  */
 enum class ContextSegmentKind {
-    PRESETS,
+    SYSTEM_PROMPT,
     COMPACTED_HISTORY,
     MESSAGES,
     ATTACHMENTS,
     TOOL_CALLS,
     MEMORY,
-    RUNTIME_CONTEXT,
     MEMORY_RESERVE,
     AUTO_COMPACT_RESERVE,
     FREE_SPACE,
@@ -32,13 +31,12 @@ data class ContextSegment(
 }
 
 internal val UsedContextSegmentKinds = setOf(
-    ContextSegmentKind.PRESETS,
+    ContextSegmentKind.SYSTEM_PROMPT,
     ContextSegmentKind.COMPACTED_HISTORY,
     ContextSegmentKind.MESSAGES,
     ContextSegmentKind.ATTACHMENTS,
     ContextSegmentKind.TOOL_CALLS,
     ContextSegmentKind.MEMORY,
-    ContextSegmentKind.RUNTIME_CONTEXT,
 )
 
 /** 上下文进入警告 / 危险态的已用比例。警告提前到 60%，给自动压缩留出反应时间。 */
@@ -47,7 +45,7 @@ const val ContextDangerRatio = 0.9f
 
 /** 按实际请求顺序组装已占用类别；零值类别不占图例和进度条。 */
 internal fun usedContextSegments(
-    presetTokens: Int,
+    systemPromptTokens: Int,
     compactedTokens: Int,
     messageTokens: Int,
     attachmentTokens: Int,
@@ -55,13 +53,13 @@ internal fun usedContextSegments(
     memoryTokens: Int = 0,
     runtimeTokens: Int = 0,
 ): List<ContextSegment> = listOf(
-    ContextSegmentKind.PRESETS to presetTokens,
+    // 逐轮动态上下文随系统提示词注入，统一归入系统提示词统计。
+    ContextSegmentKind.SYSTEM_PROMPT to (systemPromptTokens + runtimeTokens),
     ContextSegmentKind.COMPACTED_HISTORY to compactedTokens,
     ContextSegmentKind.MESSAGES to messageTokens,
     ContextSegmentKind.ATTACHMENTS to attachmentTokens,
     ContextSegmentKind.TOOL_CALLS to toolTokens,
     ContextSegmentKind.MEMORY to memoryTokens,
-    ContextSegmentKind.RUNTIME_CONTEXT to runtimeTokens,
 ).mapNotNull { (kind, tokens) ->
     ContextSegment(kind, tokens).takeIf { tokens > 0 }
 }

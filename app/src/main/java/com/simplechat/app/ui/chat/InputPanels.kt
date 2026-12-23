@@ -76,6 +76,7 @@ import kotlinx.coroutines.delay
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.FoldAnimMs
+import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.surfaceShadow
@@ -207,7 +208,11 @@ fun InputPanel(
                             // 实色回退（关闭透明度）仍保留原来的关键线。
                             .then(
                                 if (liquid && surface.alpha < 1f) Modifier
-                                else Modifier.border(1.dp, colors.outline, shape),
+                                else Modifier.border(
+                                    1.dp,
+                                    colors.outline.copy(alpha = colors.outline.alpha * InputSurfaceBorderAlpha),
+                                    shape,
+                                ),
                             )
                             .heightIn(max = 360.dp)
                             .verticalScroll(androidx.compose.runtime.key(pageKey) { rememberScrollState() })

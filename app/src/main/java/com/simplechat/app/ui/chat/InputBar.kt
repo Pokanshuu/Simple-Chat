@@ -84,6 +84,7 @@ import com.simplechat.app.data.NativeCore
 import dev.simpleui.android.simpleRowClick
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simplechat.app.ui.common.surfaceShadow
+import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.theme.tokens.AppTheme
@@ -326,7 +327,7 @@ internal fun InputBar(
                             else Modifier.border(
                                 width = 1.dp,
                                 color = colors.outline.copy(
-                                    alpha = colors.outline.alpha * composerReveal * InputBorderAlpha,
+                                    alpha = colors.outline.alpha * composerReveal * InputSurfaceBorderAlpha,
                                 ),
                                 shape = shape,
                             ),
@@ -619,9 +620,6 @@ private val ImageToolbar = listOf(ToolbarAction.Attach)
 private val EditToolbar = listOf(ToolbarAction.Spacer)
 
 private const val ComposerRevealDelayMs = 40
-
-/** 输入框描边比全局 outline 再淡 40%：加了柔和大投影后，1px 实线会显得抢。 */
-private const val InputBorderAlpha = 0.60f
 private const val ExpandAtVisualLines = 4
 
 /** 输入栏第二行的统一控件高度。 */
