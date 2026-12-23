@@ -14,6 +14,7 @@ import dev.simpleui.android.SimpleIconCircleButton
 import dev.simpleui.android.SimpleProgressRing
 import dev.simpleui.android.SimpleSwitch
 import dev.simpleui.android.SimpleSlider
+import dev.simpleui.android.SimpleHeaderAction
 import dev.simpleui.android.LiquidMenuMotion
 import dev.simpleui.android.LiquidMenuState
 import dev.simpleui.android.LocalLiquidMenuState
@@ -369,7 +370,10 @@ fun AppSwitch(
 //  按钮：只有两种形状
 // ══════════════════════════════════════════════════════════
 
-/** Compact visible circle within a 48dp pointer/touch area. Shared by page headers. */
+/**
+ * Compact visible circle within a 48dp pointer/touch area. Shared by page headers.
+ * 布局/触摸区/圆面/玻璃按压全部在共享 SimpleHeaderAction；App 只注入主题色与场景。
+ */
 @Composable
 fun PageHeaderAction(
     icon: ImageVector,
@@ -378,20 +382,17 @@ fun PageHeaderAction(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
-    val liquid = dev.simpleui.android.LocalVisualStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID
-    Box(modifier.size(UiGrid.touchTarget), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(if (liquid) LiquidGrid.headerSurface else 32.dp)
-                .then(if (liquid) Modifier.styledIconAction(colors.card.copy(alpha = LiquidGrid.headerTintAlpha), LocalBackdropSource.current?.scene, onClick = onClick)
-                    else Modifier.clip(CircleShape).background(colors.fieldBackground).clickable(onClick = onClick)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.fillMaxSize().then(if (liquid) Modifier.testTag("liquid-header-action-surface") else Modifier),
-                contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(LiquidGrid.headerIcon))
-            }
-        }
-    }
+    SimpleHeaderAction(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        iconTint = MaterialTheme.colorScheme.onSurface,
+        liquidFill = colors.card.copy(alpha = LiquidGrid.headerTintAlpha),
+        simpleFill = colors.fieldBackground,
+        modifier = modifier,
+        backdrop = LocalBackdropSource.current?.scene,
+        liquidSurfaceTag = "liquid-header-action-surface",
+    )
 }
 
 /**
