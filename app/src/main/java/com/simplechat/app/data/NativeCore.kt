@@ -222,6 +222,15 @@ internal object NativeCore {
     external fun favoriteFoldersSheetDispatch(handle: Long, eventJson: String): String?
     external fun favoriteFoldersSheetSnapshot(handle: Long): String?
 
+    // Rust-owned chat image viewer / pending-attachment crop target
+    // (chat-ui::chat_viewer): message image ordinal or pending image index +
+    // allowCrop + crop index. Independent 22nd handle registry;
+    // `chatViewerFree` releases the handle.
+    external fun chatViewerNew(restoreJson: String?): Long
+    external fun chatViewerFree(handle: Long)
+    external fun chatViewerDispatch(handle: Long, eventJson: String): String?
+    external fun chatViewerSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

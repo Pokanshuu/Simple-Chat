@@ -373,12 +373,14 @@ fun ChatScreen(
         if (speaker.speakingId != null) chatStatus.setSpeechError(null)
     }
 
-    /** 全屏查看的图片：本条的全部图片 + 当前点开的那张。 */
-    var viewingImage by remember { mutableStateOf<Triple<List<Attachment>, Attachment, Int>?>(null) }
-    /** 正在看的是不是待发送附件（只有它们能裁剪）。 */
-    var viewingPending by remember { mutableStateOf(false) }
-    /** 正在裁剪的待发送附件 + 解出来的位图。 */
-    var cropping by remember { mutableStateOf<Pair<Attachment, android.graphics.Bitmap>?>(null) }
+    /*
+     * 图片查看器 / 待发附件裁剪的目标状态归 Rust `chat_ui::chat_viewer` 所有（第 22 个
+     * 有状态 UI 注册表）：只存「消息 id + 图片序号」或「待发图片下标 + 是否可裁剪」以及
+     * 裁剪下标；图片列表、选中 Attachment 与解码出的 Bitmap 仍由 Compose 持有。
+     */
+    val chatViewer = remember { ChatViewerController() }
+    DisposableEffect(chatViewer) { onDispose { chatViewer.close() } }
+    var cropBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     /*
      * ⚠️⚠️ **输入状态必须按会话分开。**
@@ -474,7 +476,8 @@ fun ChatScreen(
 
         // ③ 这些是"指向某条消息"的瞬时状态 —— 跨会话留着是危险的，一律清掉
         chatOverlay.clear()
-        viewingImage = null
+        chatViewer.reset()
+        cropBitmap = null
         chatStatus.setAttachError(null)
     }
 
@@ -1705,11 +1708,8 @@ fun ChatScreen(
                                 }
                             },
                             onOpenImage = { message, attachment ->
-                                val imageEntries = vm.messages.flatMap { item ->
-                                    item.attachments.filter { it.isImage }.map { item.id to it }
-                                }
-                                val index = imageEntries.indexOf(message.id to attachment)
-                                viewingImage = Triple(imageEntries.map { it.second }, attachment, index)
+                                val ordinal = message.attachments.filter { it.isImage }.indexOf(attachment)
+                                if (ordinal >= 0) chatViewer.openMessage(message.id, ordinal)
                             },
                             onChooseModel = { openPanel(InputPanelState.THINKING) },
                             onRetryWithoutAttachmentsAndTools = { message ->
@@ -1995,8 +1995,8 @@ fun ChatScreen(
                         },
                         onOpen = { spec ->
                             val images = composerAttachments.filter { it.isImage }
-                            if (!imageMode) viewingPending = true
-                            viewingImage = Triple(images, spec, images.indexOf(spec))
+                            val index = images.indexOf(spec)
+                            if (index >= 0) chatViewer.openPending(index, allowCrop = !imageMode)
                         },
                     )
                 })
@@ -2465,43 +2465,99 @@ fun ChatScreen(
 
     // ── 图片放大查看 ──────────────────────────────────────
 
-    viewingImage?.let { (all, one, index) ->
-        AttachmentViewerDialog(
-            images = all,
-            initial = one,
-            initialIndex = index,
-            onDismiss = { viewingImage = null; viewingPending = false },
-            onCrop = if (viewingPending) { target ->
-                viewingImage = null
-                viewingPending = false
-                scope.launch {
-                    val bitmap = com.simplechat.app.data.AttachmentImport.decodeImage(context, target)
-                    if (bitmap != null) cropping = target to bitmap
+    // 查看器只存目标（Rust）；图片列表/选中项按实时消息或待发列表解析。
+    val viewerTarget = chatViewer.viewer
+    if (viewerTarget != null) {
+        when (viewerTarget.source) {
+            "message" -> {
+                val targetId = viewerTarget.messageId
+                val ordinal = viewerTarget.imageOrdinal
+                val targetImages = targetId
+                    ?.let { id -> vm.messages.firstOrNull { it.id == id } }
+                    ?.attachments?.filter { it.isImage }.orEmpty()
+                val initial = ordinal?.let { targetImages.getOrNull(it) }
+                if (initial != null) {
+                    val allImages = vm.messages.flatMap { item -> item.attachments.filter { it.isImage } }
+                    val initialIndex = allImages.indexOf(initial).coerceAtLeast(0)
+                    AttachmentViewerDialog(
+                        images = allImages,
+                        initial = initial,
+                        initialIndex = initialIndex,
+                        onDismiss = { chatViewer.dismissViewer() },
+                    )
+                } else {
+                    LaunchedEffect(viewerTarget) { chatViewer.dismissViewer() }
                 }
-            } else null,
-        )
+            }
+            "pending" -> {
+                val imageList = (if (imageMode) referenceImages[composerKey].orEmpty() else pending)
+                    .filter { it.isImage }
+                val pendingIndex = viewerTarget.imageIndex
+                val initial = pendingIndex?.let { imageList.getOrNull(it) }
+                if (pendingIndex != null && initial != null) {
+                    AttachmentViewerDialog(
+                        images = imageList,
+                        initial = initial,
+                        initialIndex = pendingIndex,
+                        onDismiss = { chatViewer.dismissViewer() },
+                        onCrop = if (viewerTarget.allowCrop) {
+                            { target ->
+                                chatViewer.beginCrop()
+                                scope.launch {
+                                    val bitmap = com.simplechat.app.data.AttachmentImport.decodeImage(context, target)
+                                    if (bitmap != null) {
+                                        if (chatViewer.cropIndex == pendingIndex) cropBitmap = bitmap
+                                    } else {
+                                        chatViewer.finishCrop()
+                                    }
+                                }
+                            }
+                        } else null,
+                    )
+                } else {
+                    LaunchedEffect(viewerTarget, imageList.size) { chatViewer.dismissViewer() }
+                }
+            }
+            else -> LaunchedEffect(viewerTarget) { chatViewer.dismissViewer() }
+        }
     }
 
     // ── 待发送附件裁剪（通用裁剪器，docs/32 §32.6.5）──────────────
 
-    cropping?.let { (target, bitmap) ->
-        val image = remember(bitmap) { bitmap.asImageBitmap() }
-        com.simplechat.app.ui.common.ImageCropper(
-            image = image,
-            aspects = com.simplechat.app.ui.common.attachmentCropAspects(),
-            onDismiss = { cropping = null },
-            onConfirm = { rect ->
-                cropping = null
-                scope.launch {
-                    val updated = com.simplechat.app.data.AttachmentImport.crop(
-                        bitmap,
-                        target,
-                        android.graphics.Rect(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom)),
-                    )
-                    pending = pending.map { if (it === target) updated else it }
-                }
-            },
-        )
+    val cropIndex = chatViewer.cropIndex
+    if (cropIndex != null) {
+        val pendingImages = pending.filter { it.isImage }
+        val cropTarget = pendingImages.getOrNull(cropIndex)
+        val bitmap = cropBitmap
+        if (cropTarget != null && bitmap != null) {
+            val image = remember(bitmap) { bitmap.asImageBitmap() }
+            com.simplechat.app.ui.common.ImageCropper(
+                image = image,
+                aspects = com.simplechat.app.ui.common.attachmentCropAspects(),
+                onDismiss = {
+                    cropBitmap = null
+                    chatViewer.finishCrop()
+                },
+                onConfirm = { rect ->
+                    val target = cropTarget
+                    cropBitmap = null
+                    chatViewer.finishCrop()
+                    scope.launch {
+                        val updated = com.simplechat.app.data.AttachmentImport.crop(
+                            bitmap,
+                            target,
+                            android.graphics.Rect(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom)),
+                        )
+                        pending = pending.map { if (it === target) updated else it }
+                    }
+                },
+            )
+        } else if (cropTarget == null) {
+            LaunchedEffect(cropIndex, pending.size) {
+                cropBitmap = null
+                chatViewer.finishCrop()
+            }
+        }
     }
 
     // ── 删除单条确认 ──────────────────────────────────────
