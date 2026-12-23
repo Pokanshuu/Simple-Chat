@@ -2160,27 +2160,13 @@ class ChatViewModel(
             }
             val continuingAssistant = target.role == MessageRole.ASSISTANT
             /*
-             * 续写时保留旧思考链：
-             * - 编辑用户消息：取其后被替换的原 AI 回复；
-             * - AI 回复的「修改并续写」：取被编辑的原回复自己。
+             * 只有 AI 回复的「修改并续写」保留旧思考链：取被编辑的原回复自己。
+             *
+             * 用户消息的「修改并发送」是新提问，新回复只展示本轮模型真正产出的思考（有则展示、
+             * 没有则不展示），绝不能沿用被替换的旧 AI 回复；否则多编辑几次就会一层叠一层。
              * 旧思考末尾带「此思维沿用修改前回复」标记，只用于展示与记录，不会回传给模型。
              */
-            val replacedReply = if (continuingAssistant) {
-                target
-            } else {
-                val at = messages.indexOfFirst { it.id == target.id }
-                if (at >= 0) messages.getOrNull(at + 1)?.takeIf { it.role == MessageRole.ASSISTANT } else null
-            }
-            val reasoningWasChanged = continuingAssistant && editedReasoning != null &&
-                editedReasoning.trim() != editableReasoningOf(target)?.trim().orEmpty()
-            val editedReply = if (reasoningWasChanged) {
-                val revised = editedReasoning?.trim()?.takeIf { it.isNotEmpty() }
-                target.copy(
-                    reasoning = revised,
-                    timeline = rewriteTimelineReasoning(target.timeline, revised),
-                )
-            } else replacedReply
-            val carriedThinking = inheritedThinkingFrom(editedReply)
+            val carriedThinking = inheritedThinkingForEdit(target, editedReasoning)
             val carriedReasoning = carriedThinking.joinToString("") { it.thinking }
 
             val fresh = repository.addActiveVariant(
@@ -2196,7 +2182,7 @@ class ChatViewModel(
                 attachments = kept,
                 /*
                  * AI 回复的「修改并续写」：修改后的新版本（版本页）就带着旧思维链；
-                 * 用户消息的新版本本身没有思考，沿用的旧链属于随后新建的那条 AI 回复。
+                 * 用户消息的新版本本身没有思考，随后新建的 AI 回复也不继承任何旧链。
                  */
                 reasoning = if (continuingAssistant) carriedReasoning.ifEmpty { null } else null,
                 timeline = if (continuingAssistant) carriedThinking else emptyList(),
@@ -2210,17 +2196,11 @@ class ChatViewModel(
                 conversationId = conversationId,
                 parentId = fresh.id,
                 model = settings.model.id,
-                // 「修改并续写」的旧链已经挂在修改后的 AI 版本上，续写出来的新回复不再重复挂一遍。
-                reasoning = if (continuingAssistant) "" else carriedReasoning,
-                timeline = if (continuingAssistant) emptyList() else carriedThinking,
             )
 
             reloadPath(conversationId)
-            startStream(
-                conversationId,
-                replyId,
-                carriedThinking = if (continuingAssistant) emptyList() else carriedThinking,
-            )
+            // 新回复永远从空思维链开始：AI 续写的旧链挂在上一行修改后的 AI 版本上；用户编辑不沿用旧链。
+            startStream(conversationId, replyId)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -2585,8 +2565,6 @@ class ChatViewModel(
         replyId: String,
         prefix: UiMessage? = null,
         omitAttachmentsAndTools: Boolean = false,
-        /** 编辑用户消息时从被替换的旧回复沿用来展示的思考；不参与任何模型请求。 */
-        carriedThinking: List<ReplyBlock.Thinking> = emptyList(),
     ) {
         if (conversationId != currentConversationId) return
         // 新一轮：时间上下文重新取一次（同一轮内的 Agent 多次请求复用）。
@@ -2619,7 +2597,6 @@ class ChatViewModel(
         val wireModelId = effectiveModelId(baseUrl, settings.model.id)
         val options = settings.copy(model = settings.model.copy(id = wireModelId))
         val route = stored.copy(baseUrl = baseUrl, modelId = wireModelId)
-        val carriedReasoning = carriedThinking.joinToString("") { it.thinking }
         val latestUser = messages.lastOrNull { it.role == MessageRole.USER }
         val latestQuestion = latestUser?.content.orEmpty()
         val explicitReference = mentionsRecentGeneratedImage(latestQuestion)
@@ -2684,7 +2661,7 @@ class ChatViewModel(
             var reasoningStartedAt: Long? = null
             var reasoningEndedAt: Long? = null
 
-            var reasoningText = carriedReasoning
+            var reasoningText = ""
             var contentText = ""
             val reasonBuf = StringBuilder()
             var hasReasoningText = false
@@ -2700,23 +2677,23 @@ class ChatViewModel(
             val accumulator = if (extended) ReplyAccumulator() else null
             // 续写：以已有块开局，新内容往后面接（见 ReplyAccumulator.seed）
             if (accumulator != null && prefix != null) accumulator.seed(prefix.timeline)
-            var timeline: List<ReplyBlock> = prefix?.timeline.orEmpty() + carriedThinking
+            var timeline: List<ReplyBlock> = prefix?.timeline.orEmpty()
             var research = com.simplechat.app.net.SearchAugmentation()
             val citations = linkedMapOf<String, com.simplechat.app.net.Citation>()
             var dirty = false
 
             fun refreshBuffered() {
                 if (accumulator != null) {
-                    timeline = carriedThinking + accumulator.blocks
-                    reasoningText = combineInheritedReasoning(carriedReasoning, accumulator.thinking)
+                    timeline = accumulator.blocks
+                    reasoningText = accumulator.thinking
                     contentText = accumulator.answer
                 } else {
                     val liveReasoning = reasonBuf.toString()
                     val liveContent = contentBuf.toString()
-                    reasoningText = combineInheritedReasoning(carriedReasoning, liveReasoning)
+                    reasoningText = liveReasoning
                     contentText = liveContent
-                    if (carriedThinking.isNotEmpty() || research.blocks.isNotEmpty() || citations.isNotEmpty()) {
-                        timeline = carriedThinking + research.replyBlocks(liveReasoning, liveContent, reasoningStartedAt, reasoningEndedAt).map { block ->
+                    if (research.blocks.isNotEmpty() || citations.isNotEmpty()) {
+                        timeline = research.replyBlocks(liveReasoning, liveContent, reasoningStartedAt, reasoningEndedAt).map { block ->
                             if (block is ReplyBlock.Text) block.copy(citations = citations.values.toList()) else block
                         }
                     }
@@ -3381,7 +3358,7 @@ class ChatViewModel(
             val liveThinkingMs = if (accumulator != null) accumulator.thinkingMillis(finishedAt) else {
                 reasoningStartedAt?.let { start -> (reasoningEndedAt ?: finishedAt) - start }
             } ?: prefix?.reasoningSeconds?.times(1000)
-            val thinkingMs = sumThinkingMillis(liveThinkingMs, totalThinkingMillis(carriedThinking))
+            val thinkingMs = liveThinkingMs
 
             patch(replyId) {
                 it.copy(

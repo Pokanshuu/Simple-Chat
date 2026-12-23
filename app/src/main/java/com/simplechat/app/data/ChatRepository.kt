@@ -847,17 +847,12 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         model: String? = null,
         imageGeneration: Boolean = false,
         imageRequest: ImageRequest? = null,
-        /** 预置展示内容：编辑用户消息时原样沿用的旧思考，仅本地记录，不进请求。 */
-        reasoning: String? = "",
-        timeline: List<ReplyBlock> = emptyList(),
     ): String =
         addSibling(
             conversationId = conversationId,
             parentId = parentId,
             role = MessageRole.ASSISTANT,
             content = "",
-            reasoning = reasoning,
-            timeline = timeline,
             status = MessageStatus.STREAMING,
             model = model,
             imageGeneration = imageGeneration,
