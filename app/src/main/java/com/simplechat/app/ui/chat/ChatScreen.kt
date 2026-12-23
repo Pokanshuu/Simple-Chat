@@ -278,14 +278,24 @@ fun ChatScreen(
 
     /**
      * 编辑器按明确动作区分：用户消息在输入栏选择保存或重发；AI 回复支持纯保存与「修改并续写」。
+     *
+     * 编辑会话（当前目标消息 id、编辑前草稿、编辑文本以及按会话停放的编辑
+     * 草稿）归 Rust `chat_ui::composer_edit` 所有（第 11 个有状态 UI 注册表）。
+     * Compose 只读 controller 快照；目标 `UiMessage` 由 id 从 `vm.messages`
+     * 解析，输入框缓冲区/附件/键盘副作用仍留在本文件。
      */
-    var editingMessage by remember { mutableStateOf<UiMessage?>(null) }
+    val composerEdit = remember { ComposerEditController() }
+    DisposableEffect(composerEdit) { onDispose { composerEdit.close() } }
+    val editingMessage: UiMessage? by remember(composerEdit, vm) {
+        derivedStateOf {
+            composerEdit.state.active?.messageId?.let { id -> vm.messages.firstOrNull { it.id == id } }
+        }
+    }
     var aiEditTarget by remember { mutableStateOf<AiEditRequest?>(null) }
     /** 再次点"编辑"同一条消息时的提示：输入栏轻轻上跳一下再落回（见下面的 Animatable）。 */
     var composerNudge by remember { mutableStateOf(0) }
     /** 编辑结束时请求收一次键盘（cancelEdit 定义在 dismissInput 之前，用计数触发）。 */
     var hideKeyboardTick by remember { mutableStateOf(0) }
-    var inputBeforeEdit by remember { mutableStateOf("") }
 
     /** 待发送附件（图片 / 纯文本文件）。 */
     var pending by remember { mutableStateOf<List<Attachment>>(emptyList()) }
@@ -393,12 +403,6 @@ fun ChatScreen(
     val imageFieldState = remember { TextFieldState() }
     val referenceImages = remember(vm) { mutableStateMapOf<String, List<Attachment>>() }
     var referencePickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
-    data class ComposerEditDraft(
-        val target: UiMessage,
-        val text: String,
-        val previousDraft: String,
-    )
-    val editingByConversation = remember { mutableStateMapOf<String, ComposerEditDraft>() }
     /*
      * 草稿归属（`composerOwner`）、删除多选模式（`deleteSelectionMode`）和文本选中
      * 归属（`MessageTextSelection.messageId`）归 Rust 的 `chat_ui::chat_selection`
@@ -426,7 +430,8 @@ fun ChatScreen(
      * 「修改输入」时输入框里是**编辑文本**，不是草稿 —— 存进去下次打开会变成一句
      * 没头没尾的话，而且它指向的消息也没了。所以编辑期间存的是编辑前那份。
      */
-    fun draftToPersist(): String = if (editingMessage != null) inputBeforeEdit else input
+    fun draftToPersist(): String =
+        if (composerEdit.state.active != null) composerEdit.state.active?.previousDraft.orEmpty() else input
 
     LaunchedEffect(vm.currentConversationId) {
         // 会话切换的 reset 必须在 effect 最前面：panel/expanded/imageMode/比例/模型
@@ -440,21 +445,16 @@ fun ChatScreen(
             val draft = draftToPersist()
             pendingByConversation[previous] = pending
             imagePromptByConversation[previous] = imageFieldState.text.toString()
-            val target = editingMessage
-            if (target != null) {
-                editingByConversation[previous] = ComposerEditDraft(target, input, inputBeforeEdit)
-            } else {
-                editingByConversation.remove(previous)
-            }
+            // 当前编辑会话（目标 id + 编辑文本 + 编辑前草稿）由 Rust 按会话停放；
+            // 没有编辑时 park 会清掉该会话残留的已停放草稿。
+            composerEdit.park(previous, input)
             vm.saveDraft(previous, draft)
         }
-        // ② 普通草稿走库，修改中的文字和它的目标一起留在内存。
-        val edit = editingByConversation[composerKey]
-        replaceInput(edit?.text ?: vm.loadDraft(composerKey).orEmpty())
+        // ② 普通草稿走库，修改中的文字和它的目标一起留在 Rust 编辑会话里。
+        composerEdit.resume(composerKey)
+        replaceInput(composerEdit.state.active?.text ?: vm.loadDraft(composerKey).orEmpty())
         pending = pendingByConversation[composerKey].orEmpty()
         imageFieldState.setTextAndPlaceCursorAtEnd(imagePromptByConversation[composerKey].orEmpty())
-        editingMessage = edit?.target
-        inputBeforeEdit = edit?.previousDraft.orEmpty()
         chatSelection.setComposerOwner(composerOwnerToken(composerKey))
 
         // ③ 这些是"指向某条消息"的瞬时状态 —— 跨会话留着是危险的，一律清掉
@@ -519,8 +519,9 @@ fun ChatScreen(
 
     /** 收起「修改输入」并还原编辑前的草稿；同时请求收键盘（"编辑结束"这个动作的一部分）。 */
     fun cancelEdit() {
-        editingMessage = null
-        replaceInput(inputBeforeEdit)
+        val previousDraft = composerEdit.state.active?.previousDraft.orEmpty()
+        composerEdit.cancel()
+        replaceInput(previousDraft)
         pending = emptyList()
         hideKeyboardTick++
     }
@@ -1222,9 +1223,9 @@ fun ChatScreen(
     /** 所有用户消息入口进入同一编辑器；提交动作由底部按钮决定。 */
     fun beginUserEdit(message: UiMessage) {
         if (composerOwner != vm.currentConversationId.orEmpty()) return
-        if (editingMessage?.id != message.id) {
-            if (editingMessage == null) inputBeforeEdit = input
-            editingMessage = message
+        if (composerEdit.state.active?.messageId != message.id) {
+            // Rust begin：无活动编辑时把当前输入记为编辑前草稿；切换目标不覆盖它。
+            composerEdit.begin(messageId = message.id, text = message.content, currentInput = input)
             replaceInput(message.content)
             pending = message.attachments
             composerUi.closePanel()

@@ -29,9 +29,9 @@
 //!   never sent across the bridge and is still cleared synchronously by the
 //!   `MessageTextSelection` facade.
 //! - the active share/delete group selection (`ShareSelectionState`), the
-//!   share groups, messages, drafts, attachments, `editingMessage`,
-//!   `imageMode` / `panel` (`ComposerUiState`) and every `viewModel` side
-//!   effect (`saveDraft`, `loadDraft`, `generateImage`, ...).
+//!   share groups, messages, drafts, attachments, the composer edit session
+//!   (`composer_edit`), `imageMode` / `panel` (`ComposerUiState`) and every
+//!   `viewModel` side effect (`saveDraft`, `loadDraft`, `generateImage`, ...).
 //!
 //! Wire format is fixed and covered by tests:
 //! - states use camelCase fields: `composerOwner`, `deleteSelectionMode`,

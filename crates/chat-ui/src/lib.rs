@@ -220,6 +220,7 @@ impl StyleTokens {
 pub mod chat_presentation;
 pub mod chat_selection;
 pub mod composer;
+pub mod composer_edit;
 pub mod composer_layout;
 pub mod composer_ui;
 pub mod controls;
@@ -249,6 +250,7 @@ pub use chat_presentation::{
 };
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use composer_layout::InputStyle;
+pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
 pub use favorites_ui::{FavoritesUiEvent, FavoritesUiState};
 pub use favorites_view::{

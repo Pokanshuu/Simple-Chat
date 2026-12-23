@@ -116,9 +116,9 @@ internal fun composerOwnerKey(owner: String?): String? = when (owner) {
  * Rust only knows *which* message id owns the text selection and *which*
  * conversation owns the composer. Compose's `SelectionState` (the native
  * selection geometry, anchors, handles) lives in [MessageTextSelection] and is
- * cleared synchronously by its facade; drafts, messages, attachments,
- * `editingMessage`, the share/delete group selection and every `viewModel` side
- * effect stay at the call sites.
+ * cleared synchronously by its facade; drafts, messages, attachments, the
+ * composer edit session (`ComposerEditController`), the share/delete group
+ * selection and every `viewModel` side effect stay at the call sites.
  *
  * ### Events (see `chat_ui::chat_selection::ChatSelectionEvent`)
  * - [setComposerOwner] — `{"type":"setComposerOwner","id":"..."}` (or `null` /

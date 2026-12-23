@@ -124,6 +124,15 @@ internal object NativeCore {
     external fun chatSelectionDispatch(handle: Long, eventJson: String): String?
     external fun chatSelectionSnapshot(handle: Long): String?
 
+    // Rust-owned composer edit-session state (chat-ui::composer_edit): the
+    // active edit target id / pre-edit draft / edit text and per-conversation
+    // parked edit drafts. Independent 11th handle registry; `composerEditFree`
+    // releases the handle while the `close` event only resets the snapshot.
+    external fun composerEditNew(restoreJson: String?): Long
+    external fun composerEditFree(handle: Long)
+    external fun composerEditDispatch(handle: Long, eventJson: String): String?
+    external fun composerEditSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

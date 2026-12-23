@@ -7531,3 +7531,230 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_replyAccumulatorT
         output(&env, &json)
     })
 }
+
+/// Opaque composer-edit session handles (the 11th stateful UI registry).
+///
+/// `ComposerEditController` owns one `jlong` per instance. Handles are
+/// monotonically increasing ids into a process-local registry (starting at 1,
+/// independent of every other registry); `0`, unknown ids and double frees are
+/// rejected without dereferencing memory. Each state is a
+/// `Box<Mutex<ComposerEditState>>`; the registry lock serializes dispatch /
+/// snapshot against free. No Android, Activity or Context object is retained.
+///
+/// The `close` event only resets the snapshot (active edit and parked drafts
+/// back to defaults) while the handle stays alive; `composerEditFree` releases
+/// it for good.
+mod composer_edit {
+    use chat_ui::ComposerEditState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ComposerEditState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ComposerEditState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle. `None` (Java null/unreadable), blank, malformed or
+    /// incompatible restore JSON all start from `Default`: the edit session is
+    /// a rebuildable UI snapshot and must never block startup.
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => ComposerEditState::restore(json).unwrap_or_default(),
+            None => ComposerEditState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON. A malformed
+    /// event or dead handle returns `None` and leaves state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle; `false` for 0, unknown and already-freed handles.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"active":null,"drafts":{}}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"cancel"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"cancel"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_begin_park_resume_cancel_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let begun = dispatch(
+                handle,
+                r#"{"type":"begin","messageId":"m1","text":"edited body","currentInput":"old draft"}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                begun,
+                r#"{"active":{"messageId":"m1","previousDraft":"old draft","text":"edited body"},"drafts":{}}"#
+            );
+
+            // Malformed event: rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"begin","messageId":"m2","text":7}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(begun.as_str()));
+
+            let parked = dispatch(handle, r#"{"type":"park","key":"conv-a","text":"typed more"}"#).unwrap();
+            assert_eq!(
+                parked,
+                r#"{"active":null,"drafts":{"conv-a":{"messageId":"m1","previousDraft":"old draft","text":"typed more"}}}"#
+            );
+
+            let resumed = dispatch(handle, r#"{"type":"resume","key":"conv-a"}"#).unwrap();
+            assert_eq!(
+                resumed,
+                r#"{"active":{"messageId":"m1","previousDraft":"old draft","text":"typed more"},"drafts":{}}"#
+            );
+
+            let cancelled = dispatch(handle, r#"{"type":"cancel"}"#).unwrap();
+            assert_eq!(cancelled, DEFAULT_JSON);
+
+            // `close` resets the snapshot but keeps the handle usable.
+            let begun_again = dispatch(
+                handle,
+                r#"{"type":"begin","messageId":"m9","text":"x","currentInput":"y"}"#,
+            )
+            .unwrap();
+            assert!(begun_again.contains("\"m9\""));
+            assert_eq!(dispatch(handle, r#"{"type":"close"}"#).as_deref(), Some(DEFAULT_JSON));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"cancel"}"#), None);
+        }
+
+        #[test]
+        fn restore_blank_or_corrupt_starts_from_defaults_and_valid_json_restores() {
+            for garbage in ["", "  ", "{", "[]", r#"{"active":"bad"}"#] {
+                let handle = create(Some(garbage));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+            let handle = create(Some(
+                r#"{"active":{"messageId":"m1","previousDraft":"old","text":"edit"},"drafts":{}}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"active":{"messageId":"m1","previousDraft":"old","text":"edit"},"drafts":{}}"#)
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerEditNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    composer_edit::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        composer_edit::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerEditFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = composer_edit::guarded(false, || composer_edit::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerEditDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    composer_edit::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = composer_edit::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerEditSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    composer_edit::guarded(null_mut(), || {
+        let Some(snapshot) = composer_edit::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
