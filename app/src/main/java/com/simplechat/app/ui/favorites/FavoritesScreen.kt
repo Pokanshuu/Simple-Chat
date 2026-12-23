@@ -196,12 +196,20 @@ fun FavoritesScreen(
     val groupMode = vm.groupMode
     val sortMode = vm.sortMode
     val defaultName = stringResource(R.string.favorites_default)
-    var sheetRequest by remember { mutableStateOf<FolderSheetRequest?>(null) }
-    var filterMenuOpen by remember { mutableStateOf(false) }
-    var creatingFolder by remember { mutableStateOf(false) }
-    var noteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
-    var deleteTarget by remember { mutableStateOf<FavoriteEntity?>(null) }
-    var viewer by remember { mutableStateOf<Pair<List<Attachment>, Attachment>?>(null) }
+    /*
+     * 收藏页弹窗/面板目标（收藏夹面板模式、筛选菜单、新建夹、备注、单删、图片查看器、
+     * 批量删除确认）归 Rust `chat_ui::favorites_overlays` 所有（第 20 个有状态 UI
+     * 注册表）。Compose 只把 controller 快照里的收藏 id 解析为实时列表里的 FavoriteEntity，
+     * 按附件解码图片查看器内容并执行 VM 副作用。
+     */
+    val overlays = remember { FavoriteOverlaysController() }
+    DisposableEffect(overlays) { onDispose { overlays.close() } }
+    val sheetRequest = overlays.sheet
+    val filterMenuOpen = overlays.filterMenuOpen
+    val creatingFolder = overlays.creatingFolder
+    val noteTarget = overlays.noteTargetId?.let { id -> favorites.firstOrNull { it.id == id } }
+    val deleteTarget = overlays.deleteTargetId?.let { id -> favorites.firstOrNull { it.id == id } }
+    val viewerFavorite = overlays.viewerFavoriteId?.let { id -> favorites.firstOrNull { it.id == id } }
     /*
      * 多选状态只由 Rust `chat_ui::selection::SelectionState` 持有：页面没有本地
      * `selectionMode` / `selectedIds` shadow state。`selectionActive` 与 `selected`
@@ -212,7 +220,7 @@ fun FavoritesScreen(
     DisposableEffect(selection) { onDispose { selection.close() } }
     val selectionActive = selection.active
     val selected = selection.selectedIds.toSet()
-    var batchDeleteOpen by remember { mutableStateOf(false) }
+    val batchDeleteOpen = overlays.batchDeleteOpen
     val chipListState = rememberLazyListState()
 
     LaunchedEffect(Unit) { vm.ensureDefault(defaultName) }
@@ -312,37 +320,37 @@ fun FavoritesScreen(
                     PageHeaderAction(
                         icon = AppIcons.Filter,
                         contentDescription = stringResource(R.string.favorites_filter),
-                        onClick = { filterMenuOpen = true },
+                        onClick = { overlays.openFilterMenu() },
                     )
-                    AppMenu(expanded = filterMenuOpen, onDismissRequest = { filterMenuOpen = false }) {
+                    AppMenu(expanded = filterMenuOpen, onDismissRequest = { overlays.closeFilterMenu() }) {
                         AppMenuItem(
                             label = stringResource(R.string.favorites_sort_newest),
                             selected = sortMode == FavoriteSort.NEWEST,
-                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.NEWEST) }
+                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.NEWEST) }
                         AppMenuItem(
                             label = stringResource(R.string.favorites_sort_oldest),
                             selected = sortMode == FavoriteSort.OLDEST,
-                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.OLDEST) }
+                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.OLDEST) }
                         AppMenuItem(
                             label = stringResource(R.string.favorites_sort_message_newest),
                             selected = sortMode == FavoriteSort.MESSAGE_NEWEST,
-                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.MESSAGE_NEWEST) }
+                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.MESSAGE_NEWEST) }
                         AppMenuItem(
                             label = stringResource(R.string.favorites_sort_message_oldest),
                             selected = sortMode == FavoriteSort.MESSAGE_OLDEST,
-                        ) { filterMenuOpen = false; vm.setSortMode(FavoriteSort.MESSAGE_OLDEST) }
+                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.MESSAGE_OLDEST) }
                         // 红线把"怎么排"和"怎么分组"分开，结构不随数据变化（§15.5）
                         AppMenuDivider()
                         AppMenuItem(
                             label = stringResource(R.string.favorites_group_conversation),
                             icon = AppIcons.MessageSquare,
                             selected = groupMode == FavoriteGroupMode.CONVERSATION,
-                        ) { filterMenuOpen = false; vm.setGroupMode(FavoriteGroupMode.CONVERSATION) }
+                        ) { overlays.closeFilterMenu(); vm.setGroupMode(FavoriteGroupMode.CONVERSATION) }
                         AppMenuItem(
                             label = stringResource(R.string.favorites_group_folder),
                             icon = AppIcons.FolderStar,
                             selected = groupMode == FavoriteGroupMode.FOLDER,
-                        ) { filterMenuOpen = false; vm.setGroupMode(FavoriteGroupMode.FOLDER) }
+                        ) { overlays.closeFilterMenu(); vm.setGroupMode(FavoriteGroupMode.FOLDER) }
                     }
                 }
             }
@@ -430,7 +438,7 @@ fun FavoritesScreen(
             IconCircleButton(
                 icon = AppIcons.FolderPlus,
                 contentDescription = stringResource(R.string.favorites_new_folder),
-                onClick = { creatingFolder = true },
+                onClick = { overlays.openCreateFolder() },
                 modifier = Modifier.padding(start = Space.Gap),
                 size = 32.dp,
                 iconSize = 16.dp,
@@ -438,7 +446,7 @@ fun FavoritesScreen(
             IconCircleButton(
                 icon = AppIcons.FolderStar,
                 contentDescription = stringResource(R.string.favorites_manage),
-                onClick = { sheetRequest = FolderSheetRequest.Manage },
+                onClick = { overlays.openSheetManage() },
                 modifier = Modifier.padding(start = Space.Gap),
                 size = 32.dp,
                 iconSize = 16.dp,
@@ -523,14 +531,14 @@ fun FavoritesScreen(
                                             onOpen(favorite)
                                         }
                                     },
-                                    onChooseFolders = { sheetRequest = FolderSheetRequest.Single(favorite) },
-                                    onEditNote = { noteTarget = favorite },
+                                    onChooseFolders = { overlays.openSheetSingle(favorite.id) },
+                                    onEditNote = { overlays.openNote(favorite.id) },
                                     onEnterSelection = {
                                         // 以这条收藏为初始选中进入 Rust 多选会话。
                                         selection.enter(SelectionController.OWNER_FAVORITES, favorite.id)
                                     },
-                                    onDelete = { deleteTarget = favorite },
-                                    onOpenImages = { images, initial -> viewer = images to initial },
+                                    onDelete = { overlays.openDelete(favorite.id) },
+                                    onOpenImages = { _, _ -> overlays.openViewer(favorite.id) },
                                 )
                             }
                         }
@@ -559,13 +567,13 @@ fun FavoritesScreen(
                             SelectionAction(
                                 label = stringResource(R.string.favorites_choose_short),
                                 icon = AppIcons.FolderStar,
-                                onClick = { sheetRequest = FolderSheetRequest.Batch },
+                                onClick = { overlays.openSheetBatch() },
                                 enabled = selected.isNotEmpty(),
                             ),
                             SelectionAction(
                                 label = stringResource(R.string.favorites_remove_short),
                                 icon = AppIcons.Trash,
-                                onClick = { batchDeleteOpen = true },
+                                onClick = { overlays.openBatchDelete() },
                                 enabled = selected.isNotEmpty(),
                                 destructive = true,
                             ),
@@ -582,27 +590,28 @@ fun FavoritesScreen(
     }
 
     sheetRequest?.let { request ->
+        val singleFavoriteId = request.favoriteId?.takeIf { request.kind == "single" }
         FavoriteFoldersSheet(
             folders = folders,
             counts = memberships.groupingBy { it.folderId }.eachCount(),
-            manageOnly = request is FolderSheetRequest.Manage,
-            selected = (request as? FolderSheetRequest.Single)?.let { vm.folderIdsOf(it.favorite.id) }.orEmpty(),
-            confirmText = if (request is FolderSheetRequest.Batch) {
+            manageOnly = request.kind == "manage",
+            selected = singleFavoriteId?.let { vm.folderIdsOf(it) }.orEmpty(),
+            confirmText = if (request.kind == "batch") {
                 stringResource(R.string.favorites_done)
             } else {
                 stringResource(R.string.action_save)
             },
-            onDismiss = { sheetRequest = null },
+            onDismiss = { overlays.closeSheet() },
             onApply = { ids ->
-                when (request) {
-                    is FolderSheetRequest.Single -> vm.setFolders(request.favorite.id, ids)
-                    FolderSheetRequest.Batch -> {
+                when (request.kind) {
+                    "single" -> singleFavoriteId?.let { vm.setFolders(it, ids) }
+                    "batch" -> {
                         vm.addFoldersToFavorites(selected, ids)
                         selection.exit()
                     }
-                    FolderSheetRequest.Manage -> Unit
+                    else -> Unit
                 }
-                sheetRequest = null
+                overlays.closeSheet()
             },
             onCreate = { name, done -> vm.createFolder(name, done) },
             onRename = { id, name, done -> vm.renameFolder(id, name, done) },
@@ -618,8 +627,8 @@ fun FavoritesScreen(
             title = stringResource(R.string.favorites_edit_note),
             initial = favorite.note.orEmpty(),
             placeholder = stringResource(R.string.favorites_note_hint),
-            onDismiss = { noteTarget = null },
-            onConfirm = { note -> vm.updateNote(favorite.id, note); noteTarget = null },
+            onDismiss = { overlays.closeNote() },
+            onConfirm = { note -> vm.updateNote(favorite.id, note); overlays.closeNote() },
         )
     }
     deleteTarget?.let { favorite ->
@@ -628,8 +637,8 @@ fun FavoritesScreen(
             message = stringResource(R.string.favorites_delete_body),
             confirmText = stringResource(R.string.action_delete),
             destructive = true,
-            onDismiss = { deleteTarget = null },
-            onConfirm = { vm.deleteFavorite(favorite.id); deleteTarget = null },
+            onDismiss = { overlays.closeDelete() },
+            onConfirm = { vm.deleteFavorite(favorite.id); overlays.closeDelete() },
         )
     }
     if (batchDeleteOpen) {
@@ -638,10 +647,10 @@ fun FavoritesScreen(
             message = stringResource(R.string.favorites_batch_delete_body, selected.size),
             confirmText = stringResource(R.string.action_delete),
             destructive = true,
-            onDismiss = { batchDeleteOpen = false },
+            onDismiss = { overlays.closeBatchDelete() },
             onConfirm = {
                 vm.deleteFavorites(selected)
-                batchDeleteOpen = false
+                overlays.closeBatchDelete()
                 selection.exit()
             },
         )
@@ -650,34 +659,32 @@ fun FavoritesScreen(
         AppTextInputDialog(
             title = stringResource(R.string.favorites_new_folder),
             initial = "",
-            onDismiss = { creatingFolder = false },
+            onDismiss = { overlays.closeCreateFolder() },
             onConfirm = { name ->
                 vm.createFolder(name) { ok ->
                     /*
                      * 成功就关窗；失败（重名 / 非法 / 超过上限）留在窗口里让用户改 ——
                      * 用 Toast 给原因，不改输入框里的内容，重输一次也就几秒。
                      */
-                    if (ok) creatingFolder = false
+                    if (ok) overlays.closeCreateFolder()
                     else Toast.makeText(context, R.string.favorites_folder_error, Toast.LENGTH_SHORT).show()
                 }
             },
         )
     }
-    viewer?.let { (images, initial) ->
-        AttachmentViewerDialog(images = images, initial = initial, onDismiss = { viewer = null })
+    viewerFavorite?.let { favorite ->
+        val images = remember(favorite.attachments) { Attachments.decode(favorite.attachments) }
+        val cover = remember(favorite.coverImage, images) {
+            images.firstOrNull() ?: Attachments.decode(favorite.coverImage).firstOrNull()
+        }
+        cover?.let { initial ->
+            AttachmentViewerDialog(
+                images = images.ifEmpty { listOf(initial) },
+                initial = initial,
+                onDismiss = { overlays.closeViewer() },
+            )
+        }
     }
-}
-
-/** 底部收藏夹面板这次要干什么。 */
-private sealed interface FolderSheetRequest {
-    /** 从顶栏进入：只管理（重命名 / 删除 / 新建），行点按弹出菜单。 */
-    data object Manage : FolderSheetRequest
-
-    /** 为单条收藏选择归属。 */
-    data class Single(val favorite: FavoriteEntity) : FolderSheetRequest
-
-    /** 批量把选中的收藏加入收藏夹（只加不减）。 */
-    data object Batch : FolderSheetRequest
 }
 
 @Composable

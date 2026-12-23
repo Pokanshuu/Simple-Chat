@@ -228,6 +228,7 @@ pub mod composer_edit;
 pub mod composer_layout;
 pub mod composer_ui;
 pub mod controls;
+pub mod favorites_overlays;
 pub mod favorites_ui;
 pub mod favorites_view;
 pub mod history_groups;
@@ -264,6 +265,9 @@ pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
 pub use composer_layout::InputStyle;
 pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
+pub use favorites_overlays::{
+    FavoriteOverlayEvent, FavoriteOverlaysState, FavoriteSheet, FavoriteSheetKind,
+};
 pub use favorites_ui::{FavoritesUiEvent, FavoritesUiState};
 pub use favorites_view::{
     favorites_view, FavoriteLite, FavoriteViewGroup, FavoritesViewRequest, FavoritesViewResponse,
