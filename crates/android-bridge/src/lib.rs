@@ -8394,3 +8394,213 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pathScrollSnapsho
         output(&env, &snapshot)
     })
 }
+
+mod history_overlays {
+    use chat_ui::HistoryOverlayState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<HistoryOverlayState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<HistoryOverlayState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    /// Creates a handle; `None`/blank/malformed restore JSON starts from
+    /// defaults (history dialogs are transient UI state).
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => HistoryOverlayState::restore(json).unwrap_or_default(),
+            None => HistoryOverlayState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    /// Applies one event JSON and returns the new snapshot JSON; malformed
+    /// events or dead handles return `None` and leave state untouched.
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    /// Returns the current state JSON without mutating anything.
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    /// Releases a handle; `false` for 0, unknown and already-freed handles.
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"active":null}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"dismiss"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"dismiss"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_open_replace_dismiss_close_finally_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let renamed = dispatch(handle, r#"{"type":"rename","conversationId":"c1"}"#).unwrap();
+            assert_eq!(
+                renamed,
+                r#"{"active":{"kind":"rename","conversationId":"c1"}}"#
+            );
+            let deleted = dispatch(handle, r#"{"type":"delete","conversationId":"c2"}"#).unwrap();
+            assert_eq!(
+                deleted,
+                r#"{"active":{"kind":"delete","conversationId":"c2"}}"#
+            );
+            let batch = dispatch(handle, r#"{"type":"confirmBatchDelete"}"#).unwrap();
+            assert_eq!(batch, r#"{"active":{"kind":"confirmBatchDelete"}}"#);
+
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"rename","conversationId":7}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(batch.as_str()));
+
+            // Blank id is a valid no-op while a dialog is open.
+            assert_eq!(
+                dispatch(handle, r#"{"type":"rename","conversationId":"  "}"#).as_deref(),
+                Some(batch.as_str())
+            );
+            assert_eq!(
+                dispatch(handle, r#"{"type":"dismiss"}"#).as_deref(),
+                Some(DEFAULT_JSON)
+            );
+            let reopened = dispatch(handle, r#"{"type":"rename","conversationId":"c3"}"#).unwrap();
+            assert!(reopened.contains("\"c3\""));
+            assert_eq!(
+                dispatch(handle, r#"{"type":"close"}"#).as_deref(),
+                Some(DEFAULT_JSON)
+            );
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+        }
+
+        #[test]
+        fn restore_normalizes_blank_ids_and_bad_restore_falls_back() {
+            let invalid = create(Some("[]"));
+            assert_eq!(snapshot(invalid).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(invalid));
+
+            let blank = create(Some(r#"{"active":{"kind":"delete","conversationId":" "}}"#));
+            assert_eq!(snapshot(blank).as_deref(), Some(DEFAULT_JSON));
+            assert!(free(blank));
+
+            let handle = create(Some(r#"{"active":{"kind":"rename","conversationId":"c7"}}"#));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"active":{"kind":"rename","conversationId":"c7"}}"#)
+            );
+            let dismissed = dispatch(handle, r#"{"type":"dismiss"}"#).unwrap();
+            assert_eq!(dismissed, DEFAULT_JSON);
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyOverlayNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    history_overlays::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        history_overlays::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyOverlayFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = history_overlays::guarded(false, || history_overlays::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyOverlayDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    history_overlays::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = history_overlays::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyOverlaySnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    history_overlays::guarded(null_mut(), || {
+        let Some(snapshot) = history_overlays::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

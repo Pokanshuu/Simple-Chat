@@ -162,6 +162,15 @@ internal object NativeCore {
     external fun pathScrollDispatch(handle: Long, eventJson: String): String?
     external fun pathScrollSnapshot(handle: Long): String?
 
+    // Rust-owned history-drawer modal target (chat-ui::history_overlays):
+    // at most one active rename / single-delete / batch-delete confirmation,
+    // carrying only the target conversation id. Independent 15th handle
+    // registry; `historyOverlayFree` releases the handle.
+    external fun historyOverlayNew(restoreJson: String?): Long
+    external fun historyOverlayFree(handle: Long)
+    external fun historyOverlayDispatch(handle: Long, eventJson: String): String?
+    external fun historyOverlaySnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

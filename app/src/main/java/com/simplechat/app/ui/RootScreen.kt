@@ -221,9 +221,20 @@ internal fun ChatRootContent(
     val selectedSearchResultKey = shellState.selectedSearchResultKey
     val searchListState = rememberLazyListState()
 
-    var renameTarget by remember { mutableStateOf<ConversationEntity?>(null) }
-    var deleteTarget by remember { mutableStateOf<ConversationEntity?>(null) }
-    var confirmBatchDelete by remember { mutableStateOf(false) }
+    /*
+     * 历史抽屉的弹窗目标（重命名 / 单删确认 / 批量删除确认）归 Rust
+     * `chat_ui::history_overlays` 所有（第 15 个有状态 UI 注册表）。Compose
+     * 只把 controller 快照里的会话 id 解析成当前列表里的 ConversationEntity。
+     */
+    val historyOverlay = remember { HistoryOverlayController() }
+    DisposableEffect(historyOverlay) { onDispose { historyOverlay.close() } }
+    val renameTarget = historyOverlay.renameConversationId?.let { id -> conversations.firstOrNull { it.id == id } }
+    val deleteTarget = historyOverlay.deleteConversationId?.let { id -> conversations.firstOrNull { it.id == id } }
+    val confirmBatchDelete = historyOverlay.confirmBatchDelete
+    androidx.compose.runtime.LaunchedEffect(historyOverlay.active, conversations) {
+        val targetId = historyOverlay.active?.conversationId ?: return@LaunchedEffect
+        if (conversations.none { it.id == targetId }) historyOverlay.dismiss()
+    }
 
     // 首次进入播种内置预设
     androidx.compose.runtime.LaunchedEffect(historyViewModel) { historyViewModel.seedPresets() }
@@ -305,9 +316,9 @@ internal fun ChatRootContent(
                     }
                 }
             },
-            onRename = { renameTarget = it },
+            onRename = { historyOverlay.openRename(it.id) },
             onTogglePin = historyViewModel::togglePin,
-            onDelete = { deleteTarget = it },
+            onDelete = { historyOverlay.openDelete(it.id) },
         )
     }
 
@@ -334,12 +345,12 @@ internal fun ChatRootContent(
             },
             onEnterSelection = { historyViewModel.enterSelection(it.id) },
             onToggleSelection = historyViewModel::toggleSelection,
-            onRename = { renameTarget = it },
+            onRename = { historyOverlay.openRename(it.id) },
             onTogglePin = historyViewModel::togglePin,
-            onDelete = { deleteTarget = it },
+            onDelete = { historyOverlay.openDelete(it.id) },
             onExitSelection = historyViewModel::exitSelection,
             onPinSelected = historyViewModel::pinSelected,
-            onDeleteSelected = { confirmBatchDelete = true },
+            onDeleteSelected = { historyOverlay.openBatchDelete() },
             onManageSelection = { historyViewModel.enterSelection() },
             onNewConversation = {
                 if (!docked) closeDrawer()
@@ -543,9 +554,9 @@ internal fun ChatRootContent(
                                                             }
                                                         }
                                                     },
-                                                    onRename = { renameTarget = it },
+                                                    onRename = { historyOverlay.openRename(it.id) },
                                                     onTogglePin = historyViewModel::togglePin,
-                                                    onDelete = { deleteTarget = it },
+                                                    onDelete = { historyOverlay.openDelete(it.id) },
                                                 )
                                             }
                                         } else CompositionLocalProvider(LocalBackdropSource provides source) {
@@ -665,10 +676,10 @@ internal fun ChatRootContent(
         AppTextInputDialog(
             title = stringResource(R.string.hist_rename_title),
             initial = target.title,
-            onDismiss = { renameTarget = null },
+            onDismiss = { historyOverlay.dismiss() },
             onConfirm = { value ->
                 historyViewModel.rename(target.id, value)
-                renameTarget = null
+                historyOverlay.dismiss()
             },
         )
     }
@@ -680,7 +691,7 @@ internal fun ChatRootContent(
             confirmText = stringResource(R.string.hist_delete_confirm),
             // 移到回收站可撤销，不用危险红（§7.1：红色只给不可逆操作）
             destructive = false,
-            onDismiss = { deleteTarget = null },
+            onDismiss = { historyOverlay.dismiss() },
             onConfirm = {
                 // 删的正是当前正在看的会话 → 立刻回到空态，
                 // 否则对话页还挂着一个已经不存在的会话
@@ -688,7 +699,7 @@ internal fun ChatRootContent(
                     chatViewModel.newConversation()
                 }
                 historyViewModel.delete(target.id)
-                deleteTarget = null
+                historyOverlay.dismiss()
             },
         )
     }
@@ -701,14 +712,14 @@ internal fun ChatRootContent(
             confirmText = stringResource(R.string.action_delete),
             // 移到回收站可撤销，不用危险红（§7.1：红色只给不可逆操作）
             destructive = false,
-            onDismiss = { confirmBatchDelete = false },
+            onDismiss = { historyOverlay.dismiss() },
             onConfirm = {
                 // 当前会话也在被删之列 → 同样立刻回空态
                 if (chatViewModel.currentConversationId in historyViewModel.selectedIds) {
                     chatViewModel.newConversation()
                 }
                 historyViewModel.deleteSelected()
-                confirmBatchDelete = false
+                historyOverlay.dismiss()
             },
         )
     }

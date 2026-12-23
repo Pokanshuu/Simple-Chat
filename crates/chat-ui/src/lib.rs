@@ -228,6 +228,7 @@ pub mod controls;
 pub mod favorites_ui;
 pub mod favorites_view;
 pub mod history_groups;
+pub mod history_overlays;
 pub mod history_search;
 pub mod liquid;
 pub mod message_index;
@@ -262,6 +263,7 @@ pub use favorites_view::{
     FolderLite, MembershipLite, UNFILED_GROUP_KEY,
 };
 pub use history_search::{HistorySearchEvent, HistorySearchState};
+pub use history_overlays::{HistoryOverlay, HistoryOverlayEvent, HistoryOverlayState};
 pub use controls::{
     ButtonActivation, ButtonFrame, ButtonShape, ButtonSpec, ButtonState, ButtonVisualState,
     MenuConfig, MenuLayout, MenuMove, MenuState, Point, PopupAlign, PopupConfig, PopupLayout,
