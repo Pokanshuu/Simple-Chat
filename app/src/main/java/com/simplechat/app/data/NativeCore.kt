@@ -196,6 +196,14 @@ internal object NativeCore {
     external fun scrollFollowDispatch(handle: Long, eventJson: String): String?
     external fun scrollFollowSnapshot(handle: Long): String?
 
+    // Rust-owned chat one-shot UI signals (chat-ui::chat_signals): composer
+    // nudge / hide-keyboard / search-placement generations. Independent 19th
+    // handle registry; `chatSignalsFree` releases the handle.
+    external fun chatSignalsNew(restoreJson: String?): Long
+    external fun chatSignalsFree(handle: Long)
+    external fun chatSignalsDispatch(handle: Long, eventJson: String): String?
+    external fun chatSignalsSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

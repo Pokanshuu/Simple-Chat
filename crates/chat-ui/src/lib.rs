@@ -221,6 +221,7 @@ pub mod chat_overlays;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
+pub mod chat_signals;
 pub mod chat_status;
 pub mod composer;
 pub mod composer_edit;
@@ -257,6 +258,7 @@ pub use chat_presentation::{
 };
 pub use chat_overlays::{ChatOverlayEvent, ChatOverlayState};
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
+pub use chat_signals::{ChatSignalsEvent, ChatSignalsState};
 pub use chat_status::{ChatStatusEvent, ChatStatusState};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
 pub use composer_layout::InputStyle;

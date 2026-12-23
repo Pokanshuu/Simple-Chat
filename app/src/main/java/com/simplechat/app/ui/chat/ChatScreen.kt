@@ -299,10 +299,15 @@ fun ChatScreen(
     val aiEditTarget = chatOverlay.aiEditMessageId
         ?.let { id -> vm.messages.firstOrNull { it.id == id } }
         ?.let(::AiEditRequest)
-    /** 再次点"编辑"同一条消息时的提示：输入栏轻轻上跳一下再落回（见下面的 Animatable）。 */
-    var composerNudge by remember { mutableStateOf(0) }
-    /** 编辑结束时请求收一次键盘（cancelEdit 定义在 dismissInput 之前，用计数触发）。 */
-    var hideKeyboardTick by remember { mutableStateOf(0) }
+    /**
+     * 一次性 UI 信号计数（再次点同一条"编辑"的输入栏轻跳、编辑结束收键盘、搜索占位重置代次）
+     * 归 Rust `chat_ui::chat_signals` 所有（第 19 个有状态 UI 注册表）；动画/焦点/键盘/布局
+     * 副作用仍由 Compose 以快照值为 key 执行。delegated derived 读取，长寿命 effect 始终读最新值。
+     */
+    val chatSignals = remember { ChatSignalsController() }
+    DisposableEffect(chatSignals) { onDispose { chatSignals.close() } }
+    val composerNudge by remember(chatSignals) { derivedStateOf { chatSignals.composerNudge } }
+    val hideKeyboardTick by remember(chatSignals) { derivedStateOf { chatSignals.hideKeyboardTick } }
 
     /** 待发送附件（图片 / 纯文本文件）。 */
     var pending by remember { mutableStateOf<List<Attachment>>(emptyList()) }
@@ -531,7 +536,7 @@ fun ChatScreen(
         composerEdit.cancel()
         replaceInput(previousDraft)
         pending = emptyList()
-        hideKeyboardTick++
+        chatSignals.hideKeyboard()
     }
 
     /*
@@ -963,10 +968,10 @@ fun ChatScreen(
     // Delegated/derived so long-lived LaunchedEffect follow loops read the live
     // Rust-backed intent on every check (a captured plain Boolean would go stale).
     val detached by remember(scrollFollow) { derivedStateOf { scrollFollow.detached } }
-    var searchPlacementReset by remember(vm.currentConversationId) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val searchPlacementReset by remember(chatSignals) { derivedStateOf { chatSignals.searchPlacementReset } }
     fun resumeFollowing() {
         vm.dismissSearch()
-        searchPlacementReset++
+        chatSignals.resetSearchPlacement()
         pathScroll.clear()
         scrollFollow.follow()
     }
@@ -1102,6 +1107,7 @@ fun ChatScreen(
 
         // 换会话 = 换了一份完全不同的内容，跟随状态与一次性锚点一律重置
         pathScroll.clear()
+        chatSignals.reset()
 
         if (id == null) {
             switchingConversation = false
@@ -1193,7 +1199,7 @@ fun ChatScreen(
     // 编辑结束（取消按钮 / 返回键）时收起键盘：cancelEdit 定义在 dismissInput 之前，
     // 只能通过计数通知到这里（发送提交路径本身会直接调用 dismissInput）。
     LaunchedEffect(hideKeyboardTick) {
-        if (hideKeyboardTick > 0) {
+        if (hideKeyboardTick > 0L) {
             focusManager.clearFocus()
             keyboard?.hide()
         }
@@ -1256,7 +1262,7 @@ fun ChatScreen(
             pending = message.attachments
             composerUi.closePanel()
         } else {
-            composerNudge++
+            chatSignals.nudgeComposer()
         }
     }
 
@@ -1850,7 +1856,7 @@ fun ChatScreen(
          */
         val composerNudgeOffset = remember { Animatable(0f) }
         LaunchedEffect(composerNudge) {
-            if (composerNudge == 0) return@LaunchedEffect
+            if (composerNudge == 0L) return@LaunchedEffect
             composerNudgeOffset.snapTo(0f)
             composerNudgeOffset.animateTo(1f, tween(90, easing = MotionEasing))
             composerNudgeOffset.animateTo(0f, tween(170, easing = MotionEasing))
