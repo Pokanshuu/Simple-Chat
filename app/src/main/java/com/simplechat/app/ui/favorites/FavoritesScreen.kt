@@ -38,11 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +50,8 @@ import dev.simpleui.android.LocalVisualStyle
 import dev.simpleui.android.LocalLiquidSettings
 import dev.simpleui.android.LiquidGrid
 import dev.simpleui.android.SimpleSettingsRowDivider
+import dev.simpleui.android.SimpleDialogTextAction
+import dev.simpleui.android.SimpleGlassActionButton
 import dev.simpleui.android.neutralMenuSelectionFill
 import dev.simpleui.android.VisualStyle
 import dev.simpleui.android.rememberLiquidControlPress
@@ -1375,70 +1375,32 @@ internal fun FavoriteFoldersSheet(
     } }
 }
 
-/**
- * 面板底部的文字动作。
- *
- * Simple 仍是原来的 Material [TextButton]（水波纹、配色、最小高度都不动）；
- * Liquid 换成 ControlGlass 的按压胶囊：静止只有主色文字，按住才出现透镜形变与面光，
- * 不在面板玻璃上再常驻一层玻璃。
- */
+/** 面板底部文字动作：委托共享 [SimpleDialogTextAction]（Simple 文字动作 / Liquid 瞬时玻璃）。 */
 @Composable
 private fun SheetTextButton(text: String, onClick: () -> Unit) {
-    if (LocalVisualStyle.current != VisualStyle.LIQUID) {
-        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = Space.Row)) { Text(text) }
-        return
-    }
-    val ink = MaterialTheme.colorScheme.primary
-    val glassPress = rememberLiquidControlPress()
-    val backdrop = LocalBackdropSource.current?.scene
-    Box(
-        modifier = Modifier
-            .widthIn(min = 58.dp)
-            .heightIn(min = Space.Row)
-            .controlPress(glassPress)
-            .then(if (glassPress != null) Modifier.controlThumb(Color.Transparent, backdrop, glassPress) else Modifier)
-            .semantics { role = Role.Button }
-            .simpleRowClick(ink, onClick)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink)
-    }
+    SimpleDialogTextAction(
+        text = text,
+        ink = MaterialTheme.colorScheme.primary,
+        onClick = onClick,
+        backdrop = LocalBackdropSource.current?.scene,
+        style = MaterialTheme.typography.labelLarge,
+    )
 }
 
-/**
- * 面板底部的主按钮。
- *
- * Simple 保留原 Material [Button] + [PillShape]；Liquid 静息是实心主色胶囊，
- * 按住由 [controlThumb] 过渡成玻璃（面光、折射、轻微放大），松手回到实心。
- */
+/** 面板底部主按钮：委托共享 [SimpleGlassActionButton]（Simple 实心胶囊 / Liquid 按住瞬时玻璃）。 */
 @Composable
 private fun SheetPrimaryButton(text: String, onClick: () -> Unit) {
-    if (LocalVisualStyle.current != VisualStyle.LIQUID) {
-        Button(
-            onClick = onClick,
-            shape = PillShape,
-            modifier = Modifier.heightIn(min = Space.Row),
-        ) { Text(text) }
-        return
-    }
-    val container = MaterialTheme.colorScheme.primary
-    val content = MaterialTheme.colorScheme.onPrimary
-    val glassPress = rememberLiquidControlPress()
-    val backdrop = LocalBackdropSource.current?.scene
-    Box(
-        modifier = Modifier
-            .widthIn(min = 58.dp)
-            .heightIn(min = Space.Row)
-            .controlPress(glassPress)
-            .then(if (glassPress != null) Modifier.controlThumb(container, backdrop, glassPress) else Modifier)
-            .semantics { role = Role.Button }
-            .simpleRowClick(content, onClick)
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = content)
-    }
+    SimpleGlassActionButton(
+        text = text,
+        onClick = onClick,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        container = MaterialTheme.colorScheme.primary,
+        minHeight = Space.Row,
+        horizontalPadding = 24.dp,
+        verticalPadding = 0.dp,
+        backdrop = LocalBackdropSource.current?.scene,
+        textStyle = MaterialTheme.typography.labelLarge,
+    )
 }
 
 /**
