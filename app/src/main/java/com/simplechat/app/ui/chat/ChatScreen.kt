@@ -1949,8 +1949,20 @@ fun ChatScreen(
                     val attached = pending
                     val submitted = inputState.text.toString()
                     val clearPersistedInput = {
-                        // Clear only the submitted draft, after the message transaction committed.
-                        if (composerOwner == draftKey && editingMessage == null &&
+                        /*
+                         * Clear only the submitted draft, after the message transaction committed.
+                         *
+                         * A fresh conversation starts on the empty composer key (`""`), but sending
+                         * its first message creates the real conversation id before onPersisted runs.
+                         * The conversation-switch effect may already have moved `composerOwner` to
+                         * that new id by then; accept it when the submitted key was the new-conversation
+                         * slot so the empty-key draft (and its input text) is still cleared. The old
+                         * `composerOwner == draftKey` guard lost that race and left the first-message
+                         * draft persisted under `""` forever.
+                         */
+                        val ownerStillMatches = composerOwner == draftKey ||
+                            (draftKey.isEmpty() && composerOwner == vm.currentConversationId)
+                        if (ownerStillMatches && editingMessage == null &&
                             inputState.text.toString() == submitted && pending == attached
                         ) {
                             composerUi.setExpanded(false)
@@ -2018,7 +2030,11 @@ fun ChatScreen(
                         requestedModelId = imageModel?.first) {
                         if (referenceImages[owner].orEmpty() == imageReferences) referenceImages.remove(owner)
                         if (imagePromptByConversation[owner] == prompt) imagePromptByConversation.remove(owner)
-                        if (composerOwner == owner && imageFieldState.text.toString() == prompt) {
+                        // Same fresh-conversation race as submitComposer: the first image prompt may
+                        // already have moved composerOwner to the newly persisted conversation id.
+                        val ownerStillMatches = composerOwner == owner ||
+                            (owner.isEmpty() && composerOwner == vm.currentConversationId)
+                        if (ownerStillMatches && imageFieldState.text.toString() == prompt) {
                             imageFieldState.setTextAndPlaceCursorAtEnd("")
                             composerUi.setExpanded(false)
                             composerUi.setImageMode(false)
