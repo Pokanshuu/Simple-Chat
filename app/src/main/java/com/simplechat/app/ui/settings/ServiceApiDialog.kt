@@ -103,16 +103,13 @@ internal fun ImageGenApiPage(
         mutableStateOf(original.modelIds.takeIf { draft.adapter == original.adapter &&
             draft.reuseChatKey == original.reuseChatKey && secret.isBlank() && catalogBase == original.modelCatalogBase }.orEmpty())
     }
-    var testStatus by remember(draft.adapter, draft.baseUrl, draft.reuseChatKey, secret, reusedBase, reusedKey) {
-        mutableStateOf<Pair<String, Boolean>?>(null)
+    // 测试/模型与 Key 弹窗/错误与重试计数/返回保存中 归 Rust `chat_ui::service_form_state`
+    // （第 34 个注册表）所有；草稿、密钥、模型列表等文本/数据仍是 Compose 状态。
+    val form = remember { ServiceFormStateController() }
+    DisposableEffect(form) { onDispose { form.close() } }
+    LaunchedEffect(draft.adapter, draft.baseUrl, draft.reuseChatKey, secret, reusedBase, reusedKey) {
+        form.clearTestStatus()
     }
-    var testing by remember { mutableStateOf(false) }
-    var pickingModel by remember { mutableStateOf(false) }
-    var editingModel by remember { mutableStateOf(false) }
-    var editingKey by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var errorAttempt by remember { mutableStateOf(0) }
-    var backInProgress by remember { mutableStateOf(false) }
     val registerBack by rememberUpdatedState(onBackAction)
     val notifySaving by rememberUpdatedState(onSavingChange)
     val finish by rememberUpdatedState(onSaved)
@@ -124,14 +121,14 @@ internal fun ImageGenApiPage(
     )
 
     val backAction by rememberUpdatedState<() -> Unit>(back@{
-        if (saving || backInProgress) return@back
-        backInProgress = true
+        if (saving || form.backInProgress) return@back
+        form.beginBack()
         if (draft == original && secret.isBlank() && models == original.modelIds) {
             finish()
             return@back
         }
         notifySaving(true)
-        error = null
+        form.clearError()
         scope.launch {
             var saved = false
             try {
@@ -148,10 +145,9 @@ internal fun ImageGenApiPage(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.userMessage()
-                errorAttempt++
+                form.failBack(failure.userMessage())
             } finally {
-                if (!saved) backInProgress = false
+                if (!saved) form.cancelBack()
                 notifySaving(false)
             }
             if (saved) finish()
@@ -209,34 +205,35 @@ internal fun ImageGenApiPage(
                 RowDivider(inset = Space.Screen)
                 SettingsNavRow(null, stringResource(R.string.image_api_key),
                     stringResource(if (secret.isBlank() && draft.apiKeyEncrypted.isBlank()) R.string.api_key_unset else R.string.api_profile_key_saved),
-                    { editingKey = true })
+                    { form.openKeyEditor() })
             }
             RowDivider(inset = Space.Screen)
-            val testLabel = stringResource(if (testing) R.string.api_testing else R.string.api_test)
+            val testLabel = stringResource(if (form.testing) R.string.api_testing else R.string.api_test)
             val appContext = LocalContext.current
-            SettingsActionRow(label = testLabel, hint = null, enabled = !testing && !saving, onClick = {
-                testing = true
-                testStatus = null
+            SettingsActionRow(label = testLabel, hint = null, enabled = !form.testing && !saving, onClick = {
+                if (form.testing) return@SettingsActionRow
+                form.beginTest()
                 scope.launch {
+                    var status: ServiceTestStatusDto? = null
                     try {
                         val found = imageApi.fetchModels(configuredDraft(), stored.baseUrl, stored.apiKey)
                         models = found
-                        testStatus = appContext.getString(R.string.api_test_ok, found.size) to false
+                        status = ServiceTestStatusDto(appContext.getString(R.string.api_test_ok, found.size), failed = false)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        testStatus = appContext.getString(R.string.api_test_failed, failure.userMessage()) to true
+                        status = ServiceTestStatusDto(appContext.getString(R.string.api_test_failed, failure.userMessage()), failed = true)
                     } finally {
-                        testing = false
+                        form.finishTest(status)
                     }
                 }
             })
         }
-        testStatus?.let { (message, failed) -> ServiceNote(message, failed) }
+        form.testStatus?.let { status -> ServiceNote(status.message, status.failed) }
         SettingsSectionLabel(stringResource(R.string.image_api_options))
         SettingsCard {
             SettingsNavRow(null, stringResource(R.string.image_api_pick_model),
-                draft.modelId.ifBlank { stringResource(R.string.api_model_unset) }, { pickingModel = true })
+                draft.modelId.ifBlank { stringResource(R.string.api_model_unset) }, { form.openModelPicker() })
             RowDivider(inset = Space.Screen)
             val sizeLabel = stringResource(R.string.image_api_default_size)
             if (draft.adapter == "GEMINI") {
@@ -257,32 +254,32 @@ internal fun ImageGenApiPage(
             }
         }
     }
-    if (pickingModel) {
+    if (form.pickingModel) {
         ChoiceDialog(
             title = stringResource(R.string.image_api_pick_model),
             options = models.map { it to it },
             emptyHint = stringResource(R.string.api_model_empty_hint),
-            extraAction = stringResource(R.string.api_model_manual) to { pickingModel = false; editingModel = true },
+            extraAction = stringResource(R.string.api_model_manual) to { form.openManualModel() },
             selected = draft.modelId,
-            onDismiss = { pickingModel = false },
-            onSelect = { draft = draft.copy(modelId = it); pickingModel = false },
+            onDismiss = { form.closeModelPicker() },
+            onSelect = { draft = draft.copy(modelId = it); form.closeModelPicker() },
         )
     }
-    if (editingModel) TextInputDialog(
+    if (form.editingModel) TextInputDialog(
         title = stringResource(R.string.api_model_manual), initial = draft.modelId,
         placeholder = stringResource(R.string.image_api_model),
-        onDismiss = { editingModel = false; pickingModel = true },
-        onConfirm = { draft = draft.copy(modelId = it.trim()); editingModel = false },
+        onDismiss = { form.closeManualModelToPicker() },
+        onConfirm = { draft = draft.copy(modelId = it.trim()); form.finishManualModel() },
     )
-    if (editingKey) TextInputDialog(
+    if (form.editingKey) TextInputDialog(
         title = stringResource(R.string.image_api_key), initial = secret,
         placeholder = stringResource(R.string.service_key_hint), secret = true,
-        onDismiss = { editingKey = false }, onConfirm = { secret = it; editingKey = false },
+        onDismiss = { form.closeKeyEditor() }, onConfirm = { secret = it; form.closeKeyEditor() },
     )
-    error?.let { message ->
+    form.error?.let { message ->
         val requester = remember { BringIntoViewRequester() }
         Box(Modifier.bringIntoViewRequester(requester)) { ServiceNote(message, isError = true) }
-        LaunchedEffect(errorAttempt) {
+        LaunchedEffect(form.errorAttempt) {
             withFrameNanos { }
             requester.bringIntoView()
         }
@@ -327,16 +324,16 @@ private fun ServiceApiForm(
     var count by remember { mutableStateOf(original.count.toString()) }
     var purpose by remember { mutableStateOf(original.purpose) }
     var threshold by remember { mutableStateOf(original.longTextChars.toString()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var errorAttempt by remember { mutableStateOf(0) }
-    var backInProgress by remember { mutableStateOf(false) }
+    // 错误消息/重试计数/返回保存中 归 Rust `chat_ui::service_form_state`（第 34 个注册表）。
+    val form = remember { ServiceFormStateController() }
+    DisposableEffect(form) { onDispose { form.close() } }
     val errorRequester = remember { BringIntoViewRequester() }
     val registerBack by rememberUpdatedState(onBackAction)
     val notifySaving by rememberUpdatedState(onSavingChange)
     val finish by rememberUpdatedState(onSaved)
     val backAction by rememberUpdatedState<() -> Unit>(back@{
-        if (backInProgress || saving) return@back
-        backInProgress = true
+        if (form.backInProgress || saving) return@back
+        form.beginBack()
         val originalPath = if (files) original.filesPath else original.searchPath
         val unchanged = enabled == original.enabled && base == original.baseUrl &&
             reuse == original.reuseChatKey && secret.isBlank() && path == originalPath &&
@@ -348,7 +345,7 @@ private fun ServiceApiForm(
         }
 
         notifySaving(true)
-        error = null
+        form.clearError()
         scope.launch {
             var saved = false
             try {
@@ -381,10 +378,9 @@ private fun ServiceApiForm(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.userMessage()
-                errorAttempt++
+                form.failBack(failure.userMessage())
             } finally {
-                if (!saved) backInProgress = false
+                if (!saved) form.cancelBack()
                 notifySaving(false)
             }
             if (saved) finish()
@@ -395,9 +391,9 @@ private fun ServiceApiForm(
         onDispose { registerBack(null) }
     }
 
-    error?.let {
+    form.error?.let {
         Box(Modifier.bringIntoViewRequester(errorRequester)) { ServiceNote(it, isError = true) }
-        LaunchedEffect(errorAttempt) {
+        LaunchedEffect(form.errorAttempt) {
             withFrameNanos { }
             errorRequester.bringIntoView()
         }
@@ -407,7 +403,7 @@ private fun ServiceApiForm(
         SettingsSwitchRow(
             stringResource(if (files) R.string.service_enable_files else R.string.service_enable_search),
             enabled,
-            { enabled = it; error = null },
+            { enabled = it; form.clearError() },
         )
     }
     if (!enabled) return

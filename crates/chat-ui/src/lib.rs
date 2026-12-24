@@ -254,6 +254,7 @@ pub mod product;
 pub mod reply_accumulator;
 pub mod ripple;
 pub mod selection;
+pub mod service_form_state;
 pub mod settings_dialogs;
 pub mod settings_api_state;
 pub mod settings_backup_state;
@@ -327,6 +328,7 @@ pub use reply_accumulator::{
     Citation, ReplyAccumulatorEvent, ReplyAccumulatorSnapshot, ReplyAccumulatorState,
 };
 pub use selection::{SelectionEvent, SelectionState};
+pub use service_form_state::{ServiceFormEvent, ServiceFormState, TestStatus};
 pub use settings_dialogs::{
     SettingsDialogTarget, SettingsDialogsEvent, SettingsDialogsState,
 };

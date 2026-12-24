@@ -317,6 +317,14 @@ internal object NativeCore {
     external fun messageShareToolsDispatch(handle: Long, eventJson: String): String?
     external fun messageShareToolsSnapshot(handle: Long): String?
 
+    // Rust-owned service API page workflow state
+    // (chat-ui::service_form_state): testing/testStatus, model/key dialogs,
+    // error/errorAttempt, backInProgress. Independent 34th handle registry.
+    external fun serviceFormStateNew(restoreJson: String?): Long
+    external fun serviceFormStateFree(handle: Long)
+    external fun serviceFormStateDispatch(handle: Long, eventJson: String): String?
+    external fun serviceFormStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no
