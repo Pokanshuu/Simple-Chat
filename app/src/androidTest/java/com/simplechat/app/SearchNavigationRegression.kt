@@ -298,6 +298,9 @@ internal object SearchNavigationRegression {
             throw error
         } finally {
             val viewModelJobs = withContext(Dispatchers.Main) {
+                // Tear the composition down first so its LaunchedEffects stop
+                // touching Room before the fixture cancels ViewModels / closes DB.
+                activity.setContent {}
                 vm.stop()
                 activity.finish()
                 listOfNotNull(vm.viewModelScope.coroutineContext[Job], history.viewModelScope.coroutineContext[Job])
@@ -305,7 +308,12 @@ internal object SearchNavigationRegression {
             viewModelJobs.forEach { it.cancel() }
             viewModelJobs.joinAll()
             scope.coroutineContext[Job]!!.cancelAndJoin()
-            db.close(); root.deleteRecursively()
+            instrumentation.waitForIdleSync()
+            // Let cancellation/finalizers that already entered a Room write
+            // settle; otherwise the second theme run starts on a closed DB.
+            delay(300)
+            runCatching { db.close() }
+            root.deleteRecursively()
         }
     }
 }
