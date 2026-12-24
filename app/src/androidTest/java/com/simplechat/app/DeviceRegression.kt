@@ -528,7 +528,9 @@ class DeviceRegression : Instrumentation() {
                 awaitBranch(3, 3, 4)
                 switchTo(2)
                 awaitBranch(2, 2, 4)
-                withContext(Dispatchers.Main) { vm.deleteMessage(vm.messages.single { it.parentId == parent }) }
+                val deleting = vm.messages.single { it.parentId == parent }
+                val deletedId = deleting.id
+                withContext(Dispatchers.Main) { vm.deleteMessage(deleting) }
                 withTimeout(4_000) {
                     while (!withContext(Dispatchers.Main) { vm.messages.any { it.deletedNavigation } }) delay(20)
                 }
@@ -538,15 +540,21 @@ class DeviceRegression : Instrumentation() {
                 switchTo(3)
                 awaitBranch(3, 3, 4)
                 val hits = db.conversationDao().search("branch-test", pattern = "%branch-test%", includeInactiveBranches = true).first()
-                check(hits.none { it.conversation.id == branchId && it.messageId != null }) {
-                    "Recycled branch content still searchable (role=$role): " +
-                        hits.filter { it.conversation.id == branchId }.map { "${it.messageId}:${it.snippet?.take(24)}" } +
-                        " tree=" + db.messageDao().getLightFor(branchId).map {
-                            "${it.id}/${it.role}/active=${it.active}/trash=${it.trashedAt != null}/deleted=${it.isDeletedNode}"
-                        }
+                // `deleteMessage` defaults to CURRENT_KEEP_BRANCHES: only the
+                // selected branch version is recycled; its untrashed sibling
+                // branches stay in the tree and remain searchable (including
+                // inactive branches when requested). The recycled version must
+                // be excluded from search, while at least one sibling remains.
+                check(hits.none { it.messageId == deletedId }) {
+                    "Recycled branch version $deletedId still searchable (role=$role): " +
+                        hits.filter { it.messageId == deletedId }.map { "${it.messageId}:${it.snippet?.take(24)}" }
+                }
+                check(hits.any { it.conversation.id == branchId && it.messageId != null }) {
+                    "Untrashed sibling branches should remain searchable (role=$role): " +
+                        hits.map { "${it.conversation.id}:${it.messageId}:${it.snippet?.take(24)}" }
                 }
             }
-            passed("hide all versions, retain each continuation and exclude recycled content from search")
+            passed("recycle only the selected branch version while untrashed sibling branches remain searchable")
             withContext(Dispatchers.Main) { vm.newConversation() }
             DataIntegrityRegression.run(ctx, context.assets, repository, db)
             passed("same-title imports, global ID collision rollback, preset links, shared fork images, huge edits and legacy migration")
