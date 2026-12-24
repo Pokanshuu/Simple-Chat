@@ -294,6 +294,14 @@ internal object NativeCore {
     external fun onboardingFeedbackDispatch(handle: Long, eventJson: String): String?
     external fun onboardingFeedbackSnapshot(handle: Long): String?
 
+    // Rust-owned settings backup/import/export feedback
+    // (chat-ui::settings_backup_state): message, importReading, archiveSaving.
+    // Independent 31st handle registry.
+    external fun settingsBackupStateNew(restoreJson: String?): Long
+    external fun settingsBackupStateFree(handle: Long)
+    external fun settingsBackupStateDispatch(handle: Long, eventJson: String): String?
+    external fun settingsBackupStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

@@ -11604,3 +11604,222 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingFeedbac
         output(&env, &snapshot)
     })
 }
+
+mod settings_backup_state {
+    use chat_ui::SettingsBackupState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<SettingsBackupState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<SettingsBackupState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => SettingsBackupState::restore(json).unwrap_or_default(),
+            None => SettingsBackupState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str =
+            r#"{"message":null,"importReading":false,"archiveSaving":false}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"beginImport"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"beginImport"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_import_export_messages_and_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let reading = dispatch(handle, r#"{"type":"beginImport"}"#).unwrap();
+            assert_eq!(
+                reading,
+                r#"{"message":null,"importReading":true,"archiveSaving":false}"#
+            );
+            let failed = dispatch(
+                handle,
+                r#"{"type":"finishImport","error":"Import failed: bad zip"}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                failed,
+                r#"{"message":"Import failed: bad zip","importReading":false,"archiveSaving":false}"#
+            );
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"setMessage"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(failed.as_str()));
+
+            let prepared = dispatch(handle, r#"{"type":"beginExportPrepare"}"#).unwrap();
+            assert_eq!(prepared, DEFAULT_JSON);
+            let saving = dispatch(handle, r#"{"type":"startArchiveSave"}"#).unwrap();
+            assert_eq!(
+                saving,
+                r#"{"message":null,"importReading":false,"archiveSaving":true}"#
+            );
+            let success = dispatch(handle, r#"{"type":"setMessage","message":"Export complete"}"#).unwrap();
+            assert!(success.contains(r#""archiveSaving":true"#));
+            let done = dispatch(handle, r#"{"type":"finishArchiveSave"}"#).unwrap();
+            assert_eq!(
+                done,
+                r#"{"message":"Export complete","importReading":false,"archiveSaving":false}"#
+            );
+            assert_eq!(dispatch(handle, r#"{"type":"clearMessage","future":1}"#).as_deref(), Some(DEFAULT_JSON));
+            assert_eq!(dispatch(handle, r#"{"type":"reset"}"#).as_deref(), Some(DEFAULT_JSON));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"beginImport"}"#), None);
+        }
+
+        #[test]
+        fn restore_normalizes_and_bad_restore_falls_back() {
+            for bad in [
+                "",
+                "  ",
+                "[]",
+                "not json",
+                r#"{"message":7}"#,
+                r#"{"importReading":"yes"}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+
+            let handle = create(Some(
+                r#"{"message":"  ","importReading":true,"archiveSaving":true,"future":1}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"message":null,"importReading":true,"archiveSaving":true}"#)
+            );
+            let finished = dispatch(handle, r#"{"type":"finishArchiveSave"}"#).unwrap();
+            assert_eq!(
+                finished,
+                r#"{"message":null,"importReading":true,"archiveSaving":false}"#
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsBackupStateNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    settings_backup_state::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        settings_backup_state::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsBackupStateFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = settings_backup_state::guarded(false, || settings_backup_state::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsBackupStateDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    settings_backup_state::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = settings_backup_state::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsBackupStateSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    settings_backup_state::guarded(null_mut(), || {
+        let Some(snapshot) = settings_backup_state::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

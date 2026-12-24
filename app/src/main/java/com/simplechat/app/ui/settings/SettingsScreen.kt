@@ -540,33 +540,33 @@ internal fun SettingsScreen(
             }
         }
     }
-    var dataMessage by remember { mutableStateOf<String?>(null) }
+    // 备份/导入/导出反馈（message / importReading / archiveSaving）归 Rust
+    // `chat_ui::settings_backup_state`（第 31 个注册表）所有；临时文件、进度 Flow、SAF 与仓库 I/O 仍在页面接线。
+    val backupState = remember { SettingsBackupStateController() }
+    DisposableEffect(backupState) { onDispose { backupState.close() } }
     var pendingImport by remember { mutableStateOf<File?>(null) }
     var pendingShare by remember { mutableStateOf<File?>(null) }
     // 导入进度：null = 没在导入；0..1 = 解析进度（拷贝阶段是 indeterminate）
     val importProgress = remember { MutableStateFlow<Float?>(null) }
     val importPercent by importProgress.collectAsState()
     // 读文件 / 开包阶段：没有可用进度，界面给循环进度条 + 「读取中」
-    var importReading by remember { mutableStateOf(false) }
     val archiveProgress = remember { MutableStateFlow<Float?>(null) }
     fun runShareImport(action: suspend () -> Unit) {
-        if (importReading || importProgress.value != null || archiveProgress.value != null) return
-        importReading = true
-        dataMessage = null
+        if (backupState.importReading || importProgress.value != null || archiveProgress.value != null) return
+        backupState.beginImport()
         scope.launch {
             try {
                 action()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                dataMessage = Res.get(R.string.error_import_failed, error.userMessage())
+                backupState.setMessage(Res.get(R.string.error_import_failed, error.userMessage()))
             } finally {
-                importReading = false
+                backupState.finishImport()
             }
         }
     }
     val archivePercent by archiveProgress.collectAsState()
-    var archiveSaving by remember { mutableStateOf(false) }
     var pendingArchive by remember { mutableStateOf<File?>(null) }
     DisposableEffect(Unit) {
         onDispose { pendingArchive?.delete(); pendingImport?.delete(); pendingShare?.delete() }
@@ -762,11 +762,11 @@ internal fun SettingsScreen(
         if (uri == null) {
             staged?.delete()
             archiveProgress.value = null
-            dataMessage = null
+            backupState.clearMessage()
             return
         }
         scope.launch {
-            archiveSaving = true
+            backupState.startArchiveSave()
             archiveProgress.value = 0f
             var saved = false
             try {
@@ -800,27 +800,26 @@ internal fun SettingsScreen(
                     }
                 }
                 saved = true
-                dataMessage = Res.get(R.string.export_done)
+                backupState.setMessage(Res.get(R.string.export_done))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                dataMessage = Res.get(R.string.export_failed, error.userMessage())
+                backupState.setMessage(Res.get(R.string.export_failed, error.userMessage()))
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     staged?.delete()
                     if (!saved) runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
                 }
-                archiveSaving = false
+                backupState.finishArchiveSave()
                 archiveProgress.value = null
             }
         }
     }
 
     fun prepareExport(extension: String, launch: (String) -> Unit, prefix: String = "simplechat-", datePattern: String = "yyyyMMdd-HHmm", generate: suspend (File) -> Unit) {
-        if (archiveProgress.value != null || importProgress.value != null || importReading) return
-        archiveSaving = false
+        if (archiveProgress.value != null || importProgress.value != null || backupState.importReading) return
+        backupState.beginExportPrepare()
         archiveProgress.value = 0f
-        dataMessage = null
         scope.launch {
             var staged: File? = null
             try {
@@ -838,7 +837,7 @@ internal fun SettingsScreen(
             } catch (error: Exception) {
                 pendingArchive = null
                 archiveProgress.value = null
-                dataMessage = Res.get(R.string.export_failed, error.userMessage())
+                backupState.setMessage(Res.get(R.string.export_failed, error.userMessage()))
             } finally {
                 if (pendingArchive !== staged) withContext(NonCancellable + Dispatchers.IO) { staged?.delete() }
             }
@@ -860,9 +859,9 @@ internal fun SettingsScreen(
              * 或者卡到用户以为"点了没反应"。这里改成按块拷贝 —— 内存占用是常量，
              * 之后 `ZipFile` 直接按中央目录读这个文件。
              */
-            importReading = true
-            dataMessage = null
+            backupState.beginImport()
             var staged: File? = null
+            var errorMessage: String? = null
             try {
                 val file = withContext(Dispatchers.IO) {
                     val target = File.createTempFile("import-", ".bak", context.cacheDir)
@@ -886,10 +885,10 @@ internal fun SettingsScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                dataMessage = Res.get(R.string.error_import_failed, error.userMessage())
+                errorMessage = Res.get(R.string.error_import_failed, error.userMessage())
             } finally {
                 if (pendingImport !== staged) withContext(NonCancellable + Dispatchers.IO) { staged?.delete() }
-                importReading = false
+                backupState.finishImport(error = errorMessage)
             }
         }
     }
@@ -985,14 +984,14 @@ internal fun SettingsScreen(
                     SettingsPage.DIAGNOSTICS -> stringResource(R.string.about_diagnostics_group)
                 },
                 onBack = {
-                    if (archiveProgress.value == null && importProgress.value == null && !importReading) {
+                    if (archiveProgress.value == null && importProgress.value == null && !backupState.importReading) {
                         requestBack()
                     }
                 },
             )
         }
         if (!liquid) header(page)
-        BackHandler(enabled = archivePercent != null || importPercent != null || importReading) { }
+        BackHandler(enabled = archivePercent != null || importPercent != null || backupState.importReading) { }
 
         /*
          * 二级页面从右侧滑入、返回原路退回（见 ui/common/Motion.kt）。
@@ -1167,11 +1166,11 @@ internal fun SettingsScreen(
                         )
 
                         SettingsPage.DATA -> DataPage(
-                            message = dataMessage,
+                            message = backupState.message,
                             progress = importPercent,
-                            reading = importReading,
+                            reading = backupState.importReading,
                             exportProgress = archivePercent,
-                            exportSaving = archiveSaving,
+                            exportSaving = backupState.archiveSaving,
                             onExport = { startExport() },
                             onExportArchive = { startArchiveExport() },
                             onExportDeepSeek = { startDeepSeekExport() },
@@ -1297,7 +1296,7 @@ internal fun SettingsScreen(
                         SettingsPage.LICENSES -> LicensesPage()
 
                         SettingsPage.DIAGNOSTICS -> DiagnosticsPage(
-                            exportMessage = dataMessage,
+                            exportMessage = backupState.message,
                             exportBusy = archiveProgress.value != null,
                             onExportReport = { startReportExport() },
                         )
@@ -1645,10 +1644,10 @@ internal fun SettingsScreen(
                 dialog = null
                 scope.launch {
                     val outcome = runCatching { repository.deleteAllConversations() }
-                    dataMessage = outcome.fold(
+                    backupState.setMessage(outcome.fold(
                         onSuccess = { Res.get(R.string.settings_delete_all_done) },
                         onFailure = { Res.get(R.string.error_delete_failed, it.userMessage()) },
-                    )
+                    ))
                 }
             },
         )
@@ -1711,11 +1710,11 @@ internal fun SettingsScreen(
                     runShareImport {
                         importProgress.value = 0f
                         try {
-                            dataMessage = withContext(Dispatchers.IO) {
+                            backupState.setMessage(withContext(Dispatchers.IO) {
                                 repository.importDeepSeekShare(
                                     activeDialog.preview.stream,
                                 ) { fraction -> importProgress.value = fraction.coerceIn(0f, 1f) }
-                            }
+                            })
                         } finally {
                             importProgress.value = null
                             withContext(NonCancellable + Dispatchers.IO) { activeDialog.file.delete() }
@@ -1744,7 +1743,7 @@ internal fun SettingsScreen(
                 pendingImport = null
                 if (file == null) return@ChoiceDialog
                 scope.launch {
-                    dataMessage = Res.get(R.string.import_working)
+                    backupState.setMessage(Res.get(R.string.import_working))
                     importProgress.value = 0f
                     // 认得三种备份：本应用的 JSON / ZIP、Chatbox 的 ZIP / JSON、DeepSeek 导出
                     try {
@@ -1754,10 +1753,10 @@ internal fun SettingsScreen(
                                 // 0 就先不给 —— 停在 0% 看着像卡死，等真有进展再显示百分比
                                 importProgress.value = p.coerceIn(0f, 1f)
                             }
-                            dataMessage = summary
+                            backupState.setMessage(summary)
                         }
                     } catch (error: CancellationException) { throw error }
-                    catch (error: Exception) { dataMessage = Res.get(R.string.error_import_failed, error.userMessage()) }
+                    catch (error: Exception) { backupState.setMessage(Res.get(R.string.error_import_failed, error.userMessage())) }
                     finally {
                         importProgress.value = null
                         withContext(NonCancellable + Dispatchers.IO) { file.delete() }
