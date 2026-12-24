@@ -38,7 +38,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
@@ -56,6 +55,7 @@ import dev.simpleui.android.controlPress
 import dev.simpleui.android.controlSurface
 import dev.simpleui.android.CornerGeometry
 import dev.simpleui.android.controlThumb
+import dev.simpleui.android.SimpleDialogTextAction
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.MenuBackdropHost
 import dev.simpleui.android.simpleRowClick
@@ -584,30 +584,18 @@ internal fun GeneratedImageContent(
     }
 }
 
-/** 生成图的重试/停止是消息里的动作按钮；Simple 保留原 TextButton，Liquid 用独立瞬时玻璃。 */
+/**
+ * 生成图的重试/停止是消息里的动作按钮；两种风格统一委托共享
+ * [SimpleDialogTextAction]（Simple 胶囊文字动效 / Liquid 瞬时玻璃），App 只给主题 token。
+ */
 @Composable
-private fun ImageGenerationTextButton(text: String, onClick: () -> Unit) {
-    if (LocalVisualStyle.current != VisualStyle.LIQUID) {
-        TextButton(onClick = onClick) { Text(text) }
-        return
-    }
-    val glassPress = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
-    val ink = MaterialTheme.colorScheme.primary
-    Box(
-        modifier = Modifier
-            .widthIn(min = 58.dp)
-            .heightIn(min = 48.dp)
-            .controlPress(glassPress)
-            .then(if (glassPress != null) Modifier.controlThumb(Color.Transparent, scene, glassPress) else Modifier)
-            .semantics { role = Role.Button }
-            .simpleRowClick(ink, onClick)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = text, style = MaterialTheme.typography.labelLarge, color = ink)
-    }
-}
+private fun ImageGenerationTextButton(text: String, onClick: () -> Unit) = SimpleDialogTextAction(
+    text = text,
+    ink = MaterialTheme.colorScheme.primary,
+    onClick = onClick,
+    backdrop = LocalBackdropSource.current?.scene,
+    style = MaterialTheme.typography.labelLarge,
+)
 
 @Composable
 private fun ImageGenerationGrid(running: Boolean) {

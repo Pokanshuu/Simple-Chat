@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import dev.simpleui.android.restingSurfaceClip
 import dev.simpleui.android.SimpleBannerBar
+import dev.simpleui.android.SimpleDialogTextAction
 import com.simplechat.app.ui.common.VendorAwarePickMultipleVisualMedia
 import dev.simpleui.android.RevealScaffold
 import dev.simpleui.android.ViewportEdge
@@ -60,7 +61,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.simplechat.app.ui.theme.LocalBubbleBackdrop
 import com.simplechat.app.ui.theme.sidebarBackground
@@ -2864,9 +2864,14 @@ internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: ((
         backdrop = com.simplechat.app.ui.theme.LocalBackdropSource.current?.scene,
         action = if (onNeverRemind != null) {
             {
-                TextButton(onClick = onNeverRemind) {
-                    Text(stringResource(R.string.images_never_remind), maxLines = 1)
-                }
+                SimpleDialogTextAction(
+                    text = stringResource(R.string.images_never_remind),
+                    ink = MaterialTheme.colorScheme.primary,
+                    onClick = onNeverRemind,
+                    backdrop = com.simplechat.app.ui.theme.LocalBackdropSource.current?.scene,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
             }
         } else {
             null
