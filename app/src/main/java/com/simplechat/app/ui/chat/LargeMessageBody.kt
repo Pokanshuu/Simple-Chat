@@ -1,11 +1,14 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.*
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -22,6 +25,7 @@ import com.simplechat.app.ui.markdown.LocalSearchHighlight
 import com.simplechat.app.ui.markdown.LocalSearchViewport
 import com.simplechat.app.ui.markdown.SearchViewport
 import com.simplechat.app.ui.markdown.rememberSearchTextDecoration
+import dev.simpleui.android.SimpleDialogTextAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -48,13 +52,24 @@ internal fun LargeMessageBody(text: String, fontFamily: FontFamily?) {
     }
     Column {
         Text(preview, style = style, maxLines = 4, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        TextButton(onClick = { showReader = true }) { Text(stringResource(R.string.large_message_open)) }
+        SimpleDialogTextAction(
+            text = stringResource(R.string.large_message_open),
+            ink = MaterialTheme.colorScheme.primary,
+            onClick = { showReader = true },
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
     if (showReader) {
         Dialog(onDismissRequest = { showReader = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize()) {
-                Column {
-                    TextButton(onClick = { showReader = false }) { Text(stringResource(R.string.action_close)) }
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Column {
+                        SimpleDialogTextAction(
+                            text = stringResource(R.string.action_close),
+                            ink = MaterialTheme.colorScheme.primary,
+                            onClick = { showReader = false },
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     val listState = rememberLazyListState(initialFirstVisibleItemIndex = hit.coerceAtLeast(0) / MESSAGE_PAGE_CHARS)
                     LaunchedEffect(hit) {
                         if (hit >= 0) listState.scrollToItem(hit / MESSAGE_PAGE_CHARS)
@@ -86,4 +101,5 @@ internal fun LargeMessageBody(text: String, fontFamily: FontFamily?) {
             }
         }
     }
+}
 }
