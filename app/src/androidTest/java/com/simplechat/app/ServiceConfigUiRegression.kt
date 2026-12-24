@@ -70,6 +70,16 @@ internal object ServiceConfigUiRegression {
             delay(350)
         }
 
+        suspend fun <T> timed(label: String, block: suspend () -> T): T = try {
+            withTimeout(5_000) { block() }
+        } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
+            throw IllegalStateException(
+                "Timed out after 5000 ms: $label. Visible=" +
+                    nodes().mapNotNull { it.text?.toString() }.take(24),
+                error,
+            )
+        }
+
         fun scroll(current: List<AccessibilityNodeInfo>, action: Int): Boolean =
             current.any { it.isScrollable && it.performAction(action) }
 
@@ -141,15 +151,20 @@ internal object ServiceConfigUiRegression {
             click(toolSwitch(voiceSwitch, checked = false))
             revealText(presetLabel)
             tapText(presetLabel)
-            withTimeout(5_000) { store.flow.first { it.voiceApi.adapter == "DASHSCOPE_TTS" } }
+            timed("qwen preset adapter persisted") { store.flow.first { it.voiceApi.adapter == "DASHSCOPE_TTS" } }
             waitForTransition()
             if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
             val builtInLabel = activity.getString(R.string.tts_third_party_built_in, 5)
-            check(nodes().none { matchesText(it, presetLabel) || matchesText(it, builtInLabel) })
+            check(nodes().none { matchesText(it, presetLabel) || matchesText(it, builtInLabel) }) {
+                "Voice preset rows should disappear after applying Qwen preset; visible=" +
+                    nodes().mapNotNull { it.text?.toString() }.filter {
+                        it.contains("预设") || it.contains("内置音色") || it.contains("音色")
+                    }.take(20)
+            }
             click(toolSwitch(voiceSwitch, checked = true))
-            withTimeout(5_000) { store.flow.first { !it.voiceApi.enabled } }
+            timed("voice switch disabled persisted") { store.flow.first { !it.voiceApi.enabled } }
             waitForTransition()
-            withTimeout(5_000) {
+            timed("voice preset row disappears after disabling") {
                 while (nodes().any { matchesText(it, presetLabel) }) {
                     if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
                     delay(100)
@@ -178,7 +193,7 @@ internal object ServiceConfigUiRegression {
             revealText(iconStyle)
             tapText(iconStyle)
             tapText(classic)
-            withTimeout(5_000) { store.flow.first { !it.useSimpleCatIcon } }
+            timed("classic icon style persisted") { store.flow.first { !it.useSimpleCatIcon } }
             awaitText(activity.getString(R.string.settings_icon_restart_title))
             tapText(activity.getString(R.string.action_close))
             waitForTransition()
@@ -260,7 +275,7 @@ internal object ServiceConfigUiRegression {
             revealText(activity.getString(R.string.api_test))
             checkNoSaveButton()
             tapBack(toolbar = true)
-            withTimeout(5_000) { store.flow.first { it.imageGenApi.enabled } }
+            timed("image API enabled persisted") { store.flow.first { it.imageGenApi.enabled } }
             check(store.flow.first().imageGenApi.key("unused") == "fixture-image-key")
             waitForTransition()
             tapText(imageTitle)
@@ -286,7 +301,7 @@ internal object ServiceConfigUiRegression {
             }
 
             tapText(profileName)
-            withTimeout(5_000) { store.flow.first { it.activeApiProfileId == favoriteId } }
+            timed("favorite API profile active persisted") { store.flow.first { it.activeApiProfileId == favoriteId } }
             waitForTransition()
             awaitText(apiTitle)
             revealText(activity.getString(R.string.service_shared_settings))
@@ -329,7 +344,7 @@ internal object ServiceConfigUiRegression {
                 toolSwitch(reuseLabel, checked = true)
 
                 tapBack(toolbar)
-                withTimeout(5_000) { store.flow.first { if (files) it.filesApi.enabled else it.searchApi.enabled } }
+                timed("tool API enabled persisted (files=$files)") { store.flow.first { if (files) it.filesApi.enabled else it.searchApi.enabled } }
                 waitForTransition()
                 awaitText(apiTitle)
                 revealText(otherToolTitle)
@@ -360,9 +375,9 @@ internal object ServiceConfigUiRegression {
             val voiceDefault = activity.getString(R.string.tts_voice_default)
             revealText(voiceDefault)
             click(toolSwitch(readAloudLabel, checked = true))
-            withTimeout(5_000) { store.flow.first { !it.readAloudEnabled } }
+            timed("read aloud disabled persisted") { store.flow.first { !it.readAloudEnabled } }
             waitForTransition()
-            withTimeout(5_000) {
+            timed("voice list hidden after disabling read aloud") {
                 while (nodes().any { matchesText(it, voiceDefault) }) {
                     if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
                     delay(100)
@@ -373,7 +388,7 @@ internal object ServiceConfigUiRegression {
             tapText(activity.getString(R.string.settings_read_aloud))
             waitForTransition()
             click(toolSwitch(readAloudLabel, checked = false))
-            withTimeout(5_000) { store.flow.first { it.readAloudEnabled } }
+            timed("read aloud enabled persisted") { store.flow.first { it.readAloudEnabled } }
             revealText(voiceDefault)
             status("Read aloud switch hides and restores the voice list")
             verifyVoiceAndIcon()
