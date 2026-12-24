@@ -117,12 +117,7 @@ internal object ComposerRegression {
                     if (action == MotionEvent.ACTION_UP) SystemClock.sleep(70)
                     val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
                     event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                    try {
-                        // MIUI ignores instrumentation.sendPointerSync for some
-                        // windows; UiAutomation injection is the same path the
-                        // shell gesture tests use on real devices.
-                        if (!automation.injectInputEvent(event, true)) instrumentation.sendPointerSync(event)
-                    } finally { event.recycle() }
+                    try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
                 }
             }
             fun imeVisible(): Boolean {
