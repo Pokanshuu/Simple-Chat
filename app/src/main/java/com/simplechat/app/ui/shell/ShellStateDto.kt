@@ -46,6 +46,8 @@ data class ShellStateDto(
     val searchWasDocked: Boolean = false,
     val wideSidebarVisible: Boolean = true,
     val pinnedGroupExpanded: Boolean = true,
+    /** In-flight search-result open guard; valid only while reading a selected hit. */
+    val openingSearchResult: Boolean = false,
 )
 
 /**

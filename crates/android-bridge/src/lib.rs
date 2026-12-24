@@ -529,7 +529,7 @@ mod shell {
         const DEFAULT_JSON: &str = concat!(
             r#"{"route":"chat","settingsEntry":"root","searchMode":false,"#,
             r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-            r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"#
+            r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"#
         );
 
         #[test]
@@ -562,7 +562,7 @@ mod shell {
                 Some(concat!(
                     r#"{"route":"chat","settingsEntry":"root","searchMode":true,"#,
                     r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-                    r#""searchWasDocked":true,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"#
+                    r#""searchWasDocked":true,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"#
                 ))
             );
             assert_eq!(snapshot(handle), opened);
@@ -597,7 +597,7 @@ mod shell {
             let saved = concat!(
                 r#"{"route":"api_settings","settingsEntry":"api_profiles","searchMode":false,"#,
                 r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-                r#""searchWasDocked":false,"wideSidebarVisible":false,"pinnedGroupExpanded":false}"#
+                r#""searchWasDocked":false,"wideSidebarVisible":false,"pinnedGroupExpanded":false,"openingSearchResult":false}"#
             );
             let handle = create(Some(saved));
             assert_ne!(handle, 0);

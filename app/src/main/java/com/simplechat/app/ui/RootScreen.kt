@@ -218,7 +218,6 @@ internal fun ChatRootContent(
     val searchMode = shellState.searchMode
     val pinnedGroupExpanded = shellState.pinnedGroupExpanded
     val readingSearchResult = shellState.readingSearchResult
-    var openingSearchResult by remember { mutableStateOf(false) }
     val selectedSearchResultKey = shellState.selectedSearchResultKey
     val searchListState = rememberLazyListState()
 
@@ -308,16 +307,16 @@ internal fun ChatRootContent(
             onQueryChange = { shell.clearSelectedSearchResult(); historyViewModel.updateQuery(it) },
             onBack = { exitSearch() },
             onClick = { hit ->
-                if (!openingSearchResult && displayedPage.query == historyViewModel.query) {
-                    openingSearchResult = true
+                if (!shell.state.openingSearchResult && displayedPage.query == historyViewModel.query) {
                     shell.selectSearchResult(hit.searchResultKey)
+                    shell.beginOpenSearchResult()
                     historyViewModel.exitSelection()
                     scope.launch {
                         try {
                             reveal.close()
                             chatViewModel.openConversation(hit.conversation.id, hit.messageId, displayedPage.query.trim(), hit.reasoningMatch)
                         } finally {
-                            openingSearchResult = false
+                            shell.finishOpenSearchResult()
                         }
                     }
                 }
@@ -549,14 +548,14 @@ internal fun ChatRootContent(
                                                     historyViewModel = historyViewModel,
                                                     onBack = { exitSearch() },
                                                     onOpenSearchResult = { hit, keyword ->
-                                                        if (!openingSearchResult) {
-                                                            openingSearchResult = true
+                                                        if (!shell.state.openingSearchResult) {
                                                             shell.selectSearchResult(hit.searchResultKey)
+                                                            shell.beginOpenSearchResult()
                                                             scope.launch {
                                                                 try {
                                                                     chatViewModel.openConversation(hit.conversation.id, hit.messageId, keyword, hit.reasoningMatch)
                                                                     if (!shell.state.searchWasDocked) exitSearch()
-                                                                } finally { openingSearchResult = false }
+                                                                } finally { shell.finishOpenSearchResult() }
                                                             }
                                                         }
                                                     },

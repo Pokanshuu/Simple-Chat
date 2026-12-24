@@ -25,13 +25,13 @@ class ShellControllerTest {
         // (`default_state_json_is_locked`). Field order, camelCase names, the
         // explicit null and the two `true` defaults must all match Rust.
         const val DEFAULT_JSON =
-            """{"route":"chat","settingsEntry":"root","searchMode":false,"readingSearchResult":false,"selectedSearchResultKey":null,"searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"""
+            """{"route":"chat","settingsEntry":"root","searchMode":false,"readingSearchResult":false,"selectedSearchResultKey":null,"searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"""
 
         const val SEARCH_JSON =
-            """{"route":"chat","settingsEntry":"root","searchMode":true,"readingSearchResult":true,"selectedSearchResultKey":"m-1","searchWasDocked":true,"wideSidebarVisible":false,"pinnedGroupExpanded":false}"""
+            """{"route":"chat","settingsEntry":"root","searchMode":true,"readingSearchResult":true,"selectedSearchResultKey":"m-1","searchWasDocked":true,"wideSidebarVisible":false,"pinnedGroupExpanded":false,"openingSearchResult":false}"""
 
         const val SETTINGS_JSON =
-            """{"route":"image_settings","settingsEntry":"image_api","searchMode":false,"readingSearchResult":false,"selectedSearchResultKey":null,"searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"""
+            """{"route":"image_settings","settingsEntry":"image_api","searchMode":false,"readingSearchResult":false,"selectedSearchResultKey":null,"searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"""
     }
 
     private fun requireNative() {
@@ -504,6 +504,44 @@ class ShellControllerTest {
                 assertTrue(second.state.pinnedGroupExpanded)
                 assertEquals(ShellRoute.Chat, second.state.route)
             }
+        }
+    }
+
+    @Test
+    fun openingSearchResultGuardFollowsSelectedReadingLifecycle() {
+        requireNative()
+        val shell = ShellController()
+        try {
+            // Not reading a selected hit: begin is normalized away.
+            shell.beginOpenSearchResult()
+            assertFalse(shell.state.openingSearchResult)
+
+            shell.openSearch(docked = true)
+            shell.selectSearchResult("m-1")
+            shell.beginOpenSearchResult()
+            assertTrue(shell.state.openingSearchResult)
+            assertTrue(shell.state.readingSearchResult)
+            // Idempotent begin; finish clears only the guard.
+            shell.beginOpenSearchResult()
+            assertTrue(shell.state.openingSearchResult)
+            shell.finishOpenSearchResult()
+            assertFalse(shell.state.openingSearchResult)
+            assertEquals("m-1", shell.state.selectedSearchResultKey)
+            assertTrue(shell.state.readingSearchResult)
+
+            // Query change / exit search clear the in-flight guard too.
+            shell.beginOpenSearchResult()
+            shell.clearSelectedSearchResult()
+            assertFalse(shell.state.openingSearchResult)
+            shell.setReadingSearchResult(true)
+            shell.selectSearchResult("m-2")
+            shell.beginOpenSearchResult()
+            assertTrue(shell.state.openingSearchResult)
+            shell.exitSearch()
+            assertFalse(shell.state.openingSearchResult)
+            assertFalse(shell.state.searchMode)
+        } finally {
+            shell.close()
         }
     }
 }

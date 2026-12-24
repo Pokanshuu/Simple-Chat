@@ -193,6 +193,16 @@ class ShellController(restoreJson: String? = null) : Closeable {
     fun setSearchWasDocked(value: Boolean): ShellStateDto? =
         dispatch(shellEvent("setSearchWasDocked") { put("value", value) })
 
+    /**
+     * `{"type":"beginOpenSearchResult"}`: mark an in-flight search-result open
+     * (call after [selectSearchResult]); Rust ignores it unless a selected hit
+     * is being read, and clears it when search/reading ends.
+     */
+    fun beginOpenSearchResult(): ShellStateDto? = dispatch(shellEvent("beginOpenSearchResult"))
+
+    /** `{"type":"finishOpenSearchResult"}`: clear the in-flight open guard. */
+    fun finishOpenSearchResult(): ShellStateDto? = dispatch(shellEvent("finishOpenSearchResult"))
+
     // ── Preferences ──────────────────────────────────────────────────────────
 
     /** `{"type":"setWideSidebarVisible","value":...}`. */

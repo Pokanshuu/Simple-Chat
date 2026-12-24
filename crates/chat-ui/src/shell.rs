@@ -90,6 +90,10 @@ pub struct ShellState {
     pub search_was_docked: bool,
     pub wide_sidebar_visible: bool,
     pub pinned_group_expanded: bool,
+    /// A search result click is currently opening its conversation. Guards
+    /// double taps in RootScreen while the async open is in flight; only valid
+    /// while reading a selected search result.
+    pub opening_search_result: bool,
 }
 
 impl Default for ShellState {
@@ -103,6 +107,7 @@ impl Default for ShellState {
             search_was_docked: false,
             wide_sidebar_visible: true,
             pinned_group_expanded: true,
+            opening_search_result: false,
         }
     }
 }
@@ -141,6 +146,10 @@ pub enum ShellEvent {
     SetWideSidebarVisible { value: bool },
     ToggleWideSidebar,
     TogglePinnedGroup,
+    /// Mark an in-flight search-result open (after selecting the result).
+    BeginOpenSearchResult,
+    /// Clear the in-flight search-result open guard.
+    FinishOpenSearchResult,
 }
 
 impl ShellState {
@@ -223,6 +232,12 @@ impl ShellState {
             ShellEvent::TogglePinnedGroup => {
                 next.pinned_group_expanded = !next.pinned_group_expanded
             }
+            ShellEvent::BeginOpenSearchResult => {
+                next.opening_search_result = true;
+            }
+            ShellEvent::FinishOpenSearchResult => {
+                next.opening_search_result = false;
+            }
         }
         next.normalized()
     }
@@ -246,7 +261,9 @@ impl ShellState {
             self.selected_search_result_key.is_none() || self.reading_search_result;
         let search_context =
             (!self.reading_search_result && !self.search_was_docked) || self.search_mode;
-        entry_aligned && search_only_on_chat && selected_is_read && search_context
+        let opening_is_reading = !self.opening_search_result
+            || (self.search_mode && self.reading_search_result);
+        entry_aligned && search_only_on_chat && selected_is_read && search_context && opening_is_reading
     }
 
     /// Route change helper. Leaving chat exits search with [`Self::exit_search`]
@@ -264,6 +281,7 @@ impl ShellState {
         self.search_mode = false;
         self.reading_search_result = false;
         self.selected_search_result_key = None;
+        self.opening_search_result = false;
         if self.search_was_docked {
             self.wide_sidebar_visible = true;
         }
@@ -288,6 +306,9 @@ impl ShellState {
         } else if self.selected_search_result_key.is_some() {
             self.reading_search_result = true;
         }
+        if !self.search_mode || !self.reading_search_result {
+            self.opening_search_result = false;
+        }
         self
     }
 }
@@ -299,7 +320,7 @@ mod tests {
     const DEFAULT_JSON: &str = concat!(
         r#"{"route":"chat","settingsEntry":"root","searchMode":false,"#,
         r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-        r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"#
+        r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"#
     );
 
     fn state(json: &str) -> ShellState {
@@ -357,6 +378,8 @@ mod tests {
             ShellEvent::SetWideSidebarVisible { value: false },
             ShellEvent::ToggleWideSidebar,
             ShellEvent::TogglePinnedGroup,
+            ShellEvent::BeginOpenSearchResult,
+            ShellEvent::FinishOpenSearchResult,
         ]
     }
 
@@ -393,7 +416,7 @@ mod tests {
             concat!(
                 r#"{"route":"chat","settingsEntry":"root","searchMode":true,"#,
                 r#""readingSearchResult":true,"selectedSearchResultKey":"m-1","#,
-                r#""searchWasDocked":true,"wideSidebarVisible":false,"pinnedGroupExpanded":false}"#
+                r#""searchWasDocked":true,"wideSidebarVisible":false,"pinnedGroupExpanded":false,"openingSearchResult":false}"#
             )
         );
         assert_eq!(ShellState::restore(&json).unwrap(), value);
@@ -407,7 +430,7 @@ mod tests {
             concat!(
                 r#"{"route":"image_settings","settingsEntry":"image_api","searchMode":false,"#,
                 r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-                r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true}"#
+                r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"#
             )
         );
         assert_eq!(ShellState::restore(&settings.to_json().unwrap()).unwrap(), settings);
@@ -1058,6 +1081,7 @@ mod tests {
                                             search_was_docked: docked,
                                             wide_sidebar_visible: wide,
                                             pinned_group_expanded: pinned,
+                                            opening_search_result: false,
                                         };
                                         let fixed = raw.clone().normalized();
                                         assert!(
@@ -1139,5 +1163,39 @@ mod tests {
             let restored = ShellState::restore(&state.to_json().unwrap()).unwrap();
             assert_eq!(&restored, state);
         }
+    }
+
+    #[test]
+    fn opening_search_result_guard_lives_only_while_reading_selected_hit() {
+        let base = ShellState::default();
+        // Not reading a result: begin is ignored by normalization.
+        let early = apply(&base, &ShellEvent::BeginOpenSearchResult);
+        assert!(!early.opening_search_result);
+
+        let selected = apply(&base, &ShellEvent::SelectSearchResult { key: "m-1".into() });
+        let opening = apply(&selected, &ShellEvent::BeginOpenSearchResult);
+        assert!(opening.opening_search_result);
+        assert!(opening.to_json().unwrap().contains(r#""openingSearchResult":true"#));
+        // Idempotent begin, finish clears, finish is idempotent.
+        assert_eq!(apply(&opening, &ShellEvent::BeginOpenSearchResult), opening);
+        let finished = apply(&opening, &ShellEvent::FinishOpenSearchResult);
+        assert!(!finished.opening_search_result);
+        assert_eq!(finished, selected);
+        assert_eq!(apply(&finished, &ShellEvent::FinishOpenSearchResult), finished);
+
+        // Query change / leaving reading / exit search clear the in-flight guard.
+        let reopened = apply(&opening, &ShellEvent::BeginOpenSearchResult);
+        assert!(!apply(&reopened, &ShellEvent::ClearSelectedSearchResult).opening_search_result);
+        assert!(!apply(&reopened, &ShellEvent::SetReadingSearchResult { value: false }).opening_search_result);
+        assert!(!apply(&reopened, &ShellEvent::ExitSearch).opening_search_result);
+        assert!(!apply(&reopened, &ShellEvent::Navigate { route: ShellRoute::Favorites }).opening_search_result);
+
+        // Restore clears a stale guard unless still reading the selected hit.
+        let raw = r#"{"searchMode":true,"readingSearchResult":false,"openingSearchResult":true}"#;
+        assert!(!state(raw).opening_search_result);
+        let valid = r#"{"searchMode":true,"readingSearchResult":true,"selectedSearchResultKey":"k","openingSearchResult":true}"#;
+        assert!(state(valid).opening_search_result);
+        // Unknown/missing fields default cleanly.
+        assert!(!state("{}").opening_search_result);
     }
 }
