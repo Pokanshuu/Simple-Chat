@@ -3,6 +3,7 @@ package com.simplechat.app
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ContextWrapper
+import android.content.Intent
 import android.os.Bundle
 import androidx.room.Room
 import com.simplechat.app.data.*
@@ -117,6 +118,32 @@ class DeviceRegression : Instrumentation() {
     }
     override fun onStart() {
         val output = Bundle()
+        /*
+         * Real-device performance/smoke runs take longer than the host's short
+         * display timeout; acquire a bright wake lock so the screen stays on
+         * and UI automation can see the app without requiring shell input
+         * injection (restricted on MIUI). Released in finally below.
+         */
+        val wakeLock = (targetContext.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "DeviceRegression")
+        wakeLock.acquire(30 * 60 * 1000L)
+        runCatching {
+            Thread.sleep(350)
+            getUiAutomation().executeShellCommand("wm dismiss-keyguard").close()
+            Thread.sleep(350)
+            getUiAutomation().executeShellCommand("cmd statusbar collapse").close()
+            Thread.sleep(250)
+            /*
+             * Bring the app process to the foreground through the shell.
+             * MIUI silently drops an activity launch from an instrumentation
+             * that is still background. Tests then launch their own activity
+             * with FLAG_ACTIVITY_MULTIPLE_TASK (see override below) so MIUI's
+             * single-top reuse of the prelaunched MainActivity does not block
+             * Instrumentation.startActivitySync.
+             */
+            getUiAutomation().executeShellCommand("am start -n com.simplechat.rust/com.simplechat.app.MainActivity").close()
+            Thread.sleep(1500)
+        }
         try {
             runBlocking {
                 val source = realArchive
@@ -198,11 +225,18 @@ class DeviceRegression : Instrumentation() {
         } catch (error: Throwable) {
             output.putString("stream", "\nDEVICE REGRESSION FAILED\n${error.stackTraceToString()}\n")
             finish(Activity.RESULT_CANCELED, output)
+        } finally {
+            if (wakeLock.isHeld) wakeLock.release()
         }
     }
 
     private fun passed(text: String) {
         sendStatus(0, Bundle().apply { putString("stream", "\nPASS $text\n") })
+    }
+
+    override fun startActivitySync(intent: Intent): Activity {
+        intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        return super.startActivitySync(intent)
     }
 
     private suspend fun deletionReopen() {
