@@ -64,6 +64,7 @@ internal object ComposerRegression {
         var expanded by mutableStateOf(false)
         var focusCount = 0
         var barBounds = androidx.compose.ui.geometry.Rect.Zero
+        var lastToggleBounds = android.graphics.Rect()
         try {
             instrumentation.runOnMainSync {
                 activity.setContent {
@@ -116,7 +117,12 @@ internal object ComposerRegression {
                     if (action == MotionEvent.ACTION_UP) SystemClock.sleep(70)
                     val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
                     event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                    try { instrumentation.sendPointerSync(event) } finally { event.recycle() }
+                    try {
+                        // MIUI ignores instrumentation.sendPointerSync for some
+                        // windows; UiAutomation injection is the same path the
+                        // shell gesture tests use on real devices.
+                        if (!automation.injectInputEvent(event, true)) instrumentation.sendPointerSync(event)
+                    } finally { event.recycle() }
                 }
             }
             fun imeVisible(): Boolean {
@@ -129,7 +135,9 @@ internal object ComposerRegression {
             }
             suspend fun pressToggle(labelId: Int) {
                 val label = activity.getString(labelId)
-                val bounds = awaitNode { it.contentDescription?.toString() == label }.bounds()
+                val node = awaitNode { it.contentDescription?.toString() == label }
+                val bounds = node.bounds()
+                lastToggleBounds = bounds
                 tap(bounds.centerX(), bounds.centerY())
             }
             fun assertDuringResize(expectedIme: Boolean) {
@@ -146,7 +154,9 @@ internal object ComposerRegression {
             pressToggle(R.string.composer_expand)
             delay(350)
             val tallUnfocused = awaitNode { it.isEditable }.bounds()
-            check(tallUnfocused.height() > narrowUnfocused.height())
+            check(tallUnfocused.height() > narrowUnfocused.height()) {
+                "Expand did not grow composer: expanded=$expanded narrow=$narrowUnfocused tall=$tallUnfocused toggle=$lastToggleBounds"
+            }
             check(tallUnfocused.width() == narrowUnfocused.width())
             check(!imeVisible())
             pressToggle(R.string.composer_collapse)
