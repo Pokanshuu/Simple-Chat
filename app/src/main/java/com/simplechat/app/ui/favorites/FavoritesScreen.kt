@@ -39,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,6 +51,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import dev.simpleui.android.LocalVisualStyle
 import dev.simpleui.android.LocalLiquidSettings
 import dev.simpleui.android.LiquidGrid
+import dev.simpleui.android.SimpleSettingsRowDivider
 import dev.simpleui.android.neutralMenuSelectionFill
 import dev.simpleui.android.VisualStyle
 import dev.simpleui.android.rememberLiquidControlPress
@@ -566,7 +566,7 @@ fun FavoritesScreen(
             ) { header() }
             if (selectionActive) {
                 Column(Modifier.align(Alignment.BottomCenter)) {
-                    HorizontalDivider(color = colors.divider)
+                    SimpleSettingsRowDivider(color = colors.divider, inset = 0.dp)
                     SelectionActionBar(
                         modifier = Modifier.background(colors.card),
                         actions = listOf(
@@ -1083,9 +1083,10 @@ private fun FavoriteRow(
                 }
             }
         }
-        HorizontalDivider(
-            Modifier.padding(start = Space.Screen, end = Space.Screen),
+        SimpleSettingsRowDivider(
             color = colors.divider,
+            inset = 0.dp,
+            modifier = Modifier.padding(start = Space.Screen, end = Space.Screen),
         )
 
         // 长按菜单：与抽屉会话行、对话页同一个 AppMenu（同宽、同行高、同内边距）
@@ -1315,9 +1316,10 @@ internal fun FavoriteFoldersSheet(
                         )
                     }
                 }
-                HorizontalDivider(
-                    Modifier.padding(horizontal = Space.Screen),
+                SimpleSettingsRowDivider(
                     color = colors.divider,
+                    inset = 0.dp,
+                    modifier = Modifier.padding(horizontal = Space.Screen),
                 )
                 Row(
                     Modifier.fillMaxWidth()
