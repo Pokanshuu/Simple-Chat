@@ -4,10 +4,10 @@
 
 **中文 | [English](README.en.md)**
 
-[![Version](https://img.shields.io/badge/version-1.2.8--beta.2-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
+[![Version](https://img.shields.io/badge/version-1.2.8-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-查看 [v1.2.8-beta.2 预览版发布说明](release-notes/RELEASE_NOTES_v1.2.8-beta.2.md)，了解上下文占用归类、流式与切分支滚动稳定性、滚动条胶囊和消息索引等修复。
+查看 [v1.2.8 正式版发布说明](release-notes/RELEASE_NOTES_v1.2.8.md)，了解自 v1.2.6 以来的消息编辑、上下文管理、自动压缩、阅读稳定性和多项可靠性改进。
 
 ## 简介
 
@@ -193,7 +193,7 @@ app/src/main/java/com/simplechat/app/
 
 ## 文档
 
-设计文档、实现记录与变更记录见 [`docs/README.md`](docs/README.md)，代码注释中的 `§` 编号对应这些文档。历史记录保留各版本的验证范围。当前稳定版为 v1.2.6（构建号 73）。
+设计文档、实现记录与变更记录见 [`docs/README.md`](docs/README.md)，代码注释中的 `§` 编号对应这些文档。历史记录保留各版本的验证范围。当前稳定版为 v1.2.8（构建号 82）。
 
 相关入口：
 

@@ -7,7 +7,7 @@
 
 ## 文件地图
 
-当前正式版见 [v1.2.7 发布说明](../release-notes/RELEASE_NOTES_v1.2.7.md)，前一正式版见 [v1.2.6 发布说明](../release-notes/RELEASE_NOTES_v1.2.6.md)。
+当前正式版见 [v1.2.8 发布说明](../release-notes/RELEASE_NOTES_v1.2.8.md)，前一正式版见 [v1.2.7 发布说明](../release-notes/RELEASE_NOTES_v1.2.7.md)。
 
 欢迎引导及思考强度见[使用说明](25-首次启动引导与思考强度.md)。
 
@@ -87,6 +87,7 @@ v1.2.2 正式版的变更、验证与发布记录见 [v1.2.2 正式版发布记�
 
 ## 发布与验收记录
 
+- [v1.2.8 正式版说明](../release-notes/RELEASE_NOTES_v1.2.8.md)
 - [v1.2.7 正式版说明](../release-notes/RELEASE_NOTES_v1.2.7.md) · [验收记录](57-v1.2.7正式版验收-2026-12-22.md)
 - [v1.2.7-beta.4 预发布说明](../release-notes/RELEASE_NOTES_v1.2.7-beta.4.md) · [验收记录](56-v1.2.7-beta.4验收-2026-12-22.md)
 - [v1.2.7-beta.3 预发布说明](../release-notes/RELEASE_NOTES_v1.2.7-beta.3.md)

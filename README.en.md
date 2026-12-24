@@ -4,10 +4,10 @@
 
 **[中文](README.md) | English**
 
-[![Version](https://img.shields.io/badge/version-1.2.8--beta.2-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
+[![Version](https://img.shields.io/badge/version-1.2.8-blue)](https://github.com/Pokanshuu/Simple-Chat/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-See the [v1.2.8-beta.2 release notes (Chinese)](release-notes/RELEASE_NOTES_v1.2.8-beta.2.md) for context usage labels, streaming and branch-switch stability, scrollbar capsule, and message index fixes.
+See the [v1.2.8 release notes (Chinese)](release-notes/RELEASE_NOTES_v1.2.8.md) for message editing, context management, automatic compaction, reading stability, and reliability improvements since v1.2.6.
 
 ## Introduction
 
