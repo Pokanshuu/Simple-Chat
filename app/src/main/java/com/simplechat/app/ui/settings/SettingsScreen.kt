@@ -75,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlin.reflect.KProperty
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -326,6 +327,85 @@ private sealed interface SettingsDialog {
 }
 
 /**
+ * 对话框目标的 Compose 投影：状态本体（当前打开哪一个、profile/preset id、
+ * copyCurrent、能力字段名、分享临时文件路径）归 Rust `chat_ui::settings_dialogs`
+ * 所有；这里只把 id 解析成当前 `stored`/`presets` 对象，并把带 `ShareStream`
+ * 导入计划的分享预览资产挂在本地 `sharePreview` 槽。赋值时反向映射为
+ * `SettingsDialogsController` 的语义事件，保持原有 `dialog = ...` 调用点不变。
+ */
+private class SettingsDialogDelegate(
+    private val controller: SettingsDialogsController,
+    private val storedProvider: () -> StoredSettings,
+    private val presetsProvider: () -> List<Preset>,
+    private val previewProvider: () -> Pair<File, DeepSeekShare.Preview>?,
+    private val previewSaver: (Pair<File, DeepSeekShare.Preview>?) -> Unit,
+) {
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): SettingsDialog? {
+        val target = controller.state.dialog ?: return null
+        return when (target.kind) {
+            "provider" -> SettingsDialog.Provider
+            "baseUrl" -> SettingsDialog.BaseUrl
+            "model" -> SettingsDialog.Model
+            "modelManual" -> SettingsDialog.ModelManual
+            "modelCapabilities" -> SettingsDialog.ModelCapabilities
+            "modelCapability" -> target.field
+                ?.let { name -> ModelCapabilityField.entries.firstOrNull { it.name == name } }
+                ?.let(SettingsDialog::ModelCapability)
+            "apiKey" -> SettingsDialog.ApiKey
+            "apiProfileName" -> {
+                val id = target.profileId
+                if (id == null) SettingsDialog.ApiProfileName(null, target.copyCurrent)
+                else storedProvider().apiProfiles.firstOrNull { it.id == id }
+                    ?.let { SettingsDialog.ApiProfileName(it, target.copyCurrent) }
+            }
+            "deleteApiProfile" -> target.profileId
+                ?.let { id -> storedProvider().apiProfiles.firstOrNull { it.id == id } }
+                ?.let(SettingsDialog::DeleteApiProfile)
+            "deleteAll" -> SettingsDialog.DeleteAll
+            "deepSeekShareLink" -> SettingsDialog.DeepSeekShareLink
+            "deepSeekSharePreview" -> previewProvider()
+                ?.let { (file, preview) -> SettingsDialog.DeepSeekSharePreview(file, preview) }
+            "importMode" -> SettingsDialog.ImportMode
+            "apiStyle" -> SettingsDialog.ApiStyle
+            "location" -> SettingsDialog.Location
+            "presetEditor" -> {
+                val id = target.presetId
+                if (id == null) SettingsDialog.PresetEditor(null)
+                else presetsProvider().firstOrNull { it.id == id }?.let(SettingsDialog::PresetEditor)
+            }
+            "deletePreset" -> target.presetId
+                ?.let { id -> presetsProvider().firstOrNull { it.id == id } }
+                ?.let(SettingsDialog::DeletePreset)
+            else -> null
+        }
+    }
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, value: SettingsDialog?) {
+        previewSaver((value as? SettingsDialog.DeepSeekSharePreview)?.let { it.file to it.preview })
+        when (value) {
+            null -> controller.dismiss()
+            SettingsDialog.Provider -> controller.showProvider()
+            SettingsDialog.BaseUrl -> controller.showBaseUrl()
+            SettingsDialog.Model -> controller.showModel()
+            SettingsDialog.ModelManual -> controller.showModelManual()
+            SettingsDialog.ModelCapabilities -> controller.showModelCapabilities()
+            is SettingsDialog.ModelCapability -> controller.showModelCapability(value.field.name)
+            SettingsDialog.ApiKey -> controller.showApiKey()
+            is SettingsDialog.ApiProfileName -> controller.showApiProfileName(value.profile?.id, value.copyCurrent)
+            is SettingsDialog.DeleteApiProfile -> controller.showDeleteApiProfile(value.profile.id)
+            SettingsDialog.DeleteAll -> controller.showDeleteAll()
+            SettingsDialog.DeepSeekShareLink -> controller.showDeepSeekShareLink()
+            is SettingsDialog.DeepSeekSharePreview -> controller.showDeepSeekSharePreview(value.file.absolutePath)
+            SettingsDialog.ImportMode -> controller.showImportMode()
+            SettingsDialog.ApiStyle -> controller.showApiStyle()
+            SettingsDialog.Location -> controller.showLocation()
+            is SettingsDialog.PresetEditor -> controller.showPresetEditor(value.preset?.id)
+            is SettingsDialog.DeletePreset -> controller.showDeletePreset(value.preset.id)
+        }
+    }
+}
+
+/**
  * 协议通道的**可选档位**（持久化的是枚举名）。
  *
  * 与 `net.ApiStyle` 刻意分开：那个是"实际走哪条"，只有两档；
@@ -437,7 +517,6 @@ internal fun SettingsScreen(
     fun openService(target: SettingsPage) {
         nav.openService(target)
     }
-    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var profileError by remember { mutableStateOf<String?>(null) }
@@ -493,6 +572,22 @@ internal fun SettingsScreen(
         onDispose { pendingArchive?.delete(); pendingImport?.delete(); pendingShare?.delete() }
     }
     var presets by remember { mutableStateOf<List<Preset>>(emptyList()) }
+    // 设置对话框目标归 Rust `chat_ui::settings_dialogs`（第 24 个注册表）：
+    // Compose 只保留解析成对象的投影（profiles/presets 按 id 解析）与带
+    // ShareStream 计划的分享预览资产；`dialog` 的原有赋值/读取语义不变。
+    var sharePreview by remember { mutableStateOf<Pair<File, DeepSeekShare.Preview>?>(null) }
+    val settingsDialogs = remember { SettingsDialogsController() }
+    DisposableEffect(settingsDialogs) { onDispose { settingsDialogs.close() } }
+    val dialogBridge: SettingsDialogDelegate = remember(settingsDialogs) {
+        SettingsDialogDelegate(
+            controller = settingsDialogs,
+            storedProvider = { stored },
+            presetsProvider = { presets },
+            previewProvider = { sharePreview },
+            previewSaver = { sharePreview = it },
+        )
+    }
+    var dialog: SettingsDialog? by dialogBridge
 
     /*
      * 朗读音色。

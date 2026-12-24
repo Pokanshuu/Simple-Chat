@@ -240,6 +240,14 @@ internal object NativeCore {
     external fun conversationTransitionDispatch(handle: Long, eventJson: String): String?
     external fun conversationTransitionSnapshot(handle: Long): String?
 
+    // Rust-owned settings dialog target selection (chat-ui::settings_dialogs),
+    // independent 24th handle registry; profiles/presets/share assets stay with
+    // Compose and are resolved from the stored ids.
+    external fun settingsDialogsNew(restoreJson: String?): Long
+    external fun settingsDialogsFree(handle: Long)
+    external fun settingsDialogsDispatch(handle: Long, eventJson: String): String?
+    external fun settingsDialogsSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

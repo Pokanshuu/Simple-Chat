@@ -10191,3 +10191,224 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_conversationTrans
         output(&env, &snapshot)
     })
 }
+
+mod settings_dialogs {
+    use chat_ui::SettingsDialogsState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<SettingsDialogsState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<SettingsDialogsState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => SettingsDialogsState::restore(json).unwrap_or_default(),
+            None => SettingsDialogsState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"dialog":null}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"dismiss"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"dismiss"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_open_profile_preset_share_and_dismiss() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let opened = dispatch(
+                handle,
+                r#"{"type":"open","dialog":{"kind":"apiProfileName","profileId":null,"copyCurrent":true}}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                opened,
+                r#"{"dialog":{"kind":"apiProfileName","profileId":null,"copyCurrent":true}}"#
+            );
+            assert_eq!(snapshot(handle).as_deref(), Some(opened.as_str()));
+
+            let capability = dispatch(
+                handle,
+                r#"{"type":"open","dialog":{"kind":"modelCapability","field":"VISION"}}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                capability,
+                r#"{"dialog":{"kind":"modelCapability","field":"VISION"}}"#
+            );
+
+            let preview = dispatch(
+                handle,
+                r#"{"type":"open","dialog":{"kind":"deepSeekSharePreview","filePath":"/tmp/share.json"}}"#,
+            )
+            .unwrap();
+            assert_eq!(
+                preview,
+                r#"{"dialog":{"kind":"deepSeekSharePreview","filePath":"/tmp/share.json"}}"#
+            );
+
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"open","dialog":{"kind":"nowhere"}}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(preview.as_str()));
+
+            // Invalid open (blank required id) clears the previous target.
+            let dropped = dispatch(
+                handle,
+                r#"{"type":"open","dialog":{"kind":"deletePreset","presetId":"   "}}"#,
+            )
+            .unwrap();
+            assert_eq!(dropped, DEFAULT_JSON);
+            assert_eq!(dispatch(handle, r#"{"type":"dismiss"}"#).as_deref(), Some(DEFAULT_JSON));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"dismiss"}"#), None);
+        }
+
+        #[test]
+        fn restore_normalizes_and_bad_restore_falls_back() {
+            for bad in ["", "  ", "[]", "not json", r#"{"dialog":{"kind":"nowhere"}}"#] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+
+            let handle = create(Some(
+                r#"{"dialog":{"kind":"apiProfileName","profileId":"   ","copyCurrent":true},"future":1}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"dialog":{"kind":"apiProfileName","profileId":null,"copyCurrent":true}}"#)
+            );
+            let dropped = dispatch(
+                handle,
+                r#"{"type":"open","dialog":{"kind":"deleteApiProfile","profileId":""}}"#,
+            )
+            .unwrap();
+            assert_eq!(dropped, DEFAULT_JSON);
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDialogsNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    settings_dialogs::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        settings_dialogs::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDialogsFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = settings_dialogs::guarded(false, || settings_dialogs::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDialogsDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    settings_dialogs::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = settings_dialogs::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDialogsSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    settings_dialogs::guarded(null_mut(), || {
+        let Some(snapshot) = settings_dialogs::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

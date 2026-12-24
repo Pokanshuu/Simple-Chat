@@ -249,6 +249,7 @@ pub mod product;
 pub mod reply_accumulator;
 pub mod ripple;
 pub mod selection;
+pub mod settings_dialogs;
 pub mod settings_nav;
 pub mod share_export;
 pub mod share_selection;
@@ -310,6 +311,9 @@ pub use reply_accumulator::{
     Citation, ReplyAccumulatorEvent, ReplyAccumulatorSnapshot, ReplyAccumulatorState,
 };
 pub use selection::{SelectionEvent, SelectionState};
+pub use settings_dialogs::{
+    SettingsDialogTarget, SettingsDialogsEvent, SettingsDialogsState,
+};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
 pub use thinking_overrides::{
     ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
