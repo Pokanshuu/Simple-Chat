@@ -538,7 +538,13 @@ class DeviceRegression : Instrumentation() {
                 switchTo(3)
                 awaitBranch(3, 3, 4)
                 val hits = db.conversationDao().search("branch-test", pattern = "%branch-test%", includeInactiveBranches = true).first()
-                check(hits.none { it.conversation.id == branchId && it.messageId != null })
+                check(hits.none { it.conversation.id == branchId && it.messageId != null }) {
+                    "Recycled branch content still searchable (role=$role): " +
+                        hits.filter { it.conversation.id == branchId }.map { "${it.messageId}:${it.snippet?.take(24)}" } +
+                        " tree=" + db.messageDao().getLightFor(branchId).map {
+                            "${it.id}/${it.role}/active=${it.active}/trash=${it.trashedAt != null}/deleted=${it.isDeletedNode}"
+                        }
+                }
             }
             passed("hide all versions, retain each continuation and exclude recycled content from search")
             withContext(Dispatchers.Main) { vm.newConversation() }
