@@ -341,6 +341,14 @@ internal object NativeCore {
     external fun settingsFeedbackStateDispatch(handle: Long, eventJson: String): String?
     external fun settingsFeedbackStateSnapshot(handle: Long): String?
 
+    // Rust-owned wallpaper editor save/remove/crop-reset state
+    // (chat-ui::wallpaper_edit_state): removed, saving, imageAction.
+    // Independent 37th handle registry.
+    external fun wallpaperEditStateNew(restoreJson: String?): Long
+    external fun wallpaperEditStateFree(handle: Long)
+    external fun wallpaperEditStateDispatch(handle: Long, eventJson: String): String?
+    external fun wallpaperEditStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

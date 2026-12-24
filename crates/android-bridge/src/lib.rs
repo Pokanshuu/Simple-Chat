@@ -12879,3 +12879,200 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsFeedbackS
         output(&env, &snapshot)
     })
 }
+
+mod wallpaper_edit_state {
+    use chat_ui::WallpaperEditState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<WallpaperEditState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<WallpaperEditState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => WallpaperEditState::restore(json).unwrap_or_default(),
+            None => WallpaperEditState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"removed":false,"saving":false,"imageAction":0}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"pickNewImage"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"pickNewImage"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_pick_remove_save_counter_and_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let picked = dispatch(handle, r#"{"type":"pickNewImage"}"#).unwrap();
+            assert_eq!(picked, r#"{"removed":false,"saving":false,"imageAction":1}"#);
+            let removed = dispatch(handle, r#"{"type":"removeImage"}"#).unwrap();
+            assert_eq!(removed, r#"{"removed":true,"saving":false,"imageAction":2}"#);
+            let saving = dispatch(handle, r#"{"type":"beginSave"}"#).unwrap();
+            assert!(saving.contains(r#""saving":true"#) && saving.contains(r#""removed":true"#));
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"unknown"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(saving.as_str()));
+
+            let done = dispatch(handle, r#"{"type":"finishSave","future":1}"#).unwrap();
+            assert!(done.contains(r#""saving":false"#) && done.contains(r#""imageAction":2"#));
+            let replaced = dispatch(handle, r#"{"type":"pickNewImage"}"#).unwrap();
+            assert_eq!(replaced, r#"{"removed":false,"saving":false,"imageAction":3}"#);
+            assert_eq!(dispatch(handle, r#"{"type":"reset"}"#).as_deref(), Some(DEFAULT_JSON));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"removeImage"}"#), None);
+        }
+
+        #[test]
+        fn restore_cleans_and_bad_restore_falls_back() {
+            for bad in [
+                "",
+                "  ",
+                "[]",
+                "not json",
+                r#"{"removed":"yes"}"#,
+                r#"{"saving":1}"#,
+                r#"{"imageAction":-1}"#,
+                r#"{"imageAction":"2"}"#,
+                r#"{"imageAction":1.5}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+
+            let handle = create(Some(r#"{"removed":true,"saving":true,"imageAction":7,"future":1}"#));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"removed":true,"saving":true,"imageAction":7}"#)
+            );
+            let reset = dispatch(handle, r#"{"type":"reset"}"#).unwrap();
+            assert_eq!(reset, DEFAULT_JSON);
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_wallpaperEditStateNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    wallpaper_edit_state::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        wallpaper_edit_state::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_wallpaperEditStateFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = wallpaper_edit_state::guarded(false, || wallpaper_edit_state::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_wallpaperEditStateDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    wallpaper_edit_state::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = wallpaper_edit_state::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_wallpaperEditStateSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    wallpaper_edit_state::guarded(null_mut(), || {
+        let Some(snapshot) = wallpaper_edit_state::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

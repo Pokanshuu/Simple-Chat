@@ -222,9 +222,10 @@ private fun WallpaperEditDialog(
     val scope = rememberCoroutineScope()
     var original by remember(path) { mutableStateOf<WallpaperFiles.CropSource?>(null) }
     var picked by remember { mutableStateOf<Bitmap?>(null) }
-    var removed by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var imageAction by remember { mutableStateOf(0) }
+    // 移除/保存在途/裁剪重置计数 归 Rust `chat_ui::wallpaper_edit_state`（第 37 个注册表）；
+    // 位图/原始图资产、加载请求、裁剪几何与保存 I/O 留在 Compose。
+    val editState = remember { WallpaperEditStateController() }
+    DisposableEffect(editState) { onDispose { editState.close() } }
     var loadOriginal by remember(path) { mutableStateOf(false) }
     LaunchedEffect(path, loadOriginal) {
         if (path != null && loadOriginal) original = withContext(Dispatchers.IO) {
@@ -239,13 +240,12 @@ private fun WallpaperEditDialog(
                 Toast.makeText(context, R.string.wallpaper_import_failed, Toast.LENGTH_SHORT).show()
             } else {
                 picked = image
-                removed = false
-                imageAction++
+                editState.pickNewImage()
             }
         }
     }
-    val savedCrop = original.takeIf { !removed && picked == null }
-    val source = if (removed) null else picked ?: savedCrop?.bitmap
+    val savedCrop = original.takeIf { !editState.removed && picked == null }
+    val source = if (editState.removed) null else picked ?: savedCrop?.bitmap
     ThemeEditorLayout(
         textEditor = textEditor,
         tab = tab,
@@ -257,10 +257,10 @@ private fun WallpaperEditDialog(
         onPreviewDarkChange = onPreviewDarkChange,
         source = source,
         savedCrop = savedCrop?.rect,
-        onPrepareCrop = { if (!removed && picked == null) loadOriginal = true },
+        onPrepareCrop = { if (!editState.removed && picked == null) loadOriginal = true },
         isNewImage = picked != null,
-        imageAction = imageAction,
-        currentWallpaper = if (removed || picked != null) WallpaperState() else currentWallpaper,
+        imageAction = editState.imageAction,
+        currentWallpaper = if (editState.removed || picked != null) WallpaperState() else currentWallpaper,
         initial = WallpaperEdit(
             baseOpacity = 1f - currentWallpaper.opacity,
             dim = currentWallpaper.dim,
@@ -272,16 +272,16 @@ private fun WallpaperEditDialog(
         ),
         initialPanels = initialPanels,
         showInterfaceTab = showInterfaceTab,
-        saving = saving,
+        saving = editState.saving,
         onDismiss = onDismiss,
         onPick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        onRemove = { removed = true; picked = null; imageAction++ },
+        onRemove = { picked = null; editState.removeImage() },
         onSave = { rect, edit, panels ->
             val cropSource = source
             val previousPath = path
             val previousSource = path.takeIf { savedCrop?.usesOriginal == true }
-            val remove = removed
-            saving = true
+            val remove = editState.removed
+            editState.beginSave()
             scope.launch {
                 var newPath: String? = null
                 try {
@@ -320,7 +320,7 @@ private fun WallpaperEditDialog(
                     newPath?.let { withContext(Dispatchers.IO) { WallpaperFiles.deleteWallpaper(context, it) } }
                     Toast.makeText(context, R.string.diagnostics_save_failed, Toast.LENGTH_SHORT).show()
                 } finally {
-                    saving = false
+                    editState.finishSave()
                 }
             }
         },
