@@ -264,6 +264,13 @@ internal object NativeCore {
     external fun syncSettingsDispatch(handle: Long, eventJson: String): String?
     external fun syncSettingsSnapshot(handle: Long): String?
 
+    // Rust-owned settings overlay targets (chat-ui::settings_overlays):
+    // custom theme editor / icon-restart confirmation. Independent 27th registry.
+    external fun settingsOverlaysNew(restoreJson: String?): Long
+    external fun settingsOverlaysFree(handle: Long)
+    external fun settingsOverlaysDispatch(handle: Long, eventJson: String): String?
+    external fun settingsOverlaysSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

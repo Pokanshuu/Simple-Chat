@@ -252,6 +252,7 @@ pub mod ripple;
 pub mod selection;
 pub mod settings_dialogs;
 pub mod settings_nav;
+pub mod settings_overlays;
 pub mod share_export;
 pub mod share_selection;
 pub mod shell;
@@ -318,6 +319,7 @@ pub use settings_dialogs::{
     SettingsDialogTarget, SettingsDialogsEvent, SettingsDialogsState,
 };
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
+pub use settings_overlays::{SettingsOverlaysEvent, SettingsOverlaysState};
 pub use thinking_overrides::{
     ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
 };

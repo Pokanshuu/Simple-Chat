@@ -921,20 +921,26 @@ internal fun SettingsScreen(
             check(zip.getEntry("chat_session_index.json") != null && zip.getEntry("user.json") == null)
         }
     }
-    var showThemeEditor by rememberSaveable { mutableStateOf(false) }
-    var showIconRestart by rememberSaveable { mutableStateOf(false) }
+    // 自定义主题编辑页 / 图标重启确认两个覆盖层目标归 Rust `chat_ui::settings_overlays`
+    // （第 27 个注册表）所有；rememberSaveable 保存 Rust 快照，Activity 重建后仍保留。
+    val overlays = rememberSaveable(saver = SettingsOverlaysController.saver) {
+        SettingsOverlaysController()
+    }
+    DisposableEffect(overlays) { onDispose { overlays.close() } }
+    val showThemeEditor = overlays.themeEditorOpen
+    val showIconRestart = overlays.iconRestartOpen
     if (showIconRestart) {
         AppConfirmDialog(
             title = stringResource(R.string.settings_icon_restart_title),
             message = stringResource(R.string.settings_icon_restart_message),
             confirmText = stringResource(R.string.action_close),
-            onDismiss = { showIconRestart = false },
-            onConfirm = { showIconRestart = false },
+            onDismiss = { overlays.closeIconRestart() },
+            onConfirm = { overlays.closeIconRestart() },
             showCancel = false,
         )
     }
     if (showThemeEditor) {
-        CustomThemeEditor(stored, store, onDismiss = { showThemeEditor = false })
+        CustomThemeEditor(stored, store, onDismiss = { overlays.closeThemeEditor() })
     }
 
     // ── 页面 ──────────────────────────────────────────────
@@ -1088,13 +1094,13 @@ internal fun SettingsScreen(
                                 scope.launch {
                                     try {
                                         store.setUseSimpleCatIcon(enabled)
-                                        showIconRestart = true
+                                        overlays.openIconRestart()
                                     } catch (_: java.io.IOException) {
                                         android.widget.Toast.makeText(context, R.string.diagnostics_save_failed, android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             },
-                            onOpenCustomTheme = { showThemeEditor = true },
+                            onOpenCustomTheme = { overlays.openThemeEditor() },
                         )
 
                         SettingsPage.CHAT -> ChatBehaviorPage(
