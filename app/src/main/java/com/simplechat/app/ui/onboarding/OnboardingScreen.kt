@@ -44,11 +44,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import com.simplechat.app.ui.common.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -267,19 +268,17 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
         )
     }
 
-    // Surface 提供 contentColor：没有它时 Text 默认是黑字，深色模式下看不见
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .imePadding()
-                .dismissKeyboardOnTouch(),
-        ) {
+    // Flat page background comes from foundation Box + theme tokens; only the
+    // Material3 text content colour needs the explicit CompositionLocal.
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .imePadding()
+                    .dismissKeyboardOnTouch(),
+            ) {
             OnboardingTopBar(
                 step = step,
                 backEnabled = !busy,
@@ -385,6 +384,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                     }
                 }
             }
+        }
         }
     }
 }
