@@ -53,13 +53,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.collectAsState
 import com.simplechat.app.ui.common.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -188,6 +185,7 @@ import dev.simpleui.android.rememberLiquidControlPress
 import dev.simpleui.android.styledClickable
 import dev.simpleui.android.styledSelectable
 import dev.simpleui.android.SimpleSettingsActionRow
+import dev.simpleui.android.SimpleDialogTextAction
 import dev.simpleui.android.SimpleSettingsCard
 import dev.simpleui.android.SimpleSettingsChoiceRow
 import dev.simpleui.android.SimpleSettingsInfoRow
@@ -5200,7 +5198,9 @@ private fun VoiceApiPage(
                             )
                         }
                     }
-                    TextButton(
+                    SimpleDialogTextAction(
+                        text = stringResource(R.string.fonts_remove),
+                        ink = LocalChatColors.current.danger,
                         onClick = {
                             save(
                                 config.copy(
@@ -5210,9 +5210,8 @@ private fun VoiceApiPage(
                                 ),
                             )
                         },
-                    ) {
-                        Text(stringResource(R.string.fonts_remove), color = LocalChatColors.current.danger)
-                    }
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
@@ -5352,32 +5351,17 @@ private val TrashTabsHeight: Dp = Space.Gap + 36.dp + Space.Inline
 private fun RecycleBinTabs(pager: PagerState, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val labels = listOf(stringResource(R.string.trash_conversations_tab), stringResource(R.string.trash_messages_tab))
-    if (LocalVisualStyle.current == UiStylePreset.LIQUID) {
-        SegmentedSwitch(
-            options = labels.indices.toList(),
-            selected = pager.settledPage,
-            onSelect = { target -> scope.launch { pager.animateScrollToPage(target) } },
-            label = labels::get,
-            modifier = modifier.padding(top = Space.Gap, bottom = Space.Inline).testTag("liquid-trash-tabs"),
-            compact = true,
-        )
-    } else {
-        PrimaryTabRow(
-            selectedTabIndex = pager.currentPage,
-            modifier = modifier.fillMaxWidth().padding(vertical = Space.Gap)
-                .testTag("simple-trash-tabs"),
-            containerColor = Color.Transparent,
-            divider = {},
-        ) {
-            labels.forEachIndexed { index, label ->
-                Tab(
-                    selected = pager.currentPage == index,
-                    onClick = { scope.launch { pager.animateScrollToPage(index) } },
-                    text = { Text(label) },
-                )
-            }
-        }
-    }
+    val tag = if (LocalVisualStyle.current == UiStylePreset.LIQUID) "liquid-trash-tabs" else "simple-trash-tabs"
+    // Both styles use the shared SimpleSegmentedSwitch wheel; the Liquid tag
+    // keeps its compact-shell assertions and Simple keeps its resource id.
+    SegmentedSwitch(
+        options = labels.indices.toList(),
+        selected = pager.settledPage,
+        onSelect = { target -> scope.launch { pager.animateScrollToPage(target) } },
+        label = labels::get,
+        modifier = modifier.padding(top = Space.Gap, bottom = Space.Inline).testTag(tag),
+        compact = true,
+    )
 }
 
 @Composable
