@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.room.Room
 import com.simplechat.app.data.*
 import com.simplechat.app.db.AppDatabase
@@ -87,10 +88,17 @@ internal object LargeMessageUiRegression {
                 target.value = SearchTarget(message.id, "UI_SEARCH_NEAR_END", 1, ready = true)
             }
             instrumentation.waitForIdleSync()
-            delay(1200)
-            val hit = nodes().firstOrNull { it.text?.contains("UI_SEARCH_NEAR_END") == true }
-                ?: error("Search target was not composed. Visible: " +
-                    nodes().mapNotNull { it.text?.toString()?.take(80) }.distinct().take(25))
+            // The auto-open path scans a 21-million-character body off the main
+            // thread; on a busy emulator that can take longer than a fixed 1.2s.
+            val hit = withTimeoutOrNull(12_000) {
+                var found = nodes().firstOrNull { it.text?.contains("UI_SEARCH_NEAR_END") == true }
+                while (found == null) {
+                    delay(120)
+                    found = nodes().firstOrNull { it.text?.contains("UI_SEARCH_NEAR_END") == true }
+                }
+                found
+            } ?: error("Search target was not composed. Visible: " +
+                nodes().mapNotNull { it.text?.toString()?.take(80) }.distinct().take(25))
             val bounds = Rect()
             hit.getBoundsInScreen(bounds)
             check(hit.isVisibleToUser && bounds.height() > 0)
