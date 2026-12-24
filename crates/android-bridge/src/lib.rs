@@ -12032,3 +12032,211 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatTransientsSna
         output(&env, &snapshot)
     })
 }
+
+mod message_share_tools {
+    use chat_ui::MessageShareToolsState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<MessageShareToolsState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<MessageShareToolsState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => MessageShareToolsState::restore(json).unwrap_or_default(),
+            None => MessageShareToolsState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"busy":false,"hint":null,"preview":false,"generatedWallpaper":false,"imageMode":"long","hideBranding":false,"personalizedChoice":null}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"beginExport"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"beginExport"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_export_preview_options_and_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let busy = dispatch(handle, r#"{"type":"beginExport"}"#).unwrap();
+            assert!(busy.contains(r#""busy":true"#));
+            let saved = dispatch(handle, r#"{"type":"setHint","message":"Saved"}"#).unwrap();
+            assert!(saved.contains(r#""hint":"Saved""#));
+            let done = dispatch(handle, r#"{"type":"finishExport"}"#).unwrap();
+            assert!(done.contains(r#""busy":false"#) && done.contains(r#""hint":"Saved""#));
+            let preview = dispatch(
+                handle,
+                r#"{"type":"showPreview","generatedWallpaper":true}"#,
+            )
+            .unwrap();
+            assert!(preview.contains(r#""preview":true"#) && preview.contains(r#""generatedWallpaper":true"#));
+            let pages = dispatch(handle, r#"{"type":"setImageMode","mode":"pages"}"#).unwrap();
+            assert!(pages.contains(r#""imageMode":"pages""#));
+            let branded = dispatch(handle, r#"{"type":"setHideBranding","value":true}"#).unwrap();
+            assert!(branded.contains(r#""hideBranding":true"#));
+            let choice = dispatch(handle, r#"{"type":"setPersonalizedChoice","value":false}"#).unwrap();
+            assert!(choice.contains(r#""personalizedChoice":false"#));
+
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"setImageMode","mode":"grid"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(choice.as_str()));
+
+            let closed = dispatch(handle, r#"{"type":"closePreview","future":1}"#).unwrap();
+            assert!(closed.contains(r#""preview":false"#) && closed.contains(r#""generatedWallpaper":true"#));
+            assert_eq!(dispatch(handle, r#"{"type":"reset"}"#).as_deref(), Some(DEFAULT_JSON));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"beginExport"}"#), None);
+        }
+
+        #[test]
+        fn restore_cleans_and_bad_restore_falls_back() {
+            for bad in [
+                "",
+                "  ",
+                "[]",
+                "not json",
+                r#"{"busy":"yes"}"#,
+                r#"{"imageMode":"grid"}"#,
+                r#"{"personalizedChoice":"yes"}"#,
+            ] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+
+            let handle = create(Some(
+                r#"{"busy":true,"hint":"  ","preview":true,"generatedWallpaper":true,"imageMode":"pages","hideBranding":true,"personalizedChoice":true,"future":1}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"busy":true,"hint":null,"preview":true,"generatedWallpaper":true,"imageMode":"pages","hideBranding":true,"personalizedChoice":true}"#)
+            );
+            let reset = dispatch(handle, r#"{"type":"reset"}"#).unwrap();
+            assert_eq!(reset, DEFAULT_JSON);
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageShareToolsNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    message_share_tools::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        message_share_tools::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageShareToolsFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = message_share_tools::guarded(false, || message_share_tools::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageShareToolsDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    message_share_tools::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = message_share_tools::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageShareToolsSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    message_share_tools::guarded(null_mut(), || {
+        let Some(snapshot) = message_share_tools::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

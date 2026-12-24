@@ -309,6 +309,14 @@ internal object NativeCore {
     external fun chatTransientsDispatch(handle: Long, eventJson: String): String?
     external fun chatTransientsSnapshot(handle: Long): String?
 
+    // Rust-owned message share tools workflow state
+    // (chat-ui::message_share_tools): busy, hint, preview, generatedWallpaper,
+    // imageMode, hideBranding, personalizedChoice. Independent 33rd registry.
+    external fun messageShareToolsNew(restoreJson: String?): Long
+    external fun messageShareToolsFree(handle: Long)
+    external fun messageShareToolsDispatch(handle: Long, eventJson: String): String?
+    external fun messageShareToolsSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

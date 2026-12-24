@@ -242,6 +242,7 @@ pub mod liquid;
 pub mod loading_words_sheet;
 pub mod message_index;
 pub mod message_list;
+pub mod message_share_tools;
 pub mod motion;
 pub mod onboarding;
 pub mod onboarding_feedback;
@@ -309,6 +310,9 @@ pub use message_index::{
 };
 pub use message_list::{
     follow_action, preview_target, FollowAction, FollowState, ScrollPreview, VirtualWindow,
+};
+pub use message_share_tools::{
+    MessageShareToolsEvent, MessageShareToolsState, ShareImageModeWire,
 };
 pub use onboarding::{
     OnboardingEvent, OnboardingImportMode, OnboardingModel, OnboardingState, OnboardingStep,

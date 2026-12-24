@@ -80,19 +80,23 @@ internal fun MessageShareTools(
     val systemFontScale = LocalSystemTextScale.current ?: LocalDensity.current.fontScale
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var hint by remember { mutableStateOf<String?>(null) }
+    // 分享/导出流程状态（busy/hint/preview/generatedWallpaper/imageMode/hideBranding/
+    // personalizedChoice）归 Rust `chat_ui::message_share_tools`（第 33 个注册表）所有；
+    // markdownFile/images/imageDocument 仍是临时文件资产，I/O 与 UI 留在 Compose。
+    val tools = rememberSaveable(saver = MessageShareToolsController.saver) {
+        MessageShareToolsController()
+    }
+    DisposableEffect(tools) { onDispose { tools.close() } }
+    val busy = tools.busy
+    val hint = tools.hint
+    val preview = tools.preview
+    val generatedWallpaper = tools.generatedWallpaper
     var markdownFile by remember { mutableStateOf<File?>(null) }
     var images by remember { mutableStateOf<List<File>>(emptyList()) }
-    var preview by remember { mutableStateOf(false) }
-    var generatedWallpaper by remember { mutableStateOf(false) }
     var imageDocument by remember { mutableStateOf<MessageShareDocument?>(null) }
-    var imageMode by rememberSaveable { mutableStateOf(ShareImageMode.LONG) }
-    var hideBranding by rememberSaveable { mutableStateOf(false) }
     val app = context.applicationContext as App
     val stored by app.container.settingsStore.flow.collectAsStateWithLifecycle(initialValue = null)
-    var personalizedChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val personalized = personalizedChoice ?: stored?.shareImage?.usePersonalizedStyle ?: true
+    val personalized = tools.personalizedChoice ?: stored?.shareImage?.usePersonalizedStyle ?: true
     val dark = LocalIsDarkTheme.current
     val wallpaper = LocalWallpaper.current
     fun shareStyle(): ShareImageStyle? = if (!personalized) null else ShareImageStyle(
@@ -107,13 +111,13 @@ internal fun MessageShareTools(
     )
 
     fun runExport(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true; hint = null
+        if (tools.busy) return
+        tools.beginExport()
         scope.launch {
             try { block() }
             catch (error: CancellationException) { throw error }
-            catch (error: Exception) { hint = resources.getString(R.string.share_failed, error.userMessage()) }
-            finally { busy = false }
+            catch (error: Exception) { tools.setHint(resources.getString(R.string.share_failed, error.userMessage())) }
+            finally { tools.finishExport() }
         }
     }
     fun document() = MessageShareDocument(title, selection.selected(groups)).also { require(it.groups.isNotEmpty()) }
@@ -125,7 +129,7 @@ internal fun MessageShareTools(
         if (uri != null && file != null) runExport {
             try {
                 withContext(Dispatchers.IO) { copyExportFile(file, { checkNotNull(context.contentResolver.openOutputStream(uri, "wt")) }) }
-                hint = resources.getString(R.string.share_saved)
+                tools.setHint(resources.getString(R.string.share_saved))
             } catch (error: Exception) {
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) } }
                 throw error
@@ -150,7 +154,7 @@ internal fun MessageShareTools(
                     throw error
                 }
             }
-            hint = resources.getString(R.string.share_saved)
+            tools.setHint(resources.getString(R.string.share_saved))
         }
     }
 
@@ -160,8 +164,7 @@ internal fun MessageShareTools(
                 images = exportSharedImages(context, excerpt, ShareImageMode.LONG, accent,
                     typography = typography, typographyFonts = typographyFonts,
                     fontScale = globalFontScale, systemFontScale = systemFontScale, style = shareStyle())
-                generatedWallpaper = shareStyle()?.wallpaper != null
-                preview = true
+                tools.showPreview(generatedWallpaper = shareStyle()?.wallpaper != null)
             }
         }
         if (!preview) {
@@ -180,7 +183,7 @@ internal fun MessageShareTools(
         }
     }
     fun closePreview() {
-        preview = false
+        tools.closePreview()
         if (excerpt != null) onCloseExcerpt()
     }
 
@@ -208,7 +211,7 @@ internal fun MessageShareTools(
                     }
                 }
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(title, text))
-                hint = resources.getString(R.string.share_copied)
+                tools.setHint(resources.getString(R.string.share_copied))
             }
         },
         onShare = {
@@ -228,13 +231,13 @@ internal fun MessageShareTools(
          */
         CompositionLocalProvider(LocalBackdropSource provides null) {
         MessageShareImageOptions(
-            mode = imageMode,
-            onModeChange = { imageMode = it },
-            hideBranding = hideBranding,
-            onHideBrandingChange = { hideBranding = it },
+            mode = tools.imageMode,
+            onModeChange = { tools.setImageMode(it) },
+            hideBranding = tools.hideBranding,
+            onHideBrandingChange = { tools.setHideBranding(it) },
             usePersonalizedStyle = personalized,
             onUsePersonalizedStyleChange = { enabled ->
-                personalizedChoice = enabled
+                tools.setPersonalizedChoice(enabled)
                 scope.launch {
                     app.container.settingsStore.setShareImageSettings(
                         ShareImageSettings(usePersonalizedStyle = enabled),
@@ -249,16 +252,16 @@ internal fun MessageShareTools(
             } else null,
             onDismiss = { imageDocument = null },
             onGenerate = { hideReasoning ->
-                val mode = imageMode
-                val branding = hideBranding
+                val mode = tools.imageMode
+                val branding = tools.hideBranding
                 val style = shareStyle()
-                generatedWallpaper = style?.wallpaper != null
+                val hasWallpaper = style?.wallpaper != null
                 imageDocument = null
                 runExport {
                     images = exportSharedImages(context, snapshot, mode, accent, hideBranding = branding,
                         hideReasoning = hideReasoning, typography = typography, typographyFonts = typographyFonts,
                         fontScale = globalFontScale, systemFontScale = systemFontScale, style = style)
-                    preview = true
+                    tools.showPreview(generatedWallpaper = hasWallpaper)
                 }
             },
         )
@@ -267,7 +270,7 @@ internal fun MessageShareTools(
 
     if (preview) {
         val motion = rememberDialogMotion()
-        val requestClose: () -> Unit = { if (!busy) motion.run { closePreview() } }
+        val requestClose: () -> Unit = { if (!tools.busy) motion.run { closePreview() } }
         val body: @Composable ColumnScope.() -> Unit = {
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
