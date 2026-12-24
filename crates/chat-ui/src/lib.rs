@@ -264,6 +264,7 @@ pub mod share_export;
 pub mod share_selection;
 pub mod shell;
 pub mod sync_settings;
+pub mod theme_editor_state;
 pub mod thinking_overrides;
 pub use chat_presentation::{
     deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
@@ -336,6 +337,9 @@ pub use settings_api_state::{SettingsApiEvent, SettingsApiState};
 pub use settings_backup_state::{SettingsBackupEvent, SettingsBackupState};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
 pub use settings_overlays::{SettingsOverlaysEvent, SettingsOverlaysState};
+pub use theme_editor_state::{
+    FontSlotWire, ThemeEditTabWire, ThemeEditorEvent, ThemeEditorState, ThemeTextPaneWire,
+};
 pub use thinking_overrides::{
     ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
 };

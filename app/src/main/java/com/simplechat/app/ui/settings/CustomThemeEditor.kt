@@ -33,6 +33,7 @@ import com.simplechat.app.data.FontSlot
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.data.ConversationWallpaper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.input.pointer.pointerInput
@@ -92,14 +93,17 @@ internal fun CustomThemeEditor(
     var draft by remember(stored.fontScale, stored.followSystemFont, stored.typography, stored.uiFontId, stored.userFontId, stored.assistantFontId) { mutableStateOf(com.simplechat.app.data.TypographyDraft(
         stored.fontScale, stored.followSystemFont, stored.uiFontId, stored.userFontId, stored.assistantFontId, stored.typography,
     )) }
-    var dark by remember(currentDark) { mutableStateOf(currentDark) }
-    var mainTab by rememberSaveable { mutableStateOf(EditTab.ADJUST) }
-    var textPane by rememberSaveable { mutableStateOf(TextPane.ASSISTANT) }
-    var importSlot by remember { mutableStateOf<com.simplechat.app.data.FontSlot?>(null) }
-    var managing by remember { mutableStateOf(false) }
+    // 预览明暗 / 主标签 / 文字子页 / 待导入字体槽 / 字体库弹窗 归 Rust
+    // `chat_ui::theme_editor_state`（第 35 个注册表）所有；TypographyDraft、字体文件、
+    // 文档选择器与预览渲染仍在 Compose。
+    val editorState = rememberSaveable(saver = ThemeEditorStateController.saver) {
+        ThemeEditorStateController(initialDark = currentDark)
+    }
+    DisposableEffect(editorState) { onDispose { editorState.close() } }
+    LaunchedEffect(currentDark) { editorState.setDark(currentDark) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val slot = importSlot
-        importSlot = null
+        val slot = editorState.importSlot
+        editorState.finishFontImport()
         if (uri != null && slot != null) scope.launch {
             val font = withContext(Dispatchers.IO) {
                 com.simplechat.app.data.FontFiles.import(context, uri, displayNameOf(context, uri) ?: "Font")
@@ -125,31 +129,31 @@ internal fun CustomThemeEditor(
             accentEnabled = stored.panelAccentEnabled, accentOpacity = stored.panelAccentOpacity.coerceIn(0f, MaxPanelAccentOpacity),
         ),
         onDismiss = onDismiss,
-        tab = mainTab,
-        onTabChange = { mainTab = it },
-        textPane = textPane,
-        onTextPaneChange = { textPane = it },
+        tab = editorState.mainTab,
+        onTabChange = { editorState.selectTab(it) },
+        textPane = editorState.textPane,
+        onTextPaneChange = { editorState.selectTextPane(it) },
         textEditor = { modifier ->
             ThemeTextEditor(
                 draft = draft,
                 fonts = stored.fonts,
-                dark = dark,
+                dark = editorState.dark,
                 onChange = { draft = it },
-                onImportFont = { slot -> importSlot = slot; picker.launch(arrayOf("*/*")) },
-                onManageFonts = { managing = true },
-                pane = textPane,
-                onPaneChange = { textPane = it },
+                onImportFont = { slot -> editorState.beginFontImport(slot); picker.launch(arrayOf("*/*")) },
+                onManageFonts = { editorState.openFontManager() },
+                pane = editorState.textPane,
+                onPaneChange = { editorState.selectTextPane(it) },
                 modifier = modifier,
             )
         },
-        previewTheme = { content -> com.simplechat.app.ui.theme.TypographyPreview(draft, fonts, dark, systemFontScale = systemFontScale, content = content) },
-        previewDark = dark,
-        onPreviewDarkChange = { dark = it },
+        previewTheme = { content -> com.simplechat.app.ui.theme.TypographyPreview(draft, fonts, editorState.dark, systemFontScale = systemFontScale, content = content) },
+        previewDark = editorState.dark,
+        onPreviewDarkChange = { editorState.setDark(it) },
         onCommit = { path, appearance, panels, recropped ->
             store.saveCustomTheme(path, appearance, panels, recropped, draft)
         },
     )
-    if (managing) FontLibraryDialog(stored.fonts, store, onRemove = { id -> FontSlot.entries.forEach { slot -> if (draft.fontId(slot) == id) draft = draft.withFont(slot, null) } }) { managing = false }
+    if (editorState.managing) FontLibraryDialog(stored.fonts, store, onRemove = { id -> FontSlot.entries.forEach { slot -> if (draft.fontId(slot) == id) draft = draft.withFont(slot, null) } }) { editorState.closeFontManager() }
 }
 
 @Composable

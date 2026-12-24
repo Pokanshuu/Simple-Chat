@@ -325,6 +325,14 @@ internal object NativeCore {
     external fun serviceFormStateDispatch(handle: Long, eventJson: String): String?
     external fun serviceFormStateSnapshot(handle: Long): String?
 
+    // Rust-owned custom theme editor navigation/preview state
+    // (chat-ui::theme_editor_state): dark, mainTab, textPane, importSlot,
+    // managing. Independent 35th handle registry.
+    external fun themeEditorStateNew(restoreJson: String?): Long
+    external fun themeEditorStateFree(handle: Long)
+    external fun themeEditorStateDispatch(handle: Long, eventJson: String): String?
+    external fun themeEditorStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no
