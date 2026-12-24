@@ -256,6 +256,14 @@ internal object NativeCore {
     external fun pageLayersDispatch(handle: Long, eventJson: String): String?
     external fun pageLayersSnapshot(handle: Long): String?
 
+    // Rust-owned WebDAV sync page sheet targets (chat-ui::sync_settings):
+    // editing field (server/username/password/root) and clear-account confirm.
+    // Independent 26th handle registry.
+    external fun syncSettingsNew(restoreJson: String?): Long
+    external fun syncSettingsFree(handle: Long)
+    external fun syncSettingsDispatch(handle: Long, eventJson: String): String?
+    external fun syncSettingsSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

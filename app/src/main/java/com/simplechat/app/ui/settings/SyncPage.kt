@@ -5,10 +5,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -43,8 +42,12 @@ internal fun SyncSettingsPage(
 ) {
     val colors = LocalChatColors.current
     val status by coordinator.status.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<SyncField?>(null) }
-    var confirmClear by remember { mutableStateOf(false) }
+    // 字段编辑 / 清除确认两个弹窗目标归 Rust `chat_ui::sync_settings`（第 26 个注册表）所有；
+    // 字段值、密码与同步状态仍由 SettingsStore/SyncCoordinator 持有。
+    val sheets = remember { SyncSettingsController() }
+    DisposableEffect(sheets) { onDispose { sheets.close() } }
+    val editing = sheets.editing
+    val confirmClear = sheets.confirmClear
     val running = status is SyncCoordinator.Status.Running
     val configured = stored.syncBaseUrl.isNotBlank() &&
         stored.syncUsername.isNotBlank() &&
@@ -63,28 +66,28 @@ internal fun SyncSettingsPage(
             icon = AppIcons.Globe,
             label = stringResource(R.string.sync_server_url),
             value = stored.syncBaseUrl.ifBlank { notSet },
-            onClick = { editing = SyncField.Server },
+            onClick = { sheets.editField(SyncField.Server) },
         )
         RowDivider(inset = Space.Screen)
         SettingsNavRow(
             icon = null,
             label = stringResource(R.string.sync_username),
             value = stored.syncUsername.ifBlank { notSet },
-            onClick = { editing = SyncField.Username },
+            onClick = { sheets.editField(SyncField.Username) },
         )
         RowDivider(inset = Space.Screen)
         SettingsNavRow(
             icon = null,
             label = stringResource(R.string.sync_password),
             value = passwordValue,
-            onClick = { editing = SyncField.Password },
+            onClick = { sheets.editField(SyncField.Password) },
         )
         RowDivider(inset = Space.Screen)
         SettingsNavRow(
             icon = AppIcons.Folder,
             label = stringResource(R.string.sync_root_dir),
             value = stored.syncRootDir,
-            onClick = { editing = SyncField.Root },
+            onClick = { sheets.editField(SyncField.Root) },
         )
     }
 
@@ -103,7 +106,7 @@ internal fun SyncSettingsPage(
         SettingsActionRow(
             label = stringResource(R.string.sync_logout),
             hint = stringResource(R.string.sync_logout_body),
-            onClick = { if (!running) confirmClear = true },
+            onClick = { if (!running) sheets.requestClear() },
             enabled = !running,
         )
     }
@@ -114,9 +117,9 @@ internal fun SyncSettingsPage(
             message = stringResource(R.string.sync_logout_body),
             confirmText = stringResource(R.string.sync_logout_confirm),
             destructive = true,
-            onDismiss = { confirmClear = false },
+            onDismiss = { sheets.dismissClear() },
             onConfirm = {
-                confirmClear = false
+                sheets.dismissClear()
                 onClear()
             },
         )
@@ -149,9 +152,9 @@ internal fun SyncSettingsPage(
             title = config.title,
             initial = config.initial,
             placeholder = config.placeholder,
-            onDismiss = { editing = null },
+            onDismiss = { sheets.closeField() },
             onConfirm = { value ->
-                editing = null
+                sheets.closeField()
                 when (field) {
                     SyncField.Server -> onSetBaseUrl(value)
                     SyncField.Username -> onSetUsername(value)
@@ -172,8 +175,6 @@ internal fun SyncSettingsPage(
         )
     }
 }
-
-private enum class SyncField { Server, Username, Password, Root }
 
 private data class FieldConfig(val title: String, val initial: String, val placeholder: String)
 

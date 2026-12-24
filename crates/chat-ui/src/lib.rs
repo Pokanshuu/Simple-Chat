@@ -255,6 +255,7 @@ pub mod settings_nav;
 pub mod share_export;
 pub mod share_selection;
 pub mod shell;
+pub mod sync_settings;
 pub mod thinking_overrides;
 pub use chat_presentation::{
     deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
@@ -327,3 +328,4 @@ pub use share_export::{
 };
 pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};
 pub use shell::{ShellEvent, ShellRoute, ShellSettingsEntry, ShellState};
+pub use sync_settings::{SyncField, SyncSettingsEvent, SyncSettingsState};
