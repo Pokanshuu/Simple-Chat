@@ -35,33 +35,51 @@ import okhttp3.MediaType.Companion.toMediaType
 
 /** Full search -> drawer close -> first conversation load -> locate -> back navigation. */
 private suspend fun tapAccessibleNavigationNode(
+    automation: android.app.UiAutomation,
     nodes: suspend () -> List<AccessibilityNodeInfo>,
     test: (AccessibilityNodeInfo) -> Boolean,
 ) {
     val node = withTimeout(8000) {
         var found: AccessibilityNodeInfo? = null
         while (found == null) {
-            // The chat page can stay in the accessibility tree behind the
-            // open search drawer; its body may be the first match for a
-            // keyword. Tap only a matching node with a clickable ancestor.
-            found = nodes().firstOrNull { n ->
-                n.isVisibleToUser && test(n) &&
-                    generateSequence(n) { p -> p.parent }.any { p -> p.isClickable }
-            }
+            found = nodes().firstOrNull { n -> n.isVisibleToUser && test(n) }
             if (found == null) delay(50)
         }
         found
     }
-    var action: AccessibilityNodeInfo? = node
-    while (action != null && !action.isClickable) action = action.parent
-    // MIUI can dispatch the click yet report false from ACTION_CLICK; do
-    // not fail the tap on the return value, let the following assertion
-    // decide whether navigation actually happened and log the evidence.
-    val invoked = action?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-    if (!invoked) {
-        android.util.Log.w("NavTap", "ACTION_CLICK returned false for '${node.text ?: node.contentDescription}'")
+    if (android.os.Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) {
+        // MIUI search rows can omit the clickable flag on the merged row (the
+        // same accessibility gap as the history tabs), so use a real touch at
+        // the visible text's centre. The covered chat subtree is cleared from
+        // accessibility upstream, so this is the search row only.
+        val bounds = Rect().also(node::getBoundsInScreen)
+        val command = automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}")
+        try { java.io.FileInputStream(command.fileDescriptor).use { it.readBytes() } } finally { command.close() }
+        android.util.Log.i("NavTap", "shell tap '${node.text ?: node.contentDescription}' at ${bounds.centerX()},${bounds.centerY()}")
+        delay(350)
+    } else {
+        var action: AccessibilityNodeInfo? = node
+        while (action != null && !action.isClickable) action = action.parent
+        check(action?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
+        delay(350)
     }
-    delay(350)
+}
+
+private suspend fun scrollSearchToColdHit(nodes: suspend () -> List<AccessibilityNodeInfo>) {
+    suspend fun visible() = nodes().any { it.isVisibleToUser && it.text?.contains("cold-hit") == true }
+    suspend fun scroll(direction: Int) {
+        nodes().firstOrNull { it.isVisibleToUser && it.isScrollable }?.performAction(direction)
+    }
+    // Let the freshly populated list settle first: repeated accessibility
+    // scroll actions on MIUI carry inertia and can fling past the top result
+    // between the visibility check and the following tap.
+    delay(900)
+    withTimeout(12_000) {
+        while (!visible()) { scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); delay(700) }
+        delay(500)
+        while (!visible()) { scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); delay(700) }
+        delay(400)
+    }
 }
 
 internal object SearchNavigationRegression {
@@ -96,7 +114,7 @@ internal object SearchNavigationRegression {
             return all
         }
         suspend fun tap(test: (AccessibilityNodeInfo) -> Boolean) {
-            tapAccessibleNavigationNode({ nodes() }, test)
+            tapAccessibleNavigationNode(automation, { nodes() }, test)
         }
         suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) {
             val now = android.os.SystemClock.uptimeMillis()
@@ -170,13 +188,7 @@ internal object SearchNavigationRegression {
             }
             val readyResults = withTimeout(5000) { history.searchPage.first { it.hits.size == 25 } }
             check(readyResults.hits.first().messageId == reply)
-            delay(300)
-            withTimeout(10_000) {
-                while (nodes().none { it.isVisibleToUser && it.text?.contains("cold-hit") == true }) {
-                    nodes().firstOrNull { it.isVisibleToUser && it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                    delay(200)
-                }
-            }
+            scrollSearchToColdHit { nodes() }
             status("navigation fixture: target result visible after list scroll")
             fun rowKey(nodes: List<AccessibilityNodeInfo>): String? = nodes.firstOrNull {
                 it.isVisibleToUser && it.text?.contains("other result") == true
