@@ -302,6 +302,13 @@ internal object NativeCore {
     external fun settingsBackupStateDispatch(handle: Long, eventJson: String): String?
     external fun settingsBackupStateSnapshot(handle: Long): String?
 
+    // Rust-owned chat transient targets/feedback (chat-ui::chat_transients):
+    // referencePickerOwner, exportHint, wallpaperEditorOpen. Independent 32nd registry.
+    external fun chatTransientsNew(restoreJson: String?): Long
+    external fun chatTransientsFree(handle: Long)
+    external fun chatTransientsDispatch(handle: Long, eventJson: String): String?
+    external fun chatTransientsSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

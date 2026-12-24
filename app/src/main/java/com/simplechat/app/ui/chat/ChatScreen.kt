@@ -420,7 +420,12 @@ fun ChatScreen(
     val imagePromptByConversation = vm.imageDrafts
     val imageFieldState = remember { TextFieldState() }
     val referenceImages = remember(vm) { mutableStateMapOf<String, List<Attachment>>() }
-    var referencePickerOwner by rememberSaveable { mutableStateOf<String?>(null) }
+    // 参考图选择 owner / 导出提示 / 会话壁纸编辑弹窗归 Rust `chat_ui::chat_transients`
+    // （第 32 个注册表）所有；选择器、导出 I/O 与编辑器 UI 仍在 Compose。
+    val chatTransients = rememberSaveable(saver = ChatTransientController.saver) {
+        ChatTransientController()
+    }
+    DisposableEffect(chatTransients) { onDispose { chatTransients.close() } }
     /*
      * 草稿归属（`composerOwner`）、删除多选模式（`deleteSelectionMode`）和文本选中
      * 归属（`MessageTextSelection.messageId`）归 Rust 的 `chat_ui::chat_selection`
@@ -477,6 +482,7 @@ fun ChatScreen(
         // ③ 这些是"指向某条消息"的瞬时状态 —— 跨会话留着是危险的，一律清掉
         chatOverlay.clear()
         chatViewer.reset()
+        chatTransients.closeWallpaperEditor()
         cropBitmap = null
         chatStatus.setAttachError(null)
     }
@@ -574,7 +580,6 @@ fun ChatScreen(
 
     // ── 导出当前对话 ──────────────────────────────────────
     val scope = rememberCoroutineScope()
-    var exportHint by remember { mutableStateOf<String?>(null) }
 
     /** 两个导出口共用：拿到目标位置后写文件。 */
     suspend fun exportTo(uri: Uri, markdown: Boolean) {
@@ -582,7 +587,7 @@ fun ChatScreen(
         var saved = false
         var staged: java.io.File? = null
         try {
-            if (id == null) { exportHint = Res.get(R.string.chat_export_empty); return }
+            if (id == null) { chatTransients.showExportHint(Res.get(R.string.chat_export_empty)); return }
             val file = java.io.File.createTempFile("chat-export-", ".tmp", context.cacheDir)
             staged = file
             withContext(Dispatchers.IO) {
@@ -592,11 +597,11 @@ fun ChatScreen(
                 })
             }
             saved = true
-            exportHint = Res.get(R.string.export_done)
+            chatTransients.showExportHint(Res.get(R.string.export_done))
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
         } catch (error: Exception) {
-            exportHint = Res.get(R.string.export_failed, error.userMessage())
+            chatTransients.showExportHint(Res.get(R.string.export_failed, error.userMessage()))
         } finally {
             withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
                 staged?.delete()
@@ -753,8 +758,8 @@ fun ChatScreen(
     }
 
     val referencePicker = rememberLauncherForActivityResult(VendorAwarePickMultipleVisualMedia(3)) { uris ->
-        val owner = referencePickerOwner
-        referencePickerOwner = null
+        val owner = chatTransients.referencePickerOwner
+        chatTransients.finishReferencePick()
         if (owner == null || uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             for (uri in uris) {
@@ -1332,7 +1337,6 @@ fun ChatScreen(
             remember(vm, id) { vm.observeConversationWallpaper(id) }.collectAsStateWithLifecycle(initialValue = null).value
         }
     }
-    var showWallpaperEditor by remember(conversationId) { mutableStateOf(false) }
     val wallpaper = conversationWallpaper?.toWallpaperState(context) ?: LocalWallpaper.current
     val wallpaperBitmap = rememberWallpaperBitmap(wallpaper)
 
@@ -2146,7 +2150,7 @@ fun ChatScreen(
                     canAttach = !imageMode || imageReferences.size < 3,
                     onAttachClick = {
                         if (imageMode) {
-                            referencePickerOwner = composerKey
+                            chatTransients.beginReferencePick(composerKey)
                             composerUi.closePanel()
                             referencePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         } else if (gptTools && panel != InputPanelState.NONE) {
@@ -2277,11 +2281,11 @@ fun ChatScreen(
                                 onWallpaperClick = if (conversationId == null || vm.switching) null else ({
                                     dismissInput()
                                     composerUi.closePanel()
-                                    showWallpaperEditor = true
+                                    chatTransients.openWallpaperEditor()
                                 }),
                                 onExportMarkdown = if (vm.currentConversationId != null) {
                                     {
-                                        exportHint = null
+                                        chatTransients.clearExportHint()
                                         exportMarkdownLauncher.launch(exportFileName("md"))
                                     }
                                 } else {
@@ -2289,13 +2293,13 @@ fun ChatScreen(
                                 },
                                 onExportJson = if (vm.currentConversationId != null) {
                                     {
-                                        exportHint = null
+                                        chatTransients.clearExportHint()
                                         exportJsonLauncher.launch(exportFileName("json"))
                                     }
                                 } else {
                                     null
                                 },
-                                exportHint = exportHint,
+                                exportHint = chatTransients.exportHint,
                             )
                         }
                     }
@@ -2434,11 +2438,11 @@ fun ChatScreen(
         }
     }
     }
-    if (showWallpaperEditor && conversationId != null) {
+    if (chatTransients.wallpaperEditorOpen && conversationId != null) {
         ConversationWallpaperEditor(
             current = conversationWallpaper,
             onCommit = { vm.saveConversationWallpaper(conversationId, it) },
-            onDismiss = { showWallpaperEditor = false },
+            onDismiss = { chatTransients.closeWallpaperEditor() },
         )
     }
     // ── AI 回复编辑：同一张卡片由底部按钮选择保存或续写 ───────────
