@@ -34,6 +34,36 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 
 /** Full search -> drawer close -> first conversation load -> locate -> back navigation. */
+private suspend fun tapAccessibleNavigationNode(
+    nodes: suspend () -> List<AccessibilityNodeInfo>,
+    test: (AccessibilityNodeInfo) -> Boolean,
+) {
+    val node = withTimeout(8000) {
+        var found: AccessibilityNodeInfo? = null
+        while (found == null) {
+            // The chat page can stay in the accessibility tree behind the
+            // open search drawer; its body may be the first match for a
+            // keyword. Tap only a matching node with a clickable ancestor.
+            found = nodes().firstOrNull { n ->
+                n.isVisibleToUser && test(n) &&
+                    generateSequence(n) { p -> p.parent }.any { p -> p.isClickable }
+            }
+            if (found == null) delay(50)
+        }
+        found
+    }
+    var action: AccessibilityNodeInfo? = node
+    while (action != null && !action.isClickable) action = action.parent
+    // MIUI can dispatch the click yet report false from ACTION_CLICK; do
+    // not fail the tap on the return value, let the following assertion
+    // decide whether navigation actually happened and log the evidence.
+    val invoked = action?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    if (!invoked) {
+        android.util.Log.w("NavTap", "ACTION_CLICK returned false for '${node.text ?: node.contentDescription}'")
+    }
+    delay(350)
+}
+
 internal object SearchNavigationRegression {
     suspend fun run(instrumentation: Instrumentation, status: (String) -> Unit, theme: ThemeMode = ThemeMode.LIGHT) {
         val root = File(instrumentation.targetContext.cacheDir, "search-navigation-${java.util.UUID.randomUUID()}").apply { mkdirs() }
@@ -66,15 +96,7 @@ internal object SearchNavigationRegression {
             return all
         }
         suspend fun tap(test: (AccessibilityNodeInfo) -> Boolean) {
-            val node = withTimeout(8000) {
-                var found: AccessibilityNodeInfo? = null
-                while (found == null) { found = nodes().firstOrNull { it.isVisibleToUser && test(it) }; if (found == null) delay(50) }
-                found
-            }
-            var action: AccessibilityNodeInfo? = node
-            while (action != null && !action.isClickable) action = action.parent
-            check(action?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true)
-            delay(350)
+            tapAccessibleNavigationNode({ nodes() }, test)
         }
         suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float) {
             val now = android.os.SystemClock.uptimeMillis()

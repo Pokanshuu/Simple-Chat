@@ -146,6 +146,17 @@ class DeviceRegression : Instrumentation() {
         }
         try {
             runBlocking {
+                // Tests that mount the production RootScreen/chat shell expect
+                // the normal post-onboarding app. Fresh real-device installs
+                // otherwise gate on the onboarding wizard; seed a non-profile
+                // setting plus the completion flag before dispatching suites.
+                if (!onboardingUiTests) {
+                    val appStore = (targetContext.applicationContext as App).container.settingsStore
+                    if (appStore.flow.first().onboardingComplete != true) {
+                        appStore.setThemeMode("LIGHT")
+                        appStore.setOnboardingComplete()
+                    }
+                }
                 val source = realArchive
                 if (menuMotion) MenuMotionRegression.run(this@DeviceRegression, ::passed)
                 else if (liquidShellControls) LiquidShellControlsRegression.run(this@DeviceRegression, ::passed)

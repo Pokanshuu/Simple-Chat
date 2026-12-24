@@ -96,20 +96,49 @@ internal object ComposerRegression {
             fun findNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
                 if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
                 fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                    // API29 normally returns live wrappers, but MIUI API31 can
+                    // hand back a cached node whose bounds/text do not follow
+                    // the new layout until refreshed.
+                    if (android.os.Build.VERSION.SDK_INT < 33 && !node.refresh()) return null
                     if (predicate(node)) return node
                     for (i in 0 until node.childCount) node.getChild(i)?.let { find(it)?.let { hit -> return hit } }
                     return null
                 }
                 return automation.rootInActiveWindow?.let(::find)
             }
-            suspend fun awaitNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo = withTimeout(5_000) {
-                var node = findNode(predicate)
-                while (node == null) {
-                    delay(50)
-                    node = findNode(predicate)
-                }
-                node
+            fun expandedNow(): Boolean {
+                var value = false
+                instrumentation.runOnMainSync { value = expanded }
+                return value
             }
+            suspend fun awaitNodeLabeled(
+                what: String,
+                predicate: (AccessibilityNodeInfo) -> Boolean,
+            ): AccessibilityNodeInfo = try {
+                withTimeout(5_000) {
+                    var node = findNode(predicate)
+                    while (node == null) {
+                        delay(50)
+                        node = findNode(predicate)
+                    }
+                    node
+                }
+            } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
+                throw IllegalStateException(
+                    "Timed out awaiting $what; expanded=${expandedNow()} toggle=$lastToggleBounds visible=" +
+                        (automation.rootInActiveWindow?.let { root ->
+                            val out = mutableListOf<String>()
+                            fun collect(n: AccessibilityNodeInfo) {
+                                n.text?.toString()?.takeIf { it.isNotBlank() }?.let { out += it }
+                                for (i in 0 until n.childCount) n.getChild(i)?.let(::collect)
+                            }
+                            collect(root); out.take(24)
+                        } ?: emptyList<String>()),
+                    error,
+                )
+            }
+            suspend fun awaitNode(predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo =
+                awaitNodeLabeled("node", predicate)
             fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
             fun tap(x: Int, y: Int) {
                 val down = SystemClock.uptimeMillis()
@@ -130,10 +159,29 @@ internal object ComposerRegression {
             }
             suspend fun pressToggle(labelId: Int) {
                 val label = activity.getString(labelId)
-                val node = awaitNode { it.contentDescription?.toString() == label }
+                val node = awaitNodeLabeled("toggle $label") { it.contentDescription?.toString() == label }
                 val bounds = node.bounds()
                 lastToggleBounds = bounds
-                tap(bounds.centerX(), bounds.centerY())
+                val expect = labelId == R.string.composer_expand
+                if (android.os.Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) {
+                    android.util.Log.i("ComposerDiag", "shell tap '$label' center=${bounds.centerX()},${bounds.centerY()} expanded=${expandedNow()}")
+                    // Real MIUI devices can drop instrumentation-injected pointers;
+                    // use the shell input path (same one adb input tap uses).
+                    val pfd = automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}")
+                    try { java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() } } finally { pfd.close() }
+                    var settled = false
+                    repeat(20) {
+                        if (expandedNow() == expect) { settled = true; return@repeat }
+                        delay(30)
+                    }
+                    if (!settled) {
+                        android.util.Log.w("ComposerDiag", "shell tap did not set expanded=$expect (now ${expandedNow()}); trying sendPointerSync")
+                        tap(bounds.centerX(), bounds.centerY())
+                    }
+                } else {
+                    tap(bounds.centerX(), bounds.centerY())
+                }
+                android.util.Log.i("ComposerDiag", "after tap '$label' expanded=${expandedNow()}")
             }
             fun assertDuringResize(expectedIme: Boolean) {
                 instrumentation.runOnMainSync {
@@ -145,19 +193,19 @@ internal object ComposerRegression {
             }
 
             // Opening a large viewport on an unfocused draft must not bring up the IME.
-            val narrowUnfocused = awaitNode { it.isEditable }.bounds()
+            val narrowUnfocused = awaitNodeLabeled("narrow editable") { it.isEditable }.bounds()
             pressToggle(R.string.composer_expand)
             delay(350)
-            val tallUnfocused = awaitNode { it.isEditable }.bounds()
+            val tallUnfocused = awaitNodeLabeled("tall editable after expand") { it.isEditable }.bounds()
             check(tallUnfocused.height() > narrowUnfocused.height()) {
-                "Expand did not grow composer: expanded=$expanded narrow=$narrowUnfocused tall=$tallUnfocused toggle=$lastToggleBounds"
+                "Expand did not grow composer: expanded=${expandedNow()} narrow=$narrowUnfocused tall=$tallUnfocused toggle=$lastToggleBounds"
             }
             check(tallUnfocused.width() == narrowUnfocused.width())
             check(!imeVisible())
             pressToggle(R.string.composer_collapse)
             delay(350)
 
-            val initial = awaitNode { it.isEditable }.bounds()
+            val initial = awaitNodeLabeled("initial editable after collapse") { it.isEditable }.bounds()
             tap(initial.centerX(), initial.centerY())
             withTimeout(5_000) { while (!imeVisible()) delay(50) }
             instrumentation.runOnMainSync { field.edit { selection = TextRange(draft.length - 2) } }
