@@ -146,6 +146,38 @@ class ThemeEditorStateControllerTest {
     }
 
     @Test
+    fun initialTabSetsConversationWallpaperEntryTabButRestoreWins() {
+        requireNative()
+        val noWallpaper = ThemeEditorStateController(initialTab = EditTab.CROP)
+        try {
+            assertEquals(EditTab.CROP, noWallpaper.mainTab)
+            assertEquals(
+                """{"dark":false,"mainTab":"crop","textPane":"assistant","importSlot":null,"managing":false}""",
+                noWallpaper.saveJson(),
+            )
+            noWallpaper.selectTab(EditTab.ADJUST)
+            assertEquals(EditTab.ADJUST, noWallpaper.mainTab)
+        } finally {
+            noWallpaper.close()
+        }
+        val existing = ThemeEditorStateController(initialTab = EditTab.ADJUST)
+        try {
+            assertEquals(EditTab.ADJUST, existing.mainTab)
+        } finally {
+            existing.close()
+        }
+        val restored = ThemeEditorStateController(
+            initialTab = EditTab.CROP,
+            restoreJson = """{"dark":false,"mainTab":"effects","textPane":"assistant","importSlot":null,"managing":false}""",
+        )
+        try {
+            assertEquals(EditTab.EFFECTS, restored.mainTab)
+        } finally {
+            restored.close()
+        }
+    }
+
+    @Test
     fun invalidEventsRestoreSaverAndIndependentControllers() {
         requireNative()
         val controller = ThemeEditorStateController()

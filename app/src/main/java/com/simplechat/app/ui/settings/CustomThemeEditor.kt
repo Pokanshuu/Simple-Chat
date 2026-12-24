@@ -169,9 +169,12 @@ internal fun ConversationWallpaperEditor(
      * 于是单对话壁纸**进不了「调节」页** —— 选完图之后模糊/亮度/对比度全都调不了。
      * 已有壁纸时直接进「调节」（用户是来改参数的），没有壁纸时先停在「裁剪」。
      */
-    var tab by rememberSaveable(current?.fileName) {
-        mutableStateOf(if (current != null) EditTab.ADJUST else EditTab.CROP)
+    // 会话壁纸编辑 tab 复用 Rust `chat_ui::theme_editor_state` 的 mainTab；
+    // 输入 key `current?.fileName` 变化时按是否有壁纸重置（沿用旧 rememberSaveable 语义）。
+    val editorState = rememberSaveable(current?.fileName, saver = ThemeEditorStateController.saver) {
+        ThemeEditorStateController(initialTab = if (current != null) EditTab.ADJUST else EditTab.CROP)
     }
+    DisposableEffect(editorState) { onDispose { editorState.close() } }
     WallpaperEditDialog(
         path = current?.fileName,
         currentWallpaper = state,
@@ -184,8 +187,8 @@ internal fun ConversationWallpaperEditor(
             accentOpacity = com.simplechat.app.ui.theme.LocalPanelAccentOpacity.current,
         ),
         showInterfaceTab = false,
-        tab = tab,
-        onTabChange = { tab = it },
+        tab = editorState.mainTab,
+        onTabChange = { editorState.selectTab(it) },
         textPane = TextPane.SIZE,
         onTextPaneChange = {},
         previewDark = com.simplechat.app.ui.theme.LocalIsDarkTheme.current,

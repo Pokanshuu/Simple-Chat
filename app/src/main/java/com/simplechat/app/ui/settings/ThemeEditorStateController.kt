@@ -80,6 +80,7 @@ internal fun fontSlotFromWire(wire: String?): FontSlot? = when (wire) {
  */
 internal class ThemeEditorStateController(
     initialDark: Boolean = false,
+    initialTab: EditTab = EditTab.ADJUST,
     restoreJson: String? = null,
 ) : Closeable {
     private val lock = Any()
@@ -108,7 +109,10 @@ internal class ThemeEditorStateController(
             throw failure
         }
         handle = created
-        if (restoreJson == null && initialDark) setDark(true)
+        if (restoreJson == null) {
+            if (initialDark) setDark(true)
+            if (initialTab != EditTab.ADJUST) selectTab(initialTab)
+        }
     }
 
     val closed: Boolean
