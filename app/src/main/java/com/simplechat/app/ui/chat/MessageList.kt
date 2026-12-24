@@ -98,6 +98,7 @@ import com.simplechat.app.data.ThinkingDuring
 import com.simplechat.app.data.resolveThinkingExpanded
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.ui.common.ReadAloudEnabled
+import com.simplechat.app.ui.common.RowMenuStateController
 import com.simplechat.app.ui.common.FoldAnimMs
 import com.simplechat.app.ui.common.BubbleShapeOut
 import com.simplechat.app.ui.common.AppIcons
@@ -253,6 +254,9 @@ fun MessageList(
     val shareGroupByMessage = remember(shareGroups) {
         shareGroups.flatMap { group -> group.messages.map { it.id to group } }.toMap()
     }
+    // 气泡长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄，不逐行创建句柄）。
+    val rowMenu = remember { RowMenuStateController() }
+    DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
 
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
@@ -378,6 +382,8 @@ fun MessageList(
             CompositionLocalProvider(LocalShareExcerpt provides onShareExcerpt?.let { share -> { text -> share(message, text) } }) {
             MessageRow(
                 message = message,
+                rowMenu = rowMenu,
+                menuKey = "message:${message.id}",
                 onThinkingPanelBounds = reportThinkingBounds,
                 loadingLabel = if (message.streaming) loadingLabelFor(message.id) else null,
                 loadingWordsUseThemeColor = message.streaming && loadingWordsUseThemeColor,
@@ -494,6 +500,8 @@ private fun CompactionBoundaryMarker() {
 @Composable
 private fun MessageRow(
     message: UiMessage,
+    rowMenu: RowMenuStateController,
+    menuKey: String,
     loadingLabel: String?,
     loadingWordsUseThemeColor: Boolean,
     search: SearchTarget?,
@@ -532,7 +540,7 @@ private fun MessageRow(
     onFoldToggle: () -> Unit,
     onThinkingPanelBounds: ((Rect) -> Unit)? = null,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuOpen = rowMenu.isOpen(menuKey)
     /*
      * 「选择文本」= 让这一条的正文变成可选，**不留任何界面痕迹**：
      * 没有提示条、没有「完成」按钮，点空白处就退出（见
@@ -595,15 +603,15 @@ private fun MessageRow(
     val menu: @Composable () -> Unit = {
         AppMenu(
             expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
+            onDismissRequest = { rowMenu.dismiss() },
             touchPoint = pressPosition(),
         ) {
             AppMenuItem(stringResource(R.string.action_copy), AppIcons.Copy) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onCopy()
             }
             AppMenuItem(stringResource(R.string.action_select_text), AppIcons.TextSelect) {
-                menuOpen = false
+                rowMenu.dismiss()
                 selectionFromMenu = true
                 onSelectingChange(selectionState)
             }
@@ -616,52 +624,52 @@ private fun MessageRow(
                 stringResource(R.string.favorites_add),
                 AppIcons.Star,
             ) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onFavorite()
             }
             if (favorited && onFavoriteLongPress != null) AppMenuItem(
                 stringResource(R.string.favorites_choose),
                 AppIcons.FolderStar,
             ) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onFavoriteLongPress()
             }
             if (onShare != null) AppMenuItem(stringResource(R.string.action_share), AppIcons.Share) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onShare()
             }
             if (!isUser) {
                 AppMenuItem(stringResource(R.string.msg_regenerate), AppIcons.Refresh) {
-                    menuOpen = false
+                    rowMenu.dismiss()
                     onRegenerate()
                 }
                 // 续写：只在真能续的时候出现（见 ContinuePolicy 的五条否决）
                 if (canContinue) {
                     AppMenuItem(stringResource(R.string.msg_continue), AppIcons.Play) {
-                        menuOpen = false
+                        rowMenu.dismiss()
                         onContinue()
                     }
                 }
             }
             AppMenuItem(stringResource(R.string.action_edit), AppIcons.Edit) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onEdit()
             }
             // 建设性操作，放在危险操作分隔线之前
             AppMenuItem(stringResource(R.string.msg_fork_from_here), AppIcons.MessageSquarePlus) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onFork()
             }
             if (onDelete != null || onDeleteSelectionStart != null) AppMenuDivider()
             if (onDelete != null) {
                 AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
-                    menuOpen = false
+                    rowMenu.dismiss()
                     onDelete()
                 }
             }
             if (onDeleteSelectionStart != null) {
                 AppMenuItem(stringResource(R.string.share_select_delete), AppIcons.ListChecks) {
-                    menuOpen = false
+                    rowMenu.dismiss()
                     onDeleteSelectionStart()
                 }
             }
@@ -682,7 +690,7 @@ private fun MessageRow(
                         selectionState = selectionState,
                         // 点一下就进「修改输入」（对齐官方入口习惯）
                         onClick = onEdit,
-                        onLongClick = { menuOpen = true },
+                        onLongClick = { rowMenu.open(menuKey) },
                         onOpenImage = onOpenImage,
                         menu = menu,
                         pressListener = pressListener,
@@ -708,7 +716,7 @@ private fun MessageRow(
                 reasoningSearchRequest = search?.takeIf { it.reasoningMatch }?.request,
                 // 点一下 = 看这条是谁写的、占多少 token（再点收起）
                 onClick = onTogglePeek,
-                onLongClick = { menuOpen = true },
+                onLongClick = { rowMenu.open(menuKey) },
                 onDoubleClick = { selectionFromMenu = false; onSelectingChange(selectionState) },
                 onOpenImage = onOpenImage,
                 onRetry = onRetry,

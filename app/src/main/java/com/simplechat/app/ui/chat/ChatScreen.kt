@@ -1960,16 +1960,26 @@ fun ChatScreen(
                          * `composerOwner == draftKey` guard lost that race and left the first-message
                          * draft persisted under `""` forever.
                          */
-                        val ownerStillMatches = composerOwner == draftKey ||
-                            (draftKey.isEmpty() && composerOwner == vm.currentConversationId)
-                        if (ownerStillMatches && editingMessage == null &&
-                            inputState.text.toString() == submitted && pending == attached
-                        ) {
+                        val freshSubmitted = draftKey.isEmpty() && composerOwner == vm.currentConversationId
+                        val ownerStillMatches = composerOwner == draftKey || freshSubmitted
+                        /*
+                         * For a fresh conversation the conversation-switch effect may already have run
+                         * before this callback: it saved the submitted text into the empty-key slot and
+                         * then replaced the input/pending with the new conversation's (empty) draft.
+                         * Accept that consumed state, and always remove the stale empty-key slot even if
+                         * the user already typed a new prompt into the created conversation.
+                         */
+                        val consumedBySwitch = freshSubmitted && inputState.text.isEmpty()
+                        val inputMatches = inputState.text.toString() == submitted || consumedBySwitch
+                        val pendingMatches = pending == attached || (consumedBySwitch && pending.isEmpty())
+                        if (ownerStillMatches && editingMessage == null && inputMatches && pendingMatches) {
                             composerUi.setExpanded(false)
                             replaceInput("")
                             pending = emptyList()
                             draftScope.launch { vm.clearDraft(draftKey) }
                             dismissInput()
+                        } else if (freshSubmitted && editingMessage == null) {
+                            draftScope.launch { vm.clearDraft(draftKey) }
                         }
                     }
 
