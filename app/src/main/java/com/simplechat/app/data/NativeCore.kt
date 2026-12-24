@@ -349,6 +349,14 @@ internal object NativeCore {
     external fun wallpaperEditStateDispatch(handle: Long, eventJson: String): String?
     external fun wallpaperEditStateSnapshot(handle: Long): String?
 
+    // Rust-owned input-panel expansion/menu visibility
+    // (chat-ui::input_panel_ui_state): legendExpanded, compactionMenuOpen,
+    // promptPreviewExpanded, exportMenuOpen. Independent 38th handle registry.
+    external fun inputPanelUiStateNew(restoreJson: String?): Long
+    external fun inputPanelUiStateFree(handle: Long)
+    external fun inputPanelUiStateDispatch(handle: Long, eventJson: String): String?
+    external fun inputPanelUiStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

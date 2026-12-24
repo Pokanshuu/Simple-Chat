@@ -49,6 +49,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -582,7 +583,10 @@ fun ContextPanelContent(
     compactionStatus: String? = null,
 ) {
     val colors = LocalChatColors.current
-    var legendExpanded by remember { mutableStateOf(false) }
+    // 图例展开归 Rust `chat_ui::input_panel_ui_state`（第 38 个注册表）所有。
+    val panelUi = remember { InputPanelUiStateController() }
+    DisposableEffect(panelUi) { onDispose { panelUi.close() } }
+    val legendExpanded = panelUi.legendExpanded
     val expandLabel = stringResource(R.string.context_legend_expand)
     val collapseLabel = stringResource(R.string.context_legend_collapse)
 
@@ -593,7 +597,7 @@ fun ContextPanelContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(panelItemShape())
-                .flatRowClick(MaterialTheme.colorScheme.onSurface) { legendExpanded = !legendExpanded }
+                .flatRowClick(MaterialTheme.colorScheme.onSurface) { panelUi.toggleLegend() }
                 .semantics {
                     contentDescription = if (legendExpanded) collapseLabel else expandLabel
                     stateDescription = if (legendExpanded) collapseLabel else expandLabel
@@ -1121,24 +1125,27 @@ private fun CompactionChoiceButton(
     leadingIcon: ImageVector,
     onSelect: (CompactionDetailLevel) -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    // 压缩档位菜单开关归 Rust `chat_ui::input_panel_ui_state` 所有；布局/动画留 Compose。
+    val panelUi = remember { InputPanelUiStateController() }
+    DisposableEffect(panelUi) { onDispose { panelUi.close() } }
+    val menuOpen = panelUi.compactionMenuOpen
     Box {
         CapsuleButton(
             text = text,
             leadingIcon = leadingIcon,
             trailingIcon = AppIcons.ChevronDown,
-            onClick = { menuOpen = true },
+            onClick = { panelUi.setCompactionMenuOpen(true) },
         )
         AppMenu(
             expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
+            onDismissRequest = { panelUi.setCompactionMenuOpen(false) },
             alignEnd = false,
         ) {
             CompactionDetailLevel.entries.forEach { detail ->
                 AppMenuItem(
                     label = stringResource(detail.labelRes),
                 ) {
-                    menuOpen = false
+                    panelUi.setCompactionMenuOpen(false)
                     onSelect(detail)
                 }
             }
@@ -1297,8 +1304,11 @@ fun ConversationSettingsPanelContent(
     onMemoryChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
-    var promptPreviewExpanded by remember { mutableStateOf(false) }
-    var exportMenuOpen by remember { mutableStateOf(false) }
+    // 提示词预览展开/导出菜单开关归 Rust `chat_ui::input_panel_ui_state` 所有。
+    val panelUi = remember { InputPanelUiStateController() }
+    DisposableEffect(panelUi) { onDispose { panelUi.close() } }
+    val promptPreviewExpanded = panelUi.promptPreviewExpanded
+    val exportMenuOpen = panelUi.exportMenuOpen
 
     Column(modifier = modifier.fillMaxWidth()) {
 
@@ -1453,7 +1463,7 @@ fun ConversationSettingsPanelContent(
         Row(
             modifier = Modifier
                 .clip(PillShape)
-                .flatRowClick(MaterialTheme.colorScheme.primary) { promptPreviewExpanded = !promptPreviewExpanded }
+                .flatRowClick(MaterialTheme.colorScheme.primary) { panelUi.togglePromptPreview() }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1569,18 +1579,18 @@ fun ConversationSettingsPanelContent(
                     CapsuleButton(
                         text = stringResource(R.string.input_export),
                         leadingIcon = AppIcons.Download,
-                        onClick = { exportMenuOpen = true },
+                        onClick = { panelUi.setExportMenuOpen(true) },
                     )
                     AppMenu(
                         expanded = exportMenuOpen,
-                        onDismissRequest = { exportMenuOpen = false },
+                        onDismissRequest = { panelUi.setExportMenuOpen(false) },
                     ) {
                         AppMenuItem(stringResource(R.string.input_export_markdown), AppIcons.Feather) {
-                            exportMenuOpen = false
+                            panelUi.setExportMenuOpen(false)
                             onExportMarkdown()
                         }
                         AppMenuItem(stringResource(R.string.input_export_json), AppIcons.Database) {
-                            exportMenuOpen = false
+                            panelUi.setExportMenuOpen(false)
                             onExportJson?.invoke()
                         }
                     }

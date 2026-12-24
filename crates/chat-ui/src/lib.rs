@@ -238,6 +238,7 @@ pub mod favorites_view;
 pub mod history_groups;
 pub mod history_overlays;
 pub mod history_search;
+pub mod input_panel_ui_state;
 pub mod liquid;
 pub mod loading_words_sheet;
 pub mod message_index;
@@ -300,6 +301,7 @@ pub use favorites_view::{
 };
 pub use history_search::{HistorySearchEvent, HistorySearchState};
 pub use history_overlays::{HistoryOverlay, HistoryOverlayEvent, HistoryOverlayState};
+pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
 pub use controls::{
     ButtonActivation, ButtonFrame, ButtonShape, ButtonSpec, ButtonState, ButtonVisualState,
     MenuConfig, MenuLayout, MenuMove, MenuState, Point, PopupAlign, PopupConfig, PopupLayout,
