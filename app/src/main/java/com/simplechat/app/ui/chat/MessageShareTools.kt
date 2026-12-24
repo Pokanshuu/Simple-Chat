@@ -17,7 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import com.simplechat.app.ui.common.LinearProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -169,18 +170,9 @@ internal fun MessageShareTools(
             }
         }
         if (!preview) {
-            if (liquid) {
-                // Liquid：与系统更新 / 输入弹窗同一套玻璃底卡与进出场；导出仍在
-                // 原协程里跑，进度或错误提示原样显示，关闭只是回到调用方清掉 excerpt。
-                ExcerptProgressDialog(hint = hint, onClose = onCloseExcerpt)
-            } else {
-                AlertDialog(
-                    onDismissRequest = onCloseExcerpt,
-                    title = { Text(stringResource(R.string.share_excerpt)) },
-                    text = { if (hint != null) Text(hint!!) else LinearProgressIndicator(Modifier.fillMaxWidth()) },
-                    confirmButton = { OutlinedButton(onClick = onCloseExcerpt) { Text(stringResource(R.string.action_close)) } },
-                )
-            }
+            // 两风格统一：与系统更新 / 输入弹窗同一套共享底卡（Simple 实色卡 / Liquid 玻璃）
+            // 与进出场；导出仍在原协程跑，进度或错误提示原样显示，关闭回到调用方清掉 excerpt。
+            ExcerptProgressDialog(hint = hint, onClose = onCloseExcerpt)
         }
     }
     fun closePreview() {
@@ -286,32 +278,28 @@ internal fun MessageShareTools(
             SharePreviewTiles(images, Modifier.weight(1f))
             if (hint != null) Text(hint!!, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (liquid) {
-                    // Liquid：预览页本身是一张玻璃弹层（遮罩压暗聊天页、底卡按 PANEL
-                    // 圆角玻璃化）；保存 = 透明胶囊，分享 = 主色胶囊，按住均转玻璃。
-                    GlassActionButton(
-                        text = stringResource(R.string.share_save_images),
-                        onClick = { saveImages.launch(null) },
-                        modifier = Modifier.weight(1f),
-                        enabled = !busy,
-                        container = null,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        minHeight = 48.dp, horizontalPadding = 12.dp, verticalPadding = 12.dp,
-                    )
-                    GlassActionButton(
-                        text = stringResource(R.string.action_share),
-                        onClick = { runExport { openChooser(messageShareIntent(context, images, "image/png", title)) } },
-                        modifier = Modifier.weight(1f),
-                        enabled = !busy,
-                        container = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        minHeight = 48.dp, horizontalPadding = 12.dp, verticalPadding = 12.dp,
-                    )
-                } else {
-                    OutlinedButton(onClick = { saveImages.launch(null) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.share_save_images)) }
-                    Button(onClick = { runExport { openChooser(messageShareIntent(context, images, "image/png", title)) } },
-                        enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_share)) }
-                }
+                // 预览页两风格统一共享胶囊：保存 = 透明胶囊，分享 = 主色胶囊，按住由共享
+                // SimpleGlassActionButton 转玻璃（Simple 实心/文字胶囊）。App 只给主题色/槽位。
+                GlassActionButton(
+                    text = stringResource(R.string.share_save_images),
+                    onClick = { saveImages.launch(null) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    container = null,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    textStyle = MaterialTheme.typography.labelLarge,
+                    minHeight = 48.dp, horizontalPadding = 12.dp, verticalPadding = 12.dp,
+                )
+                GlassActionButton(
+                    text = stringResource(R.string.action_share),
+                    onClick = { runExport { openChooser(messageShareIntent(context, images, "image/png", title)) } },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    container = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    textStyle = MaterialTheme.typography.labelLarge,
+                    minHeight = 48.dp, horizontalPadding = 12.dp, verticalPadding = 12.dp,
+                )
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
@@ -399,7 +387,7 @@ private fun SharePreviewTiles(images: List<File>, modifier: Modifier = Modifier)
     }
 }
 
-/** 摘录导出中的 Liquid 玻璃进度 / 错误弹窗（Simple 仍用 Material AlertDialog）。 */
+/** 摘录导出进度 / 错误弹窗：两风格共用共享 `GlassDialogCard`（Simple 实色卡 / Liquid 玻璃）与 `SimpleDialogTextAction`。 */
 @Composable
 private fun ExcerptProgressDialog(hint: String?, onClose: () -> Unit) {
     val motion = rememberDialogMotion()
