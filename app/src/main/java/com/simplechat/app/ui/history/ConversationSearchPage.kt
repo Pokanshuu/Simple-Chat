@@ -35,7 +35,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.TextButton
+import dev.simpleui.android.SimpleDialogTextAction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -206,12 +206,14 @@ fun ConversationSearchPage(
                         )
                     }
                     if (hasMore) item {
-                        TextButton(
-                            onClick = onLoadMore,
-                            enabled = !isLoading,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.search_load_more))
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            SimpleDialogTextAction(
+                                text = stringResource(R.string.search_load_more),
+                                ink = MaterialTheme.colorScheme.primary,
+                                onClick = onLoadMore,
+                                enabled = !isLoading,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
                         }
                     }
                 }

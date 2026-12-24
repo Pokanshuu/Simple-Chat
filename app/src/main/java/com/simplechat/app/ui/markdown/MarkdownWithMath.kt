@@ -13,7 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import dev.simpleui.android.SimpleDialogTextAction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import com.simplechat.app.R
@@ -124,9 +124,12 @@ private fun CompatibleFormula(segment: ContentSegment.Formula, config: LatexConf
     val style = MaterialTheme.typography.bodyLarge
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         if (presentation?.simplified == true && inline != null) DisableSelection {
-            TextButton(onClick = { sourceVisible = !sourceVisible }) {
-                Text(stringResource(if (sourceVisible) R.string.latex_show_rendered else R.string.latex_compatible_source))
-            }
+            SimpleDialogTextAction(
+                text = stringResource(if (sourceVisible) R.string.latex_show_rendered else R.string.latex_compatible_source),
+                ink = MaterialTheme.colorScheme.primary,
+                onClick = { sourceVisible = !sourceVisible },
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
         if (inline != null && !sourceVisible) {
             FormulaInlineText(inline, segment.source, style, Modifier.horizontalScroll(rememberScrollState()))
