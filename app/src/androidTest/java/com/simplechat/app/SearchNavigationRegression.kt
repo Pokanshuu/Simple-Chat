@@ -66,20 +66,45 @@ private suspend fun tapAccessibleNavigationNode(
 }
 
 private suspend fun scrollSearchToColdHit(nodes: suspend () -> List<AccessibilityNodeInfo>) {
-    suspend fun visible() = nodes().any { it.isVisibleToUser && it.text?.contains("cold-hit") == true }
-    suspend fun scroll(direction: Int) {
-        nodes().firstOrNull { it.isVisibleToUser && it.isScrollable }?.performAction(direction)
+    suspend fun hit() = nodes().firstOrNull { it.isVisibleToUser && it.text?.contains("cold-hit") == true }
+    // The matching reply is the first search hit and is visible at the top
+    // once the list populates. Poll without injecting scroll actions (on MIUI
+    // a scroll queued while LazyColumn is still mounting carries inertia past
+    // the first row).
+    var node: AccessibilityNodeInfo? = null
+    withTimeoutOrNull(8_000) {
+        while (node == null) {
+            node = hit()
+            if (node == null) delay(200)
+        }
     }
-    // Let the freshly populated list settle first: repeated accessibility
-    // scroll actions on MIUI carry inertia and can fling past the top result
-    // between the visibility check and the following tap.
-    delay(900)
-    withTimeout(12_000) {
-        while (!visible()) { scroll(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD); delay(700) }
-        delay(500)
-        while (!visible()) { scroll(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD); delay(700) }
-        delay(400)
+    val found = checkNotNull(node) {
+        "The cold-hit search row never became visible; visible=" +
+            nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString()?.take(40) }.take(20)
     }
+    val lastTop = Rect().also(found::getBoundsInScreen).top
+    delay(450)
+    val settled = checkNotNull(hit()) { "The cold-hit search row vanished while settling" }
+    val settledTop = Rect().also(settled::getBoundsInScreen).top
+    check(kotlin.math.abs(settledTop - lastTop) <= 2) { "The cold-hit search row was still moving: $lastTop -> $settledTop" }
+}
+
+private suspend fun scrollForwardAndSettle(nodes: suspend () -> List<AccessibilityNodeInfo>): String? {
+    suspend fun firstRow() = nodes().firstOrNull { it.isVisibleToUser && it.text?.contains("other result") == true }
+        ?.text?.toString()
+    nodes().firstOrNull { it.isVisibleToUser && it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    // MIUI keeps a smooth-scroll animation running after ACTION_SCROLL_FORWARD;
+    // tapping a row while it is still moving selects nothing (or the wrong row).
+    delay(500)
+    var last = firstRow()
+    var stable = 0
+    repeat(20) {
+        delay(150)
+        val current = firstRow()
+        if (current != null && current == last) stable++ else { last = current; stable = 0 }
+        if (stable >= 3) return@repeat
+    }
+    return last
 }
 
 internal object SearchNavigationRegression {
@@ -109,7 +134,13 @@ internal object SearchNavigationRegression {
         suspend fun nodes(): List<AccessibilityNodeInfo> {
             runCatching { automation.clearCache() }
             val all = mutableListOf<AccessibilityNodeInfo>()
-            fun visit(node: AccessibilityNodeInfo) { all += node; for (i in 0 until node.childCount) node.getChild(i)?.let(::visit) }
+            fun visit(node: AccessibilityNodeInfo) {
+                // MIUI API31 can hand back cached wrappers; without refresh
+                // freshly rendered search rows keep stale text/visibility.
+                if (android.os.Build.VERSION.SDK_INT < 33 && !node.refresh()) return
+                all += node
+                for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+            }
             automation.rootInActiveWindow?.let(::visit)
             return all
         }
@@ -238,9 +269,7 @@ internal object SearchNavigationRegression {
             }
             screenshot("returned-to-results")
             status("side/back navigation restores the prior query and search result page")
-            nodes().firstOrNull { it.isVisibleToUser && it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            delay(300)
-            val scrolledRow = rowKey(nodes())
+            val scrolledRow = scrollForwardAndSettle { nodes() }
             check(scrolledRow != null && scrolledRow != priorRow)
             // The first visible snippet can belong to a row clipped above its title.
             val secondHit = nodes().filter { it.isVisibleToUser && it.text?.contains("other result") == true }
@@ -263,7 +292,11 @@ internal object SearchNavigationRegression {
             withTimeout(5000) { while (nodes().none { it.isEditable && it.text?.toString() == "NAV_NEEDLE" && it.isVisibleToUser }) delay(50) }
             check(rowKey(nodes()) == scrolledRow)
             screenshot("second-result-selected")
-            val selectedCountAfterSecondTap = selectedRowCount()
+            val selectedCountAfterSecondTap = withTimeoutOrNull(3_000) {
+                var count = selectedRowCount()
+                while (count != 1) { delay(100); count = selectedRowCount() }
+                count
+            } ?: selectedRowCount()
             check(selectedCountAfterSecondTap == 1) { "Selection must move to the second clicked message: row=$secondHit selected=$selectedCountAfterSecondTap" }
             status("warm repeat jump and right-swipe return restore the same query/results/scroll position")
             val returnedInput = nodes().first { it.isEditable && it.isVisibleToUser }
