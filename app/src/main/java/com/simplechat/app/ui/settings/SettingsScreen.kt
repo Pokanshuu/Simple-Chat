@@ -527,16 +527,26 @@ internal fun SettingsScreen(
             catch (error: Exception) { apiState.failProfile(error.userMessage()) }
         }
     }
-    var loadingWordsError by remember { mutableStateOf<String?>(null) }
+    // 加载词条错误 / 朗读错误 / 深链游标 归 Rust `chat_ui::settings_feedback_state`
+    // （第 36 个注册表）所有；TTS/语音列表/词条存取与导航栈仍在 Compose。
+    val deepLinkKey = when {
+        startAtImageApi -> "image_api"
+        startAtApiProfiles -> "api_profiles"
+        else -> "root"
+    }
+    val feedback = rememberSaveable(saver = SettingsFeedbackStateController.saver) {
+        SettingsFeedbackStateController(initialDeepLinkKey = deepLinkKey)
+    }
+    DisposableEffect(feedback) { onDispose { feedback.close() } }
     fun updateLoadingWordsSettings(save: suspend () -> Unit) {
         scope.launch {
             try {
                 save()
-                loadingWordsError = null
+                feedback.clearLoadingWordsError()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                loadingWordsError = error.userMessage()
+                feedback.failLoadingWords(error.userMessage())
             }
         }
     }
@@ -634,11 +644,10 @@ internal fun SettingsScreen(
         stored.apiKey,
         stored.baseUrl,
     )
-    /** 朗读相关的报错（引擎缺失 / 合成失败），显示在音色页的说明位置。 */
-    var speechError by remember { mutableStateOf<String?>(null) }
+    /** 朗读相关的报错（引擎缺失 / 合成失败）归 Rust feedback；显示在音色页说明位置。 */
     LaunchedEffect(speaker.error) {
         speaker.error?.let {
-            speechError = it
+            feedback.showSpeechError(it)
             speaker.consumeError()
         }
     }
@@ -650,17 +659,17 @@ internal fun SettingsScreen(
      * 所以这里清掉不会把真错误吞掉。
      */
     LaunchedEffect(speaker.speakingId) {
-        if (speaker.speakingId != null) speechError = null
+        if (speaker.speakingId != null) feedback.clearSpeechError()
     }
     LaunchedEffect(stored.readAloudEnabled) {
         if (!stored.readAloudEnabled) {
             speaker.stop()
-            speechError = null
+            feedback.clearSpeechError()
         }
     }
     LaunchedEffect(page, stored.readAloudEnabled) {
         if (stored.readAloudEnabled && page == SettingsPage.VOICE && speechVoices == null) {
-            speechError = null
+            feedback.clearSpeechError()
             /*
              * 加超时兜底：个别设备的 TTS 引擎初始化回调可能**永远不来**
              * （引擎被禁用 / 服务被冻结）。不设限的话这一页会永远停在「正在读取…」，
@@ -696,19 +705,13 @@ internal fun SettingsScreen(
     // link (Chat composer → API/Image settings) and reset to root when the
     // shell entry returns to Root; ordinary in-page navigation leaves these
     // flags unchanged and keeps its local page.
-    // `lastDeepLinkKey` is rememberSaveable: after an Activity recreation
+    // `feedback.deepLinkKey` is rememberSaveable (Rust settings_feedback_state): after an Activity recreation
     // (language switch) the shell flags and the restored page already agree, so
     // the first composition must NOT reset the restored page. Only a real
     // change of the deep-link flags after composition navigates.
-    val deepLinkKey = when {
-        startAtImageApi -> "image_api"
-        startAtApiProfiles -> "api_profiles"
-        else -> "root"
-    }
-    var lastDeepLinkKey by rememberSaveable { mutableStateOf(deepLinkKey) }
     LaunchedEffect(deepLinkKey) {
-        if (deepLinkKey != lastDeepLinkKey) {
-            lastDeepLinkKey = deepLinkKey
+        if (deepLinkKey != feedback.deepLinkKey) {
+            feedback.rememberDeepLink(deepLinkKey)
             nav.open(when (deepLinkKey) {
                 "image_api" -> SettingsPage.IMAGE_API
                 "api_profiles" -> SettingsPage.API_PROFILES
@@ -1159,7 +1162,7 @@ internal fun SettingsScreen(
                             onUseThemeColorChange = { enabled ->
                                 updateLoadingWordsSettings { store.setLoadingWordsUseThemeColor(enabled) }
                             },
-                            error = loadingWordsError,
+                            error = feedback.loadingWordsError,
                             onChange = { update ->
                                 updateLoadingWordsSettings { store.editLoadingWords(update) }
                             },
@@ -1320,7 +1323,7 @@ internal fun SettingsScreen(
                             officialAvailable = officialTtsConfig != null,
                             previewing = speaker.previewing,
                             previewingVoice = speaker.previewingVoice,
-                            error = speechError,
+                            error = feedback.speechError,
                             thirdPartyVoices = stored.voiceApi.allVoices.takeIf {
                                 stored.voiceApi.isConfigured(stored.baseUrl, stored.apiKey)
                             }.orEmpty().map { id ->
@@ -1351,16 +1354,16 @@ internal fun SettingsScreen(
                                  * 音色照样挂着那行红字 —— 界面说失败了，耳机里却在出声。
                                  * 新的合成失败时会重新写一次，所以这里清掉不会吞掉真错误。
                                  */
-                                speechError = null
+                                feedback.clearSpeechError()
                                 // 选完顺手念一句：省得用户"选了但不知道变了没有"
                                 speaker.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
                             },
                             onPreview = { voice ->
-                                speechError = null
+                                feedback.clearSpeechError()
                                 speaker.preview(Res.get(R.string.tts_voice_preview_text), voice?.name.orEmpty())
                             },
                             onStopPreview = {
-                                speechError = null
+                                feedback.clearSpeechError()
                                 speaker.stop()
                             },
                         )

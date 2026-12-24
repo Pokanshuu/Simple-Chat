@@ -333,6 +333,14 @@ internal object NativeCore {
     external fun themeEditorStateDispatch(handle: Long, eventJson: String): String?
     external fun themeEditorStateSnapshot(handle: Long): String?
 
+    // Rust-owned settings feedback/navigation marker
+    // (chat-ui::settings_feedback_state): loadingWordsError, speechError,
+    // deepLinkKey. Independent 36th handle registry.
+    external fun settingsFeedbackStateNew(restoreJson: String?): Long
+    external fun settingsFeedbackStateFree(handle: Long)
+    external fun settingsFeedbackStateDispatch(handle: Long, eventJson: String): String?
+    external fun settingsFeedbackStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

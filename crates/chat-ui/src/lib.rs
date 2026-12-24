@@ -258,6 +258,7 @@ pub mod service_form_state;
 pub mod settings_dialogs;
 pub mod settings_api_state;
 pub mod settings_backup_state;
+pub mod settings_feedback_state;
 pub mod settings_nav;
 pub mod settings_overlays;
 pub mod share_export;
@@ -335,6 +336,9 @@ pub use settings_dialogs::{
 };
 pub use settings_api_state::{SettingsApiEvent, SettingsApiState};
 pub use settings_backup_state::{SettingsBackupEvent, SettingsBackupState};
+pub use settings_feedback_state::{
+    DeepLinkKeyWire, SettingsFeedbackEvent, SettingsFeedbackState,
+};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
 pub use settings_overlays::{SettingsOverlaysEvent, SettingsOverlaysState};
 pub use theme_editor_state::{
