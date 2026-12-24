@@ -251,6 +251,7 @@ pub mod reply_accumulator;
 pub mod ripple;
 pub mod selection;
 pub mod settings_dialogs;
+pub mod settings_api_state;
 pub mod settings_nav;
 pub mod settings_overlays;
 pub mod share_export;
@@ -318,6 +319,7 @@ pub use selection::{SelectionEvent, SelectionState};
 pub use settings_dialogs::{
     SettingsDialogTarget, SettingsDialogsEvent, SettingsDialogsState,
 };
+pub use settings_api_state::{SettingsApiEvent, SettingsApiState};
 pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
 pub use settings_overlays::{SettingsOverlaysEvent, SettingsOverlaysState};
 pub use thinking_overrides::{

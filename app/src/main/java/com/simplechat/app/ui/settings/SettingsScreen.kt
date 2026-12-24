@@ -510,21 +510,21 @@ internal fun SettingsScreen(
             modelOverrides = profile.modelOverrides,
             webSearch = profile.webSearch)
     }
-    var savingService by remember { mutableStateOf(false) }
+    // API 连接测试 / 服务页自动保存反馈（testing/testResult/profileError/savingService）
+    // 归 Rust `chat_ui::settings_api_state`（第 28 个注册表）所有；网络/存储/协程仍在页面接线。
+    val apiState = remember { SettingsApiStateController() }
+    DisposableEffect(apiState) { onDispose { apiState.close() } }
     var serviceBack by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val serviceVisit = nav.serviceVisit
     fun openService(target: SettingsPage) {
         nav.openService(target)
     }
-    var testing by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
-    var profileError by remember { mutableStateOf<String?>(null) }
     fun updateProfile(action: suspend () -> Unit) {
         scope.launch {
-            try { action(); profileError = null }
+            try { action(); apiState.clearProfileError() }
             catch (error: CancellationException) { throw error }
-            catch (error: Exception) { profileError = error.userMessage() }
+            catch (error: Exception) { apiState.failProfile(error.userMessage()) }
         }
     }
     var loadingWordsError by remember { mutableStateOf<String?>(null) }
@@ -676,18 +676,17 @@ internal fun SettingsScreen(
     LaunchedEffect(Unit) { repository.observePresets().collect { presets = it } }
 
     fun previousPage() {
-        if (savingService) return
+        if (apiState.savingService) return
         val current = nav.page
         if (current == SettingsPage.IMAGE_API && startAtImageApi || current == SettingsPage.API_PROFILES && startAtApiProfiles) {
             onBack()
             return
         }
-        profileError = null
-        testResult = null
+        apiState.clearFeedback()
         nav.back()
     }
     fun requestBack() {
-        if (savingService) return
+        if (apiState.savingService) return
         val current = nav.page
         if (current == SettingsPage.ROOT) onBack()
         else if (current in listOf(SettingsPage.SEARCH_API, SettingsPage.FILES_API, SettingsPage.IMAGE_API) && settingsLoaded) serviceBack?.invoke()
@@ -718,7 +717,7 @@ internal fun SettingsScreen(
         }
     }
     BackHandler(enabled = page != SettingsPage.ROOT) { requestBack() }
-    LaunchedEffect(stored.activeApiProfileId, stored.baseUrl) { testResult = null }
+    LaunchedEffect(stored.activeApiProfileId, stored.baseUrl) { apiState.clearTestResult() }
 
     val profileSettings = editingSettings ?: stored
     val provider = runCatching { ProviderKind.valueOf(profileSettings.providerId) }
@@ -729,8 +728,7 @@ internal fun SettingsScreen(
     }
     fun openProfile(profile: ApiProfile) {
         nav.openProfile(profile.id)
-        testResult = null
-        profileError = null
+        apiState.clearFeedback()
     }
     var keyDialogValue by remember { mutableStateOf("") }
     fun pickProfileField(field: SettingsDialog) {
@@ -1207,17 +1205,18 @@ internal fun SettingsScreen(
                             profile = editingProfile,
                             onRename = { dialog = SettingsDialog.ApiProfileName(profile = editingProfile) },
                             provider = provider,
-                            testing = testing,
-                            testResult = testResult,
+                            testing = apiState.testing,
+                            testResult = apiState.testResult,
                             onPick = ::pickProfileField,
-                            profileError = profileError,
+                            profileError = apiState.profileError,
                             onWebSearch = { enabled -> editProfile { it.copy(webSearch = enabled) } },
                             onTest = {
-                                if (testing) return@ApiPage
-                                testing = true
-                                testResult = null
+                                if (apiState.testing) return@ApiPage
+                                apiState.beginTest()
                                 val source = editingProfile
                                 scope.launch {
+                                    var resultMessage: String? = null
+                                    var errorMessage: String? = null
                                     try {
                                     val result = container.chatApi.fetchModelCatalog(
                                         baseUrl = source.baseUrl.ifBlank { provider.defaultBaseUrl },
@@ -1235,20 +1234,20 @@ internal fun SettingsScreen(
                                     }
                                     if (nav.page == SettingsPage.API_PROFILE && nav.editingProfileId == source.id &&
                                         stored.apiProfiles.any { it.id == source.id && it.baseUrl == source.baseUrl &&
-                                            it.providerId == source.providerId && it.apiKeyEncrypted == source.apiKeyEncrypted && it.apiStyleId == source.apiStyleId }) testResult = result.fold(
+                                            it.providerId == source.providerId && it.apiKeyEncrypted == source.apiKeyEncrypted && it.apiStyleId == source.apiStyleId }) resultMessage = result.fold(
                                         onSuccess = { Res.get(R.string.api_test_ok, it.ids.size) },
                                         onFailure = { Res.get(R.string.api_test_failed, it.userMessage()) },
                                     )
                                     } catch (error: CancellationException) { throw error }
-                                    catch (error: Exception) { profileError = error.userMessage() }
-                                    finally { testing = false }
+                                    catch (error: Exception) { errorMessage = error.userMessage() }
+                                    finally { apiState.finishTest(result = resultMessage, error = errorMessage) }
                                 }
                             },
                         )
 
                         SettingsPage.API_PROFILES -> if (settingsLoaded) {
                             ApiProfilesPage(
-                                stored = stored, error = profileError,
+                                stored = stored, error = apiState.profileError,
                                 onSelect = { profile -> updateProfile { store.selectApiProfile(profile.id) } },
                                 onNew = { dialog = SettingsDialog.ApiProfileName() },
                                 onCopy = { dialog = SettingsDialog.ApiProfileName(copyCurrent = true) },
@@ -1268,8 +1267,8 @@ internal fun SettingsScreen(
                             visit = serviceVisit,
                             stored = stored,
                             store = store,
-                            saving = savingService,
-                            onSavingChange = { savingService = it },
+                            saving = apiState.savingService,
+                            onSavingChange = { apiState.setSaving(it) },
                             onBackAction = { serviceBack = it },
                             onSaved = { if (nav.page == target) previousPage() },
                         )
@@ -1278,8 +1277,8 @@ internal fun SettingsScreen(
                             visit = serviceVisit,
                             stored = stored,
                             store = store,
-                            saving = savingService,
-                            onSavingChange = { savingService = it },
+                            saving = apiState.savingService,
+                            onSavingChange = { apiState.setSaving(it) },
                             onBackAction = { serviceBack = it },
                             onSaved = { if (nav.page == target) previousPage() },
                         )

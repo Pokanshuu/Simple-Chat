@@ -271,6 +271,14 @@ internal object NativeCore {
     external fun settingsOverlaysDispatch(handle: Long, eventJson: String): String?
     external fun settingsOverlaysSnapshot(handle: Long): String?
 
+    // Rust-owned API test / service-save feedback state
+    // (chat-ui::settings_api_state): testing, testResult, profileError,
+    // savingService. Independent 28th handle registry.
+    external fun settingsApiStateNew(restoreJson: String?): Long
+    external fun settingsApiStateFree(handle: Long)
+    external fun settingsApiStateDispatch(handle: Long, eventJson: String): String?
+    external fun settingsApiStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no
