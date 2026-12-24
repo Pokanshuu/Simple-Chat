@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.history
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +64,7 @@ import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.PageHeaderAction
+import com.simplechat.app.ui.common.RowMenuStateController
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalUiStyle
 import com.simplechat.app.ui.theme.UiStylePreset
@@ -103,6 +105,9 @@ fun ConversationSearchPage(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    // 搜索结果会话行长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
+    val rowMenu = remember { RowMenuStateController() }
+    DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
 
     LaunchedEffect(autoFocus) { if (autoFocus) focusRequester.requestFocus() }
 
@@ -176,6 +181,8 @@ fun ConversationSearchPage(
                         val conversation = hit.conversation
                         ConversationRow(
                             conversation = conversation,
+                            rowMenu = rowMenu,
+                            menuKey = "search:${conversation.id}",
                             current = hit.searchResultKey == selectedResultKey,
                             selectionMode = false,
                             selected = false,

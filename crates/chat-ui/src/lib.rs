@@ -254,6 +254,7 @@ pub mod scroll_follow;
 pub mod product;
 pub mod reply_accumulator;
 pub mod ripple;
+pub mod row_menu_state;
 pub mod selection;
 pub mod service_form_state;
 pub mod settings_dialogs;
@@ -329,6 +330,7 @@ pub use page_layers::{PageLayersEvent, PageLayersState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use ripple::{RippleFrame, RippleSpec};
+pub use row_menu_state::{RowMenuEvent, RowMenuState};
 pub use reply_accumulator::{
     Citation, ReplyAccumulatorEvent, ReplyAccumulatorSnapshot, ReplyAccumulatorState,
 };

@@ -357,6 +357,13 @@ internal object NativeCore {
     external fun inputPanelUiStateDispatch(handle: Long, eventJson: String): String?
     external fun inputPanelUiStateSnapshot(handle: Long): String?
 
+    // Rust-owned page-level open-row menu target
+    // (chat-ui::row_menu_state): openTarget. Independent 39th handle registry.
+    external fun rowMenuStateNew(restoreJson: String?): Long
+    external fun rowMenuStateFree(handle: Long)
+    external fun rowMenuStateDispatch(handle: Long, eventJson: String): String?
+    external fun rowMenuStateSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

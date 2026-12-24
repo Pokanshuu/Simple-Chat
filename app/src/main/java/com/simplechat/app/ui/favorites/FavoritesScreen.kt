@@ -134,6 +134,7 @@ import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.FoldAnimMs
 import com.simplechat.app.ui.common.PageHeaderAction
+import com.simplechat.app.ui.common.RowMenuStateController
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
@@ -218,6 +219,9 @@ fun FavoritesScreen(
      */
     val selection = remember { SelectionController() }
     DisposableEffect(selection) { onDispose { selection.close() } }
+    // 收藏行/收藏夹面板行的长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
+    val rowMenu = remember { RowMenuStateController() }
+    DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
     val selectionActive = selection.active
     val selected = selection.selectedIds.toSet()
     val batchDeleteOpen = overlays.batchDeleteOpen
@@ -520,6 +524,8 @@ fun FavoritesScreen(
                                 val isSelected = favorite.id in selected
                                 FavoriteRow(
                                     favorite = favorite,
+                                    rowMenu = rowMenu,
+                                    menuKey = "favorite:${favorite.id}",
                                     folderNames = folderIds.mapNotNull { folderNames[it] },
                                     groupsInFolder = groupMode == FavoriteGroupMode.FOLDER,
                                     selectionMode = selectionActive,
@@ -913,6 +919,8 @@ private fun FavoriteSearchField(query: String, onQueryChange: (String) -> Unit) 
 @Composable
 private fun FavoriteRow(
     favorite: FavoriteEntity,
+    rowMenu: RowMenuStateController,
+    menuKey: String,
     folderNames: List<String>,
     groupsInFolder: Boolean,
     selectionMode: Boolean,
@@ -929,7 +937,7 @@ private fun FavoriteRow(
         RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.soft, 4.dp))
     } else RoundedCornerShape(6.dp)
     val density = LocalDensity.current
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuOpen = rowMenu.isOpen(menuKey)
     val (pressPosition, pressListener) = rememberPressPosition()
     val images = remember(favorite.attachments) { Attachments.decode(favorite.attachments) }
     val cover = remember(favorite.coverImage, images) {
@@ -980,7 +988,7 @@ private fun FavoriteRow(
                     onClick = onClick,
                     onLongClick = {
                         // 多选态下长按＝切换勾选；否则弹出跟手菜单（不再直接进多选）
-                        if (selectionMode) onClick() else menuOpen = true
+                        if (selectionMode) onClick() else rowMenu.open(menuKey)
                     },
                 )
                 .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
@@ -1083,24 +1091,24 @@ private fun FavoriteRow(
         // 长按菜单：与抽屉会话行、对话页同一个 AppMenu（同宽、同行高、同内边距）
         AppMenu(
             expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
+            onDismissRequest = { rowMenu.dismiss() },
             touchPoint = pressPosition(),
         ) {
             AppMenuItem(stringResource(R.string.favorites_choose), AppIcons.FolderStar) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onChooseFolders()
             }
             AppMenuItem(stringResource(R.string.favorites_edit_note), AppIcons.Edit) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onEditNote()
             }
             AppMenuItem(stringResource(R.string.hist_multi_select), AppIcons.ListChecks) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onEnterSelection()
             }
             AppMenuDivider()
             AppMenuItem(stringResource(R.string.favorites_remove), AppIcons.Trash, destructive = true) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onDelete()
             }
         }
@@ -1156,6 +1164,8 @@ internal fun FavoriteFoldersSheet(
      */
     val sheetUi = remember(selected) { FavoriteFoldersSheetController.seeded(selected) }
     DisposableEffect(sheetUi) { onDispose { sheetUi.close() } }
+    val rowMenu = remember { RowMenuStateController() }
+    DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
     val checked = sheetUi.checked
     val creating = sheetUi.creating
     val renameTarget = sheetUi.renameTargetId?.let { id -> folders.firstOrNull { it.id == id } }
@@ -1290,6 +1300,8 @@ internal fun FavoriteFoldersSheet(
                     folders.forEach { folder ->
                         FolderSheetRow(
                             folder = folder,
+                            rowMenu = rowMenu,
+                            menuKey = "folder:${folder.id}",
                             count = counts[folder.id] ?: 0,
                             manageOnly = manageOnly,
                             checked = folder.id in checked,
@@ -1437,6 +1449,8 @@ private fun SheetPrimaryButton(text: String, onClick: () -> Unit) {
 @Composable
 private fun FolderSheetRow(
     folder: FavoriteFolderEntity,
+    rowMenu: RowMenuStateController,
+    menuKey: String,
     count: Int,
     manageOnly: Boolean,
     checked: Boolean,
@@ -1449,7 +1463,7 @@ private fun FolderSheetRow(
     val rowShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
         RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, Space.Gap))
     } else SoftShape
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuOpen = rowMenu.isOpen(menuKey)
     val (pressPosition, pressListener) = rememberPressPosition()
     val stateLabel = stringResource(
         if (checked) R.string.favorites_included else R.string.favorites_not_included,
@@ -1479,9 +1493,9 @@ private fun FolderSheetRow(
                         stringResource(R.string.favorites_choose)
                     },
                     onClick = {
-                        if (manageOnly) menuOpen = true else onClick()
+                        if (manageOnly) rowMenu.open(menuKey) else onClick()
                     },
-                    onLongClick = if (manageable) ({ menuOpen = true }) else null,
+                    onLongClick = if (manageable) ({ rowMenu.open(menuKey) }) else null,
                 )
                 .semantics { if (!manageOnly) stateDescription = stateLabel }
                 .heightIn(min = Space.Row)
@@ -1517,12 +1531,12 @@ private fun FolderSheetRow(
         if (manageable) {
             AppMenu(
                 expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
+                onDismissRequest = { rowMenu.dismiss() },
                 touchPoint = pressPosition(),
             ) {
                 onRename?.let { rename ->
                     AppMenuItem(stringResource(R.string.action_rename), AppIcons.Edit) {
-                        menuOpen = false
+                        rowMenu.dismiss()
                         rename()
                     }
                 }
@@ -1530,7 +1544,7 @@ private fun FolderSheetRow(
                     if (!isDefault) {
                         AppMenuDivider()
                         AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
-                            menuOpen = false
+                            rowMenu.dismiss()
                             delete()
                         }
                     }

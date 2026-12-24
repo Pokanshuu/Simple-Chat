@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +82,7 @@ import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
+import com.simplechat.app.ui.common.RowMenuStateController
 import com.simplechat.app.ui.common.SelectionAction
 import com.simplechat.app.ui.common.SelectionActionBar
 import com.simplechat.app.ui.common.SelectionCheckIcon
@@ -159,6 +161,9 @@ fun HistoryDrawerContent(
 ) {
     val colors = LocalChatColors.current
     val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
+    // 会话行长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
+    val rowMenu = remember { RowMenuStateController() }
+    DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
     val live = liquid && rememberLiveBlurAvailable()
     val historyScene = rememberBackdropSource(live)
     val footerScene = rememberBackdropSource(live)
@@ -224,6 +229,8 @@ fun HistoryDrawerContent(
                     items(items = items, key = { it.id }) { conversation ->
                         ConversationRow(
                             conversation = conversation,
+                            rowMenu = rowMenu,
+                            menuKey = "history:${conversation.id}",
                             current = conversation.id == currentConversationId,
                             selectionMode = selectionMode,
                             selected = conversation.id in selectedIds,
@@ -487,6 +494,8 @@ private fun PinnedGroupHeader(expanded: Boolean, hasPinned: Boolean, onClick: ()
 @Composable
 internal fun ConversationRow(
     conversation: ConversationEntity,
+    rowMenu: RowMenuStateController,
+    menuKey: String,
     current: Boolean,
     selectionMode: Boolean,
     selected: Boolean,
@@ -510,7 +519,7 @@ internal fun ConversationRow(
     // 高亮跟着主题色（Material 的 primary 就是设置页里选的品牌色）
     val highlightColor = MaterialTheme.colorScheme.primary
     val currentFill = if (LocalUiStyle.current == UiStylePreset.LIQUID) neutralMenuSelectionFill() else colors.capsuleSelected
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuOpen = rowMenu.isOpen(menuKey)
 
     // 长按落点：菜单跟手从这里弹出，而不是贴到行边缘
     val (pressPosition, pressListener) = rememberPressPosition()
@@ -544,7 +553,7 @@ internal fun ConversationRow(
                     onClick = onClick,
                     onLongClick = {
                         // 多选态下长按＝切换勾选；否则弹出上下文菜单
-                        if (selectionMode) onClick() else menuOpen = true
+                        if (selectionMode) onClick() else rowMenu.open(menuKey)
                     },
                 )
                 // 搜索命中/当前会话的“当前行”向无障碍暴露 selected=true，
@@ -620,11 +629,11 @@ internal fun ConversationRow(
         // 长按菜单：与对话页**同一个** AppMenu（同宽、同行高、同圆角、同内边距）
         AppMenu(
             expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
+            onDismissRequest = { rowMenu.dismiss() },
             touchPoint = pressPosition(),
         ) {
             AppMenuItem(stringResource(R.string.action_rename), AppIcons.Edit) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onRename()
             }
             AppMenuItem(
@@ -635,19 +644,19 @@ internal fun ConversationRow(
                 },
                 icon = if (conversation.pinned) AppIcons.PinOff else AppIcons.Pin,
             ) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onTogglePin()
             }
             if (showMultiSelect) {
                 AppMenuItem(stringResource(R.string.hist_multi_select), AppIcons.ListChecks) {
-                    menuOpen = false
+                    rowMenu.dismiss()
                     onEnterSelection()
                 }
             }
             // 分隔线固定接在危险操作之前 —— 结构不随数据变化
             AppMenuDivider()
             AppMenuItem(stringResource(R.string.action_delete), AppIcons.Trash, destructive = true) {
-                menuOpen = false
+                rowMenu.dismiss()
                 onDelete()
             }
         }
