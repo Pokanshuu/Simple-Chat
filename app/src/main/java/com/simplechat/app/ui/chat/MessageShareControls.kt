@@ -14,7 +14,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import com.simplechat.app.ui.common.LinearProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,15 +37,17 @@ import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppSwitch
+import com.simplechat.app.ui.common.controlPalette
 import com.simplechat.app.ui.common.GlassActionButton
 import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.neutralPressFeedback
 import com.simplechat.app.ui.common.rememberDialogMotion
 import dev.simpleui.android.simpleRowClick
+import dev.simpleui.android.SimpleCheckbox
+import dev.simpleui.android.SimpleSettingsRowDivider
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.rememberGlassPlate
@@ -203,11 +207,25 @@ internal fun MessageDeleteBottomBar(count: Int, onCancel: () -> Unit, onDelete: 
         Text(stringResource(R.string.share_selected_count_messages, count), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
-            Button(onClick = onDelete, enabled = count > 0, modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = Color.White)) {
-                Text(stringResource(R.string.action_delete))
-            }
+            GlassActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onCancel,
+                modifier = Modifier.weight(1f),
+                container = null,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                textStyle = MaterialTheme.typography.labelLarge,
+                minHeight = 48.dp, horizontalPadding = 18.dp, verticalPadding = 13.dp,
+            )
+            GlassActionButton(
+                text = stringResource(R.string.action_delete),
+                onClick = onDelete,
+                modifier = Modifier.weight(1f),
+                enabled = count > 0,
+                container = colors.danger,
+                contentColor = Color.White,
+                textStyle = MaterialTheme.typography.labelLarge,
+                minHeight = 48.dp, horizontalPadding = 18.dp, verticalPadding = 13.dp,
+            )
         }
     }
 }
@@ -316,9 +334,8 @@ internal fun MessageShareImageOptions(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Liquid：与收藏夹行同一套共享选择图标（仍是单选语义）；Simple 仍是 Material RadioButton。
-                        if (liquid) SelectionCheckIcon(selected = selected)
-                        else RadioButton(selected = selected, onClick = null)
+                        // 两风格统一共享选择图标（仍是单选语义，由整行 selectable 承担）。
+                        SelectionCheckIcon(selected = selected)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(stringResource(if (long) R.string.share_image_long else R.string.share_image_pages),
                                 style = MaterialTheme.typography.titleSmall,
@@ -329,7 +346,11 @@ internal fun MessageShareImageOptions(
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = colors.divider)
+            SimpleSettingsRowDivider(
+                color = colors.divider,
+                inset = 0.dp,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
             ShareImageCheckbox(stringResource(R.string.share_image_use_personalized), usePersonalizedStyle) {
                 if (!motion.closing) onUsePersonalizedStyleChange(it)
             }
@@ -354,39 +375,31 @@ internal fun MessageShareImageOptions(
             }
             ShareImageCheckbox(stringResource(R.string.share_image_hide_reasoning), hideReasoning) { hideReasoning = it }
             Spacer(Modifier.height(14.dp))
-            if (liquid) {
-                // 生成 = 主色胶囊，按住转玻璃；取消 = 透明文字胶囊，按住才出现玻璃反馈。
-                GlassActionButton(
-                    text = stringResource(R.string.share_image_generate),
-                    onClick = {
-                        // 退场期间仍能改勾选；提交的是按下那一刻的推理开关。
-                        val hide = hideReasoning
-                        motion.run { onGenerate(hide) }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    container = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    minHeight = 48.dp, horizontalPadding = 18.dp, verticalPadding = 13.dp,
-                )
-                Spacer(Modifier.height(4.dp))
-                GlassActionButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = { motion.run(onDismiss) },
-                    modifier = Modifier.fillMaxWidth(),
-                    container = null,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    minHeight = 48.dp, horizontalPadding = 18.dp, verticalPadding = 13.dp,
-                )
-            } else {
-                Button(onClick = { onGenerate(hideReasoning) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = PillShape) {
-                    Text(stringResource(R.string.share_image_generate), style = MaterialTheme.typography.titleSmall)
-                }
-                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = PillShape) {
-                    Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
+            // 生成 = 主色胶囊，按住转玻璃；取消 = 透明文字胶囊，按住才出现玻璃反馈。
+            // Simple 与 Liquid 共用共享 SimpleGlassActionButton（App 仅给主题色/动效槽）。
+            GlassActionButton(
+                text = stringResource(R.string.share_image_generate),
+                onClick = {
+                    // 退场期间仍能改勾选；提交的是按下那一刻的推理开关。
+                    val hide = hideReasoning
+                    motion.run { onGenerate(hide) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                container = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                textStyle = MaterialTheme.typography.titleSmall,
+                minHeight = 48.dp, horizontalPadding = 18.dp, verticalPadding = 13.dp,
+            )
+            Spacer(Modifier.height(4.dp))
+            GlassActionButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = { motion.run(onDismiss) },
+                modifier = Modifier.fillMaxWidth(),
+                container = null,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                textStyle = MaterialTheme.typography.titleSmall,
+                minHeight = 48.dp, horizontalPadding = 18.dp, verticalPadding = 13.dp,
+            )
         }
     }
 }
@@ -418,7 +431,12 @@ private fun ShareImageCheckbox(label: String, checked: Boolean, onCheckedChange:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        SimpleCheckbox(
+            checked = checked,
+            onCheckedChange = null,
+            palette = controlPalette(),
+            checkColor = MaterialTheme.colorScheme.onPrimary,
+        )
         Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface)
     }

@@ -4,6 +4,7 @@ import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.recordBackdrop
 import dev.simpleui.android.controlPress
+import dev.simpleui.android.SimpleCheckbox
 import dev.simpleui.android.controlThumb
 import dev.simpleui.android.controlSurface
 import dev.simpleui.android.rememberLiquidControlPress
@@ -16,7 +17,6 @@ import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.needsLiveSurface
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.common.screenTransform
+import com.simplechat.app.ui.common.controlPalette
 import com.simplechat.app.ui.theme.LocalAcrylicEnabled
 import com.simplechat.app.ui.theme.LocalControlEffects
 import android.graphics.Bitmap
@@ -576,19 +577,30 @@ private fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelAppe
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Checkbox(
-                            effects.usesOpacity(control),
-                            { onChange(panels.copy(controlEffects = effects.withOpacity(control, it))) },
-                            Modifier.semantics { contentDescription = "$label · $opacity" },
+                        SimpleCheckbox(
+                            checked = effects.usesOpacity(control),
+                            onCheckedChange = { onChange(panels.copy(controlEffects = effects.withOpacity(control, it))) },
+                            palette = controlPalette(),
+                            modifier = Modifier.semantics { contentDescription = "$label · $opacity" },
                         )
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Checkbox(effects.usesAcrylic(control), { onChange(panels.copy(controlEffects = effects.withAcrylic(control, it))) },
-                            Modifier.semantics { contentDescription = "$label · $acrylic" }, enabled = liquid || panels.acrylicEnabled)
+                        SimpleCheckbox(
+                            checked = effects.usesAcrylic(control),
+                            onCheckedChange = { onChange(panels.copy(controlEffects = effects.withAcrylic(control, it))) },
+                            palette = controlPalette(),
+                            modifier = Modifier.semantics { contentDescription = "$label · $acrylic" },
+                            enabled = liquid || panels.acrylicEnabled,
+                        )
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Checkbox(effects.usesAccent(control), { onChange(panels.copy(controlEffects = effects.withAccent(control, it))) },
-                            Modifier.semantics { contentDescription = "$label · $accent" }, enabled = panels.accentEnabled)
+                        SimpleCheckbox(
+                            checked = effects.usesAccent(control),
+                            onCheckedChange = { onChange(panels.copy(controlEffects = effects.withAccent(control, it))) },
+                            palette = controlPalette(),
+                            modifier = Modifier.semantics { contentDescription = "$label · $accent" },
+                            enabled = panels.accentEnabled,
+                        )
                     }
                 }
             }
