@@ -279,6 +279,13 @@ internal object NativeCore {
     external fun settingsApiStateDispatch(handle: Long, eventJson: String): String?
     external fun settingsApiStateSnapshot(handle: Long): String?
 
+    // Rust-owned loading-words add/edit/delete sheet targets
+    // (chat-ui::loading_words_sheet). Independent 29th handle registry.
+    external fun loadingWordsSheetNew(restoreJson: String?): Long
+    external fun loadingWordsSheetFree(handle: Long)
+    external fun loadingWordsSheetDispatch(handle: Long, eventJson: String): String?
+    external fun loadingWordsSheetSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

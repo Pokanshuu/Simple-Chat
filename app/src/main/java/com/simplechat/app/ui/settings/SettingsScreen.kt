@@ -2482,9 +2482,12 @@ private fun LoadingWordsPage(
     error: String?,
     onChange: ((List<String>) -> List<String>) -> Unit,
 ) {
-    // Null closes the editor. An empty initial value opens it in add mode.
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    // 添加/编辑/删除词条的弹窗目标归 Rust `chat_ui::loading_words_sheet`（第 29 个注册表）所有；
+    // rememberSaveable 保存 Rust 快照。null 关闭编辑器，空串 "" 表示添加模式。
+    val sheets = rememberSaveable(saver = LoadingWordsSheetController.saver) { LoadingWordsSheetController() }
+    DisposableEffect(sheets) { onDispose { sheets.close() } }
+    val editing = sheets.editingWord
+    val deleting = sheets.deletingWord
     val colors = LocalChatColors.current
 
     Text(
@@ -2505,7 +2508,7 @@ private fun LoadingWordsPage(
             icon = AppIcons.PlusCircle,
             label = stringResource(R.string.loading_words_add),
             value = null,
-            onClick = { editing = "" },
+            onClick = { sheets.editWord("") },
         )
         words.forEach { word ->
             RowDivider(inset = Space.Screen)
@@ -2522,14 +2525,14 @@ private fun LoadingWordsPage(
                 IconCircleButton(
                     icon = AppIcons.Edit,
                     contentDescription = stringResource(R.string.loading_words_edit_item, word),
-                    onClick = { editing = word },
+                    onClick = { sheets.editWord(word) },
                     size = 48.dp,
                     iconSize = 18.dp,
                 )
                 IconCircleButton(
                     icon = AppIcons.Trash,
                     contentDescription = stringResource(R.string.loading_words_delete_item, word),
-                    onClick = { deleting = word },
+                    onClick = { sheets.deleteWord(word) },
                     size = 48.dp,
                     iconSize = 18.dp,
                     tint = colors.danger,
@@ -2550,7 +2553,7 @@ private fun LoadingWordsPage(
             title = stringResource(if (original.isEmpty()) R.string.loading_words_add else R.string.loading_words_edit),
             initial = original,
             placeholder = stringResource(R.string.loading_words_placeholder),
-            onDismiss = { editing = null },
+            onDismiss = { sheets.closeEdit() },
             validate = { raw ->
                 val word = normalizeLoadingWord(raw)
                 when {
@@ -2568,7 +2571,7 @@ private fun LoadingWordsPage(
                         else -> current.map { if (it == original) word else it }
                     }
                 }
-                editing = null
+                sheets.closeEdit()
             },
         )
     }
@@ -2576,10 +2579,10 @@ private fun LoadingWordsPage(
         AppConfirmDialog(
             title = stringResource(R.string.loading_words_delete_item, word),
             confirmText = stringResource(R.string.action_delete),
-            onDismiss = { deleting = null },
+            onDismiss = { sheets.closeDelete() },
             onConfirm = {
                 onChange { it - word }
-                deleting = null
+                sheets.closeDelete()
             },
             destructive = true,
         )
