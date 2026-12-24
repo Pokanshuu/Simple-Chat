@@ -89,7 +89,8 @@ internal object LargeMessageUiRegression {
             instrumentation.waitForIdleSync()
             delay(1200)
             val hit = nodes().firstOrNull { it.text?.contains("UI_SEARCH_NEAR_END") == true }
-                ?: error("Search target was not composed")
+                ?: error("Search target was not composed. Visible: " +
+                    nodes().mapNotNull { it.text?.toString()?.take(80) }.distinct().take(25))
             val bounds = Rect()
             hit.getBoundsInScreen(bounds)
             check(hit.isVisibleToUser && bounds.height() > 0)
