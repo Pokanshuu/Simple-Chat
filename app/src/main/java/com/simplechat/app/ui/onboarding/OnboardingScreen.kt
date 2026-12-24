@@ -138,19 +138,22 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     // 向导业务状态（step / apiKey / 模型 / 主题 / imported / 导入弹窗与方式 /
     // Round-8 跨对话记忆与思考展示）由 Rust 的 OnboardingState 拥有，这里只读
     // 快照、只派发事件；getter 读取 mutableStateOf 快照，重组会自动订阅。
-    // busy / error / pendingFile / progressFlow 仍是 Kotlin 的瞬态与 I/O 状态。
+    // busy / error 也归 Rust `chat_ui::onboarding_feedback`（第 30 个注册表）所有；
+    // pendingFile / progressFlow 仍是 Kotlin 的临时文件资产与 I/O 进度。
     val onboarding = remember { OnboardingController() }
     DisposableEffect(onboarding) { onDispose { onboarding.close() } }
+    val feedback = remember { OnboardingFeedbackController() }
+    DisposableEffect(feedback) { onDispose { feedback.close() } }
     val step = onboarding.step
     val apiKey = onboarding.apiKey
     val selectedModel = onboarding.selectedModel
     val selectedTheme = onboarding.selectedTheme
     val crossChatMemory = onboarding.crossChatMemory
     val thinkingDisplay = onboarding.thinkingDisplay
-    var busy by remember { mutableStateOf(false) }
     val progressFlow = remember { MutableStateFlow<Float?>(null) }
     val progress by progressFlow.collectAsState()
-    var error by remember { mutableStateOf<String?>(null) }
+    val busy = feedback.busy
+    val error = feedback.error
     val imported = onboarding.imported
     var pendingFile by remember { mutableStateOf<File?>(null) }
     val showImportModes = onboarding.showImportModes
@@ -178,31 +181,29 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
 
     /** next() 的逆过程：跳过 Key 时没有经过模型页，返回也不经过。 */
     fun previous() {
-        error = null
+        feedback.clearError()
         onboarding.previous()
     }
 
     fun verifyKey() {
-        if (busy) return
+        if (feedback.busy) return
         // 像旧代码读取 MutableState 一样在调用瞬间取 controller 当前值，而不是
         // 上一次组合捕获的 val（输入法与「验证」可能在同一帧内完成）。
         val key = onboarding.apiKey
         if (!key.startsWith("sk-") || key.length < 12 || key.any { it.code !in 0x21..0x7e }) {
-            error = context.getString(R.string.onboarding_key_invalid)
+            feedback.failLocal(context.getString(R.string.onboarding_key_invalid))
         } else scope.launch {
-            busy = true
-            error = null
+            feedback.begin()
             val result = chatApi.fetchModels(ProviderKind.DEEPSEEK.defaultBaseUrl, key.trim())
-            busy = false
-            if (result.isSuccess) next() else error = context.getString(R.string.onboarding_key_rejected)
+            feedback.finish(error = if (result.isSuccess) null else context.getString(R.string.onboarding_key_rejected))
+            if (result.isSuccess) next()
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            busy = true
-            error = null
+            feedback.begin()
             var staged: File? = null
             try {
                 val file = withContext(Dispatchers.IO) {
@@ -215,9 +216,8 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                 pendingFile = file
                 onboarding.setShowImportModes(true)
             } catch (e: Exception) {
-                error = context.getString(R.string.error_import_failed, e.userMessage())
+                feedback.finish(error = context.getString(R.string.error_import_failed, e.userMessage()))
                 staged?.delete()
-                busy = false
             }
         }
     }
@@ -227,18 +227,19 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
         scope.launch {
             val file = pendingFile
             pendingFile = null
-            if (file == null) { busy = false; return@launch }
+            if (file == null) { feedback.cancel(); return@launch }
             progressFlow.value = 0f
+            var errorMessage: String? = null
             try {
                 withContext(Dispatchers.IO) {
                     repository.importExternal(file, context.cacheDir, mode) { progressFlow.value = it }
                 }
                 onboarding.setImported(true)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = context.getString(R.string.error_import_failed, e.userMessage()) }
+            catch (e: Exception) { errorMessage = context.getString(R.string.error_import_failed, e.userMessage()) }
             finally {
                 file.delete()
-                busy = false
+                feedback.finish(error = errorMessage)
                 // 仅界面状态：清掉进度，下一次选文件时先显示「读取中」而不是上次的百分比
                 progressFlow.value = null
             }
@@ -249,7 +250,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
         onboarding.setShowImportModes(false)
         pendingFile?.delete()
         pendingFile = null
-        busy = false
+        feedback.cancel()
     }
 
     // 返回键必须有人接（§15.7），否则直接落到 Activity.finish()
@@ -300,7 +301,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                     OnboardingStep.WELCOME -> WelcomePage()
                     OnboardingStep.KEY -> KeyPage(
                         apiKey = apiKey,
-                        onKeyChange = { onboarding.setApiKey(it); error = null },
+                        onKeyChange = { onboarding.setApiKey(it); feedback.clearError() },
                         errorText = error,
                         verifying = busy,
                         onDone = { verifyKey() },
@@ -353,7 +354,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         text = stringResource(if (imported) R.string.onboarding_next else R.string.onboarding_skip),
                         tonal = !imported,
                         enabled = !busy,
-                        onClick = { error = null; next() },
+                        onClick = { feedback.clearError(); next() },
                     )
                     OnboardingStep.THEME -> PrimaryAction(
                         text = stringResource(R.string.onboarding_next),
@@ -365,10 +366,10 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         container = selectedTheme.primary(dark),
                         enabled = !busy,
                         onClick = {
-                            if (!busy) {
-                                busy = true
+                            if (!feedback.busy) {
+                                feedback.begin()
                                 scope.launch {
-                                    try { finish() } finally { busy = false }
+                                    try { finish() } finally { feedback.finish() }
                                 }
                             }
                         },
@@ -379,7 +380,7 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
                         SecondaryAction(
                             text = stringResource(R.string.onboarding_later),
                             enabled = !busy,
-                            onClick = { error = null; onboarding.skipKey() },
+                            onClick = { feedback.clearError(); onboarding.skipKey() },
                         )
                     }
                 }

@@ -11413,3 +11413,194 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_loadingWordsSheet
         output(&env, &snapshot)
     })
 }
+
+mod onboarding_feedback {
+    use chat_ui::OnboardingFeedbackState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<OnboardingFeedbackState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<OnboardingFeedbackState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => OnboardingFeedbackState::restore(json).unwrap_or_default(),
+            None => OnboardingFeedbackState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str = r#"{"busy":false,"error":null}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"begin"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"begin"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_begin_finish_fail_cancel_reset_and_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let busy = dispatch(handle, r#"{"type":"begin"}"#).unwrap();
+            assert_eq!(busy, r#"{"busy":true,"error":null}"#);
+            let rejected = dispatch(handle, r#"{"type":"finish","error":"Key rejected"}"#).unwrap();
+            assert_eq!(rejected, r#"{"busy":false,"error":"Key rejected"}"#);
+            assert_eq!(snapshot(handle).as_deref(), Some(rejected.as_str()));
+
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"failLocal"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(rejected.as_str()));
+
+            let retry = dispatch(handle, r#"{"type":"begin"}"#).unwrap();
+            assert_eq!(retry, r#"{"busy":true,"error":null}"#);
+            let local = dispatch(handle, r#"{"type":"failLocal","message":"bad format"}"#).unwrap();
+            assert_eq!(local, r#"{"busy":true,"error":"bad format"}"#);
+            let cancelled = dispatch(handle, r#"{"type":"cancel"}"#).unwrap();
+            assert_eq!(cancelled, r#"{"busy":false,"error":"bad format"}"#);
+            let cleared = dispatch(handle, r#"{"type":"clearError"}"#).unwrap();
+            assert_eq!(cleared, DEFAULT_JSON);
+
+            let _ = dispatch(handle, r#"{"type":"begin"}"#);
+            let ok = dispatch(handle, r#"{"type":"finish","error":null,"future":1}"#).unwrap();
+            assert_eq!(ok, DEFAULT_JSON);
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"begin"}"#), None);
+        }
+
+        #[test]
+        fn restore_cleans_and_bad_restore_falls_back() {
+            for bad in ["", "  ", "[]", "not json", r#"{"busy":"yes"}"#, r#"{"error":7}"#] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+
+            let handle = create(Some(r#"{"busy":true,"error":"   ","future":1}"#));
+            assert_eq!(snapshot(handle).as_deref(), Some(r#"{"busy":true,"error":null}"#));
+            let reset = dispatch(handle, r#"{"type":"reset"}"#).unwrap();
+            assert_eq!(reset, DEFAULT_JSON);
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingFeedbackNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    onboarding_feedback::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        onboarding_feedback::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingFeedbackFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = onboarding_feedback::guarded(false, || onboarding_feedback::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingFeedbackDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    onboarding_feedback::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = onboarding_feedback::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingFeedbackSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    onboarding_feedback::guarded(null_mut(), || {
+        let Some(snapshot) = onboarding_feedback::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

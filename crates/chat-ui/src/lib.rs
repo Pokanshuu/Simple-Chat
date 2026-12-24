@@ -243,6 +243,7 @@ pub mod message_index;
 pub mod message_list;
 pub mod motion;
 pub mod onboarding;
+pub mod onboarding_feedback;
 pub mod outline;
 pub mod page_layers;
 pub mod path_scroll;
@@ -310,6 +311,7 @@ pub use onboarding::{
     OnboardingEvent, OnboardingImportMode, OnboardingModel, OnboardingState, OnboardingStep,
     OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
 };
+pub use onboarding_feedback::{OnboardingFeedbackEvent, OnboardingFeedbackState};
 pub use page_layers::{PageLayersEvent, PageLayersState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};

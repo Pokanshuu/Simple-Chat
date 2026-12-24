@@ -286,6 +286,14 @@ internal object NativeCore {
     external fun loadingWordsSheetDispatch(handle: Long, eventJson: String): String?
     external fun loadingWordsSheetSnapshot(handle: Long): String?
 
+    // Rust-owned onboarding async feedback (chat-ui::onboarding_feedback):
+    // busy (key verification / import in flight) and error message.
+    // Independent 30th handle registry.
+    external fun onboardingFeedbackNew(restoreJson: String?): Long
+    external fun onboardingFeedbackFree(handle: Long)
+    external fun onboardingFeedbackDispatch(handle: Long, eventJson: String): String?
+    external fun onboardingFeedbackSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no
