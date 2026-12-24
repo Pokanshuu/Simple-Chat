@@ -10412,3 +10412,207 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDialogsSn
         output(&env, &snapshot)
     })
 }
+
+mod page_layers {
+    use chat_ui::PageLayersState;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<PageLayersState>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<PageLayersState>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(restore_json: Option<&str>) -> i64 {
+        let state = match restore_json {
+            Some(json) => PageLayersState::restore(json).unwrap_or_default(),
+            None => PageLayersState::default(),
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(state)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = state.apply_json(event_json).ok()?;
+        let snapshot = next.to_json().ok()?;
+        *state = next;
+        Some(snapshot)
+    }
+
+    pub(super) fn snapshot(handle: i64) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.to_json().ok()
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const DEFAULT_JSON: &str =
+            r#"{"overlayShowing":false,"overlayIsFavorites":false,"settingsMounted":false,"favoritesMounted":false}"#;
+
+        #[test]
+        fn zero_and_unknown_handles_are_rejected_without_panicking() {
+            assert!(!free(0));
+            assert_eq!(dispatch(0, r#"{"type":"closeOverlay"}"#), None);
+            assert_eq!(snapshot(0), None);
+            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
+                assert_eq!(dispatch(bad, r#"{"type":"closeOverlay"}"#), None);
+                assert_eq!(snapshot(bad), None);
+                assert!(!free(bad));
+            }
+        }
+
+        #[test]
+        fn lifecycle_initialize_open_close_warm_and_free() {
+            let handle = create(None);
+            assert_ne!(handle, 0);
+            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+
+            let initialized = dispatch(handle, r#"{"type":"initialize","route":"api_settings"}"#).unwrap();
+            assert_eq!(
+                initialized,
+                r#"{"overlayShowing":true,"overlayIsFavorites":false,"settingsMounted":true,"favoritesMounted":false}"#
+            );
+            let favorites = dispatch(handle, r#"{"type":"openOverlay","route":"favorites"}"#).unwrap();
+            assert_eq!(
+                favorites,
+                r#"{"overlayShowing":true,"overlayIsFavorites":true,"settingsMounted":true,"favoritesMounted":true}"#
+            );
+            // Malformed event rejected, state unchanged.
+            assert_eq!(dispatch(handle, r#"{"type":"openOverlay","route":"nowhere"}"#), None);
+            assert_eq!(snapshot(handle).as_deref(), Some(favorites.as_str()));
+
+            let closed = dispatch(handle, r#"{"type":"closeOverlay","future":1}"#).unwrap();
+            assert_eq!(
+                closed,
+                r#"{"overlayShowing":false,"overlayIsFavorites":true,"settingsMounted":true,"favoritesMounted":true}"#
+            );
+            assert_eq!(
+                dispatch(handle, r#"{"type":"reset"}"#).as_deref(),
+                Some(DEFAULT_JSON)
+            );
+            let warmed = dispatch(handle, r#"{"type":"warmSettings"}"#).unwrap();
+            assert!(warmed.contains(r#""settingsMounted":true"#));
+            assert!(!warmed.contains(r#""favoritesMounted":true"#));
+
+            assert!(free(handle));
+            assert!(!free(handle));
+            assert_eq!(snapshot(handle), None);
+            assert_eq!(dispatch(handle, r#"{"type":"closeOverlay"}"#), None);
+        }
+
+        #[test]
+        fn restore_normalizes_and_bad_restore_falls_back() {
+            for bad in ["", "  ", "[]", "not json", r#"{"overlayShowing":"yes"}"#] {
+                let handle = create(Some(bad));
+                assert_ne!(handle, 0);
+                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
+                assert!(free(handle));
+            }
+
+            let handle = create(Some(
+                r#"{"overlayShowing":true,"overlayIsFavorites":true,"settingsMounted":false,"favoritesMounted":false,"future":1}"#,
+            ));
+            assert_eq!(
+                snapshot(handle).as_deref(),
+                Some(r#"{"overlayShowing":true,"overlayIsFavorites":true,"settingsMounted":false,"favoritesMounted":true}"#)
+            );
+            let hidden = dispatch(handle, r#"{"type":"closeOverlay"}"#).unwrap();
+            assert_eq!(
+                hidden,
+                r#"{"overlayShowing":false,"overlayIsFavorites":true,"settingsMounted":false,"favoritesMounted":true}"#
+            );
+            assert!(free(handle));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pageLayersNew(
+    env: JNIEnv,
+    _: JObject,
+    restore_json: JString,
+) -> jlong {
+    page_layers::guarded(0, || {
+        let restore = string(&env, &restore_json);
+        page_layers::create(restore.as_deref())
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pageLayersFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = page_layers::guarded(false, || page_layers::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pageLayersDispatch(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    event_json: JString,
+) -> jstring {
+    page_layers::guarded(null_mut(), || {
+        let Some(event_json) = string(&env, &event_json) else {
+            return null_mut();
+        };
+        let Some(snapshot) = page_layers::dispatch(handle, &event_json) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_pageLayersSnapshot(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    page_layers::guarded(null_mut(), || {
+        let Some(snapshot) = page_layers::snapshot(handle) else {
+            return null_mut();
+        };
+        output(&env, &snapshot)
+    })
+}

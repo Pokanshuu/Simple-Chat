@@ -248,6 +248,14 @@ internal object NativeCore {
     external fun settingsDialogsDispatch(handle: Long, eventJson: String): String?
     external fun settingsDialogsSnapshot(handle: Long): String?
 
+    // Rust-owned root page-layer mount lifecycle (chat-ui::page_layers):
+    // overlayShowing/overlayIsFavorites/settingsMounted/favoritesMounted.
+    // Independent 25th handle registry; animations and Composition stay in Compose.
+    external fun pageLayersNew(restoreJson: String?): Long
+    external fun pageLayersFree(handle: Long)
+    external fun pageLayersDispatch(handle: Long, eventJson: String): String?
+    external fun pageLayersSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

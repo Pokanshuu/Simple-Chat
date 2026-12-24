@@ -243,6 +243,7 @@ pub mod message_list;
 pub mod motion;
 pub mod onboarding;
 pub mod outline;
+pub mod page_layers;
 pub mod path_scroll;
 pub mod scroll_follow;
 pub mod product;
@@ -304,6 +305,7 @@ pub use onboarding::{
     OnboardingEvent, OnboardingImportMode, OnboardingModel, OnboardingState, OnboardingStep,
     OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
 };
+pub use page_layers::{PageLayersEvent, PageLayersState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use ripple::{RippleFrame, RippleSpec};

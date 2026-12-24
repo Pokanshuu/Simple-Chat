@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -414,19 +415,25 @@ internal fun ChatRootContent(
      * idle so the first open is not a cold composition either.
      */
     val overlayProgress = remember { Animatable(if (route != Route.CHAT) 1f else 0f) }
-    var overlayShowing by remember { mutableStateOf(route != Route.CHAT) }
-    var overlayIsFavorites by remember { mutableStateOf(route == Route.FAVORITES) }
-    var settingsMounted by remember { mutableStateOf(route != Route.CHAT && route != Route.FAVORITES) }
-    var favoritesMounted by remember { mutableStateOf(route == Route.FAVORITES) }
+    /*
+     * 顶层页面层的显示/挂载生命周期归 Rust `chat_ui::page_layers` 所有（第 25 个
+     * 有状态 UI 注册表）：overlayShowing / overlayIsFavorites / settingsMounted /
+     * favoritesMounted。Compose 只保留覆盖层动画、层级/位移、页面状态保存与延迟预热。
+     * derivedStateOf 让长寿命预热 effect 读取实时值。
+     */
+    val pageLayers = remember { RootPageLayersController(shellState.route) }
+    DisposableEffect(pageLayers) { onDispose { pageLayers.close() } }
+    val overlayShowing by remember(pageLayers) { derivedStateOf { pageLayers.overlayShowing } }
+    val overlayIsFavorites by remember(pageLayers) { derivedStateOf { pageLayers.overlayIsFavorites } }
+    val settingsMounted by remember(pageLayers) { derivedStateOf { pageLayers.settingsMounted } }
+    val favoritesMounted by remember(pageLayers) { derivedStateOf { pageLayers.favoritesMounted } }
     androidx.compose.runtime.LaunchedEffect(route) {
         if (route != Route.CHAT) {
-            overlayIsFavorites = route == Route.FAVORITES
-            if (overlayIsFavorites) favoritesMounted = true else settingsMounted = true
-            overlayShowing = true
+            pageLayers.openOverlay(shellState.route)
             overlayProgress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
         } else if (overlayShowing) {
             overlayProgress.animateTo(0f, tween(MotionDurationMs, easing = MotionEasing))
-            overlayShowing = false
+            pageLayers.closeOverlay()
         }
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -435,9 +442,9 @@ internal fun ChatRootContent(
         // this is invisible work; opening Settings later only moves a layer.
         delay(350)
         if (route == Route.CHAT && !overlayShowing) {
-            settingsMounted = true
+            pageLayers.warmSettings()
             delay(120)
-            favoritesMounted = true
+            pageLayers.warmFavorites()
         }
     }
     val pageStates = rememberSaveableStateHolder()
