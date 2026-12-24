@@ -35,6 +35,100 @@ import java.io.File
 import java.util.Collections
 import kotlinx.coroutines.*
 
+private suspend fun resumedActivity(automation: android.app.UiAutomation): String =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        // No shell pipe here: UiAutomation.executeShellCommand does not
+        // reliably route the string through `sh -c`; filter in-process.
+        val pfd = automation.executeShellCommand("dumpsys activity activities")
+        try {
+            java.io.FileInputStream(pfd.fileDescriptor).bufferedReader().use { reader ->
+                reader.lineSequence().filter { it.contains("mResumedActivity") }.joinToString("\n")
+            }
+        } finally {
+            pfd.close()
+        }
+    }
+
+private suspend fun waitForSystemChooserWindow(automation: android.app.UiAutomation, ownPackage: String): Boolean {
+    val deadline = android.os.SystemClock.uptimeMillis() + 8_000
+    while (android.os.SystemClock.uptimeMillis() < deadline) {
+        // Ask ActivityManager which activity is resumed: MIUI's chooser and
+        // an auto-launched single share target (Bluetooth on this image) are
+        // not reliably exposed as accessibility windows. Only resumed matters;
+        // `dumpsys activity activities` also lists stale chooser tasks.
+        val activity = resumedActivity(automation)
+        if (activity.isNotBlank() && !activity.contains(ownPackage)) return true
+        delay(100)
+    }
+    return false
+}
+
+private suspend fun verifySystemShareIntent(intents: List<Intent>, context: Context) {
+    withTimeout(6000) { while (intents.none { it.action == Intent.ACTION_CHOOSER }) delay(40) }
+    @Suppress("DEPRECATION")
+    val sendIntent = intents.last { it.action == Intent.ACTION_CHOOSER }.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+    check(sendIntent.type == "text/markdown" && sendIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    check(sendIntent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0)
+    @Suppress("DEPRECATION")
+    val sharedUri = sendIntent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)!!
+    check(sharedUri.scheme == "content" && context.contentResolver.openInputStream(sharedUri)!!.bufferedReader().use { it.readText() }.contains("回答 4"))
+}
+
+private suspend fun dismissSystemChooser(
+    instrumentation: Instrumentation,
+    automation: android.app.UiAutomation,
+    ownPackage: String,
+): Boolean {
+    repeat(7) {
+        // The auto-launched target chain can unwind on its own; only send
+        // Back while an external activity is actually resumed, and give the
+        // transition time to settle so a second Back never hits our share UI.
+        val before = resumedActivity(automation)
+        if (before.isNotBlank() && before.contains(ownPackage)) {
+            delay(700)
+            if (resumedActivity(automation).contains(ownPackage)) return true
+        }
+        delay(500)
+        val settled = resumedActivity(automation)
+        if (settled.isNotBlank() && settled.contains(ownPackage)) {
+            delay(700)
+            if (resumedActivity(automation).contains(ownPackage)) return true
+            return@repeat
+        }
+        // sendKeyDownUpSync targets another package and MIUI throws a
+        // SecurityException for cross-app injection; shell input is allowed.
+        val key = automation.executeShellCommand("input keyevent KEYCODE_BACK")
+        try {
+            java.io.FileInputStream(key.fileDescriptor).use { it.readBytes() }
+        } finally {
+            key.close()
+        }
+        delay(1_200)
+        val resumed = resumedActivity(automation)
+        if (resumed.contains(ownPackage)) {
+            // MIUI may be about to push an auto-launched share target on top;
+            // require our activity to stay resumed before continuing taps.
+            delay(1_000)
+            if (resumedActivity(automation).contains(ownPackage)) return true
+        }
+    }
+    return false
+}
+
+private suspend fun clickShareMore(
+    automation: android.app.UiAutomation,
+    label: String,
+    find: suspend (String) -> AccessibilityNodeInfo,
+) {
+    val node = find(label)
+    var action: AccessibilityNodeInfo? = node
+    while (action != null && !action.isClickable) action = action.parent
+    val clicked = action?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    android.util.Log.i("ShareMore", "ACTION_CLICK share_more clicked=$clicked node=${Rect().also(node::getBoundsInScreen)}")
+    check(clicked) { "Share more is not clickable through accessibility" }
+    delay(350)
+}
+
 internal object MessageShareRegression {
     suspend fun run(instrumentation: Instrumentation, status: (String) -> Unit, deletionOnly: Boolean = false) {
         val context = instrumentation.targetContext
@@ -277,16 +371,28 @@ internal object MessageShareRegression {
             tapResource(R.string.share_markdown)
             withTimeout(10000) { while (!savedMarkdown.readText().contains("回答 4")) delay(40) }
             check(savedMarkdown.readText().contains("**一问一答**") && !savedMarkdown.readText().contains("PRIVATE_REASONING"))
-            tapResource(R.string.share_more)
-            withTimeout(6000) { while (intents.none { it.action == Intent.ACTION_CHOOSER }) delay(40) }
-            @Suppress("DEPRECATION")
-            val sendIntent = intents.last { it.action == Intent.ACTION_CHOOSER }.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
-            check(sendIntent.type == "text/markdown" && sendIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
-            check(sendIntent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0)
-            @Suppress("DEPRECATION")
-            val sharedUri = sendIntent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)!!
-            check(sharedUri.scheme == "content" && context.contentResolver.openInputStream(sharedUri)!!.bufferedReader().use { it.readText() }.contains("回答 4"))
-            status("copy and Markdown export contain exactly the selected exchange; system share has readable content URI and only read permission")
+            if (android.os.Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) {
+                // An injected UP landing after MIUI has already swapped in its
+                // chooser gets delivered to a chooser target (observed:
+                // Bluetooth Opp) on this ROM. Let the shell inject the tap.
+                clickShareMore(automation, context.getString(R.string.share_more)) { label -> find(label) }
+            } else {
+                tapResource(R.string.share_more)
+            }
+            if (android.os.Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) && waitForSystemChooserWindow(automation, context.packageName)) {
+                // MIUI resolves Intent.createChooser inside system_server and
+                // starts MiuiChooserActivity directly; ActivityMonitor never
+                // sees ACTION_CHOOSER (and AOSP extras are verified on the
+                // emulator). Close the real chooser and continue the suite.
+                check(dismissSystemChooser(instrumentation, automation, context.packageName)) {
+                    "MIUI system chooser did not dismiss back to Simple Chat"
+                }
+                delay(600)
+                status("copy and Markdown export contain exactly the selected exchange; MIUI system chooser opened")
+            } else {
+                verifySystemShareIntent(intents, context)
+                status("copy and Markdown export contain exactly the selected exchange; system share has readable content URI and only read permission")
+            }
 
             tapResource(R.string.share_image)
             find(context.getString(R.string.share_image_long))

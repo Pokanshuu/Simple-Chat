@@ -52,7 +52,19 @@ private suspend fun tapAccessibleNavigationNode(
         // same accessibility gap as the history tabs), so use a real touch at
         // the visible text's centre. The covered chat subtree is cleared from
         // accessibility upstream, so this is the search row only.
-        val bounds = Rect().also(node::getBoundsInScreen)
+        // Prefer the clickable row/container centre: MIUI sometimes ignores a
+        // touch that lands on the small merged snippet text even though the
+        // parent row owns the onClick handler.
+        var target: AccessibilityNodeInfo = node
+        var parent: AccessibilityNodeInfo? = node.parent
+        while (parent != null) {
+            if (parent.isClickable) {
+                val candidate = Rect().also(parent::getBoundsInScreen)
+                if (candidate.width() > 0 && candidate.height() > 0) { target = parent; break }
+            }
+            parent = parent.parent
+        }
+        val bounds = Rect().also(target::getBoundsInScreen)
         val command = automation.executeShellCommand("input tap ${bounds.centerX()} ${bounds.centerY()}")
         try { java.io.FileInputStream(command.fileDescriptor).use { it.readBytes() } } finally { command.close() }
         android.util.Log.i("NavTap", "shell tap '${node.text ?: node.contentDescription}' at ${bounds.centerX()},${bounds.centerY()}")
@@ -173,6 +185,11 @@ internal object SearchNavigationRegression {
                 var row: AccessibilityNodeInfo? = title
                 var selected = false
                 while (row != null) {
+                    // Parent wrappers fetched via `.parent` are not part of
+                    // the refreshed traversal above; on MIUI API31 their
+                    // selected/checked flags stay cached (the row is visibly
+                    // highlighted, yet the ancestor reports selected=false).
+                    if (android.os.Build.VERSION.SDK_INT < 33) row.refresh()
                     // Compose's `selected` semantics on a Role.Button row is exposed
                     // by Android as checkable+checked; accept both mappings.
                     if (row.isSelected || (row.isCheckable && row.isChecked)) { selected = true; break }
@@ -275,6 +292,14 @@ internal object SearchNavigationRegression {
             val secondHit = nodes().filter { it.isVisibleToUser && it.text?.contains("other result") == true }
                 .getOrNull(1)?.text?.toString() ?: error("Missing fully visible second result")
             tap { it.text?.toString() == secondHit }
+            val leftSearch = withTimeoutOrNull(4_000) {
+                while (nodes().any { it.isVisibleToUser && it.isEditable && it.text?.toString() == "NAV_NEEDLE" }) delay(50)
+                true
+            } ?: false
+            check(leftSearch) {
+                "Second result tap did not open the message; row=$secondHit visible=" +
+                    nodes().filter { it.isVisibleToUser }.mapNotNull { it.text?.toString()?.take(32) }.take(18)
+            }
             withTimeout(10_000) { while (withContext(Dispatchers.Main) { vm.switching || vm.searchTarget != null }) delay(50) }
             check(nodes().any { it.isVisibleToUser && it.text?.toString() == secondHit })
             val metrics = instrumentation.targetContext.resources.displayMetrics
