@@ -155,11 +155,10 @@ internal object ServiceConfigUiRegression {
             waitForTransition()
             if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
             val builtInLabel = activity.getString(R.string.tts_third_party_built_in, 5)
-            check(nodes().none { matchesText(it, presetLabel) || matchesText(it, builtInLabel) }) {
-                "Voice preset rows should disappear after applying Qwen preset; visible=" +
-                    nodes().mapNotNull { it.text?.toString() }.filter {
-                        it.contains("预设") || it.contains("内置音色") || it.contains("音色")
-                    }.take(20)
+            // Row removal is asynchronous on a slow MIUI device: poll until the
+            // applied preset and the completed built-in list leave the tree.
+            timed("voice preset and built-in rows disappear after applying Qwen preset") {
+                while (nodes().any { matchesText(it, presetLabel) || matchesText(it, builtInLabel) }) delay(100)
             }
             click(toolSwitch(voiceSwitch, checked = true))
             timed("voice switch disabled persisted") { store.flow.first { !it.voiceApi.enabled } }
@@ -255,6 +254,7 @@ internal object ServiceConfigUiRegression {
                 check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
             }
             setField(R.string.image_api_base_url, "https://image-fixture.invalid/v1")
+            waitForTransition()
             suspend fun fillDialog(input: String) {
                 val field = revealNode("dialog input") { node ->
                     node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
@@ -268,9 +268,12 @@ internal object ServiceConfigUiRegression {
                 waitForTransition()
             }
             tapText(activity.getString(R.string.image_api_key))
+            waitForTransition()
             fillDialog("fixture-image-key")
             tapText(activity.getString(R.string.image_api_pick_model))
+            waitForTransition()
             tapText(activity.getString(R.string.api_model_manual))
+            waitForTransition()
             fillDialog("fixture-image-model")
             revealText(activity.getString(R.string.api_test))
             checkNoSaveButton()
