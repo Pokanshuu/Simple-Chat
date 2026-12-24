@@ -3805,11 +3805,13 @@ fun SettingsSectionLabel(text: String) {
 
 @Composable
 fun SettingsCard(content: @Composable () -> Unit) {
-    val liquid = LocalVisualStyle.current == UiStylePreset.LIQUID
     SimpleSettingsCard(
         style = settingsStyle(),
         shape = MenuShape,
-        verticalPadding = if (liquid) 4.dp else 0.dp,
+        // Keep rows flush with the card's rounded contour. A Liquid-only 4dp
+        // vertical inset left the neutral hover/press mask short of the card's
+        // top/bottom rounded edges on first/last rows.
+        verticalPadding = 0.dp,
     ) { content() }
 }
 

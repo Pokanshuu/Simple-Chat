@@ -119,6 +119,12 @@ private enum class Route(val depth: Int) {
 
 /** 抽屉平时的宽度。 */
 private const val DrawerWidthFraction = 0.78f
+/** How far the covered chat page trails in the opposite direction during a
+ *  route transition. The full-width page slides left while Settings/Favorites
+ *  slides over it from the right, so closing the overlay visibly brings both
+ *  layers back with relative momentum (and the overlay always covers the
+ *  chat layer's vacated right edge). */
+private const val PageParallaxShift = 0.10f
 private const val WideChatMinWidthDp = 720
 private val WideSidebarWidth = 256.dp
 
@@ -452,14 +458,13 @@ internal fun ChatRootContent(
     val settingsActive = overlayShowing && !overlayIsFavorites
     val favoritesActive = overlayShowing && overlayIsFavorites
     val chatLayer = if (overlayShowing) {
-        // Keep the chat page stationary while the next page covers it. A second
-        // full-screen moving layer caused both heavy trees to be re-composited
-        // at different translations on every frame; a cover transition only
-        // moves the incoming layer.
-        Modifier.zIndex(1f).drawWithContent {
-            drawContent()
-            val progress = overlayProgress.value
-            if (progress > 0f) drawRect(Color.Black.copy(alpha = .34f * progress))
+        // The covered chat page trails slightly in the opposite direction so
+        // opening/closing Settings or Favorites reads as a parallax transition
+        // rather than a flat cover. Keep this a pure graphicsLayer transform:
+        // the scrim lives in a separate sibling below, so animated progress
+        // never invalidates (and re-records) the heavy chat content.
+        Modifier.zIndex(1f).graphicsLayer {
+            translationX = -size.width * PageParallaxShift * overlayProgress.value * direction
         }.semantics { hideFromAccessibility() }
     } else {
         Modifier.zIndex(2f)
@@ -637,6 +642,19 @@ internal fun ChatRootContent(
                             }
                         }
             }
+        }
+
+        if (overlayShowing) {
+            // Dim the trailing chat page without merging the animated scrim
+            // into the chat graphics layer (which would force a full chat
+            // re-record on every transition frame). Sits between chat and the
+            // incoming/outgoing Settings/Favorites layer by zIndex.
+            Box(
+                Modifier.matchParentSize().zIndex(1.5f).drawBehind {
+                    val progress = overlayProgress.value
+                    if (progress > 0f) drawRect(Color.Black.copy(alpha = .34f * progress))
+                },
+            )
         }
 
         if (settingsMounted) {

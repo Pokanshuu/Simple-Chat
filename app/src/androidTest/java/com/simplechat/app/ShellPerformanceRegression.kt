@@ -72,6 +72,10 @@ internal object ShellPerformanceRegression {
         val inputNs: Long,
         val animationNs: Long,
         val syncNs: Long,
+        val gpuNs: Long,
+        val swapNs: Long,
+        val delayNs: Long,
+        val vsyncSlipNs: Long,
     )
 
     private fun percentile(sorted: List<Long>, p: Double): Long {
@@ -196,6 +200,13 @@ internal object ShellPerformanceRegression {
                     inputNs = metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION),
                     animationNs = metrics.getMetric(FrameMetrics.ANIMATION_DURATION),
                     syncNs = metrics.getMetric(FrameMetrics.SYNC_DURATION),
+                    // Attribute the large TOTAL-vs-UI-phase gap: GPU wait,
+                    // buffer swap and vsync scheduling. -1 = unsupported.
+                    gpuNs = metrics.getMetric(FrameMetrics.GPU_DURATION),
+                    swapNs = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION),
+                    delayNs = metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION),
+                    vsyncSlipNs = metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP) -
+                        metrics.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),
                 ))
             }
         }
@@ -257,6 +268,10 @@ internal object ShellPerformanceRegression {
                     "INPUT=${triplet(slice.map { it.inputNs }.filter { it >= 0 })} " +
                     "ANIM=${triplet(slice.map { it.animationNs }.filter { it >= 0 })} " +
                     "SYNC=${triplet(slice.map { it.syncNs }.filter { it >= 0 })} " +
+                    "GPU=${triplet(slice.map { it.gpuNs }.filter { it >= 0 })} " +
+                    "SWAP=${triplet(slice.map { it.swapNs }.filter { it >= 0 })} " +
+                    "DELAY=${triplet(slice.map { it.delayNs }.filter { it >= 0 })} " +
+                    "VSLIP=${triplet(slice.map { it.vsyncSlipNs }.filter { it >= 0 })} " +
                     ">16.7=$over16 >33=$over33 >50=$over50",
             )
         }
