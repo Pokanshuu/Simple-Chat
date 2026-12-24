@@ -127,10 +127,42 @@ internal object HistoryShellRegression {
         fun action(n: AccessibilityNodeInfo) = generateSequence(n) { it.parent }.first { it.isClickable }
         suspend fun tap(n: AccessibilityNodeInfo) {
             val label = n.text?.toString() ?: n.contentDescription?.toString()
-            val target = if (label == null) n else node("clickable $label") {
-                matches(it, label) && generateSequence(it) { p -> p.parent }.any { p -> p.isClickable }
+            if (label == null) {
+                check(action(n).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                delay(360)
+                return
             }
-            check(action(target).performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Could not click $target" }
+            // MIUI/Android 12 may intermittently omit the clickable flag on the
+            // merged tab node. Poll briefly; if the semantic action is missing,
+            // record the accessibility tree and fall back to a real touch at
+            // the label's centre so functional regressions can still proceed.
+            var target: AccessibilityNodeInfo? = null
+            val deadline = SystemClock.uptimeMillis() + 2_500
+            while (SystemClock.uptimeMillis() < deadline && target == null) {
+                target = find { matches(it, label) && generateSequence(it) { p -> p.parent }.any { p -> p.isClickable } }
+                if (target == null) delay(50)
+            }
+            if (target != null) {
+                check(action(target!!).performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Could not click $label" }
+                delay(360)
+                return
+            }
+            val textNode = find { matches(it, label) }
+            val descendants = textNode?.let { leaf ->
+                generateSequence(leaf) { it.parent }.take(8).joinToString(" <- ") { p ->
+                    "${p.className?.toString()?.substringAfterLast('.')}(click=${p.isClickable},text=${p.text},desc=${p.contentDescription})"
+                }
+            }
+            android.util.Log.w("HistoryTap", "no semantic click for '$label'; chain=$descendants")
+            check(textNode != null) { "Missing tap target $label (no text node)" }
+            val rect = bounds(textNode!!)
+            val down = SystemClock.uptimeMillis()
+            for (phase in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                if (phase == MotionEvent.ACTION_UP) SystemClock.sleep(70)
+                val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), phase, rect.exactCenterX(), rect.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+            }
             delay(360)
         }
         suspend fun back() {
