@@ -228,6 +228,7 @@ pub mod composer;
 pub mod composer_edit;
 pub mod composer_layout;
 pub mod composer_ui;
+pub mod conversation_transition;
 pub mod controls;
 pub mod favorite_folders_sheet;
 pub mod favorites_overlays;
@@ -267,6 +268,9 @@ pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarg
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
 pub use composer_layout::InputStyle;
 pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
+pub use conversation_transition::{
+    ConversationTransitionEvent, ConversationTransitionState,
+};
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
 pub use favorite_folders_sheet::{
     FavoriteFoldersSheetEvent, FavoriteFoldersSheetState,

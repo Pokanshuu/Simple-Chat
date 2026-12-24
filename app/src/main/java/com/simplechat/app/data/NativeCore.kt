@@ -231,6 +231,15 @@ internal object NativeCore {
     external fun chatViewerDispatch(handle: Long, eventJson: String): String?
     external fun chatViewerSnapshot(handle: Long): String?
 
+    // Rust-owned conversation-switch transition state
+    // (chat-ui::conversation_transition): switching/loading/showLoading flags
+    // and previous conversation id. Independent 23rd handle registry;
+    // `conversationTransitionFree` releases the handle.
+    external fun conversationTransitionNew(restoreJson: String?): Long
+    external fun conversationTransitionFree(handle: Long)
+    external fun conversationTransitionDispatch(handle: Long, eventJson: String): String?
+    external fun conversationTransitionSnapshot(handle: Long): String?
+
     // Stateless favorites-page view derivation (chat-ui::favorites_view): the
     // visible favorites set (search results → folder filter → sort) and the
     // conversation / folder display groups. No handle, no registry and no

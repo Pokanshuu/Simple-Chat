@@ -859,8 +859,16 @@ fun ChatScreen(
         }
     }
 
-    /** 正在切换会话。此时列表被整份替换，禁止切换逻辑之外的打扰（见下方切换 LaunchedEffect）。 */
-    var switchingConversation by remember { mutableStateOf(false) }
+    /**
+     * 会话切换转场状态（switching / loading / showLoading / previousConversationId）归 Rust
+     * `chat_ui::conversation_transition` 所有（第 23 个有状态 UI 注册表）。delegated derived
+     * 保证长寿命跟底/布局副作用读取实时值；dissolve 动画、滚动与转圈渲染仍在 Compose。
+     */
+    val conversationTransition = remember { ConversationTransitionController() }
+    DisposableEffect(conversationTransition) { onDispose { conversationTransition.close() } }
+    val switchingConversation by remember(conversationTransition) {
+        derivedStateOf { conversationTransition.switching }
+    }
 
     val textSelection = remember(chatSelection) { MessageTextSelection(chatSelection) }
     val shareSelection = remember(vm) { MessageShareSelection() }
@@ -919,11 +927,13 @@ fun ChatScreen(
     val pathScroll = remember { PathScrollController() }
     DisposableEffect(pathScroll) { onDispose { pathScroll.close() } }
 
-    /** 换会话期间列表还没就位 —— 用来决定要不要显示转圈。 */
-    var loadingConversation by remember { mutableStateOf(false) }
-
-    /** 真正显示转圈。 */
-    var showLoading by remember { mutableStateOf(false) }
+    /** 换会话期间列表还没就位 / 真正显示转圈（Rust 快照的 derived 实时读取）。 */
+    val loadingConversation by remember(conversationTransition) {
+        derivedStateOf { conversationTransition.loading }
+    }
+    val showLoading by remember(conversationTransition) {
+        derivedStateOf { conversationTransition.showLoading }
+    }
 
     /*
      * 转圈的时机：**慢过一小会儿才转**。
@@ -935,11 +945,11 @@ fun ChatScreen(
      */
     LaunchedEffect(loadingConversation) {
         if (!loadingConversation) {
-            showLoading = false
+            conversationTransition.hideSpinner()
             return@LaunchedEffect
         }
         delay(SpinnerDelayMs)
-        showLoading = true
+        if (conversationTransition.loading) conversationTransition.showSpinner()
     }
 
     val tail = vm.messages.lastOrNull()
@@ -1100,20 +1110,17 @@ fun ChatScreen(
      * 而两个分支读的是同一份实时列表 —— 淡出的那一份早就变成新内容了。
      */
     val dissolve = remember { Animatable(1f) }
-    var previousConversationId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vm.currentConversationId) {
         val id = vm.currentConversationId
         val enteredFromSearch = vm.searchTarget != null
-        val fromAnotherConversation = previousConversationId != null
-        previousConversationId = id
+        conversationTransition.beginConversationChange(id)
 
         // 换会话 = 换了一份完全不同的内容，跟随状态与一次性锚点一律重置
         pathScroll.clear()
         chatSignals.reset()
 
         if (id == null) {
-            switchingConversation = false
             dissolve.snapTo(1f)
             return@LaunchedEffect
         }
@@ -1126,8 +1133,6 @@ fun ChatScreen(
             snapshotFlow { vm.switching }.first { !it }
         }
 
-        switchingConversation = true
-        loadingConversation = fromAnotherConversation
         try {
             /*
              * 立刻透明，**不做淡出动画** —— 首次打开也一样。
@@ -1166,8 +1171,7 @@ fun ChatScreen(
             }
             dissolve.animateTo(1f, tween(SwitchFadeInMs, easing = MotionEasing))
         } finally {
-            switchingConversation = false
-            loadingConversation = false
+            conversationTransition.finishConversationChange()
         }
     }
 
