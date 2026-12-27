@@ -257,6 +257,12 @@ internal object NativeCore {
     external fun chatPresetsDispatch(handle: Long, eventJson: String): String?
     external fun chatPresetsSnapshot(handle: Long): String?
 
+    // Rust-owned third-party voice API config snapshot (chat-ui::chat_third_party_voice_state).
+    external fun chatThirdPartyVoiceNew(restoreJson: String?): Long
+    external fun chatThirdPartyVoiceFree(handle: Long)
+    external fun chatThirdPartyVoiceDispatch(handle: Long, eventJson: String): String?
+    external fun chatThirdPartyVoiceSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

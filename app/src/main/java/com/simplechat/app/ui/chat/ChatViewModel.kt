@@ -152,6 +152,8 @@ class ChatViewModel(
     private val chatCompaction = ChatCompactionStateController()
     /** Rust-owned preset prompt list snapshot (chat_ui::chat_presets_state). */
     private val chatPresets = ChatPresetsStateController()
+    /** Rust-owned third-party voice config snapshot (chat_ui::chat_third_party_voice_state). */
+    private val chatThirdPartyVoice = ChatThirdPartyVoiceStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -439,8 +441,9 @@ class ChatViewModel(
         private set(value) { chatVoice.setOfficialTts(value) }
 
     /** 第三方声音配置（朗读页配置的），连同聊天 key / 端点一起下发给播放器。 */
-    var thirdPartyVoiceApi by mutableStateOf<com.simplechat.app.data.VoiceApiConfig?>(null)
-        private set
+    var thirdPartyVoiceApi: com.simplechat.app.data.VoiceApiConfig?
+        get() = chatThirdPartyVoice.thirdPartyVoiceApi
+        private set(value) { chatThirdPartyVoice.setThirdPartyVoiceApi(value) }
     var thirdPartyChatKey: String
         get() = chatText.thirdPartyChatKey ?: ""
         private set(value) { chatText.setThirdPartyChatKey(value) }
@@ -2925,6 +2928,7 @@ class ChatViewModel(
         chatVoice.close()
         chatCompaction.close()
         chatPresets.close()
+        chatThirdPartyVoice.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
