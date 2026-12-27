@@ -156,7 +156,6 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavoritesScreen(
@@ -267,182 +266,12 @@ fun FavoritesScreen(
     var headerHeight by remember { mutableIntStateOf(0) }
     val headerInset = with(LocalDensity.current) { headerHeight.toDp() }
     val header: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }
-            .then(if (liquid) Modifier.statusBarsPadding() else Modifier)) {
-        /*
-         * 顶栏与设置页同一套骨架：返回在左、标题居中、动作在右（docs/47）。
-         *
-         * 原来的两个图标都搬走了：
-         * - 排序方式 + 分类方式 → 右侧「筛选」菜单；
-         * - 新建收藏夹 / 管理收藏夹 → 收藏夹胶囊行右端。
-         */
-        Box(Modifier.fillMaxWidth().height(if (liquid) LiquidGrid.headerHeight else 56.dp)) {
-            val back: () -> Unit = {
-                if (selectionActive) {
-                    selection.exit()
-                } else {
-                    onBack()
-                }
-            }
-            PageHeaderAction(
-                icon = AppIcons.ChevronLeft,
-                contentDescription = stringResource(R.string.action_back),
-                onClick = back,
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = if (liquid) LiquidGrid.headerTargetInset else 10.dp),
-            )
-            Text(
-                text = stringResource(R.string.favorites_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Center),
-            )
-            // 多选态下顶栏不放动作：进入多选只能从长按菜单来，退出靠返回 / 底栏「取消」。
-            if (!selectionActive) {
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = if (liquid) LiquidGrid.headerTargetInset else 10.dp)) {
-                    PageHeaderAction(
-                        icon = AppIcons.Filter,
-                        contentDescription = stringResource(R.string.favorites_filter),
-                        onClick = { overlays.openFilterMenu() },
-                    )
-                    AppMenu(expanded = filterMenuOpen, onDismissRequest = { overlays.closeFilterMenu() }) {
-                        AppMenuItem(
-                            label = stringResource(R.string.favorites_sort_newest),
-                            selected = sortMode == FavoriteSort.NEWEST,
-                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.NEWEST) }
-                        AppMenuItem(
-                            label = stringResource(R.string.favorites_sort_oldest),
-                            selected = sortMode == FavoriteSort.OLDEST,
-                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.OLDEST) }
-                        AppMenuItem(
-                            label = stringResource(R.string.favorites_sort_message_newest),
-                            selected = sortMode == FavoriteSort.MESSAGE_NEWEST,
-                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.MESSAGE_NEWEST) }
-                        AppMenuItem(
-                            label = stringResource(R.string.favorites_sort_message_oldest),
-                            selected = sortMode == FavoriteSort.MESSAGE_OLDEST,
-                        ) { overlays.closeFilterMenu(); vm.setSortMode(FavoriteSort.MESSAGE_OLDEST) }
-                        // 红线把"怎么排"和"怎么分组"分开，结构不随数据变化（§15.5）
-                        AppMenuDivider()
-                        AppMenuItem(
-                            label = stringResource(R.string.favorites_group_conversation),
-                            icon = AppIcons.MessageSquare,
-                            selected = groupMode == FavoriteGroupMode.CONVERSATION,
-                        ) { overlays.closeFilterMenu(); vm.setGroupMode(FavoriteGroupMode.CONVERSATION) }
-                        AppMenuItem(
-                            label = stringResource(R.string.favorites_group_folder),
-                            icon = AppIcons.FolderStar,
-                            selected = groupMode == FavoriteGroupMode.FOLDER,
-                        ) { overlays.closeFilterMenu(); vm.setGroupMode(FavoriteGroupMode.FOLDER) }
-                    }
-                }
-            }
-        }
-
-        FavoriteSearchField(
-            query = vm.query,
-            onQueryChange = vm::updateQuery,
+        FavoritesHeader(
+            liquid = liquid, onHeaderHeightChange = { headerHeight = it },
+            selectionActive = selectionActive, onBack = onBack, selection = selection, overlays = overlays,
+            filterMenuOpen = filterMenuOpen, sortMode = sortMode, vm = vm, groupMode = groupMode,
+            chipListState = chipListState, folders = folders, selectedCount = selected.size,
         )
-
-        /*
-         * 收藏夹筛选行：左半边是可横滑的胶囊（夹多了就滑），右端固定两个动作 ——
-         * 新建 / 管理收藏夹。横滑区右缘画一条向页面底色过渡的渐隐：
-         * 既提示"后面还有夹"，又让胶囊不会硬切在按钮旁边。
-         */
-        Row(
-            Modifier.fillMaxWidth()
-                .padding(start = Space.Screen, end = Space.Screen, bottom = Space.Gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    // Liquid fades only this row's own pixels in an offscreen layer.
-                    // The real page/wallpaper underneath is never touched.
-                    .then(
-                        if (liquid) Modifier.graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                        } else Modifier,
-                    )
-                    .drawWithContent {
-                        drawContent()
-                        // 还能往右滑才画：到底之后不再挡最后一个胶囊。
-                        if (chipListState.canScrollForward) {
-                            val fadeWidth = 32.dp.toPx()
-                            val topLeft = Offset(size.width - fadeWidth, 0f)
-                            val fadeSize = Size(fadeWidth, size.height)
-                            if (liquid) {
-                                // DstOut affects only the offscreen row content: it reveals the
-                                // recorded wallpaper/backdrop instead of painting pageBackground.
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black),
-                                        startX = size.width - fadeWidth,
-                                        endX = size.width,
-                                    ),
-                                    topLeft = topLeft,
-                                    size = fadeSize,
-                                    blendMode = BlendMode.DstOut,
-                                )
-                            } else {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, colors.pageBackground),
-                                        startX = size.width - fadeWidth,
-                                        endX = size.width,
-                                    ),
-                                    topLeft = topLeft,
-                                    size = fadeSize,
-                                )
-                            }
-                        }
-                    },
-            ) {
-                LazyRow(
-                    state = chipListState,
-                    horizontalArrangement = Arrangement.spacedBy(Space.Gap),
-                ) {
-                    item {
-                        CapsuleButton(
-                            text = stringResource(R.string.favorites_all),
-                            onClick = { vm.selectFolder(null) },
-                            selected = vm.folderFilter == null,
-                        )
-                    }
-                    items(folders, key = { it.id }) { folder ->
-                        CapsuleButton(
-                            text = folder.name,
-                            onClick = { vm.selectFolder(folder.id) },
-                            selected = vm.folderFilter == folder.id,
-                        )
-                    }
-                }
-            }
-            IconCircleButton(
-                icon = AppIcons.FolderPlus,
-                contentDescription = stringResource(R.string.favorites_new_folder),
-                onClick = { overlays.openCreateFolder() },
-                modifier = Modifier.padding(start = Space.Gap),
-                size = 32.dp,
-                iconSize = 16.dp,
-            )
-            IconCircleButton(
-                icon = AppIcons.FolderStar,
-                contentDescription = stringResource(R.string.favorites_manage),
-                onClick = { overlays.openSheetManage() },
-                modifier = Modifier.padding(start = Space.Gap),
-                size = 32.dp,
-                iconSize = 16.dp,
-            )
-        }
-
-        if (selectionActive) {
-            SelectionCountLabel(
-                count = selected.size,
-                modifier = Modifier.padding(start = Space.Screen, bottom = Space.Gap),
-            )
-        }
-
-        }
     }
     // Only record the full-page source while a folder sheet is actually open.
     // Recording a second full-page texture for every idle/drag frame made the
@@ -572,7 +401,6 @@ fun FavoritesScreen(
             }
         }
     }
-
     sheetRequest?.let { request ->
         val singleFavoriteId = request.favoriteId?.takeIf { request.kind == "single" }
         FavoriteFoldersSheet(
