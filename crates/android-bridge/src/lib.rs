@@ -9017,6 +9017,25 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStatusSnapsho
     })
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPendingPlaybackFrames(
+    _: JNIEnv,
+    _: JObject,
+    written_frames: jlong,
+    played_frames: jlong,
+) -> jlong {
+    chat_ui::speech_drain::pending_playback_frames(written_frames, played_frames)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechDrainBudgetMs(
+    _: JNIEnv,
+    _: JObject,
+    remaining_frames: jlong,
+) -> jlong {
+    chat_ui::speech_drain::drain_budget_ms(remaining_frames)
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

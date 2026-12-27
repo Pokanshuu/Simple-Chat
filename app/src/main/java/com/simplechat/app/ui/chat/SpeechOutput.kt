@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.simplechat.app.R
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.ApiKey
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
@@ -794,7 +795,7 @@ class SpeechOutputController(private val context: Context) {
  * 纯函数，有单测（`SpeechDrainTest`）。
  */
 internal fun pendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Long =
-    (writtenFrames - playedFrames).coerceAtLeast(0L)
+    NativeCore.speechPendingPlaybackFrames(writtenFrames, playedFrames)
 
 /**
  * 等这一小段播完最多要多久：按采样率换算，再给 1 秒余量。
@@ -803,7 +804,7 @@ internal fun pendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Lon
  * 用它去等整段朗读会等上几分钟 —— 那是 `AudioTrack.write` 的阻塞行为，不是这里的事。
  */
 internal fun drainBudgetMs(remainingFrames: Long): Long =
-    remainingFrames * 1000 / DeepSeekTts.SAMPLE_RATE + 1_000L
+    NativeCore.speechDrainBudgetMs(remainingFrames)
 
 /**
  * PCM 写入器：保证写进 `AudioTrack` 的永远是**完整的 16 bit 帧**。
@@ -1102,7 +1103,6 @@ fun rememberSpeechOutput(
     }
     return controller
 }
-
 
 
 

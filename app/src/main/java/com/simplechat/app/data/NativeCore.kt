@@ -269,6 +269,10 @@ internal object NativeCore {
     external fun chatModelsDispatch(handle: Long, eventJson: String): String?
     external fun chatModelsSnapshot(handle: Long): String?
 
+    // Speech playback drain predicates (chat-ui::speech_drain).
+    external fun speechPendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Long
+    external fun speechDrainBudgetMs(remainingFrames: Long): Long
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.
