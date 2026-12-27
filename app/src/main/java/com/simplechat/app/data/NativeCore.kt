@@ -232,6 +232,13 @@ internal object NativeCore {
     external fun chatStyleDispatch(handle: Long, eventJson: String): String?
     external fun chatStyleSnapshot(handle: Long): String?
 
+    // Rust-owned ChatViewModel transient usage/optimistic-search state
+    // (chat-ui::chat_transient_state): last request usage + pending search switch.
+    external fun chatTransientNew(restoreJson: String?): Long
+    external fun chatTransientFree(handle: Long)
+    external fun chatTransientDispatch(handle: Long, eventJson: String): String?
+    external fun chatTransientSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

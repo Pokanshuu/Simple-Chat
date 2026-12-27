@@ -144,6 +144,8 @@ class ChatViewModel(
     private val chatText = ChatTextStateController()
     /** Rust-owned structured style state (chat_ui::chat_style_state). */
     private val chatStyle = ChatStyleStateController()
+    /** Rust-owned transient usage/optimistic-search state (chat_ui::chat_transient_state). */
+    private val chatTransient = ChatTransientStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -497,7 +499,18 @@ class ChatViewModel(
 
     /** Keep the optimistic switch until DataStore acknowledges this write or the profile changes. */
     private data class PendingSearchSwitch(val profileId: String, val enabled: Boolean, val writeId: String)
-    private var pendingSearchSwitch by mutableStateOf<PendingSearchSwitch?>(null)
+    private var pendingSearchSwitch: PendingSearchSwitch?
+        get() = chatTransient.pendingSearchSwitchProfileId?.let { profileId ->
+            PendingSearchSwitch(
+                profileId = profileId,
+                enabled = chatTransient.pendingSearchSwitchEnabled,
+                writeId = chatTransient.pendingSearchSwitchWriteId ?: "",
+            )
+        }
+        set(value) {
+            if (value == null) chatTransient.clearPendingSearchSwitch()
+            else chatTransient.setPendingSearchSwitch(value.profileId, value.enabled, value.writeId)
+        }
     private var searchSwitchWrite: Job? = null
     val webSearch: Boolean get() = pendingSearchSwitch
         ?.takeIf { it.profileId == stored.activeApiProfileId }?.enabled ?: stored.webSearch
@@ -2053,8 +2066,19 @@ class ChatViewModel(
      * 跨轮聚合反而会把它稀释成一个看不出变化的平均数。
      * 切换会话时清空 —— 新会话还没发过请求，显示上一轮的数字是错的。
      */
-    var lastUsage by mutableStateOf<RequestUsage?>(null)
-        private set
+    var lastUsage: RequestUsage?
+        get() = chatTransient.usagePromptTokens?.let { prompt ->
+            val completion = chatTransient.usageCompletionTokens ?: return@let null
+            RequestUsage(
+                promptTokens = prompt,
+                completionTokens = completion,
+                cacheHitTokens = chatTransient.usageCacheHitTokens,
+            )
+        }
+        private set(value) {
+            if (value == null) chatTransient.clearUsage()
+            else chatTransient.setUsage(value.promptTokens, value.completionTokens, value.cacheHitTokens)
+        }
 
     /**
      * 记录用量。
@@ -2886,6 +2910,7 @@ class ChatViewModel(
         chatFlags.close()
         chatText.close()
         chatStyle.close()
+        chatTransient.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
