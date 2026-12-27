@@ -242,6 +242,7 @@ pub mod favorite_content;
 pub mod pcm_business;
 pub mod settings_model_ids;
 pub mod thinking_display;
+pub mod context_compaction_thresholds;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

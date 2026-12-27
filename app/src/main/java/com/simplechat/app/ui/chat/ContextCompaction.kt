@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.DefaultAutoCompactThresholdSentinel
 import com.simplechat.app.data.CompactionCheckpoint
@@ -18,10 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** 默认档按“最多保留 32k”反推出的阈值百分比。 */
 internal fun autoCompactDefaultThresholdPercent(modelWindow: Int): Float {
-    if (modelWindow <= 0) return MinAutoCompactThresholdPercent.toFloat()
-    val maxReserve = minOf(MaxAutoCompactReserveTokens, modelWindow)
-    return ((modelWindow - maxReserve).toFloat() * 100f / modelWindow)
-        .coerceIn(MinAutoCompactThresholdPercent.toFloat(), 99f)
+    return NativeCore.contextCompactDefaultThresholdPercent(modelWindow)
 }
 
 /**
@@ -34,27 +32,19 @@ internal fun autoCompactThresholdPercent(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
 ): Float {
-    val defaultPercent = autoCompactDefaultThresholdPercent(modelWindow)
-    if (settingPercent >= DefaultAutoCompactThresholdSentinel) return defaultPercent
-    return settingPercent.toFloat().coerceIn(MinAutoCompactThresholdPercent.toFloat(), defaultPercent)
+    return NativeCore.contextCompactThresholdPercent(modelWindow, settingPercent)
 }
 
 internal fun autoCompactThresholdTokensForSetting(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
-): Int = autoCompactThresholdTokensForPercent(
-    modelWindow,
-    autoCompactThresholdPercent(modelWindow, settingPercent),
-)
+): Int = NativeCore.contextCompactThresholdTokensForSetting(modelWindow, settingPercent)
 
 internal fun autoCompactThresholdTokensForPercent(
     modelWindow: Int,
     thresholdPercent: Float,
 ): Int {
-    if (modelWindow <= 0) return 0
-    return (modelWindow * thresholdPercent.coerceIn(0f, 100f) / 100f)
-        .roundToInt()
-        .coerceAtLeast(1)
+    return NativeCore.contextCompactThresholdTokensForPercent(modelWindow, thresholdPercent)
 }
 
 /** 阈值是进度，保留区是它的补集。 */
@@ -62,8 +52,7 @@ internal fun autoCompactReserveTokens(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
 ): Int {
-    if (modelWindow <= 0) return 0
-    return (modelWindow - autoCompactThresholdTokensForSetting(modelWindow, settingPercent)).coerceAtLeast(1)
+    return NativeCore.contextCompactReserveTokens(modelWindow, settingPercent)
 }
 
 /** Reserve room for the summary while keeping recent turns verbatim. */
@@ -72,9 +61,7 @@ internal fun compactionRecentTokenBudget(
     requestWindow: Int?,
     thresholdPercent: Int = DefaultAutoCompactThresholdSentinel,
 ): Int {
-    if (modelWindow <= 0) return 0
-    val effectiveWindow = minOf(modelWindow, requestWindow ?: modelWindow)
-    return autoCompactReserveTokens(effectiveWindow, thresholdPercent)
+    return NativeCore.contextCompactRecentTokenBudget(modelWindow, requestWindow ?: 0, thresholdPercent)
 }
 
 /** Messages that are still eligible to be folded into the summary. */

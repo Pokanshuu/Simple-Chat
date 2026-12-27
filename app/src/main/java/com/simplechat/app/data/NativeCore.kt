@@ -323,6 +323,13 @@ internal object NativeCore {
     external fun thinkingExpandedByDefault(reasoningStreaming: Boolean, expand: Boolean, during: String, after: String): Boolean
     external fun resolveThinkingExpanded(override: Int, reasoningStreaming: Boolean, expand: Boolean, during: String, after: String): Boolean
     external fun shouldAnimateThinkingExpand(charCount: Int, contentHeightPx: Int, viewportHeightPx: Int): Boolean
+    // Auto-compaction threshold math (chat-ui::context_compaction_thresholds).
+    external fun contextCompactDefaultThresholdPercent(modelWindow: Int): Float
+    external fun contextCompactThresholdPercent(modelWindow: Int, settingPercent: Int): Float
+    external fun contextCompactThresholdTokensForSetting(modelWindow: Int, settingPercent: Int): Int
+    external fun contextCompactThresholdTokensForPercent(modelWindow: Int, thresholdPercent: Float): Int
+    external fun contextCompactReserveTokens(modelWindow: Int, settingPercent: Int): Int
+    external fun contextCompactRecentTokenBudget(modelWindow: Int, requestWindow: Int, settingPercent: Int): Int
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

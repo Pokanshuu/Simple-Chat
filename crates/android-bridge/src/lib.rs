@@ -9548,6 +9548,67 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shouldAnimateThin
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactDefaultThresholdPercent(
+    _: JNIEnv,
+    _: JObject,
+    model_window: jint,
+) -> jfloat {
+    chat_ui::context_compaction_thresholds::default_threshold_percent(model_window)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactThresholdPercent(
+    _: JNIEnv,
+    _: JObject,
+    model_window: jint,
+    setting_percent: jint,
+) -> jfloat {
+    chat_ui::context_compaction_thresholds::threshold_percent(model_window, setting_percent)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactThresholdTokensForSetting(
+    _: JNIEnv,
+    _: JObject,
+    model_window: jint,
+    setting_percent: jint,
+) -> jint {
+    chat_ui::context_compaction_thresholds::threshold_tokens_for_setting(model_window, setting_percent)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactThresholdTokensForPercent(
+    _: JNIEnv,
+    _: JObject,
+    model_window: jint,
+    threshold_percent: jfloat,
+) -> jint {
+    chat_ui::context_compaction_thresholds::threshold_tokens_for_percent(model_window, threshold_percent)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactReserveTokens(
+    _: JNIEnv,
+    _: JObject,
+    model_window: jint,
+    setting_percent: jint,
+) -> jint {
+    chat_ui::context_compaction_thresholds::reserve_tokens(model_window, setting_percent)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactRecentTokenBudget(
+    _: JNIEnv,
+    _: JObject,
+    model_window: jint,
+    request_window: jint,
+    setting_percent: jint,
+) -> jint {
+    let request = if request_window > 0 { Some(request_window) } else { None };
+    chat_ui::context_compaction_thresholds::recent_token_budget(model_window, request, setting_percent)
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
