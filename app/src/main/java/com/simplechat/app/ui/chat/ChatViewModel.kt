@@ -134,6 +134,8 @@ class ChatViewModel(
 
     /** Rust-owned notice state (chat_ui::chat_notices); see ChatNoticesController. */
     private val chatNotices = ChatNoticesController()
+    /** Rust-owned runtime flags (chat_ui::chat_runtime_state); see ChatRuntimeStateController. */
+    private val chatRuntime = ChatRuntimeStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -267,8 +269,9 @@ class ChatViewModel(
      * 前者要跟到底部，后者要停在原处。用 `messages.size` 分辨不出来
      * （换版本时条数常常一样）。
      */
-    var pathRevision by mutableStateOf(0)
-        private set
+    var pathRevision: Int
+        get() = chatRuntime.pathRevision
+        private set(value) { chatRuntime.setPathRevision(value) }
 
     /**
      * 是否正在切换会话（已切走、新会话的内容还在读）。
@@ -276,8 +279,9 @@ class ChatViewModel(
      * 界面用它决定何时做交叉溶解与"落到最新一条" —— 这两件事都必须
      * 等新内容就位再做，否则溶的是旧内容、滚的是旧列表。
      */
-    var switching by mutableStateOf(false)
-        private set
+    var switching: Boolean
+        get() = chatRuntime.switching
+        private set(value) { chatRuntime.setSwitching(value) }
 
     // ── 上下文压缩（设计文档 §9.1.1③）────────────────────
     //
@@ -298,10 +302,12 @@ class ChatViewModel(
     val activeCompaction: CompactionEntity?
         get() = validCompaction(messages, compaction)
 
-    var compacting by mutableStateOf(false)
-        private set
-    var compactionStatus by mutableStateOf<String?>(null)
-        private set
+    var compacting: Boolean
+        get() = chatRuntime.compacting
+        private set(value) { chatRuntime.setCompacting(value) }
+    var compactionStatus: String?
+        get() = chatRuntime.compactionStatus
+        private set(value) { chatRuntime.setCompactionStatus(value) }
 
     private var compactJob: Job? = null
     private var compactGeneration = 0L
@@ -321,8 +327,9 @@ class ChatViewModel(
     )
         private set
 
-    var isStreaming by mutableStateOf(false)
-        private set
+    var isStreaming: Boolean
+        get() = chatRuntime.isStreaming
+        private set(value) { chatRuntime.setStreaming(value) }
 
     var imageSkipNotice: String?
         get() = chatNotices.imageSkipNotice
@@ -620,8 +627,9 @@ class ChatViewModel(
         }
     }
 
-    var refreshingModels by mutableStateOf(false)
-        private set
+    var refreshingModels: Boolean
+        get() = chatRuntime.refreshingModels
+        private set(value) { chatRuntime.setRefreshingModels(value) }
 
     var modelHint: String?
         get() = chatNotices.modelHint
@@ -2850,6 +2858,7 @@ class ChatViewModel(
         thinkingOverridesController.close()
         searchController.close()
         chatNotices.close()
+        chatRuntime.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
