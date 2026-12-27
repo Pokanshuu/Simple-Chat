@@ -138,6 +138,8 @@ class ChatViewModel(
     private val chatRuntime = ChatRuntimeStateController()
     /** Rust-owned loading-word indicator state (chat_ui::chat_loading_state). */
     private val chatLoading = ChatLoadingStateController()
+    /** Rust-owned boolean flags (chat_ui::chat_flags_state). */
+    private val chatFlags = ChatFlagsStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -228,8 +230,12 @@ class ChatViewModel(
      * [ensureConversation] 建会话时一并用上。
      */
     private var pendingTitle: String? = null
-    private var pendingMemoryEnabled by mutableStateOf(true)
-    private var openedMemoryEnabled by mutableStateOf(true)
+    private var pendingMemoryEnabled: Boolean
+        get() = chatFlags.pendingMemoryEnabled
+        set(value) { chatFlags.setPendingMemoryEnabled(value) }
+    private var openedMemoryEnabled: Boolean
+        get() = chatFlags.openedMemoryEnabled
+        set(value) { chatFlags.setOpenedMemoryEnabled(value) }
     /**
      * Null means a legacy conversation; new conversations freeze this contract at creation.
      * An unreadable contract is represented by an empty-tool [AgentSessionSnapshot.failClosed]
@@ -243,8 +249,9 @@ class ChatViewModel(
      * be parsed (or uses an unsupported schema). Tools are already fail-closed in that case;
      * exposed so UI/diagnostics can tell it apart from a legacy conversation.
      */
-    var agentSessionInvalid by mutableStateOf(false)
-        private set
+    var agentSessionInvalid: Boolean
+        get() = chatFlags.agentSessionInvalid
+        private set(value) { chatFlags.setAgentSessionInvalid(value) }
     val showConversationMemorySetting: Boolean get() = stored.crossChatMemory
     val conversationMemoryEnabled: Boolean
         get() = if (currentConversationId == null) pendingMemoryEnabled else openedMemoryEnabled
@@ -382,8 +389,9 @@ class ChatViewModel(
 
     val readAloudEnabled: Boolean get() = stored.readAloudEnabled
 
-    var autoReadAloud by mutableStateOf(false)
-        private set
+    var autoReadAloud: Boolean
+        get() = chatFlags.autoReadAloud
+        private set(value) { chatFlags.setAutoReadAloud(value) }
     private val replyCompletions = MutableSharedFlow<CompletedReply>(extraBufferCapacity = 1)
     val completedReplies = replyCompletions.asSharedFlow()
 
@@ -539,8 +547,9 @@ class ChatViewModel(
     }
 
     /** 时间感知开关：每轮在请求尾部注入当前时间上下文（docs/43）。 */
-    var timeAwareness by mutableStateOf(true)
-        private set
+    var timeAwareness: Boolean
+        get() = chatFlags.timeAwareness
+        private set(value) { chatFlags.setTimeAwareness(value) }
 
     /**
      * 本轮的时间事实（docs/43 §53.6.1）。
@@ -596,8 +605,9 @@ class ChatViewModel(
     }
 
     /** 长按输入框开始语音输入（设置页可关）。 */
-    var holdToTalk by mutableStateOf(true)
-        private set
+    var holdToTalk: Boolean
+        get() = chatFlags.holdToTalk
+        private set(value) { chatFlags.setHoldToTalk(value) }
 
     /**
      * 已经向服务端要过标题的会话。
@@ -2861,6 +2871,7 @@ class ChatViewModel(
         chatNotices.close()
         chatRuntime.close()
         chatLoading.close()
+        chatFlags.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
