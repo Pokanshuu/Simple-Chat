@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
@@ -51,8 +52,10 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
+import kotlin.math.roundToInt
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
@@ -455,6 +458,7 @@ internal fun ChatRootContent(
     }
     val pageStates = rememberSaveableStateHolder()
     val direction = navigationDirection.toFloat()
+    val parallaxWidthPx = with(LocalDensity.current) { configuration.screenWidthDp.dp.toPx() }
     val settingsActive = overlayShowing && !overlayIsFavorites
     val favoritesActive = overlayShowing && overlayIsFavorites
     val chatLayer = if (overlayShowing) {
@@ -463,8 +467,13 @@ internal fun ChatRootContent(
         // rather than a flat cover. Keep this a pure graphicsLayer transform:
         // the scrim lives in a separate sibling below, so animated progress
         // never invalidates (and re-records) the heavy chat content.
-        Modifier.zIndex(1f).graphicsLayer {
-            translationX = -size.width * PageParallaxShift * overlayProgress.value * direction
+        // Layout placement, not graphicsLayer: moving the full chat page must
+        // not promote the whole Compose tree to a second full-screen GPU
+        // texture. Modifier.offset reads progress in placement, so the parent
+        // display list simply draws the existing chat content at the trailing
+        // position; the overlay stays the only animated GPU layer.
+        Modifier.zIndex(1f).offset {
+            IntOffset((-parallaxWidthPx * PageParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
         }.semantics { hideFromAccessibility() }
     } else {
         Modifier.zIndex(2f)

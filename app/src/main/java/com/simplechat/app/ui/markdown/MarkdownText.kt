@@ -100,6 +100,8 @@ import org.intellij.markdown.flavours.gfm.GFMElementTypes.HEADER
 import org.intellij.markdown.flavours.gfm.GFMElementTypes.ROW
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes.CELL
 
+
+
 /**
  * AI 正文的 Markdown 渲染。
  *
@@ -124,6 +126,7 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes.CELL
  * 两者叠加：频率决定"多久动一次"，分块决定"每次要做多少"。
  * 定稿前后**像素级一致**由"两阶段用同一套渲染"保证，不靠降级。
  */
+
 @Composable
 fun MarkdownText(
     content: String,
@@ -143,6 +146,7 @@ fun MarkdownText(
     }
 }
 
+
 /**
  * 流式中途的正文渲染：整篇归一化只算一次，每帧只裁可见前缀。
  *
@@ -152,6 +156,7 @@ fun MarkdownText(
  *
  * 只给长正文用（见 [StreamingMarkdownMinChars]）：短消息本来就不贵，没必要多一条路径。
  */
+
 @Composable
 internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifier = Modifier) {
     /*
@@ -185,8 +190,10 @@ internal fun StreamingMarkdownText(content: String, limit: Int, modifier: Modifi
     }
 }
 
+
 /** 低于这个长度不值得走流式增量路径：一次整篇归一化本来就在亚毫秒级。 */
 internal const val StreamingMarkdownMinChars = 2_000
+
 
 /**
  * 已解析的 Markdown 状态缓存。
@@ -214,6 +221,7 @@ internal const val StreamingMarkdownMinChars = 2_000
  * 再滚回来、或同一段文字出现在别处，都直接命中，不重复解析。
  * 键是**块文本**（切块后内容稳定），命中率很高。
  */
+
 /**
  * 按**块文本**缓存的解析结果（LRU）。
  *
@@ -231,13 +239,17 @@ internal const val StreamingMarkdownMinChars = 2_000
  *
  * 按字符总量做 LRU（访问序）淘汰：容量与内存成正比，且只淘汰最久没被用到的那些。
  */
-private val MarkdownStateCache = LinkedHashMap<String, State>(128, 0.75f, true)
+
+internal val MarkdownStateCache = LinkedHashMap<String, State>(128, 0.75f, true)
+
 
 /** 缓存里所有块文本的字符总数（与 [MarkdownStateCache] 一起在锁内维护）。 */
-private var cachedChars = 0
+internal var cachedChars = 0
+
 
 /** 缓存上限：40 万字符 ≈ 十几条长回复的解析结果，够几屏用，又不会自己变成内存大头。 */
-private const val MarkdownStateCacheMaxChars = 400_000
+internal const val MarkdownStateCacheMaxChars = 400_000
+
 
 /**
  * 取（没有就同步解析）一段文本的 Markdown 状态。
@@ -253,7 +265,8 @@ private const val MarkdownStateCacheMaxChars = 400_000
  * 现在改成：锁内只做查/存，解析在锁外。极端情况下同一段文本可能被解析两次
  * （两个线程同时 miss），代价是一次重复解析，换来的是主线程永远不会被解析挡住。
  */
-private fun markdownStateOf(text: String): State {
+
+internal fun markdownStateOf(text: String): State {
     synchronized(MarkdownStateCache) {
         MarkdownStateCache[text]?.let { return it }
     }
@@ -273,14 +286,18 @@ private fun markdownStateOf(text: String): State {
     return state
 }
 
+
 internal const val MarkdownPrewarmMaxChars = 24_000
-private const val MarkdownPrewarmMaxBlocks = 48
+
+internal const val MarkdownPrewarmMaxBlocks = 48
+
 
 internal fun normalizedMarkdownDocument(content: String): InlineMathDocument {
     // TeX can contain HTML-looking inequalities, emphasis markers and table pipes.
     val document = inlineMathDocument(content)
     return document.copy(markdown = normalizeSoftBreaks(normalizeHtml(document.markdown)))
 }
+
 
 /** Prepare the same AST keys as MarkdownWithMath/MarkdownBlockView on a background dispatcher. */
 internal suspend fun warmMarkdownCache(content: String, warmBlock: (String) -> Unit = { markdownStateOf(it) }) {
@@ -305,6 +322,7 @@ internal suspend fun warmMarkdownCache(content: String, warmBlock: (String) -> U
     }
 }
 
+
 /**
  * 单个 Markdown 块的渲染。
  *
@@ -323,502 +341,3 @@ internal suspend fun warmMarkdownCache(content: String, warmBlock: (String) -> U
  * （块的 `text` 每次切块都是新 `String` 实例，但 `String` 按值比较，
  * 内容没变的块参数仍然相等 —— 跳过照样成立。）
  */
-@Composable
-private fun MarkdownBlockView(math: InlineMathDocument, isTail: Boolean) {
-    val text = math.markdown
-    val colors = LocalChatColors.current
-    val scheme = MaterialTheme.colorScheme
-
-    // 正文样式按语种分档（多语言 §4：中文两端对齐、西文左对齐）。
-    // 两份样式都是常量，不产生分配；也不进参数 —— 参数变了就不会跳过重组。
-    val baseBodyStyle = markdownBodyStyle(LocaleHelper.isCjkUi(LocalContext.current))
-    val categoryColor = com.simplechat.app.ui.theme.LocalTypographyTextColor.current
-    val bodyStyle = if (categoryColor == null) baseBodyStyle else baseBodyStyle.copy(color = categoryColor)
-
-    // 同步解析（见 MarkdownStateCache 的说明）：高度第一次测量就是真实的。
-    val state = remember(math.markdown, isTail) {
-        if (isTail) parseMarkdown(math.markdown) else markdownStateOf(math.markdown)
-    }
-    // A code card can shrink on purpose, including when it first becomes collapsible.
-    // Keeping the earlier block height would leave empty space under the folded card.
-    val modifier = if (isTail && state is State.Success && remember(state) { !state.node.containsCodeFence() }) {
-        Modifier.retainMinHeightWhileStreaming()
-    } else {
-        Modifier
-    }
-    if (isTail && math.formulas.isEmpty() && state is State.Success &&
-        LocalSearchHighlight.current == null && LocalMarkdownExport.current == null &&
-        remember(state) { isLiteralParagraph(text, state.node) }
-    ) {
-        StreamingProse(text = text, style = bodyStyle, color = scheme.onBackground, modifier = modifier)
-        return
-    }
-    val inlineMath = if (math.formulas.isNotEmpty()) rememberInlineMath(math, Constraints.Infinity) else null
-
-    /*
-     * 符号与引用条的颜色跟主题走，**字号/行高必须与正文一致**：
-     * 符号与正文并排放在 Row 顶部，字号不同基线就错开
-     * （真机反馈：无序符号和正文不对齐、数字大一圈）。
-     * 符号列的具体排版在 [MarkdownListLayout] 里，这里只提供样式。
-     */
-    val markerStyle = markdownMarkerStyle()
-    // 引用条的颜色取自 `quote` 的 color，正文仍走 paragraph（官方就是灰竖线 + 正常正文色）
-    val quoteStyle = bodyStyle.copy(color = colors.markdownQuoteBar)
-
-    // 行内代码的胶囊形状/留白只能由 ExtendedSpans 画（SpanStyle 不支持 padding）。
-    // ⚠️ 必须**每个块各建一个**：它内部持有 lastLayout 的绘制指令（可变状态），
-    // 全局共用一个实例时，A 块的指令会被画到 B 块上 —— 表现就是"公式/标题后面
-    // 莫名多出灰色方块"（真机反馈的浅灰 / 深灰色块）。
-    val extendedSpans = markdownExtendedSpans {
-        val searchPainter = rememberSearchSpanPainter()
-        val citationPainter = rememberCitationChipPainter()
-        val selectionPainter = rememberSelectionLayoutPainter()
-        remember(searchPainter, citationPainter, selectionPainter) {
-                val backgroundPainter = RoundedCornerSpanPainter(
-                    cornerRadius = 3.sp,
-                    /*
-                     * ⚠️ 上下各留 5sp 的"负空间"（margin）把胶囊**收进文字行内**。
-                     *
-                     * 库给的 `box` 是**整行行框**（行高 30sp），而行内代码只有 15sp：
-                     * margin 给 0 时画出来是一个比字高一倍的灰色大块（真机截图里
-                     * "1.0.0" 那个方块），比没画还难看。官方 Web 的胶囊只包住字身。
-                     */
-                    padding = RoundedCornerSpanPainter.TextPaddingValues(horizontal = 2.sp, vertical = 0.sp),
-                    topMargin = 5.sp,
-                    bottomMargin = 5.sp,
-                )
-            ExtendedSpans(*listOfNotNull(backgroundPainter, citationPainter, searchPainter, selectionPainter).toTypedArray())
-        }
-    }
-
-    CompositionLocalProvider(
-        LocalBulletListHandler provides BulletMarkers,
-        LocalInlineMathDocument provides math,
-    ) {
-        Markdown(
-            state,
-            // 大标题（h1–h3）上方补白：官方 32px，块间距已给 16dp，这里再补 16dp
-            modifier = modifier.padding(top = headingTopGap(text)),
-            colors = markdownColor(
-                text = categoryColor ?: scheme.onBackground,
-                codeBackground = colors.markdownCodeBlock,
-                inlineCodeBackground = colors.markdownInlineCode,
-                dividerColor = colors.markdownRule,
-                // 官方表格没有整块底色，只有行间横线；这里也不画卡片
-                tableBackground = Color.Transparent,
-            ),
-            /*
-             * 段落间距：官方 `margin: 16px 0`（相邻段落折叠后仍是 16px）。
-             *
-             * 分块渲染之后这 16dp 由**外层 Column**（[MarkdownBlockColumnGap]）统一给，
-             * 库自己那一层置 0 —— 两边都给就叠成 24dp，长文读起来"一段一段断开"。
-             */
-            padding = markdownPadding(
-                block = 0.dp,
-                /*
-                 * 列表：块级上下留白由外层 Column 统一给（官方 ul/ol 上下 16px）；
-                 * 项距、符号列宽、嵌套缩进全部由自绘列表 [MarkdownListLayout] 控制，
-                 * 库这几个参数因此都置 0（留着会与自绘那份叠加）。
-                 */
-                list = 0.dp,
-                listItemTop = 0.dp,
-                listItemBottom = 0.dp,
-                listIndent = 0.dp,
-                codeBlock = PaddingValues(start = AppTheme.tokens.space.card, end = AppTheme.tokens.space.card, top = 8.dp, bottom = 12.dp),
-                // 引用：官方 border-left 2px + padding-left 14px，没有额外上下内边距
-                blockQuote = PaddingValues(start = 16.dp),
-                blockQuoteText = PaddingValues(0.dp),
-                blockQuoteBar = PaddingValues.Absolute(left = 0.dp, right = 0.dp),
-            ),
-            dimens = markdownDimens(
-                dividerThickness = 1.dp,
-                codeBackgroundCornerSize = AppTheme.tokens.shapes.soft,
-                blockQuoteThickness = 2.dp,
-                // 官方单元格 10/16 的内边距；库只支持统一值，取中间 12dp 近似
-                tableCellPadding = 12.dp,
-                // 列宽是库的"等宽列"参数：官方按内容宽度排，库做不到，取小一点让两列表格不发散
-                tableCellWidth = 120.dp,
-                tableCornerSize = 0.dp,
-            ),
-            extendedSpans = extendedSpans,
-            annotator = inlineMath?.first ?: com.mikepenz.markdown.model.markdownAnnotator(),
-            inlineContent = inlineMath?.second ?: com.mikepenz.markdown.model.markdownInlineContent(),
-            animations = com.mikepenz.markdown.model.markdownAnimations { this },
-            typography = markdownTypography(
-                h1 = MarkdownHeadingStyles[0],
-                h2 = MarkdownHeadingStyles[1],
-                h3 = MarkdownHeadingStyles[2],
-                h4 = MarkdownHeadingStyles[3],
-                h5 = MarkdownHeadingStyles[4],
-                h6 = MarkdownHeadingStyles[5],
-                // 正文与流式阶段用**同一个**样式，否则定稿瞬间字号会跳一下
-                text = bodyStyle,
-                paragraph = bodyStyle,
-                quote = quoteStyle,
-                ordered = markerStyle,
-                bullet = markerStyle,
-                list = bodyStyle,
-                table = MarkdownTableStyle,
-                code = CodeTextStyle,
-                inlineCode = MarkdownInlineCodeStyle,
-                alertTitle = SimpleChatTypography.titleSmall,
-                // 官方链接：品牌色、默认无下划线（悬停才加）。移动端没有 hover，
-                // 下划线常驻会让中文正文里到处是"着重线"，很吵。
-                textLink = TextLinkStyles(style = SpanStyle(color = scheme.primary)),
-            ),
-            components = selectionMeasuredComponents(rememberSearchableMarkdownComponents(widthAwareMathComponents(markdownComponents(
-                codeFence = collapsibleCodeFence,
-                codeBlock = indentedCodeBlock,
-                table = adaptiveTable,
-                blockQuote = continuousMarkdownQuote,
-                unorderedList = markdownBulletList,
-                orderedList = markdownOrderedList,
-                checkbox = taskCheckbox,
-                horizontalRule = spacedHorizontalRule,
-            )))),
-        )
-    }
-}
-
-/** Lists and quotes can be narrower than the Markdown block that owns the formula map. */
-private fun widthAwareMathComponents(original: com.mikepenz.markdown.compose.components.MarkdownComponents) =
-    object : com.mikepenz.markdown.compose.components.MarkdownComponents by original {
-        override val text = widthAwareMath(original.text)
-        override val paragraph = widthAwareMath(original.paragraph)
-        override val heading1 = widthAwareMath(original.heading1)
-        override val heading2 = widthAwareMath(original.heading2)
-        override val heading3 = widthAwareMath(original.heading3)
-        override val heading4 = widthAwareMath(original.heading4)
-        override val heading5 = widthAwareMath(original.heading5)
-        override val heading6 = widthAwareMath(original.heading6)
-        override val setextHeading1 = widthAwareMath(original.setextHeading1)
-        override val setextHeading2 = widthAwareMath(original.setextHeading2)
-    }
-
-private fun widthAwareMath(original: MarkdownComponent): MarkdownComponent = { model ->
-    val document = LocalInlineMathDocument.current
-    val math = remember(document, model.content, model.node) {
-        if (document == null || document.formulas.isEmpty()) null
-        else document.forBlock(model.content.substring(model.node.startOffset, model.node.endOffset))
-    }
-    if (math == null || math.formulas.isEmpty()) original(model)
-    else BoxWithConstraints {
-        val inherited = LocalMarkdownInlineContent.current.inlineContent
-        val exporting = LocalMarkdownExport.current != null
-        val density = LocalDensity.current
-        val width = constraints.maxWidth
-        val fitted = remember(inherited, math.formulas.keys, width, density, exporting) {
-            inherited.filterKeys(math.formulas::containsKey).mapValues { (_, formula) ->
-                formula.fitWidth(width, density, exporting)
-            }
-        }
-        val inline = com.mikepenz.markdown.model.markdownInlineContent(fitted)
-        CompositionLocalProvider(LocalMarkdownInlineContent provides inline) { original(model) }
-    }
-}
-
-private fun ASTNode.containsCodeFence(): Boolean =
-    type == MarkdownElementTypes.CODE_FENCE || children.any { it.containsCodeFence() }
-
-/** 大标题上方补白（见 [MarkdownBlockView]）。 */
-private fun headingTopGap(text: String): Dp {
-    val firstLine = text.trimStart()
-    return if (
-        firstLine.startsWith("# ") || firstLine.startsWith("## ") || firstLine.startsWith("### ")
-    ) {
-        16.dp
-    } else {
-        0.dp
-    }
-}
-
-/**
- * 块间距（**外层 Column 那一层**）：块与块之间统一 16dp。
- *
- * 官方 Markdown 的段落是 `margin: 16px 0`，相邻段落折叠后仍是 16px。
- * 分块渲染之后，库内那层（`markdownPadding.block`）**置 0**，
- * 全部由这里给 —— 否则两份叠加成 24dp，长文读起来"一段一段断开"。
- *
- * 唯一例外是大标题（h1–h3）：官方上边距 32px，见 [headingTopGap] 补的那 16dp。
- */
-private val MarkdownBlockColumnGap = 16.dp
-
-// ══════════════════════════════════════════════════════════
-//  代码块：语言标签 + 复制 + 超长折叠
-// ══════════════════════════════════════════════════════════
-
-/** 超过这个行数就收起来，避免一段代码吃掉整屏。 */
-private const val CollapseLineThreshold = 20
-
-/** 收起时代码区保留的高度（约 12 行等宽文字）。 */
-private val CollapsedCodeHeight = 300.dp
-
-/**
- * 水平分割线：官方 `margin: 32px 0`。
- *
- * 外层 Column 已经给 16dp，块内再补 16dp —— 上下各 32dp。
- */
-private val spacedHorizontalRule: MarkdownComponent = { _ ->
-    Column {
-        Spacer(Modifier.height(16.dp))
-        MarkdownDivider()
-        Spacer(Modifier.height(16.dp))
-    }
-}
-
-/** Content-sized columns share one horizontal scroller, so headers and body remain aligned. */
-private val adaptiveTable: MarkdownComponent = { model ->
-    val exporting = LocalMarkdownExport.current
-    val style = model.typography.table
-    val header = remember(model.node) { model.node.findChildOfType(HEADER) }
-    val rows = remember(model.node) { model.node.children.filter { it.type == ROW } }
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val inlineMath = LocalMarkdownInlineContent.current.inlineContent
-    val columnWidths = exporting?.tableMetrics?.widths ?: remember(model.content, model.node, style, density, inlineMath) {
-        val tableRows = listOfNotNull(header) + rows
-        val columnCount = tableRows.maxOfOrNull { row -> row.children.count { it.type == CELL } } ?: 0
-        val widths = FloatArray(columnCount) { with(density) { 88.dp.toPx() } }
-        tableRows.forEach { row ->
-            row.children.filter { it.type == CELL }.forEachIndexed { index, cell ->
-                // Width sampling is bounded; rendering below still includes the entire cell.
-                val raw = model.content.substring(cell.startOffset, cell.endOffset).take(256)
-                fun textWidth(text: String): Float {
-                    val measured = measurer.measure(text = text, style = style.copy(fontWeight = FontWeight.Medium),
-                        softWrap = false, constraints = Constraints(maxWidth = with(density) { 320.dp.roundToPx() }))
-                    return (0 until measured.lineCount).maxOfOrNull { measured.getLineRight(it) } ?: 0f
-                }
-                val formulaWidth = inlineMath.filterKeys { id -> id in raw }.values.sumOf {
-                    with(density) { it.placeholder.width.toPx() }.toDouble()
-                }.toFloat()
-                val longest = maxOf(textWidth(raw), formulaWidth)
-                widths[index] = maxOf(widths[index], (longest + with(density) { 24.dp.toPx() })
-                    .coerceAtMost(with(density) { 320.dp.toPx() }))
-            }
-        }
-        widths.map { with(density) { it.toDp() } }
-    }
-    if (exporting != null) exporting.tableMetrics.widths = columnWidths
-    val totalWidth = columnWidths.fold(0.dp) { sum, width -> sum + width }
-    val table: @Composable () -> Unit = {
-        Column(Modifier.width(totalWidth)) {
-            @Composable fun TableRow(row: ASTNode, heading: Boolean) {
-                val cells = row.children.filter { it.type == CELL }
-                Row {
-                    columnWidths.forEachIndexed { index, width ->
-                        Box(Modifier.width(width).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                            cells.getOrNull(index)?.let { cell ->
-                                SearchMarkdownAnchor(MarkdownComponentModel(model.content, cell, model.typography)) {
-                                    SearchableTableText(model.content, cell,
-                                        if (heading) style.copy(fontWeight = FontWeight.Medium) else style)
-                                }
-                            }
-                        }
-                    }
-                }
-                MarkdownDivider()
-            }
-            if (exporting?.tableHeader != false) header?.let { TableRow(it, true) }
-            rows.forEachIndexed { index, row ->
-                if (exporting?.tableRows == null || index in exporting.tableRows) TableRow(row, false)
-            }
-        }
-    }
-    if (exporting != null) ExportFitWidth { table() }
-    else Box(Modifier.fillMaxWidth().preferHorizontalScroll().horizontalScroll(rememberScrollState())) { table() }
-}
-
-/** Use the same AST annotator as the stock table, with the normal text layout/span callback. */
-@Composable
-private fun SearchableTableText(content: String, cell: ASTNode, style: TextStyle) {
-    val raw = content.substring(cell.startOffset, cell.endOffset)
-    val document = LocalInlineMathDocument.current
-    val cellMath = remember(document, raw) { document?.forBlock(raw) }
-    if (cellMath == null || cellMath.formulas.isEmpty()) {
-        TableCellText(content, cell, style)
-    } else {
-        BoxWithConstraints {
-            val (annotator, inline) = rememberInlineMath(cellMath, constraints.maxWidth, style.fontSize)
-            CompositionLocalProvider(LocalMarkdownInlineContent provides inline, LocalMarkdownAnnotator provides annotator) {
-                TableCellText(content, cell, style)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TableCellText(content: String, cell: ASTNode, style: TextStyle) {
-    val settings = annotatorSettings()
-    val annotated = buildAnnotatedString {
-        pushStyle(style.toSpanStyle())
-        buildMarkdownAnnotatedString(content, cell, settings)
-        pop()
-    }
-    LibraryMarkdownText(content = annotated, node = cell, style = style, sourceContent = content)
-}
-
-/**
- * 任务列表的复选框：自绘方框。
- *
- * 库的默认指示器是**等宽字体的文字** `[ ]` / `[x]` —— 与正文混排时像代码、不像勾选。
- * 这里画一个真正的方框：未勾选只有描边，勾选填主色并打勾。
- *
- * 横向位置与对齐由自绘列表的符号列给定（见 [MarkdownListLayout]），这里只画方框本身。
- */
-private val taskCheckbox: MarkdownComponent = { model ->
-    TaskCheckBox(checked = model.nodeText(model.node).contains('x', ignoreCase = true))
-}
-
-@Composable
-private fun TaskCheckBox(checked: Boolean) {
-    val colors = LocalChatColors.current
-    val accent = MaterialTheme.colorScheme.primary
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            // 与正文首行**光学居中**：15dp 的方框是顶对齐塞进行框里的，
-            // 而汉字的视觉中心比行框顶低 —— 实测差 3dp（density 3 下 9px）。
-            .padding(top = 3.dp)
-            .size(15.dp)
-            .background(if (checked) accent else Color.Transparent, TaskBoxShape)
-            .border(1.5.dp, if (checked) accent else colors.divider, TaskBoxShape),
-    ) {
-        if (checked) {
-            Text("✓", color = Color.White, fontSize = 11.sp, lineHeight = 12.sp)
-        }
-    }
-}
-
-private val TaskBoxShape = RoundedCornerShape(4.dp)
-
-private val collapsibleCodeFence: MarkdownComponent = { model ->
-    val language = remember(model.content, model.node) {
-        model.node.findChildOfType(MarkdownTokenTypes.FENCE_LANG)?.let { model.nodeText(it).trim() }?.takeIf { it.isNotEmpty() }
-    }
-    val code = remember(model.content, model.node) {
-        // A streaming fence has no end marker. The library renderer assumes
-        // the last child is the closer, dropping the last line in that case.
-        // Use the actual content tokens for the body, copy and fold count.
-        val children = model.node.children
-        val openingEnd = children.indexOfFirst { it.type == MarkdownTokenTypes.EOL }
-        if (openingEnd < 0) "" else buildString {
-            for (index in openingEnd + 1 until children.size) {
-                val child = children[index]
-                when (child.type) {
-                    MarkdownTokenTypes.CODE_FENCE_END -> break
-                    MarkdownTokenTypes.CODE_FENCE_CONTENT, MarkdownTokenTypes.EOL -> append(model.nodeText(child))
-                }
-            }
-        }.replaceIndent()
-    }
-    if (language?.substringBefore(' ').equals("mermaid", ignoreCase = true) && LocalMarkdownExport.current == null) {
-        MermaidBlock(code = code.trim())
-    } else {
-        CodeFenceCard(code, language, model.typography.code, stateKey = model.content)
-    }
-}
-
-private fun MarkdownComponentModel.nodeText(node: ASTNode): String {
-    val start = node.startOffset.coerceIn(0, content.length)
-    val end = node.endOffset.coerceIn(start, content.length)
-    return content.substring(start, end)
-}
-
-private val indentedCodeBlock: MarkdownComponent = { model ->
-    MarkdownCodeBlock(content = model.content, node = model.node) { code, language, style ->
-        CodeFenceCard(code, language, style, stateKey = model.content)
-    }
-}
-
-/** Fenced and indented code share their frame, copy text and folding rules. */
-@Composable
-private fun CodeFenceCard(code: String, language: String?, style: TextStyle, stateKey: String) {
-    val exporting = LocalMarkdownExport.current != null
-    val lineCount = remember(code) { code.count { it == '\n' } + 1 }
-    val collapsible = !exporting && lineCount > CollapseLineThreshold
-    var expanded by remember(stateKey) { mutableStateOf(false) }
-    val search = LocalSearchHighlight.current
-    LaunchedEffect(search?.request) {
-        if (search != null && code.contains(search.query, ignoreCase = true)) expanded = true
-    }
-
-    MarkdownBlockCard {
-        if (!exporting) DisableSelection {
-            CodeHeader(language = language.orEmpty(), code = code, lineCount = lineCount)
-        }
-        Box(Modifier.fillMaxWidth().then(
-            if (collapsible && !expanded) Modifier.heightIn(max = CollapsedCodeHeight).clipToBounds()
-            else Modifier,
-        )) {
-            CodeFenceText(code, language, style, truncated = collapsible && !expanded)
-        }
-        if (collapsible) DisableSelection {
-            CodeExpandToggle(lineCount, expanded, onToggle = { expanded = !expanded })
-        }
-    }
-}
-
-/** 语言标签 + 行数（左），复制（右）。 */
-@Composable
-private fun CodeHeader(language: String, code: String, lineCount: Int) {
-    val colors = LocalChatColors.current
-    val context = LocalContext.current
-    MarkdownBlockHeader {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = language.ifBlank { stringResource(R.string.md_code_label) },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.processText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Text(
-                text = stringResource(R.string.md_line_count, lineCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.placeholder,
-                maxLines = 1,
-            )
-        }
-        CopyIconButton(32.dp, 16.dp, colors.processText, stringResource(R.string.md_copy_code)) {
-            copyToClipboard(context, code)
-        }
-    }
-}
-
-/** 「展开全部」/「收起」。行数在顶栏里已经写着了，这里只在展开时留个"收起来"的出口。 */
-@Composable
-private fun CodeExpandToggle(
-    lineCount: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    val colors = LocalChatColors.current
-
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp)
-            .styledClickable(colors.processText, onClick = onToggle)
-            .padding(horizontal = AppTheme.tokens.space.card, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = if (expanded) stringResource(R.string.md_collapse) else stringResource(R.string.md_expand_all, lineCount),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.processText,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/** 复制到系统剪贴板。用平台 API —— Compose 的剪贴板封装近年改过两轮签名。 */
-private fun copyToClipboard(context: Context, text: String) {
-    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    manager.setPrimaryClip(ClipData.newPlainText("code", text))
-}
-
-
-
