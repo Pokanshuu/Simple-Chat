@@ -225,6 +225,13 @@ internal object NativeCore {
     external fun chatTextDispatch(handle: Long, eventJson: String): String?
     external fun chatTextSnapshot(handle: Long): String?
 
+    // Rust-owned ChatViewModel structured style state (chat-ui::chat_style_state):
+    // thinking display policy (expand/during/after) and apiStyle enum.
+    external fun chatStyleNew(restoreJson: String?): Long
+    external fun chatStyleFree(handle: Long)
+    external fun chatStyleDispatch(handle: Long, eventJson: String): String?
+    external fun chatStyleSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

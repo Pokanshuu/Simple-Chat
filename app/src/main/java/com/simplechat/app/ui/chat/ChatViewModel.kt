@@ -142,6 +142,8 @@ class ChatViewModel(
     private val chatFlags = ChatFlagsStateController()
     /** Rust-owned text/identity fields (chat_ui::chat_text_state). */
     private val chatText = ChatTextStateController()
+    /** Rust-owned structured style state (chat_ui::chat_style_state). */
+    private val chatStyle = ChatStyleStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -456,8 +458,9 @@ class ChatViewModel(
     val supportsContinuation: Boolean
         get() = apiStyle == ApiStyle.ANTHROPIC && com.simplechat.app.net.claudeAdaptiveModel(settings.model.id) == null
 
-    var apiStyle by mutableStateOf(ApiStyle.ANTHROPIC)
-        private set
+    var apiStyle: ApiStyle
+        get() = chatStyle.apiStyle
+        private set(value) { chatStyle.setApiStyle(value) }
 
     private fun selectedSearchRoute(): AgentSearchRoute {
         val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
@@ -530,8 +533,9 @@ class ChatViewModel(
      * 只影响展示：生成中看 [ThinkingDisplaySettings.effectiveDuring]，
      * 思维链收口后看 [ThinkingDisplaySettings.effectiveAfter]。
      */
-    var thinkingDisplay by mutableStateOf(ThinkingDisplaySettings())
-        private set
+    var thinkingDisplay: ThinkingDisplaySettings
+        get() = chatStyle.thinkingDisplay
+        private set(value) { chatStyle.setThinkingDisplay(value) }
 
     /**
      * 逐条手动展开状态：`messageId -> 是否展开`，归 Rust `chat_ui::thinking_overrides`
@@ -2881,6 +2885,7 @@ class ChatViewModel(
         chatLoading.close()
         chatFlags.close()
         chatText.close()
+        chatStyle.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
