@@ -366,6 +366,9 @@ internal object NativeCore {
     external fun messageInheritedThinkingForEdit(assistant: Boolean, timelineJson: String, reasoning: String, reasoningSeconds: Long, hasEditedReasoning: Boolean, editedReasoning: String): String?
     external fun messageRewriteTimelineReasoning(timelineJson: String, reasoning: String): String?
     external fun messageRewriteTimelineText(timelineJson: String, text: String): String?
+    // Attachment token estimation and outgoing-message eligibility.
+    external fun attachmentTokenSummary(attachmentsJson: String): String?
+    external fun messageIsSendableOutgoing(content: String, attachmentsJson: String): Boolean
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

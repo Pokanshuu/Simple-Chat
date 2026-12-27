@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.net.ImageInput
 import com.simplechat.app.net.MessageContent
@@ -8,6 +9,49 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+private data class AttachmentTokenDto(
+    val kind: String,
+    val name: String,
+    val mime: String = "",
+    val data: String = "",
+    val fileId: String? = null,
+    val fileEndpoint: String? = null,
+    val fileAccount: String? = null,
+    val remoteImage: Boolean = false,
+    val originalTextChars: Int = 0,
+    val originalBytes: Long = 0,
+)
+
+@Serializable
+private data class AttachmentTokenSummaryDto(val tokens: Int = 0, val unknownCount: Int = 0)
+
+private val AttachmentTokenJson = Json {
+    encodeDefaults = true
+    explicitNulls = true
+    ignoreUnknownKeys = true
+}
+
+private fun List<Attachment>.encodeTokenInputs(): String = AttachmentTokenJson.encodeToString(
+    map {
+        AttachmentTokenDto(
+            kind = it.kind.name,
+            name = it.name,
+            mime = it.mime,
+            data = it.data,
+            fileId = it.fileId,
+            fileEndpoint = it.fileEndpoint,
+            fileAccount = it.fileAccount,
+            remoteImage = it.remoteImage,
+            originalTextChars = it.originalTextChars,
+            originalBytes = it.originalBytes,
+        )
+    },
+)
 
 /** Request-only attachment, so the same generated image is not resent on unrelated turns. */
 internal fun UiMessage.withVisualFollowUp(latestUserId: String?, image: Attachment?): UiMessage =
@@ -126,22 +170,12 @@ internal data class AttachmentTokenSummary(
  * 不编造 token 数；有原文字符数时仍可按字符量级估算。
  */
 internal fun attachmentTokenSummary(attachments: List<Attachment>): AttachmentTokenSummary {
-    var tokens = 0L
-    var unknown = 0
-    attachments.forEach { attachment ->
-        val estimate = when {
-            attachment.isImage || attachment.remoteImage -> ImageTokenUpperBound.toLong()
-            attachment.data.isNotBlank() -> TokenEstimate.of(attachment.data).toLong()
-            attachment.originalTextChars > 0 -> estimateTextChars(attachment.originalTextChars)
-            attachment.originalBytes > 0 && attachment.isPlainTextLike() -> estimateTextBytes(attachment.originalBytes)
-            attachment.fileId != null -> null
-            else -> 0L
-        }
-        if (estimate == null) unknown++ else tokens += estimate
-    }
+    val raw = NativeCore.attachmentTokenSummary(attachments.encodeTokenInputs())
+        ?: error("NativeCore.attachmentTokenSummary returned null")
+    val dto = AttachmentTokenJson.decodeFromString(AttachmentTokenSummaryDto.serializer(), raw)
     return AttachmentTokenSummary(
-        tokens = tokens.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        unknownCount = unknown,
+        tokens = dto.tokens,
+        unknownCount = dto.unknownCount,
     )
 }
 
@@ -163,46 +197,7 @@ internal fun referencedAttachmentTokenEstimate(attachments: List<Attachment>): I
  * 纯函数，有单测（`RequestContentTest`）。
  */
 internal fun isSendableOutgoing(message: UiMessage): Boolean =
-    message.content.isNotBlank() ||
-        message.attachments.any { attachment ->
-            when {
-                !attachment.fileId.isNullOrBlank() -> true
-                attachment.kind == Attachment.Kind.TEXT -> attachment.data.isNotBlank()
-                attachment.isImage -> attachment.data.isNotBlank()
-                else -> false
-            }
-        }
+    NativeCore.messageIsSendableOutgoing(message.content, message.attachments.encodeTokenInputs())
 
 /** 官方 Vision 指南给出的单图 token 上限。 */
 const val ImageTokenUpperBound = 1024
-
-private fun estimateTextChars(chars: Int): Long =
-    ((chars + 3L) / 4L).coerceAtLeast(1L)
-
-private fun estimateTextBytes(bytes: Long): Long =
-    ((bytes + 3L) / 4L).coerceAtLeast(1L)
-
-private val PlainTextMimes = setOf(
-    "application/json",
-    "application/xml",
-    "application/yaml",
-    "application/x-yaml",
-    "application/javascript",
-    "application/x-javascript",
-    "application/sql",
-)
-
-private val PlainTextExtensions = setOf(
-    "txt", "text", "md", "markdown", "json", "jsonl", "ndjson", "csv", "tsv",
-    "log", "xml", "yaml", "yml", "toml", "ini", "properties", "conf",
-    "kt", "kts", "java", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx",
-    "html", "htm", "css", "scss", "less", "sh", "bash", "zsh", "ps1",
-    "sql", "c", "cc", "cpp", "h", "hpp", "rs", "go", "rb", "php",
-    "swift", "r", "lua", "tex", "ipynb",
-)
-
-private fun Attachment.isPlainTextLike(): Boolean {
-    val normalizedMime = mime.substringBefore(';').trim().lowercase()
-    if (normalizedMime.startsWith("text/") || normalizedMime in PlainTextMimes) return true
-    return name.substringAfterLast('.', "").lowercase() in PlainTextExtensions
-}

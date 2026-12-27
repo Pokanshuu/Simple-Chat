@@ -9855,6 +9855,41 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageRewriteTim
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_attachmentTokenSummary(
+    env: JNIEnv,
+    _: JObject,
+    attachments_json: JString,
+) -> jstring {
+    let Some(attachments_json) = string(&env, &attachments_json) else {
+        return null_mut();
+    };
+    let Ok(attachments) = serde_json::from_str::<Vec<chat_ui::attachment_tokens::AttachmentTokenInput>>(&attachments_json) else {
+        return null_mut();
+    };
+    let summary = chat_ui::attachment_tokens::attachment_token_summary(&attachments);
+    match serde_json::to_string(&summary) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageIsSendableOutgoing(
+    env: JNIEnv,
+    _: JObject,
+    content: JString,
+    attachments_json: JString,
+) -> jboolean {
+    let (Some(content), Some(attachments_json)) = (string(&env, &content), string(&env, &attachments_json)) else {
+        return 0;
+    };
+    let Ok(attachments) = serde_json::from_str::<Vec<chat_ui::attachment_tokens::AttachmentTokenInput>>(&attachments_json) else {
+        return 0;
+    };
+    if chat_ui::attachment_tokens::is_sendable_outgoing(&content, &attachments) { 1 } else { 0 }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
