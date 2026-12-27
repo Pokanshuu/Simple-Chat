@@ -256,6 +256,7 @@ pub mod conversation_title;
 pub mod latest_reminder;
 pub mod time_context;
 pub mod api_key;
+pub mod api_image;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

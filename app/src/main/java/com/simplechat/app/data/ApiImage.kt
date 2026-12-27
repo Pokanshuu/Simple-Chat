@@ -52,9 +52,7 @@ object ApiImage {
      * （`BitmapFactory` 的实际解码由 Android 设备测试覆盖）。
      */
     fun exceedsDimensionLimit(width: Int, height: Int): Boolean {
-        if (width <= 0 || height <= 0) return true
-        if (width > MaxImageSide || height > MaxImageSide) return true
-        return width.toLong() * height.toLong() > MaxImagePixels
+        return NativeCore.apiImageExceedsDimensionLimit(width, height)
     }
 
     /**
@@ -88,37 +86,8 @@ object ApiImage {
      * （图片格式判断错一次，就是"用户所有带图会话都发不出去"）。
      */
     fun detect(bytes: ByteArray): Format {
-        fun byteAt(i: Int): Int = bytes[i].toInt() and 0xFF
-        fun ascii(offset: Int, text: String): Boolean {
-            if (bytes.size < offset + text.length) return false
-            return text.indices.all { bytes[offset + it].toInt() == text[it].code }
-        }
-
-        if (bytes.size >= 3 && byteAt(0) == 0xFF && byteAt(1) == 0xD8 && byteAt(2) == 0xFF) {
-            return Format.JPEG
-        }
-        if (bytes.size >= 8 && byteAt(0) == 0x89 && ascii(1, "PNG")) return Format.PNG
-        // GIF87a / GIF89a：动画 GIF 也认（服务端只看容器，取首帧）
-        if (bytes.size >= 6 && (ascii(0, "GIF87a") || ascii(0, "GIF89a"))) return Format.GIF
-        // RIFF....WEBP
-        if (bytes.size >= 12 && ascii(0, "RIFF") && ascii(8, "WEBP")) return Format.WEBP
-        if (bytes.size >= 2 && ascii(0, "BM")) return Format.BMP
-        // TIFF 两种字节序
-        if (bytes.size >= 4 && (ascii(0, "II\u002A\u0000") || ascii(0, "MM\u0000\u002A"))) {
-            return Format.TIFF
-        }
-        // ISO BMFF：ftyp 之后是品牌。HEIC/HEIF 与 AVIF 都在这一族里
-        if (bytes.size >= 12 && ascii(4, "ftyp")) {
-            val brand = String(bytes, 8, 4, Charsets.ISO_8859_1)
-            // mif1/msf1 是 HEIF 的通用品牌（手机相册里的 .heic 多半仍是 heic/heix）
-            if (brand in HeifBrands) return Format.HEIF
-            if (brand in AvifBrands) return Format.AVIF
-        }
-        return Format.UNKNOWN
+        return Format.valueOf(NativeCore.apiImageDetect(bytes))
     }
-
-    private val HeifBrands = setOf("heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1")
-    private val AvifBrands = setOf("avif", "avis")
 
     /**
      * 不管声明的 MIME 是什么，回一个**与内容对应**的 MIME。
@@ -127,11 +96,8 @@ object ApiImage {
      * 而真正发送前一定会过 [prepare]（认不出来就会被转码）。
      */
     fun mediaTypeOf(bytes: ByteArray, declared: String?): String {
-        detect(bytes).mime?.let { return it }
-        return declared?.trim()?.lowercase()?.takeIf { it in DeclaredMimes } ?: "image/jpeg"
+        return NativeCore.apiImageMediaTypeOf(bytes, declared.orEmpty())
     }
-
-    private val DeclaredMimes = setOf("image/jpeg", "image/png", "image/gif", "image/webp")
 
     /**
      * 请求里 `media_type` 的**合法取值**只有四个（协议 schema 的 enum）。
@@ -140,7 +106,7 @@ object ApiImage {
      * 这类值把整轮请求打成 400。
      */
     fun legalMediaType(mime: String?): String =
-        mime?.trim()?.lowercase()?.takeIf { it in DeclaredMimes } ?: "image/jpeg"
+        NativeCore.apiImageLegalMediaType(mime.orEmpty())
 
     fun prepare(bytes: ByteArray): Prepared? = prepare(open = { bytes.inputStream() })
 

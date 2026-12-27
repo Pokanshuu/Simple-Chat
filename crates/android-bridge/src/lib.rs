@@ -10162,6 +10162,52 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyFirstIllega
     chat_ui::api_key::first_illegal_code(&key).unwrap_or(-1)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageExceedsDimensionLimit(
+    _: JNIEnv,
+    _: JObject,
+    width: jint,
+    height: jint,
+) -> jboolean {
+    if chat_ui::api_image::exceeds_dimension_limit(width, height) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageDetect(
+    env: JNIEnv,
+    _: JObject,
+    bytes: JByteArray,
+) -> jstring {
+    let Ok(bytes) = env.convert_byte_array(&bytes) else {
+        return null_mut();
+    };
+    output(&env, chat_ui::api_image::detect(&bytes).name())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageMediaTypeOf(
+    env: JNIEnv,
+    _: JObject,
+    bytes: JByteArray,
+    declared: JString,
+) -> jstring {
+    let Ok(bytes) = env.convert_byte_array(&bytes) else {
+        return null_mut();
+    };
+    let declared = string(&env, &declared).unwrap_or_default();
+    output(&env, chat_ui::api_image::media_type_of(&bytes, &declared))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageLegalMediaType(
+    env: JNIEnv,
+    _: JObject,
+    mime: JString,
+) -> jstring {
+    let mime = string(&env, &mime).unwrap_or_default();
+    output(&env, chat_ui::api_image::legal_media_type(&mime))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

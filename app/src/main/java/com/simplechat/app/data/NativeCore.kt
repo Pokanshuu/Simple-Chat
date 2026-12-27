@@ -405,6 +405,11 @@ internal object NativeCore {
     external fun apiKeyNormalize(raw: String): String
     external fun apiKeyIsHeaderSafe(key: String): Boolean
     external fun apiKeyFirstIllegalCode(key: String): Int
+    // Image header sniffing / media-type guard / dimension limit (chat-ui::api_image).
+    external fun apiImageExceedsDimensionLimit(width: Int, height: Int): Boolean
+    external fun apiImageDetect(bytes: ByteArray): String
+    external fun apiImageMediaTypeOf(bytes: ByteArray, declared: String): String
+    external fun apiImageLegalMediaType(mime: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
