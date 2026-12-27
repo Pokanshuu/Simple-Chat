@@ -218,6 +218,7 @@ impl StyleTokens {
 }
 
 pub mod chat_overlays;
+pub mod chat_notices;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
