@@ -9890,6 +9890,22 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageIsSendable
     if chat_ui::attachment_tokens::is_sendable_outgoing(&content, &attachments) { 1 } else { 0 }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_userContentJson(
+    env: JNIEnv,
+    _: JObject,
+    text: JString,
+    attachments_json: JString,
+) -> jstring {
+    let (Some(text), Some(attachments_json)) = (string(&env, &text), string(&env, &attachments_json)) else {
+        return null_mut();
+    };
+    let Ok(attachments) = serde_json::from_str::<Vec<chat_ui::attachment_tokens::AttachmentTokenInput>>(&attachments_json) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::user_content::user_content_json(&text, &attachments))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

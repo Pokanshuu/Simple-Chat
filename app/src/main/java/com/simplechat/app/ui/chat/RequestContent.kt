@@ -115,34 +115,9 @@ internal fun headContextForGeneratedImage(mentionsGeneratedImage: Boolean): Stri
  * 或者"请求直接 400"，从界面上完全看不出是哪一环。
  */
 fun userContent(text: String, attachments: List<Attachment>): JsonElement {
-    if (attachments.isEmpty()) return MessageContent.text(text)
-
-    val textFiles = attachments.filter { it.kind == Attachment.Kind.TEXT && it.fileId == null }
-    val files = attachments.filter { !it.fileId.isNullOrBlank() }
-    // 只发有内容的图片：落盘附件的 data 要靠 `prepareRequestAttachments` 读回，
-    // 万一漏了那一步，空 base64 发上去只会 400（见 AnthropicRequestBuilder 的同一条注释）
-    val images = attachments.filter { it.isImage && it.data.isNotBlank() }
-
-    val body = buildString {
-        append(text)
-        textFiles.forEach { file ->
-            if (isNotEmpty()) appendLine()
-            appendLine()
-            append(file.toPromptBlock())
-        }
-    }.trim()
-
-    if (files.isNotEmpty()) return JsonArray(buildList {
-        if (body.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", body) })
-        files.forEach { file -> add(buildJsonObject { put("type", "file"); put("file_id", file.fileId) }) }
-        if (images.isNotEmpty()) addAll(MessageContent.withImages("", images.map { ImageInput(it.toDataUrl(), ImageDetail) }) as JsonArray)
-    })
-    if (images.isEmpty()) return MessageContent.text(body)
-
-    return MessageContent.withImages(
-        text = body,
-        images = images.map { ImageInput(it.toDataUrl(), detail = ImageDetail) },
-    )
+    val raw = NativeCore.userContentJson(text, attachments.encodeTokenInputs())
+        ?: error("NativeCore.userContentJson returned null")
+    return Json.parseToJsonElement(raw)
 }
 
 /**

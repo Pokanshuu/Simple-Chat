@@ -369,6 +369,8 @@ internal object NativeCore {
     // Attachment token estimation and outgoing-message eligibility.
     external fun attachmentTokenSummary(attachmentsJson: String): String?
     external fun messageIsSendableOutgoing(content: String, attachmentsJson: String): Boolean
+    // User-message content JSON assembly (chat-ui::user_content).
+    external fun userContentJson(text: String, attachmentsJson: String): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
