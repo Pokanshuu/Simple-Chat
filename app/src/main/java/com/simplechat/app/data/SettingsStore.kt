@@ -48,21 +48,14 @@ internal object ModelIdList {
      */
     const val MAX_IDS = 500
 
-    fun encode(ids: List<String>): String = ids
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .take(MAX_IDS)
-        .joinToString("\n")
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
-    fun decode(raw: String?): List<String> = raw
-        ?.lineSequence()
-        ?.map { it.trim() }
-        ?.filter { it.isNotEmpty() }
-        ?.distinct()
-        ?.take(MAX_IDS)
-        ?.toList()
-        .orEmpty()
+    fun encode(ids: List<String>): String =
+        NativeCore.settingsModelIdsEncode(json.encodeToString(ids))
+
+    fun decode(raw: String?): List<String> =
+        runCatching { json.decodeFromString<List<String>>(NativeCore.settingsModelIdsDecode(raw.orEmpty())) }
+            .getOrDefault(emptyList())
 }
 
 /**

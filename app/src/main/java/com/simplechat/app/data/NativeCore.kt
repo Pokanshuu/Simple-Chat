@@ -313,6 +313,9 @@ internal object NativeCore {
     external fun speechPcmGateWrite(handle: Long, buffer: ByteArray, offset: Int, length: Int): String?
     external fun speechPcmGateFinish(handle: Long): String?
     external fun speechPcmGateIsStarted(handle: Long): Boolean
+    // SettingsStore model-id list codec (chat-ui::settings_model_ids).
+    external fun settingsModelIdsEncode(idsJson: String): String
+    external fun settingsModelIdsDecode(raw: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

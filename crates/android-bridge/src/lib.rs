@@ -9393,6 +9393,33 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateIsSt
     if pcm_business::with_gate(handle, false, |state| state.is_started()) { 1 } else { 0 }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsEncode(
+    env: JNIEnv,
+    _: JObject,
+    ids_json: JString,
+) -> jstring {
+    let Some(ids_json) = string(&env, &ids_json) else {
+        return null_mut();
+    };
+    let ids: Vec<String> = serde_json::from_str(&ids_json).unwrap_or_default();
+    output(&env, &chat_ui::settings_model_ids::encode(&ids))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsDecode(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let raw = string(&env, &raw).unwrap_or_default();
+    let ids = chat_ui::settings_model_ids::decode(&raw);
+    match serde_json::to_string(&ids) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
