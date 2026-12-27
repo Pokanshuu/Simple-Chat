@@ -150,6 +150,8 @@ class ChatViewModel(
     private val chatVoice = ChatVoiceKeysStateController()
     /** Rust-owned active compaction snapshot (chat_ui::chat_compaction_state). */
     private val chatCompaction = ChatCompactionStateController()
+    /** Rust-owned preset prompt list snapshot (chat_ui::chat_presets_state). */
+    private val chatPresets = ChatPresetsStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -339,8 +341,9 @@ class ChatViewModel(
     private val attachmentSizeCache = ConcurrentHashMap<String, Long>()
     private val attachmentSizeNegativeUntil = ConcurrentHashMap<String, Long>()
 
-    var presets by mutableStateOf<List<Preset>>(emptyList())
-        private set
+    var presets: List<Preset>
+        get() = chatPresets.presets
+        private set(value) { chatPresets.setPresets(value) }
 
     var settings by mutableStateOf(
         ConversationSettings(
@@ -2921,6 +2924,7 @@ class ChatViewModel(
         chatTransient.close()
         chatVoice.close()
         chatCompaction.close()
+        chatPresets.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }

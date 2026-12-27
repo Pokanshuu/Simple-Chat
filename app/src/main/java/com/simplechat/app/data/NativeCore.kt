@@ -251,6 +251,12 @@ internal object NativeCore {
     external fun chatCompactionDispatch(handle: Long, eventJson: String): String?
     external fun chatCompactionSnapshot(handle: Long): String?
 
+    // Rust-owned preset prompt list snapshot (chat-ui::chat_presets_state).
+    external fun chatPresetsNew(restoreJson: String?): Long
+    external fun chatPresetsFree(handle: Long)
+    external fun chatPresetsDispatch(handle: Long, eventJson: String): String?
+    external fun chatPresetsSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.
