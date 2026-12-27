@@ -36,13 +36,18 @@ import com.simplechat.app.data.TypographySettings
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
 
+
+
 /** 主题模式，对应设置页的「外观」三项。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 
 // Compatibility names for existing app call sites; the style is owned by Simple UI.
 typealias UiStylePreset = VisualStyle
 
+
 typealias InputStylePreset = dev.simpleui.android.ComposerStyle
+
 
 /**
  * 主题色。设置页「个性化 → 主题色」。
@@ -53,6 +58,7 @@ typealias InputStylePreset = dev.simpleui.android.ComposerStyle
  *
  * 取值存的是 `name`；认不出来就回落到 [BLUE]（见 `MainActivity`）。
  */
+
 enum class AccentColor(@StringRes private val labelRes: Int) {
     BLUE(R.string.theme_color_blue),
     GREEN(R.string.theme_color_green),
@@ -67,6 +73,7 @@ enum class AccentColor(@StringRes private val labelRes: Int) {
     val label: String get() = Res.get(labelRes)
 }
 
+
 /** 该主题色在指定明暗下的**主色**。 */
 fun AccentColor.primary(dark: Boolean): Color = when (this) {
     AccentColor.BLUE -> if (dark) BrandBlueDark else BrandBlue
@@ -78,6 +85,7 @@ fun AccentColor.primary(dark: Boolean): Color = when (this) {
     AccentColor.GRAY -> if (dark) AccentGrayDark else AccentGrayLight
 }
 
+
 /**
  * 由主色**派生**出来的浅色底：选中态填充 + 用户气泡。
  *
@@ -88,13 +96,16 @@ fun AccentColor.primary(dark: Boolean): Color = when (this) {
  * 比例（浅 0.16 / 深 0.22）是照原来那版蓝色反推的：算出来与
  * `#E8EDFF` / `#243056` 基本重合，所以**默认的蓝色观感不变**。
  */
-private fun tintOf(primary: Color, dark: Boolean): Color =
+
+internal fun tintOf(primary: Color, dark: Boolean): Color =
     lerp(if (dark) PageBgDark else Color.White, primary, if (dark) 0.22f else 0.16f)
+
 
 /**
  * Material3 ColorScheme 之外的扩展语义色。
  * 这些是 DeepSeek 观感的关键，Material 没有对应槽位。
  */
+
 @Immutable
 data class ChatColors(
     val userBubble: Color,
@@ -133,15 +144,18 @@ data class ChatColors(
     val scrim: Color,
 )
 
+
 /**
  * 侧栏（会话历史 / 消息索引）底色：与对话页底色只差轻一档 ——
  * 浅色比白底略深（设置页同款浅灰），深色比近黑底略亮，不抢内容也不突兀。
  * 它同时是抽屉完全展开时对话页圆角缺口里露出的底色：同色会让圆角消失，
  * 所以侧栏与对话页必须保留这层细微差。自定义主题覆盖 settingsBackground 时一并生效。
  */
+
 val ChatColors.sidebarBackground: Color get() = settingsBackground
 
-private val LightChatColors = ChatColors(
+
+internal val LightChatColors = ChatColors(
     userBubble = UserBubbleLight,
     onUserBubble = TextPrimaryLight,
     processText = ProcessTextLight,
@@ -164,7 +178,8 @@ private val LightChatColors = ChatColors(
     scrim = Color.Black.copy(alpha = 0.45f),
 )
 
-private val DarkChatColors = ChatColors(
+
+internal val DarkChatColors = ChatColors(
     userBubble = UserBubbleDark,
     onUserBubble = TextPrimaryDark,
     processText = ProcessTextDark,
@@ -187,7 +202,9 @@ private val DarkChatColors = ChatColors(
     scrim = Color.Black.copy(alpha = 0.62f),
 )
 
+
 val LocalChatColors = staticCompositionLocalOf { LightChatColors }
+
 
 /**
  * 把主题色套到基础色板上。
@@ -196,9 +213,11 @@ val LocalChatColors = staticCompositionLocalOf { LightChatColors }
  * 它们原来是写死的淡蓝（`CapsuleSelectedLight` / `UserBubbleLight`），
  * 换成绿色主题后若还留着蓝，一眼就是"没换干净"。
  */
+
 fun themePageBackground(dark: Boolean, accent: AccentColor): Color = chatColors(dark, accent).pageBackground
 
-private fun chatColors(dark: Boolean, accent: AccentColor): ChatColors {
+
+internal fun chatColors(dark: Boolean, accent: AccentColor): ChatColors {
     val tint = tintOf(accent.primary(dark), dark)
     return (if (dark) DarkChatColors else LightChatColors).copy(
         userBubble = tint,
@@ -209,6 +228,7 @@ private fun chatColors(dark: Boolean, accent: AccentColor): ChatColors {
     )
 }
 
+
 /**
  * 当前是不是深色。
  *
@@ -218,13 +238,19 @@ private fun chatColors(dark: Boolean, accent: AccentColor): ChatColors {
  *
  * 见 [ApplySystemBarAppearance]。
  */
+
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
 val LocalAccentColor = staticCompositionLocalOf { AccentColor.BLUE }
+
 val LocalUiStyle = LocalVisualStyle
+
 val LocalInputStyle = staticCompositionLocalOf { InputStylePreset.SIMPLE }
+
 
 /** Persisted typography settings. Null keeps the pre-category runtime exactly unchanged. */
 val LocalTypographySettings = staticCompositionLocalOf<TypographySettings?> { null }
+
 
 /** Fonts resolved by the caller from stored font IDs. */
 @Immutable
@@ -236,12 +262,19 @@ data class TypographyFonts(val ui: FontFamily? = null, val user: FontFamily? = n
     }
 }
 
+
 val LocalTypographyFonts = staticCompositionLocalOf { TypographyFonts() }
+
 val LocalTypographyGlobalScale = staticCompositionLocalOf { 1f }
+
 val LocalTypographyTextColor = staticCompositionLocalOf<Color?> { null }
+
 internal val LocalSystemTextScale = staticCompositionLocalOf<Float?> { null }
+
 internal val LocalBaseTextScheme = staticCompositionLocalOf<ColorScheme?> { null }
+
 internal val LocalBaseChatColors = staticCompositionLocalOf<ChatColors?> { null }
+
 
 internal fun resolveCategoryFontScale(
     settings: com.simplechat.app.data.CategoryTypographySettings,
@@ -251,21 +284,26 @@ internal fun resolveCategoryFontScale(
     (systemScale * checkNotNull(settings.fontScale)).takeIf { it.isFinite() && it > 0f } ?: globalScale
 } else globalScale
 
+
 /** How much of the accent's saturation survives in bubble text. */
-private const val BubbleThemeChroma = 0.7f
+internal const val BubbleThemeChroma = 0.7f
+
 
 /**
  * Accent color used for user-bubble text.
  *
  * The raw brand accent is tuned for small, high-chroma hits (buttons, links, the send
  * key). Used as the color of a whole paragraph it reads as shouting, so chroma is pulled
+
  * back while the hue stays — the bubble still reads as "theme colored", just calmer.
  */
+
 fun bubbleThemeTextColor(accent: Color): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
     return Color.hsv(hsv[0], (hsv[1] * BubbleThemeChroma).coerceIn(0f, 1f), hsv[2])
 }
+
 
 // MaterialTheme installs a fresh indication, including inside typography scopes.
 // Override it *inside* both themes. Never move content to a different composition
@@ -281,6 +319,7 @@ internal fun ThemeContent(ink: Color, content: @Composable () -> Unit) {
         content = content,
     )
 }
+
 
 /** Scope children to one typography category, applying its saved size and optional color. */
 @Composable
@@ -361,6 +400,7 @@ fun TypographyCategory(slot: FontSlot, content: @Composable () -> Unit) {
     }
 }
 
+
 /** Preview the exact runtime typography contract from an editor draft without mutating stored state. */
 @Composable
 fun TypographyPreview(
@@ -397,6 +437,7 @@ fun TypographyPreview(
         TypographyCategory(FontSlot.UI, content)
     }
 }
+
 
 @Composable
 fun TypographyCategoryPreview(
@@ -439,6 +480,7 @@ fun TypographyCategoryPreview(
     }
 }
 
+
 /**
  * 品牌色色板。
  *
@@ -452,141 +494,3 @@ fun TypographyCategoryPreview(
  * 正文区永远是干净的近白 / 近黑，品牌色永远可辨认 —— 换的只是**色相**，
  * 而不是"跟着壁纸跑"。见 [AccentColor]。
  */
-private fun staticScheme(dark: Boolean, accent: AccentColor): ColorScheme {
-    val primary = accent.primary(dark)
-    val tint = tintOf(primary, dark)
-    return if (dark) {
-        darkColorScheme(
-            primary = primary,
-            onPrimary = Color.White,
-            primaryContainer = tint,
-            onPrimaryContainer = primary,
-            background = PageBgDark,
-            onBackground = TextPrimaryDark,
-            surface = CardDark,
-            onSurface = TextPrimaryDark,
-            surfaceVariant = FieldBgDark,
-            onSurfaceVariant = TextSecondaryDark,
-            outline = OutlineDark,
-            outlineVariant = DividerDark,
-            error = DangerRedDark,
-            onError = Color.White,
-        )
-    } else {
-        lightColorScheme(
-            primary = primary,
-            onPrimary = Color.White,
-            primaryContainer = tint,
-            onPrimaryContainer = primary,
-            background = PageBgLight,
-            onBackground = TextPrimaryLight,
-            surface = CardLight,
-            onSurface = TextPrimaryLight,
-            surfaceVariant = FieldBgLight,
-            onSurfaceVariant = TextSecondaryLight,
-            outline = OutlineLight,
-            outlineVariant = DividerLight,
-            error = DangerRed,
-            onError = Color.White,
-        )
-    }
-}
-
-/**
- * @param accent 主题色（设置页「个性化 → 主题色」）。只影响品牌色那一族，
- *   页面底色与功能色不动 —— 见 [AccentColor]。
- * @param fontScale 全局字号倍率（设置页「字体大小」）。
- *
- * 用 `LocalDensity.fontScale` 实现，而不是逐个改 `TextStyle`：
- * `sp` 换算受影响、`dp` 布局不受影响 —— 正是"只调字号"的语义，
- * 且对 `MarkdownBodyStyle`、`CodeTextStyle` 这些散落的样式一并生效，
- * 不会漏改。
- */
-@Composable
-fun SimpleChatTheme(
-    themeMode: ThemeMode = ThemeMode.SYSTEM,
-    accent: AccentColor = AccentColor.BLUE,
-    uiStyle: UiStylePreset = UiStylePreset.SIMPLE,
-    inputStyle: InputStylePreset = InputStylePreset.SIMPLE,
-    fontScale: Float = 1f,
-    /** 软件 UI 字体层；null = 系统字体。不影响用户发言与模型回复（那两层各自覆盖）。 */
-    uiFontFamily: FontFamily? = null,
-    typographySettings: TypographySettings? = null,
-    typographyFonts: TypographyFonts = TypographyFonts(ui = uiFontFamily),
-    /**
-     * 主题文件（docs/33）。null = 内置主题。解析顺序：内置默认值 ← 主题文件 ← 用户设置（accent 等），
-     * 最后由 [com.simplechat.app.ui.theme.tokens.ThemeResolver] 做可读性兜底。
-     */
-    themeSpec: com.simplechat.app.ui.theme.tokens.ThemeSpec? = null,
-    liquidSettings: LiquidSettings = LiquidSettings(),
-    content: @Composable () -> Unit,
-) {
-    val dark = when (themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-
-    val tokens = androidx.compose.runtime.remember(dark, accent, uiStyle, themeSpec) {
-        val base = com.simplechat.app.ui.theme.tokens.ThemeTokens(
-            dark = dark,
-            colors = chatColors(dark, accent),
-            scheme = staticScheme(dark, accent),
-        )
-        val resolved = com.simplechat.app.ui.theme.tokens.ThemeResolver.resolve(base, themeSpec).tokens
-        when (uiStyle) {
-            UiStylePreset.SIMPLE -> resolved
-            UiStylePreset.LIQUID -> resolved.copy(
-                shapes = resolved.shapes.copy(
-                    soft = LiquidShape.soft, menu = LiquidShape.menu, container = LiquidShape.panel,
-                    bubble = LiquidShape.bubble, bubbleTail = LiquidShape.bubble,
-                ),
-                surface = resolved.surface.copy(
-                    material = uiStyle.material(resolved.surface.material),
-                    drawerFloor = LiquidShape.drawerOpacityFloor,
-                    userBubbleFloor = LiquidShape.userBubbleOpacityFloor,
-                ),
-            )
-        }
-    }
-    val scheme = tokens.scheme
-
-    val baseDensity = LocalDensity.current
-
-    val systemTextScale = baseDensity.fontScale
-    val typographyGlobalScale = systemTextScale * fontScale
-    CompositionLocalProvider(
-        com.simplechat.app.ui.theme.tokens.LocalThemeTokens provides tokens,
-        // Simple UI's shared row/button wheels read the host's native frame
-        // sampler here. Without it Simple would fall back to the platform
-        // indication; Liquid rows are ripple-free either way.
-        LocalRippleSampler provides com.simplechat.app.ui.common.nativeRippleSampler,
-        // 旧入口保留：LocalChatColors 与 MaterialTheme.colorScheme 都来自同一份 tokens，
-        // 存量组件不用改就能吃到主题文件（迁移计划见 docs/33 §33.7）。
-        LocalChatColors provides tokens.colors,
-        LocalIsDarkTheme provides dark,
-        LocalAccentColor provides accent,
-        LocalInputStyle provides inputStyle,
-        LocalTypographySettings provides typographySettings,
-        LocalTypographyFonts provides typographyFonts,
-        LocalTypographyGlobalScale provides typographyGlobalScale,
-        LocalSystemTextScale provides systemTextScale,
-        LocalBaseTextScheme provides scheme,
-        LocalBaseChatColors provides tokens.colors,
-        LocalDensity provides Density(
-            density = baseDensity.density,
-            fontScale = baseDensity.fontScale * fontScale,
-        ),
-    ) {
-        SimpleUiStyle(uiStyle, dark, tokens.surface.material, liquid = liquidSettings) {
-            MaterialTheme(
-                colorScheme = scheme,
-                typography = if (uiFontFamily != null) SimpleChatTypography.withFontFamily(uiFontFamily) else SimpleChatTypography,
-            ) {
-                ThemeContent(scheme.onBackground) {
-                    TypographyCategory(FontSlot.UI, content)
-                }
-            }
-        }
-    }
-}

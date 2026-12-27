@@ -4,6 +4,7 @@ import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+
 /**
  * Kotlin boundary of the three stateless chat-presentation derivations owned
  * by Rust (`chat_ui::chat_presentation`).
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.Json
  * - `deletionMessageIds(messages, selectedIds)` — expand a multi-select delete
  *   over those groups (a selected prompt deletes its whole exchange, a selected
  *   answer deletes only itself);
+
  * - `messageListEntries(messages, selecting)` — derive the rendered main rows
  *   and branch-footer rows of the chat list.
  *
@@ -34,6 +36,7 @@ import kotlinx.serialization.json.Json
  *
  * - **Share groups.** Request `{messages: [{id, role, streaming, hasContent,
  *   hasAttachments}]}`; response `{groups: [{id, messageIds, available}]}`.
+
  *   `role` is `MessageRole.name` (only the exact `"USER"` is special);
  *   `hasContent` is `content.isNotBlank()` and `hasAttachments` is
  *   `attachments.isNotEmpty()`, both evaluated here with Kotlin semantics.
@@ -42,14 +45,17 @@ import kotlinx.serialization.json.Json
  * - **Delete expansion.** Request `{messages: [...same DTO...], selectedIds:
  *   [...]}`; response `{ids: [...]}`. `selectedIds` order is irrelevant (set
  *   membership); `ids` is deduplicated in group order then message order.
+
  * - **Message rows.** Request `{messages: [{id, parentId, streaming,
  *   variantCount, deletedNavigation}], selecting}`; response `{entries: [{key,
  *   messageId, messageIndex, lastOnPath, footer, separateActions}]}`.
+
  *
  * `crates/chat-ui/src/chat_presentation.rs` is the single source of truth for
  * the exact rules (orphan / consecutive-assistant grouping, per-group
  * availability, whole-exchange delete expansion, footer / separateActions /
  * deletedNavigation / selecting / lastOnPath / key rules); the old comments in
+
  * `MessageShareTest`, `MessageDeletionTest` and `OutlineInteractionTest` still
  * describe the behaviour those tests lock.
  *
@@ -58,6 +64,7 @@ import kotlinx.serialization.json.Json
  * - Share groups return ids only, so each group's `messageIds` are resolved
  *   through the input's id → message map (first occurrence wins; duplicate ids
  *   cannot be represented by id and do not occur for real messages). A group
+
  *   with no members, a group whose `id` is not its first message id, an id that
  *   is not an input message, or a response that does not cover every input
  *   message exactly once in order is rejected as a broken native answer.
@@ -68,6 +75,7 @@ import kotlinx.serialization.json.Json
  *   duplicate message ids are possible in the input: `entries[i].message` is
  *   always `messages[entry.messageIndex]` (the old row's `message` was that
  *   index's element). An out-of-range index, a `messageId` that does not match
+
  *   the message at that index, or a key that does not match the stored rule
  *   (`id` for a main row, `messageBranchKey(message)` for a footer) is rejected
  *   rather than mapped to the wrong message.
@@ -85,6 +93,7 @@ import kotlinx.serialization.json.Json
  * derivation is in [chatShareGroups], [chatDeletionMessageIds] and
  * [chatMessageListEntries].
  */
+
 internal val ChatPresentationJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -99,6 +108,7 @@ internal val ChatPresentationJson: Json = Json {
  * `content.isNotBlank()` and `attachments.isNotEmpty()`, so Kotlin's blank
  * semantics are applied before crossing the bridge.
  */
+
 @Serializable
 internal data class ChatShareMessageDto(
     val id: String,
@@ -125,7 +135,9 @@ internal data class ChatDeletionMessageIdsRequestDto(
  * One message projected into the message-row request: only the fields the row
  * derivation reads (`id`, `parentId`, `streaming`, `variantCount`,
  * `deletedNavigation`). Field order matches Rust.
+
  */
+
 @Serializable
 internal data class ChatListEntryMessageDto(
     val id: String,
@@ -200,7 +212,9 @@ internal fun chatShareGroupsRequest(messages: List<UiMessage>): ChatShareGroupsR
  * Builds the delete-expansion request. `selectedIds` is a set; its iteration
  * order is sent as-is and does not affect the result (Rust uses set membership
  * and emits in group/message order).
+
  */
+
 internal fun chatDeletionMessageIdsRequest(
     messages: List<UiMessage>,
     selectedIds: Set<String>,
@@ -238,6 +252,7 @@ internal fun chatMessageListEntriesRequest(
  * [enabled] exists only as a test seam; production callers always use the
  * default [NativeCore.enabled].
  */
+
 internal fun requireChatPresentationNative(operation: String, enabled: Boolean = NativeCore.enabled) {
     check(enabled) {
         "$operation requires the Rust android_bridge library, but NativeCore.enabled is false " +
@@ -246,14 +261,14 @@ internal fun requireChatPresentationNative(operation: String, enabled: Boolean =
     }
 }
 
-private inline fun encodeChatPresentationRequest(operation: String, encode: () -> String): String =
+internal inline fun encodeChatPresentationRequest(operation: String, encode: () -> String): String =
     try {
         encode()
     } catch (failure: Throwable) {
         throw IllegalStateException("$operation: could not encode the request JSON", failure)
     }
 
-private inline fun callChatPresentation(operation: String, jniName: String, call: () -> String?): String? =
+internal inline fun callChatPresentation(operation: String, jniName: String, call: () -> String?): String? =
     try {
         call()
     } catch (failure: Throwable) {
@@ -277,6 +292,7 @@ private inline fun callChatPresentation(operation: String, jniName: String, call
  * a mismatched group id, a `null` response or unreadable JSON throws
  * [IllegalStateException].
  */
+
 internal fun mapChatShareGroupsResponse(
     responseJson: String?,
     messages: List<UiMessage>,
@@ -333,6 +349,7 @@ internal fun mapChatShareGroupsResponse(
  * Every returned id must be an input message id; a `null` response, unreadable
  * JSON or an unknown id throws [IllegalStateException].
  */
+
 internal fun mapChatDeletionMessageIdsResponse(
     responseJson: String?,
     messages: List<UiMessage>,
@@ -366,6 +383,7 @@ internal fun mapChatDeletionMessageIdsResponse(
  * Decodes a `chatMessageListEntries` response and maps each row back to the
  * exact input message **by `messageIndex`** (never by id, so duplicate ids
  * cannot attach a row to the wrong message object).
+
  *
  * A row is accepted only when its index is in range, its `messageId` equals the
  * id of the message at that index, and its `key` follows the old rule — the
@@ -375,6 +393,7 @@ internal fun mapChatDeletionMessageIdsResponse(
  * response, unreadable JSON or any violated invariant throws
  * [IllegalStateException].
  */
+
 internal fun mapChatMessageListEntriesResponse(
     responseJson: String?,
     messages: List<UiMessage>,
@@ -435,7 +454,9 @@ internal fun mapChatMessageListEntriesResponse(
  * response is `null` / unreadable / inconsistent — never returns an empty list
  * as a silent failure (an empty input legitimately yields an empty list from
  * Rust).
+
  */
+
 internal fun chatShareGroups(messages: List<UiMessage>): List<MessageShareGroup> {
     val operation = "messageShareGroups"
     requireChatPresentationNative(operation)
@@ -458,48 +479,6 @@ internal fun chatShareGroups(messages: List<UiMessage>): List<MessageShareGroup>
  *
  * Even an empty selection goes through Rust (there is no Kotlin fast path that
  * could silently return empty while native is unavailable). Throws
+
  * [IllegalStateException] on any failure / inconsistent response.
  */
-internal fun chatDeletionMessageIds(
-    messages: List<UiMessage>,
-    selectedIds: Set<String>,
-): Set<String> {
-    val operation = "deletionMessageIds"
-    requireChatPresentationNative(operation)
-    val requestJson = encodeChatPresentationRequest(operation) {
-        ChatPresentationJson.encodeToString(
-            ChatDeletionMessageIdsRequestDto.serializer(),
-            chatDeletionMessageIdsRequest(messages, selectedIds),
-        )
-    }
-    val responseJson = callChatPresentation(operation, "chatDeletionMessageIds") {
-        NativeCore.chatDeletionMessageIds(requestJson)
-    }
-    return mapChatDeletionMessageIdsResponse(responseJson, messages)
-}
-
-/**
- * Derives the rendered chat rows through the stateless Rust JNI function
- * `NativeCore.chatMessageListEntries`; this is what the public
- * [messageListEntries] delegates to.
- *
- * Throws [IllegalStateException] on any failure / inconsistent response — a
- * silent empty list would blank the chat list.
- */
-internal fun chatMessageListEntries(
-    messages: List<UiMessage>,
-    selecting: Boolean,
-): List<MessageListEntry> {
-    val operation = "messageListEntries"
-    requireChatPresentationNative(operation)
-    val requestJson = encodeChatPresentationRequest(operation) {
-        ChatPresentationJson.encodeToString(
-            ChatMessageListEntriesRequestDto.serializer(),
-            chatMessageListEntriesRequest(messages, selecting),
-        )
-    }
-    val responseJson = callChatPresentation(operation, "chatMessageListEntries") {
-        NativeCore.chatMessageListEntries(requestJson)
-    }
-    return mapChatMessageListEntriesResponse(responseJson, messages)
-}

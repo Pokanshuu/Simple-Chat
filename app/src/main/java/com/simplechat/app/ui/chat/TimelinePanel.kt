@@ -50,6 +50,8 @@ import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalFloatingBaseOpacity
 import com.simplechat.app.ui.theme.ProcessTextStyle
 
+
+
 /**
  * 扩展通道的过程面板：**思考 + 工具调用**混在一条时间线上。
  *
@@ -65,6 +67,7 @@ import com.simplechat.app.ui.theme.ProcessTextStyle
  *
  * [onOpenSources] 在用户点搜索行时调用：打开来源列表（`SourceSheet`）。
  */
+
 @Composable
 fun TimelinePanel(
     view: TimelineView,
@@ -140,14 +143,16 @@ fun TimelinePanel(
     }
 }
 
+
 /**
  * 折叠区标题。
  *
  * 三种状态各有自己的话：进行中要说"正在做什么"，被中断要说"停了"，
  * 有正文就说思考用时 —— 后者才是用户折叠过程之后真正想知道的量。
  */
+
 @Composable
-private fun timelineHeader(view: TimelineView, streaming: Boolean, hasAnswer: Boolean): String? {
+internal fun timelineHeader(view: TimelineView, streaming: Boolean, hasAnswer: Boolean): String? {
     if (hasAnswer) {
         // 只有真实思考文本才显示标题。网关可在正文之后才送来摘要，此时没有思考时长。
         if (view.steps.none { it is TimelineStep.Thinking }) return null
@@ -185,6 +190,7 @@ private fun timelineHeader(view: TimelineView, streaming: Boolean, hasAnswer: Bo
     }
 }
 
+
 /**
  * 思考片段：左侧圆点 + 竖线，小号正文。
  *
@@ -192,8 +198,9 @@ private fun timelineHeader(view: TimelineView, streaming: Boolean, hasAnswer: Bo
  * （只排版最后几行、底部对齐、不跳动），写完就是完整正文 —— 但两种状态的
  * 左缘、线宽、线色、圆点位置完全一致，切换时不会跳版。
  */
+
 @Composable
-private fun ThinkingStep(
+internal fun ThinkingStep(
     step: TimelineStep.Thinking,
     duringFull: Boolean = false,
 ) {
@@ -220,14 +227,16 @@ private fun ThinkingStep(
     }
 }
 
+
 /**
  * 生成中「全部展开」的思考段（扩展通道）。
  *
  * 与 OpenAI 通道同样的分段策略：增量分块 + 只有尾巴随流变化；
  * 不做逐帧平滑揭示（全展开时那等于每帧复制一遍全文）。
  */
+
 @Composable
-private fun StreamingThinkingFull(text: String) {
+internal fun StreamingThinkingFull(text: String) {
     Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         ThinkingGutter(Modifier.width(ThinkingGutterWidth).fillMaxHeight())
         Spacer(Modifier.width(ThinkingGutterGap))
@@ -235,9 +244,10 @@ private fun StreamingThinkingFull(text: String) {
     }
 }
 
+
 /** 搜索行：「已阅读 N 个网页」/「搜索到 N 个网页」+ 站点缩略。 */
 @Composable
-private fun SearchStep(step: TimelineStep.Search, onOpenSources: (List<SourceRef>) -> Unit) {
+internal fun SearchStep(step: TimelineStep.Search, onOpenSources: (List<SourceRef>) -> Unit) {
     val colors = LocalChatColors.current
     val clickable = step.status != ToolStatus.WIP && step.sources.isNotEmpty()
     ToolRow(
@@ -283,8 +293,9 @@ private fun SearchStep(step: TimelineStep.Search, onOpenSources: (List<SourceRef
     }
 }
 
+
 @Composable
-private fun searchSummary(step: TimelineStep.Search): String {
+internal fun searchSummary(step: TimelineStep.Search): String {
     val count = step.sources.size
     return if (isDeepSearchKind(step.kind) || step.kind == com.simplechat.app.net.IndependentSearchKind) {
         stringResource(if (count == 1) R.string.search_found_one else R.string.search_found_many, count)
@@ -293,9 +304,10 @@ private fun searchSummary(step: TimelineStep.Search): String {
     }
 }
 
+
 /** 站点缩略：最多 5 个圆点，用域名首字母代替图标（拉图标要网络，不值当）。 */
 @Composable
-private fun SiteDots(sources: List<SourceRef>) {
+internal fun SiteDots(sources: List<SourceRef>) {
     val colors = LocalChatColors.current
     Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
         sources.take(5).forEach { source ->
@@ -316,8 +328,9 @@ private fun SiteDots(sources: List<SourceRef>) {
     }
 }
 
+
 @Composable
-private fun OpenStepRow(step: TimelineStep.Open) {
+internal fun OpenStepRow(step: TimelineStep.Open) {
     val uri = LocalUriHandler.current
     val colors = LocalChatColors.current
     val allFailed = step.pages.all { it.failed }
@@ -352,8 +365,9 @@ private fun OpenStepRow(step: TimelineStep.Open) {
     }
 }
 
+
 @Composable
-private fun FindStepRow(step: TimelineStep.Find) {
+internal fun FindStepRow(step: TimelineStep.Find) {
     val colors = LocalChatColors.current
     val allFailed = step.patterns.all { it.failed }
     ToolRow(icon = AppIcons.Globe, failed = allFailed) {
@@ -386,8 +400,9 @@ private fun FindStepRow(step: TimelineStep.Find) {
     }
 }
 
+
 @Composable
-private fun ReadLinkStepRow(step: TimelineStep.ReadLink) {
+internal fun ReadLinkStepRow(step: TimelineStep.ReadLink) {
     val colors = LocalChatColors.current
     val uri = LocalUriHandler.current
     ToolRow(icon = AppIcons.MessageSquare) {
@@ -410,9 +425,10 @@ private fun ReadLinkStepRow(step: TimelineStep.ReadLink) {
     }
 }
 
+
 /** 工具行外壳：左侧图标 + 可换行内容；[onClick] 非空时整行可点。 */
 @Composable
-private fun ToolRow(
+internal fun ToolRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     failed: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -437,8 +453,9 @@ private fun ToolRow(
     }
 }
 
+
 @Composable
-private fun PageChip(page: PageRef, onClick: () -> Unit) {
+internal fun PageChip(page: PageRef, onClick: () -> Unit) {
     val colors = LocalChatColors.current
     Chip(
         text = page.title,
@@ -446,92 +463,3 @@ private fun PageChip(page: PageRef, onClick: () -> Unit) {
         onClick = if (page.failed) null else onClick,
     )
 }
-
-@Composable
-private fun Chip(
-    text: String,
-    failed: Boolean = false,
-    leadingCheck: Boolean = false,
-    onClick: (() -> Unit)? = null,
-) {
-    val colors = LocalChatColors.current
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.card)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (leadingCheck) {
-            Icon(
-                imageVector = if (failed) AppIcons.Close else AppIcons.Check,
-                contentDescription = null,
-                tint = if (failed) colors.danger else colors.processText,
-                modifier = Modifier.size(12.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (failed) colors.danger else colors.processText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * 正文下方的来源胶囊：叠放的站点图标 + 「N 个来源」，点开是完整的搜索结果面板。
- *
- * 原先是一排横向滚动的「编号 + 站点名」小块，来源一多就挤出屏幕，
- * 而且每块只能打开一条。现在收成一枚胶囊：前几个站点的图标叠在一起，
- * 告诉用户"参考了哪些网站"，要看细节就点开面板。
- * 具体某一条仍可以从正文角标直接点 —— 两条路用的是同一套编号。
- */
-@Composable
-fun SourcesStrip(
-    sources: List<SourceRef>,
-    onOpenSources: (List<SourceRef>) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (sources.isEmpty()) return
-    val colors = LocalChatColors.current
-    val fill = colors.card.copy(alpha = LocalFloatingBaseOpacity.current)
-    // 同一站点只露一次图标：搜索结果常有同站多页
-    val faces = remember(sources) { sources.distinctBy { it.siteName.ifBlank { it.url } }.take(MaxStackedIcons) }
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(fill)
-            .clickable { onOpenSources(sources) }
-            .padding(start = 5.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box {
-            faces.forEachIndexed { i, source ->
-                SiteIcon(
-                    source = source,
-                    size = StackedIconSize,
-                    ring = fill,
-                    modifier = Modifier
-                        .padding(start = StackedIconStep * i)
-                        // 先出现的压在上面：从左往右读，第一个最完整
-                        .zIndex((faces.size - i).toFloat()),
-                )
-            }
-        }
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = pluralStringResource(R.plurals.search_sources, sources.size, sources.size),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.processText,
-            maxLines = 1,
-        )
-    }
-}
-
-private const val MaxStackedIcons = 4
-private val StackedIconSize = 18.dp
-private val StackedIconStep = 12.dp
