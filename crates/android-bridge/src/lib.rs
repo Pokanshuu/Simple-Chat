@@ -9115,6 +9115,32 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_presetReconcilePl
     output(&env, &plan_json)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionEncode(
+    env: JNIEnv,
+    _: JObject,
+    snapshot_json: JString,
+) -> jstring {
+    let Some(snapshot_json) = string(&env, &snapshot_json) else {
+        return null_mut();
+    };
+    match chat_ui::agent_session::encode_snapshot(&snapshot_json) {
+        Some(encoded) => output(&env, &encoded),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionParse(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let raw = string(&env, &raw).unwrap_or_default();
+    let result = chat_ui::agent_session::parse_result_json(&raw);
+    output(&env, &result)
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

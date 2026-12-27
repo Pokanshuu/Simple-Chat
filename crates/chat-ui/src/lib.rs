@@ -235,6 +235,7 @@ pub mod speech_text;
 pub mod repository_text_rules;
 pub mod chat_conversation_settings_state;
 pub mod preset_reconcile;
+pub mod agent_session;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

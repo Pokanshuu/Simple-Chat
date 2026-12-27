@@ -284,6 +284,9 @@ internal object NativeCore {
     // Built-in preset reconciliation business (chat-ui::preset_reconcile).
     external fun presetReconcileFingerprint(name: String, content: String): String
     external fun presetReconcilePlan(requestJson: String): String?
+    // Frozen agent-session contract codec (chat-ui::agent_session).
+    external fun agentSessionEncode(snapshotJson: String): String?
+    external fun agentSessionParse(raw: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

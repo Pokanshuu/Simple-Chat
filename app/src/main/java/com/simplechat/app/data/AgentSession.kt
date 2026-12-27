@@ -1,10 +1,8 @@
 package com.simplechat.app.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 
 /**
  * Result of reading the persisted agent contract.
@@ -22,6 +20,13 @@ sealed interface AgentSessionRead {
     /** Non-blank data that cannot be trusted. Callers must disable tools and report it. */
     data class Invalid(val reason: String) : AgentSessionRead
 }
+
+@Serializable
+private data class AgentSessionParseResult(
+    val status: String,
+    val reason: String? = null,
+    val snapshot: AgentSessionSnapshot? = null,
+)
 
 /** Immutable tool contract owned by one conversation. Credentials never enter this snapshot. */
 @Serializable
@@ -64,7 +69,10 @@ data class AgentSessionSnapshot(
             createdAt = createdAt,
         )
 
-        fun encode(value: AgentSessionSnapshot): String = codec.encodeToString(serializer(), value)
+        /** Rust owns the canonical encoder (always schemaVersion=1 + explicit tool set). */
+        fun encode(value: AgentSessionSnapshot): String =
+            NativeCore.agentSessionEncode(codec.encodeToString(serializer(), value))
+                ?: error("NativeCore.agentSessionEncode returned null")
 
         /**
          * Read a persisted contract without collapsing "no contract" and "broken contract".
@@ -78,23 +86,17 @@ data class AgentSessionSnapshot(
          * `schemaVersion` is required rather than defaulted: every snapshot written by
          * [encode] carries it, so a value without one cannot prove which schema it follows.
          */
+        /** Validation/parse lives in Rust (`chat_ui::agent_session`); Kotlin maps the result. */
         fun parse(value: String?): AgentSessionRead {
-            if (value.isNullOrBlank()) return AgentSessionRead.Legacy
-            val element = runCatching { codec.parseToJsonElement(value) }.getOrNull()
-                ?: return AgentSessionRead.Invalid("malformed_json")
-            val root = element as? JsonObject
-                ?: return AgentSessionRead.Invalid("not_a_json_object")
-            val version = root["schemaVersion"] as? JsonPrimitive
-                ?: return AgentSessionRead.Invalid("missing_schema_version")
-            // Reject `"schemaVersion": "1"` and `true`: only a JSON integer counts.
-            if (version.isString) return AgentSessionRead.Invalid("invalid_schema_version")
-            val number = version.intOrNull ?: return AgentSessionRead.Invalid("invalid_schema_version")
-            if (number != SCHEMA_VERSION) {
-                return AgentSessionRead.Invalid("unsupported_schema_version:$number")
-            }
-            val snapshot = runCatching { codec.decodeFromJsonElement(serializer(), root) }.getOrNull()
+            val raw = NativeCore.agentSessionParse(value.orEmpty())
+            val result = runCatching { codec.decodeFromString(AgentSessionParseResult.serializer(), raw) }.getOrNull()
                 ?: return AgentSessionRead.Invalid("invalid_snapshot")
-            return AgentSessionRead.Valid(snapshot)
+            return when (result.status) {
+                "legacy" -> AgentSessionRead.Legacy
+                "valid" -> result.snapshot?.let { AgentSessionRead.Valid(it) }
+                    ?: AgentSessionRead.Invalid("invalid_snapshot")
+                else -> AgentSessionRead.Invalid(result.reason ?: "invalid_snapshot")
+            }
         }
 
         /**
