@@ -9705,6 +9705,18 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_typographyEffecti
     )
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownSelectionCopyText(
+    env: JNIEnv,
+    _: JObject,
+    normalized_markdown: JString,
+) -> jstring {
+    let Some(normalized_markdown) = string(&env, &normalized_markdown) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::selection_copy_text::selection_copy_text(&normalized_markdown))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

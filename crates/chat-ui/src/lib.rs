@@ -247,6 +247,7 @@ pub mod chat_favorites_state;
 pub mod markdown_soft_breaks;
 pub mod markdown_list_indent;
 pub mod typography_settings;
+pub mod selection_copy_text;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

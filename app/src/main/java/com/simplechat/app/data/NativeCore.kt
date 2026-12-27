@@ -356,6 +356,9 @@ internal object NativeCore {
         hasTheme: Boolean,
         themeArgb: Int,
     ): Int
+    // Selection copy-text formatting (chat-ui::selection_copy_text); input is
+    // already normalizeHtml'ed Markdown.
+    external fun markdownSelectionCopyText(normalizedMarkdown: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
