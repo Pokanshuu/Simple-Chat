@@ -9141,6 +9141,58 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionParse
     output(&env, &result)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritePreview(
+    env: JNIEnv,
+    _: JObject,
+    text: JString,
+) -> jstring {
+    let Some(text) = string(&env, &text) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::favorite_content::preview(&text))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteNormalizeName(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let Some(raw) = string(&env, &raw) else {
+        return null_mut();
+    };
+    match chat_ui::favorite_content::normalize_name(&raw) {
+        Some(name) => output(&env, &name),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteEncodeNames(
+    env: JNIEnv,
+    _: JObject,
+    names_json: JString,
+) -> jstring {
+    let Some(names_json) = string(&env, &names_json) else {
+        return null_mut();
+    };
+    match chat_ui::favorite_content::encode_names(&names_json) {
+        Some(encoded) => output(&env, &encoded),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteDecodeNames(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let raw = string(&env, &raw).unwrap_or_default();
+    output(&env, &chat_ui::favorite_content::decode_names_json(&raw))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

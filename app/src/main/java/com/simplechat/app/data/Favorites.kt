@@ -49,18 +49,14 @@ object FavoriteFolders {
     const val MaxNameChars = 20
 
     /** 去空白后非空、不超过 20 字；返回 null 表示不合法。 */
-    fun normalizeName(raw: String): String? =
-        raw.trim().takeIf { it.isNotEmpty() && it.length <= MaxNameChars }
+    fun normalizeName(raw: String): String? = NativeCore.favoriteNormalizeName(raw)
 }
 
 object FavoriteContent {
     const val PreviewChars = 280
     private val namesJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    fun preview(text: String): String = text
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .take(PreviewChars)
+    fun preview(text: String): String = NativeCore.favoritePreview(text)
 
     /** 只保留图片附件，并清空 base64；path 由 Repository 先落盘。 */
     fun images(attachments: List<Attachment>): List<Attachment> =
@@ -71,11 +67,12 @@ object FavoriteContent {
         attachments.filterNot { it.isImage }.map { it.name }
 
     fun encodeNames(names: List<String>): String? =
-        if (names.isEmpty()) null else namesJson.encodeToString(names)
+        if (names.isEmpty()) null else NativeCore.favoriteEncodeNames(namesJson.encodeToString(names))
 
     fun decodeNames(raw: String?): List<String> =
         if (raw.isNullOrBlank()) emptyList()
-        else runCatching { namesJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+        else runCatching { namesJson.decodeFromString<List<String>>(NativeCore.favoriteDecodeNames(raw)) }
+            .getOrDefault(emptyList())
 
     fun coverJson(images: List<Attachment>): String? =
         images.firstOrNull()?.let { Attachments.encode(listOf(it)) }

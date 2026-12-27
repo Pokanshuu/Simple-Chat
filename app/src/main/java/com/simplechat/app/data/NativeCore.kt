@@ -297,6 +297,11 @@ internal object NativeCore {
     external fun chatContextStatsFree(handle: Long)
     external fun chatContextStatsDispatch(handle: Long, eventJson: String): String?
     external fun chatContextStatsSnapshot(handle: Long): String?
+    // Favorite content normalization (chat-ui::favorite_content).
+    external fun favoritePreview(text: String): String
+    external fun favoriteNormalizeName(raw: String): String?
+    external fun favoriteEncodeNames(namesJson: String): String?
+    external fun favoriteDecodeNames(raw: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

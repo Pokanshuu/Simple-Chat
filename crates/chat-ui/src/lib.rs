@@ -238,6 +238,7 @@ pub mod preset_reconcile;
 pub mod agent_session;
 pub mod chat_agent_session_state;
 pub mod chat_context_stats_state;
+pub mod favorite_content;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
