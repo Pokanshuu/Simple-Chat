@@ -9609,6 +9609,46 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_contextCompactRec
     chat_ui::context_compaction_thresholds::recent_token_budget(model_window, request, setting_percent)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownNormalizeSoftBreaks(
+    env: JNIEnv,
+    _: JObject,
+    markdown: JString,
+) -> jstring {
+    let Some(markdown) = string(&env, &markdown) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::markdown_soft_breaks::normalize_soft_breaks(&markdown))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownNeedsSoftBreak(
+    env: JNIEnv,
+    _: JObject,
+    line: JString,
+    next: JString,
+) -> jboolean {
+    let (Some(line), Some(next)) = (string(&env, &line), string(&env, &next)) else {
+        return 0;
+    };
+    if chat_ui::markdown_soft_breaks::needs_soft_break(&line, &next) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownFenceMarkerOf(
+    env: JNIEnv,
+    _: JObject,
+    trimmed: JString,
+) -> jstring {
+    let Some(trimmed) = string(&env, &trimmed) else {
+        return null_mut();
+    };
+    match chat_ui::markdown_soft_breaks::fence_marker_of(&trimmed) {
+        Some(marker) => output(&env, marker),
+        None => null_mut(),
+    }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

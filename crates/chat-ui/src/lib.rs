@@ -244,6 +244,7 @@ pub mod settings_model_ids;
 pub mod thinking_display;
 pub mod context_compaction_thresholds;
 pub mod chat_favorites_state;
+pub mod markdown_soft_breaks;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

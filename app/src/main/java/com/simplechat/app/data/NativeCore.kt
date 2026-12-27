@@ -335,6 +335,10 @@ internal object NativeCore {
     external fun chatFavoritesFree(handle: Long)
     external fun chatFavoritesDispatch(handle: Long, eventJson: String): String?
     external fun chatFavoritesSnapshot(handle: Long): String?
+    // Markdown soft-break normalization (chat-ui::markdown_soft_breaks).
+    external fun markdownNormalizeSoftBreaks(markdown: String): String
+    external fun markdownNeedsSoftBreak(line: String, next: String): Boolean
+    external fun markdownFenceMarkerOf(trimmed: String): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
