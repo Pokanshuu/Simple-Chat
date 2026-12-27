@@ -140,6 +140,8 @@ class ChatViewModel(
     private val chatLoading = ChatLoadingStateController()
     /** Rust-owned boolean flags (chat_ui::chat_flags_state). */
     private val chatFlags = ChatFlagsStateController()
+    /** Rust-owned text/identity fields (chat_ui::chat_text_state). */
+    private val chatText = ChatTextStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -205,7 +207,9 @@ class ChatViewModel(
         chatLoading.loadingPhrase.takeIf { chatLoading.loadingMessageId == messageId }
 
     /** 当前会话 id；为空表示尚未落库的新对话。 */
-    private var activeConversationId by mutableStateOf<String?>(null)
+    private var activeConversationId: String?
+        get() = chatText.activeConversationId
+        set(value) { chatText.setActiveConversationId(value) }
     var currentConversationId: String?
         get() = activeConversationId
         private set(value) {
@@ -219,8 +223,9 @@ class ChatViewModel(
      * 顶栏**必须**用它，而不是从首条用户消息推导 —— 否则用户在抽屉里
      * 重命名之后，顶栏还显示旧标题，两边对不上。
      */
-    var currentConversationTitle by mutableStateOf<String?>(null)
-        private set
+    var currentConversationTitle: String?
+        get() = chatText.currentConversationTitle
+        private set(value) { chatText.setCurrentConversationTitle(value) }
 
     /**
      * 「新对话」的**待用标题** —— 用户在发出第一条消息之前就起好的名。
@@ -384,8 +389,9 @@ class ChatViewModel(
      * 单独开一个状态而不是把整个 `StoredSettings` 暴露出去：界面只需要这一个值，
      * 而 `stored` 里带着 API Key 等敏感字段。设置里换音色 → 流回来 → 朗读立即生效。
      */
-    var ttsVoiceName by mutableStateOf("")
-        private set
+    var ttsVoiceName: String
+        get() = chatText.ttsVoiceName ?: ""
+        private set(value) { chatText.setTtsVoiceName(value) }
 
     val readAloudEnabled: Boolean get() = stored.readAloudEnabled
 
@@ -421,10 +427,12 @@ class ChatViewModel(
     /** 第三方声音配置（朗读页配置的），连同聊天 key / 端点一起下发给播放器。 */
     var thirdPartyVoiceApi by mutableStateOf<com.simplechat.app.data.VoiceApiConfig?>(null)
         private set
-    var thirdPartyChatKey by mutableStateOf("")
-        private set
-    var thirdPartyChatBaseUrl by mutableStateOf("")
-        private set
+    var thirdPartyChatKey: String
+        get() = chatText.thirdPartyChatKey ?: ""
+        private set(value) { chatText.setThirdPartyChatKey(value) }
+    var thirdPartyChatBaseUrl: String
+        get() = chatText.thirdPartyChatBaseUrl ?: ""
+        private set(value) { chatText.setThirdPartyChatBaseUrl(value) }
 
     internal var officialAsr by mutableStateOf<DeepSeekAsr.Config?>(null)
         private set
@@ -2872,6 +2880,7 @@ class ChatViewModel(
         chatRuntime.close()
         chatLoading.close()
         chatFlags.close()
+        chatText.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }

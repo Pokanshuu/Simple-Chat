@@ -218,6 +218,13 @@ internal object NativeCore {
     external fun chatFlagsDispatch(handle: Long, eventJson: String): String?
     external fun chatFlagsSnapshot(handle: Long): String?
 
+    // Rust-owned ChatViewModel text fields (chat-ui::chat_text_state): active
+    // conversation id/title, TTS voice name, third-party chat key/base URL.
+    external fun chatTextNew(restoreJson: String?): Long
+    external fun chatTextFree(handle: Long)
+    external fun chatTextDispatch(handle: Long, eventJson: String): String?
+    external fun chatTextSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.
