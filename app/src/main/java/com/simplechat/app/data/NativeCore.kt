@@ -292,6 +292,11 @@ internal object NativeCore {
     external fun chatAgentSessionFree(handle: Long)
     external fun chatAgentSessionDispatch(handle: Long, eventJson: String): String?
     external fun chatAgentSessionSnapshot(handle: Long): String?
+    // Rust-owned context usage snapshot (chat-ui::chat_context_stats_state).
+    external fun chatContextStatsNew(restoreJson: String?): Long
+    external fun chatContextStatsFree(handle: Long)
+    external fun chatContextStatsDispatch(handle: Long, eventJson: String): String?
+    external fun chatContextStatsSnapshot(handle: Long): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

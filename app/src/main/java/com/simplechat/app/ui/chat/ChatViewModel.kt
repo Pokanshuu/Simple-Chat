@@ -2065,8 +2065,11 @@ class ChatViewModel(
      * 现在改成 `snapshotFlow` + 防抖 + 后台线程：输入栏上那行统计晚几百毫秒更新
      * 完全无所谓，而主线程不再为它做任何与正文长度相关的工作。
      */
-    var contextStats by mutableStateOf(emptyContextStats())
-        private set
+    /** Rust-owned context usage snapshot; Kotlin computes it off main and sends the result. */
+    private val chatContextStats = ChatContextStatsStateController(initial = emptyContextStats())
+    var contextStats: ContextStats
+        get() = chatContextStats.stats
+        private set(value) { chatContextStats.set(value) }
 
     /**
      * **最近一次请求**的真实用量（服务端在流末尾回报的，不是本地估算）。
@@ -2918,6 +2921,7 @@ class ChatViewModel(
         chatLoading.close()
         chatFlags.close()
         chatAgentSession.close()
+        chatContextStats.close()
         chatText.close()
         chatStyle.close()
         chatTransient.close()
