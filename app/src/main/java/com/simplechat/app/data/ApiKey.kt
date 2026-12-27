@@ -30,11 +30,12 @@ object ApiKey {
      * 只去空白：Key 本身不会有空格，而"悄悄丢掉别的字符"可能把合法 Key 改坏 ——
      * 非 ASCII 一律留给 [isHeaderSafe] 判，让用户自己重新粘贴。
      */
-    fun normalize(raw: String): String = raw.filterNot { it.isWhitespace() }
+    fun normalize(raw: String): String = NativeCore.apiKeyNormalize(raw)
 
     /** 是否只含可见 ASCII —— 也就是能不能安全放进 `Authorization` 头。 */
-    fun isHeaderSafe(key: String): Boolean = key.all { it.code in 0x21..0x7E }
+    fun isHeaderSafe(key: String): Boolean = NativeCore.apiKeyIsHeaderSafe(key)
 
     /** 第一个非法字符；全都合法时为 null（错误提示里报它，用户一眼能定位）。 */
-    fun firstIllegalChar(key: String): Char? = key.firstOrNull { it.code !in 0x21..0x7E }
+    fun firstIllegalChar(key: String): Char? =
+        NativeCore.apiKeyFirstIllegalCode(key).takeIf { it >= 0 }?.toChar()
 }

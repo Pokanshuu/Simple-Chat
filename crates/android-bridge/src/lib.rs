@@ -10126,6 +10126,42 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextDateIn
     output(&env, &chat_ui::time_context::date_instruction(&date))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyNormalize(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let Some(raw) = string(&env, &raw) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::api_key::normalize(&raw))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyIsHeaderSafe(
+    env: JNIEnv,
+    _: JObject,
+    key: JString,
+) -> jboolean {
+    let Some(key) = string(&env, &key) else {
+        return 0;
+    };
+    if chat_ui::api_key::is_header_safe(&key) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyFirstIllegalCode(
+    env: JNIEnv,
+    _: JObject,
+    key: JString,
+) -> jint {
+    let Some(key) = string(&env, &key) else {
+        return -1;
+    };
+    chat_ui::api_key::first_illegal_code(&key).unwrap_or(-1)
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

@@ -401,6 +401,10 @@ internal object NativeCore {
         includeWeekday: Boolean,
     ): String
     external fun timeContextDateInstruction(date: String): String
+    // API-key input cleanup / header safety (chat-ui::api_key).
+    external fun apiKeyNormalize(raw: String): String
+    external fun apiKeyIsHeaderSafe(key: String): Boolean
+    external fun apiKeyFirstIllegalCode(key: String): Int
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
