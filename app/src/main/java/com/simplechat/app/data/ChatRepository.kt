@@ -61,14 +61,15 @@ import kotlinx.serialization.json.jsonPrimitive
  * [DraftEntity.MaxChars]（只截落库的那份，界面上照旧）。
  */
 internal fun draftForStorage(text: String): String? =
-    if (text.isEmpty()) null else text.take(DraftEntity.MaxChars)
+    NativeCore.repositoryDraftForStorage(text, DraftEntity.MaxChars)
 
 /**
  * 待用标题的归一：`trim` 之后为空 / 全空白一律当**没起过名**。
  *
  * 空白标题比"新对话"更糟 —— 顶栏会空着一行，抽屉里那条也认不出来。
  */
-internal fun titleForStorage(title: String?): String? = title?.trim()?.takeIf { it.isNotBlank() }
+internal fun titleForStorage(title: String?): String? =
+    title?.let { NativeCore.repositoryTitleForStorage(it) }
 
 /**
  * 会话与消息的持久化门面。

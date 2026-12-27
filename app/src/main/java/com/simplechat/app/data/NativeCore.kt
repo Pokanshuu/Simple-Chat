@@ -273,6 +273,9 @@ internal object NativeCore {
     external fun speechPendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Long
     external fun speechDrainBudgetMs(remainingFrames: Long): Long
     external fun speechPrepareForSpeech(markdown: String): String
+    // ChatRepository text rules (chat-ui::repository_text_rules).
+    external fun repositoryDraftForStorage(text: String, maxChars: Int): String?
+    external fun repositoryTitleForStorage(title: String): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

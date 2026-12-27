@@ -9049,6 +9049,37 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPrepareForS
     output(&env, &cleaned)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryDraftForStorage(
+    env: JNIEnv,
+    _: JObject,
+    text: JString,
+    max_chars: jint,
+) -> jstring {
+    let Some(text) = string(&env, &text) else {
+        return null_mut();
+    };
+    match chat_ui::repository_text_rules::draft_for_storage(&text, max_chars.max(0) as usize) {
+        Some(stored) => output(&env, &stored),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryTitleForStorage(
+    env: JNIEnv,
+    _: JObject,
+    title: JString,
+) -> jstring {
+    let Some(title) = string(&env, &title) else {
+        return null_mut();
+    };
+    match chat_ui::repository_text_rules::title_for_storage(&title) {
+        Some(stored) => output(&env, &stored),
+        None => null_mut(),
+    }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

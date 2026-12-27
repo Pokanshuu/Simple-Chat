@@ -232,6 +232,7 @@ pub mod chat_third_party_voice_state;
 pub mod chat_models_state;
 pub mod speech_drain;
 pub mod speech_text;
+pub mod repository_text_rules;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
