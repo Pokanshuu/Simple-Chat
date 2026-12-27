@@ -136,6 +136,8 @@ class ChatViewModel(
     private val chatNotices = ChatNoticesController()
     /** Rust-owned runtime flags (chat_ui::chat_runtime_state); see ChatRuntimeStateController. */
     private val chatRuntime = ChatRuntimeStateController()
+    /** Rust-owned loading-word indicator state (chat_ui::chat_loading_state). */
+    private val chatLoading = ChatLoadingStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -193,13 +195,12 @@ class ChatViewModel(
     val messages = mutableStateListOf<UiMessage>()
     internal val imageDrafts = mutableMapOf<String, String>()
 
-    private var loadingLabel by mutableStateOf<Pair<String, String>?>(null)
-
-    internal var loadingWordsUseThemeColor by mutableStateOf(true)
-        private set
+    internal var loadingWordsUseThemeColor: Boolean
+        get() = chatLoading.loadingWordsUseThemeColor
+        private set(value) { chatLoading.setLoadingWordsUseThemeColor(value) }
 
     internal fun loadingLabelFor(messageId: String): String? =
-        loadingLabel?.takeIf { it.first == messageId }?.second
+        chatLoading.loadingPhrase.takeIf { chatLoading.loadingMessageId == messageId }
 
     /** 当前会话 id；为空表示尚未落库的新对话。 */
     private var activeConversationId by mutableStateOf<String?>(null)
@@ -787,10 +788,10 @@ class ChatViewModel(
             return false
         }
         autoCompactArmed = false
-        loadingLabel = replyId to Res.get(R.string.auto_compacting)
+        chatLoading.showLoading(replyId, Res.get(R.string.auto_compacting))
         startCompaction(CompactionDetailLevel.BALANCED, automatic = true)
         if (compactJob == null) {
-            loadingLabel = null
+            chatLoading.clearLoading()
             return false
         }
         isStreaming = true
@@ -2859,6 +2860,7 @@ class ChatViewModel(
         searchController.close()
         chatNotices.close()
         chatRuntime.close()
+        chatLoading.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
@@ -2916,7 +2918,7 @@ class ChatViewModel(
         contextUsageTracker.begin(generation)
         if (prefix == null) {
             val phrase = stored.loadingWords.randomOrNull() ?: Res.strings(R.array.reply_waiting_phrases).random()
-            loadingLabel = replyId to phrase
+            chatLoading.showLoading(replyId, phrase)
         }
         isStreaming = true
         // 生成期间把进程提到前台服务优先级：退到后台 / 熄屏也继续收

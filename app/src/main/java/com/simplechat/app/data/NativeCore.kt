@@ -204,6 +204,13 @@ internal object NativeCore {
     external fun chatRuntimeDispatch(handle: Long, eventJson: String): String?
     external fun chatRuntimeSnapshot(handle: Long): String?
 
+    // Rust-owned ChatViewModel loading indicator state (chat-ui::chat_loading_state):
+    // message id + phrase pair and loading-words theme-color preference.
+    external fun chatLoadingNew(restoreJson: String?): Long
+    external fun chatLoadingFree(handle: Long)
+    external fun chatLoadingDispatch(handle: Long, eventJson: String): String?
+    external fun chatLoadingSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

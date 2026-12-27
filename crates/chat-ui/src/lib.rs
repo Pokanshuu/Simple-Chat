@@ -220,6 +220,7 @@ impl StyleTokens {
 pub mod chat_overlays;
 pub mod chat_notices;
 pub mod chat_runtime_state;
+pub mod chat_loading_state;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
@@ -284,6 +285,7 @@ pub use chat_signals::{ChatSignalsEvent, ChatSignalsState};
 pub use chat_status::{ChatStatusEvent, ChatStatusState};
 pub use chat_notices::{ChatNoticeEvent, ChatNoticesState};
 pub use chat_runtime_state::{ChatRuntimeEvent, ChatRuntimeState};
+pub use chat_loading_state::{ChatLoadingEvent, ChatLoadingState};
 pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
