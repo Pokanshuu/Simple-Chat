@@ -375,6 +375,10 @@ internal object NativeCore {
     external fun generatedImageRecentId(pathJson: String, latestUserId: String, explicitReference: Boolean): String?
     external fun messageShouldAttachVisualFollowUp(roleUser: Boolean, id: String, hasLatestUser: Boolean, latestUserId: String, hasImageAttachment: Boolean, hasImage: Boolean): Boolean
     external fun generatedImageHeadContext(mentionsGeneratedImage: Boolean): String
+    // Conversation title fallback / cleanup rules (chat-ui::conversation_title).
+    external fun titleDerived(firstUserMessage: String, fallback: String): String
+    external fun titleCleanGenerated(raw: String): String?
+    external fun titleIsAuto(title: String): Boolean
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

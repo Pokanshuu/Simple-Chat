@@ -23,7 +23,7 @@ fun titleSystemPrompt(): String = Res.get(R.string.prompt_title_system)
 val AUTO_TITLES = setOf("新对话", "New chat")
 
 /** 这个标题还只是兜底值吗？是 → AI 生成的结果可以覆盖上去。 */
-fun isAutoTitle(title: String): Boolean = title in AUTO_TITLES
+fun isAutoTitle(title: String): Boolean = NativeCore.titleIsAuto(title)
 
 /** 送进去当素材的正文长度上限（首条用户消息 / 首条回复各自截断）。 */
 const val TITLE_MATERIAL_CHARS = 600
@@ -45,10 +45,7 @@ const val TITLE_MAX_TOKENS = 32
  * 这是纯函数，不碰 Android Resources —— 单测直接把字符串传进来。
  */
 fun derivedTitle(firstUserMessage: String, fallback: String): String =
-    firstUserMessage.lineSequence().firstOrNull().orEmpty()
-        .trim()
-        .take(TITLE_MAX_CHARS)
-        .ifBlank { fallback }
+    NativeCore.titleDerived(firstUserMessage, fallback)
 
 /**
  * 把模型吐出来的标题收拾干净。
@@ -58,27 +55,4 @@ fun derivedTitle(firstUserMessage: String, fallback: String): String =
  *
  * 返回 null 表示"这东西没法当标题"（空、或者只剩符号），调用方应当保留原名字。
  */
-fun cleanGeneratedTitle(raw: String): String? {
-    val firstLine = raw.lineSequence().firstOrNull().orEmpty()
-
-    val stripped = firstLine
-        .removePrefix("标题：")
-        .removePrefix("标题:")
-        .removePrefix("Title:")
-        .removePrefix("title:")
-        .trim()
-        // 成对的引号 / 书名号 / 括号
-        .trim(
-            '"', '\'', '“', '”', '‘', '’',
-            '《', '》', '〈', '〉', '「', '」', '『', '』', '【', '】',
-            '(', ')', '（', '）',
-        )
-        .trim()
-        // 结尾的标点
-        .trimEnd('。', '.', '！', '!', '？', '?', '，', ',', '、', '；', ';', '：', ':', '~', '～')
-        .trim()
-
-    if (stripped.isEmpty()) return null
-    // 还是太长就硬截（模型不一定听"不超过 12 个字"）
-    return stripped.take(TITLE_MAX_CHARS).ifBlank { null }
-}
+fun cleanGeneratedTitle(raw: String): String? = NativeCore.titleCleanGenerated(raw)

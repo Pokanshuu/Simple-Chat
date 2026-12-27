@@ -9959,6 +9959,46 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_generatedImageHea
     output(&env, &chat_ui::generated_image_reference::head_context_for_generated_image(mentions_generated_image != 0))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleDerived(
+    env: JNIEnv,
+    _: JObject,
+    first_user_message: JString,
+    fallback: JString,
+) -> jstring {
+    let (Some(first_user_message), Some(fallback)) = (string(&env, &first_user_message), string(&env, &fallback)) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::conversation_title::derived_title(&first_user_message, &fallback))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleCleanGenerated(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let Some(raw) = string(&env, &raw) else {
+        return null_mut();
+    };
+    match chat_ui::conversation_title::clean_generated_title(&raw) {
+        Some(title) => output(&env, &title),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleIsAuto(
+    env: JNIEnv,
+    _: JObject,
+    title: JString,
+) -> jboolean {
+    let Some(title) = string(&env, &title) else {
+        return 0;
+    };
+    if chat_ui::conversation_title::is_auto_title(&title) { 1 } else { 0 }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
