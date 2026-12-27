@@ -2597,9 +2597,7 @@ internal data class BuiltInPresetReconcilePlan(
  * - 已下线的旧内置：没被改过就删掉。
  */
 internal fun presetReconcileFingerprint(name: String, content: String): String =
-    java.security.MessageDigest.getInstance("SHA-256")
-        .digest("$name\n$content".toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+    NativeCore.presetReconcileFingerprint(name, content)
 
 internal fun planBuiltInPresetReconcile(
     builtIns: List<Preset>,
@@ -2609,26 +2607,14 @@ internal fun planBuiltInPresetReconcile(
     removedIds: Set<String>,
     now: Long,
 ): BuiltInPresetReconcilePlan {
-    val upserts = builtIns.mapIndexedNotNull { index, preset ->
-        if (preset.id in removedIds) return@mapIndexedNotNull null
-        val row = existing[preset.id]
-        // 用户改过就跳过（updatedAt 被界面那条路径推后了）
-        if (row != null && row.updatedAt > row.createdAt) return@mapIndexedNotNull null
-        PresetEntity(
-            id = preset.id,
-            name = preset.name,
-            content = preset.content,
-            sortOrder = index,
-            createdAt = row?.createdAt ?: now,
-            updatedAt = now,
-        )
-    }
-    val deletes = retiredIds.filter { id ->
-        val row = existing[id] ?: return@filter false
-        row.updatedAt == row.createdAt ||
-            presetReconcileFingerprint(row.name, row.content) in retiredDefaultFingerprints[id].orEmpty()
-    }
-    return BuiltInPresetReconcilePlan(upserts = upserts, deletes = deletes)
+    return rustPlanBuiltInPresetReconcile(
+        builtIns = builtIns,
+        existing = existing,
+        retiredIds = retiredIds,
+        retiredDefaultFingerprints = retiredDefaultFingerprints,
+        removedIds = removedIds,
+        now = now,
+    )
 }
 
 /** 供 DAO 之外使用：把实体列表转成 UI 模型。 */

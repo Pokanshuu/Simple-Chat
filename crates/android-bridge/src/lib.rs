@@ -9080,6 +9080,41 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryTitleFo
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_presetReconcileFingerprint(
+    env: JNIEnv,
+    _: JObject,
+    name: JString,
+    content: JString,
+) -> jstring {
+    let (Some(name), Some(content)) = (string(&env, &name), string(&env, &content)) else {
+        return null_mut();
+    };
+    let fingerprint = chat_ui::preset_reconcile::preset_reconcile_fingerprint(&name, &content);
+    output(&env, &fingerprint)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_presetReconcilePlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let Some(request_json) = string(&env, &request_json) else {
+        return null_mut();
+    };
+    let Ok(request) =
+        serde_json::from_str::<chat_ui::preset_reconcile::PresetReconcileRequest>(&request_json)
+    else {
+        return null_mut();
+    };
+    let plan = chat_ui::preset_reconcile::plan_built_in_preset_reconcile(&request);
+    let Ok(plan_json) = serde_json::to_string(&plan) else {
+        return null_mut();
+    };
+    output(&env, &plan_json)
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
