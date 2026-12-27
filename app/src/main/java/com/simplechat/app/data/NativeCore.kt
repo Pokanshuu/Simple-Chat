@@ -410,6 +410,8 @@ internal object NativeCore {
     external fun apiImageDetect(bytes: ByteArray): String
     external fun apiImageMediaTypeOf(bytes: ByteArray, declared: String): String
     external fun apiImageLegalMediaType(mime: String): String
+    // Compaction checkpoint incremental fingerprint (chat-ui::compaction_checkpoint).
+    external fun compactionFingerprint(partsJson: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

@@ -10208,6 +10208,21 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageLegalMedi
     output(&env, chat_ui::api_image::legal_media_type(&mime))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_compactionFingerprint(
+    env: JNIEnv,
+    _: JObject,
+    parts_json: JString,
+) -> jstring {
+    let Some(parts_json) = string(&env, &parts_json) else {
+        return null_mut();
+    };
+    let Ok(parts) = serde_json::from_str::<Vec<String>>(&parts_json) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::compaction_checkpoint::compaction_fingerprint(&parts))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
