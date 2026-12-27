@@ -276,6 +276,11 @@ internal object NativeCore {
     // ChatRepository text rules (chat-ui::repository_text_rules).
     external fun repositoryDraftForStorage(text: String, maxChars: Int): String?
     external fun repositoryTitleForStorage(title: String): String?
+    // Rust-owned conversation settings snapshot (chat-ui::chat_conversation_settings_state).
+    external fun chatConversationSettingsNew(restoreJson: String?): Long
+    external fun chatConversationSettingsFree(handle: Long)
+    external fun chatConversationSettingsDispatch(handle: Long, eventJson: String): String?
+    external fun chatConversationSettingsSnapshot(handle: Long): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

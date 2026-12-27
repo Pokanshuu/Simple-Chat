@@ -233,6 +233,7 @@ pub mod chat_models_state;
 pub mod speech_drain;
 pub mod speech_text;
 pub mod repository_text_rules;
+pub mod chat_conversation_settings_state;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
@@ -307,6 +308,9 @@ pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
 pub use chat_presets_state::{ChatPresetsEvent, ChatPresetsState};
 pub use chat_third_party_voice_state::{ChatThirdPartyVoiceEvent, ChatThirdPartyVoiceState};
 pub use chat_models_state::{ChatModelsEvent, ChatModelsState};
+pub use chat_conversation_settings_state::{
+    ChatConversationSettingsEvent, ChatConversationSettingsState, ConversationMode, ReasoningLevel,
+};
 pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};

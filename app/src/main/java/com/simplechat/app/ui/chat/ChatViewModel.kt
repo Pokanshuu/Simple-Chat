@@ -158,6 +158,12 @@ class ChatViewModel(
     private val chatModels = ChatModelsStateController(
         initial = ModelCatalog.knownModels(ProviderKind.DEEPSEEK),
     )
+    /** Rust-owned conversation settings snapshot (chat_ui::chat_conversation_settings_state). */
+    private val chatConversationSettings = ChatConversationSettingsStateController(
+        initial = ConversationSettings(
+            model = ModelCatalog.find(ProviderKind.DEEPSEEK, ProviderKind.DEEPSEEK.defaultModel),
+        ),
+    )
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -351,12 +357,9 @@ class ChatViewModel(
         get() = chatPresets.presets
         private set(value) { chatPresets.setPresets(value) }
 
-    var settings by mutableStateOf(
-        ConversationSettings(
-            model = ModelCatalog.find(ProviderKind.DEEPSEEK, ProviderKind.DEEPSEEK.defaultModel),
-        ),
-    )
-        private set
+    var settings: ConversationSettings
+        get() = chatConversationSettings.settings
+        private set(value) { chatConversationSettings.setSettings(value) }
 
     var isStreaming: Boolean
         get() = chatRuntime.isStreaming
@@ -2935,6 +2938,7 @@ class ChatViewModel(
         chatPresets.close()
         chatThirdPartyVoice.close()
         chatModels.close()
+        chatConversationSettings.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
