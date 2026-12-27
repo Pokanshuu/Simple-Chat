@@ -154,6 +154,10 @@ class ChatViewModel(
     private val chatPresets = ChatPresetsStateController()
     /** Rust-owned third-party voice config snapshot (chat_ui::chat_third_party_voice_state). */
     private val chatThirdPartyVoice = ChatThirdPartyVoiceStateController()
+    /** Rust-owned available model catalog snapshot (chat_ui::chat_models_state). */
+    private val chatModels = ChatModelsStateController(
+        initial = ModelCatalog.knownModels(ProviderKind.DEEPSEEK),
+    )
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -394,8 +398,9 @@ class ChatViewModel(
         get() = chatNotices.banner
         private set(value) { chatNotices.setBanner(value) }
 
-    var models by mutableStateOf(ModelCatalog.knownModels(ProviderKind.DEEPSEEK))
-        private set
+    var models: List<ModelInfo>
+        get() = chatModels.models
+        private set(value) { chatModels.setModels(value) }
 
     /**
      * 用户选择的朗读音色（空 = 系统默认）。
@@ -2929,6 +2934,7 @@ class ChatViewModel(
         chatCompaction.close()
         chatPresets.close()
         chatThirdPartyVoice.close()
+        chatModels.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
