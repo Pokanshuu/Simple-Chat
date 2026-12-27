@@ -339,6 +339,8 @@ internal object NativeCore {
     external fun markdownNormalizeSoftBreaks(markdown: String): String
     external fun markdownNeedsSoftBreak(line: String, next: String): Boolean
     external fun markdownFenceMarkerOf(trimmed: String): String?
+    // List-item body indent clamp (chat-ui::markdown_list_indent).
+    external fun markdownNormalizeListIndent(markdown: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

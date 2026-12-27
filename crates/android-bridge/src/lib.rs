@@ -9649,6 +9649,18 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownFenceMark
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownNormalizeListIndent(
+    env: JNIEnv,
+    _: JObject,
+    markdown: JString,
+) -> jstring {
+    let Some(markdown) = string(&env, &markdown) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::markdown_list_indent::normalize_list_indent(&markdown))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
