@@ -472,9 +472,18 @@ internal fun ChatRootContent(
         // texture. Modifier.offset reads progress in placement, so the parent
         // display list simply draws the existing chat content at the trailing
         // position; the overlay stays the only animated GPU layer.
-        Modifier.zIndex(1f).offset {
-            IntOffset((-parallaxWidthPx * PageParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
-        }.semantics { hideFromAccessibility() }
+        if (liquid) {
+            // Liquid route transitions stay at ~11ms p50 with zero >50ms frames
+            // when the sampled chat tree is NOT moved; translating it (either
+            // by placement or graphicsLayer) costs 80-93ms p50 on-device.
+            // Keep the depth cue to the sliding overlay + scrim for Liquid;
+            // Simple keeps the full trailing chat parallax below.
+            Modifier.zIndex(1f).semantics { hideFromAccessibility() }
+        } else {
+            Modifier.zIndex(1f).offset {
+                IntOffset((-parallaxWidthPx * PageParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
+            }.semantics { hideFromAccessibility() }
+        }
     } else {
         Modifier.zIndex(2f)
     }

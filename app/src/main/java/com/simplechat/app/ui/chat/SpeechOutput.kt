@@ -1028,48 +1028,7 @@ internal fun describeVoices(voices: Collection<Voice>): List<SpeechVoice> {
  * "把 `**` 念成星号星号"要好。纯函数，有单测（`SpeechTextTest`）。
  */
 internal fun prepareForSpeech(markdown: String): String {
-    if (markdown.isBlank()) return ""
-
-    val out = StringBuilder()
-    var fence: String? = null
-    markdown.lineSequence().forEach { line ->
-        val trimmed = line.trimStart()
-        // 围栏代码块：开合之间的所有行整块跳过
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fence = if (fence == null) "x" else null
-            return@forEach
-        }
-        if (fence != null) return@forEach
-        // 表格行整行跳过（念出来是"竖线竖线"，毫无意义）
-        if (trimmed.startsWith("|")) return@forEach
-        // 水平分割线
-        if (trimmed.matches(Regex("^([-*_])(\\s*\\1){2,}$"))) return@forEach
-
-        out.append(flattenInline(line)).append('\n')
-    }
-    return out.toString()
-        .replace(Regex("\n{3,}"), "\n\n")
-        .trim()
-}
-
-/** 行内的 markdown 记号 → 纯文字。 */
-private fun flattenInline(line: String): String {
-    var text = line
-    // 标题井号、引用尖角、列表符号
-    text = text.replace(Regex("^\\s{0,3}#{1,6}\\s*"), "")
-    text = text.replace(Regex("^\\s{0,3}>\\s?"), "")
-    text = text.replace(Regex("^\\s{0,3}([-*+]|\\d+[.)])\\s+"), "")
-    // 图片 → 丢弃；链接 → 只留文字
-    text = text.replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), "")
-    text = text.replace(Regex("\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
-    // 行内代码的反引号
-    text = text.replace(Regex("`+([^`]*)`+"), "$1")
-    // 强调与删除线
-    text = text.replace(Regex("\\*{1,3}([^*]+)\\*{1,3}"), "$1")
-    text = text.replace(Regex("_{1,3}([^_]+)_{1,3}"), "$1")
-    text = text.replace(Regex("~~([^~]+)~~"), "$1")
-    // 结尾两个空格 = 硬换行，念的时候当作停顿
-    return text.trimEnd()
+    return NativeCore.speechPrepareForSpeech(markdown)
 }
 
 /**
@@ -1103,6 +1062,5 @@ fun rememberSpeechOutput(
     }
     return controller
 }
-
 
 

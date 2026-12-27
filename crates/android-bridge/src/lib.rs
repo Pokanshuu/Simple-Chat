@@ -9036,6 +9036,19 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechDrainBudget
     chat_ui::speech_drain::drain_budget_ms(remaining_frames)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPrepareForSpeech(
+    env: JNIEnv,
+    _: JObject,
+    markdown: JString,
+) -> jstring {
+    let Some(text) = string(&env, &markdown) else {
+        return null_mut();
+    };
+    let cleaned = chat_ui::speech_text::prepare_for_speech(&text);
+    output(&env, &cleaned)
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

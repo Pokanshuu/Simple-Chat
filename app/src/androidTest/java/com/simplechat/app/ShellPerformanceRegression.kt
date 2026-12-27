@@ -93,6 +93,10 @@ internal object ShellPerformanceRegression {
     suspend fun run(test: Instrumentation, passed: (String) -> Unit, variant: String) {
         val liquid = variant.contains("liquid")
         val dark = variant.contains("dark")
+        // Diagnostic only: collect every scenario's metrics without letting a
+        // single failed gate abort the remaining measurements. Default runs
+        // still enforce the gates exactly as before.
+        val relaxedGates = variant.contains("relaxed")
         val fixture = File(test.targetContext.cacheDir, "shell-perf-${SystemClock.uptimeMillis()}").apply { mkdirs() }
         val context = object : ContextWrapper(test.targetContext) {
             override fun getApplicationContext() = this
@@ -255,10 +259,16 @@ internal object ShellPerformanceRegression {
                     // the emulator are not a Liquid signal.
                     Triple(55.0, 110.0, 200.0)
                 }
-                check(p50 <= maxP50 && p90 <= maxP90 && p95 <= maxP95) {
-                    "SHELL_PERF gate failed for $name: p50/p90/p95=%.2f/%.2f/%.2f ms (limits %.0f/%.0f/%.0f)".format(
+                if (!relaxedGates) {
+                    check(p50 <= maxP50 && p90 <= maxP90 && p95 <= maxP95) {
+                        "SHELL_PERF gate failed for $name: p50/p90/p95=%.2f/%.2f/%.2f ms (limits %.0f/%.0f/%.0f)".format(
+                            Locale.US, p50, p90, p95, maxP50, maxP90, maxP95,
+                        )
+                    }
+                } else if (p50 > maxP50 || p90 > maxP90 || p95 > maxP95) {
+                    passed("SHELL_PERF_GATE_WOULD_FAIL $name p50/p90/p95=%.2f/%.2f/%.2f (limits %.0f/%.0f/%.0f)".format(
                         Locale.US, p50, p90, p95, maxP50, maxP90, maxP95,
-                    )
+                    ))
                 }
             }
             passed(

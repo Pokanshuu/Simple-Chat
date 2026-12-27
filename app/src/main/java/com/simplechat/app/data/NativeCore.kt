@@ -272,6 +272,7 @@ internal object NativeCore {
     // Speech playback drain predicates (chat-ui::speech_drain).
     external fun speechPendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Long
     external fun speechDrainBudgetMs(remainingFrames: Long): Long
+    external fun speechPrepareForSpeech(markdown: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
