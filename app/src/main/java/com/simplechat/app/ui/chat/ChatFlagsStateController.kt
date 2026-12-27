@@ -12,15 +12,14 @@ import java.io.Closeable
 
 /**
  * ChatViewModel boolean flags owned by Rust (`chat_ui::chat_flags_state`):
- * pendingMemoryEnabled, openedMemoryEnabled, agentSessionInvalid,
- * autoReadAloud, timeAwareness, holdToTalk. Surrounding persistence/side
+ * pendingMemoryEnabled, openedMemoryEnabled, autoReadAloud, timeAwareness,
+ * holdToTalk. Surrounding persistence/side
  * effects stay in Kotlin; Rust owns the stored flags and transitions.
  */
 @Serializable
 data class ChatFlagsStateDto(
     val pendingMemoryEnabled: Boolean = true,
     val openedMemoryEnabled: Boolean = true,
-    val agentSessionInvalid: Boolean = false,
     val autoReadAloud: Boolean = false,
     val timeAwareness: Boolean = true,
     val holdToTalk: Boolean = true,
@@ -58,7 +57,6 @@ class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
 
     val pendingMemoryEnabled: Boolean get() = state.pendingMemoryEnabled
     val openedMemoryEnabled: Boolean get() = state.openedMemoryEnabled
-    val agentSessionInvalid: Boolean get() = state.agentSessionInvalid
     val autoReadAloud: Boolean get() = state.autoReadAloud
     val timeAwareness: Boolean get() = state.timeAwareness
     val holdToTalk: Boolean get() = state.holdToTalk
@@ -75,7 +73,6 @@ class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
 
     fun setPendingMemoryEnabled(value: Boolean) = set("setPendingMemoryEnabled", value)
     fun setOpenedMemoryEnabled(value: Boolean) = set("setOpenedMemoryEnabled", value)
-    fun setAgentSessionInvalid(value: Boolean) = set("setAgentSessionInvalid", value)
     fun setAutoReadAloud(value: Boolean) = set("setAutoReadAloud", value)
     fun setTimeAwareness(value: Boolean) = set("setTimeAwareness", value)
     fun setHoldToTalk(value: Boolean) = set("setHoldToTalk", value)

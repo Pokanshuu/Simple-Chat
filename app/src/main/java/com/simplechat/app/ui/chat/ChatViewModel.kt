@@ -140,6 +140,8 @@ class ChatViewModel(
     private val chatLoading = ChatLoadingStateController()
     /** Rust-owned boolean flags (chat_ui::chat_flags_state). */
     private val chatFlags = ChatFlagsStateController()
+    /** Rust-owned active frozen agent-session snapshot (+ former agentSessionInvalid flag). */
+    private val chatAgentSession = ChatAgentSessionStateController()
     /** Rust-owned text/identity fields (chat_ui::chat_text_state). */
     private val chatText = ChatTextStateController()
     /** Rust-owned structured style state (chat_ui::chat_style_state). */
@@ -268,7 +270,7 @@ class ChatViewModel(
      * An unreadable contract is represented by an empty-tool [AgentSessionSnapshot.failClosed]
      * instance, so every tool gate stays shut instead of falling back to "unfrozen".
      */
-    private var agentSession by mutableStateOf<AgentSessionSnapshot?>(null)
+    private val agentSession: AgentSessionSnapshot? get() = chatAgentSession.snapshot
     val toolsFrozen: Boolean get() = agentSession != null
 
     /**
@@ -276,9 +278,7 @@ class ChatViewModel(
      * be parsed (or uses an unsupported schema). Tools are already fail-closed in that case;
      * exposed so UI/diagnostics can tell it apart from a legacy conversation.
      */
-    var agentSessionInvalid: Boolean
-        get() = chatFlags.agentSessionInvalid
-        private set(value) { chatFlags.setAgentSessionInvalid(value) }
+    val agentSessionInvalid: Boolean get() = chatAgentSession.invalid
     val showConversationMemorySetting: Boolean get() = stored.crossChatMemory
     val conversationMemoryEnabled: Boolean
         get() = if (currentConversationId == null) pendingMemoryEnabled else openedMemoryEnabled
@@ -1034,29 +1034,19 @@ class ChatViewModel(
      * 打开分叉同样 fail-closed。
      */
     private fun restoreAgentSession(conversation: ConversationEntity) {
-        when (val read = AgentSessionSnapshot.parse(conversation.agentSession)) {
-            AgentSessionRead.Legacy -> {
-                agentSession = null
-                agentSessionInvalid = false
-            }
-            is AgentSessionRead.Valid -> {
-                agentSession = read.snapshot
-                agentSessionInvalid = false
-            }
-            is AgentSessionRead.Invalid -> {
-                agentSession = AgentSessionSnapshot.failClosed(
-                    providerId = conversation.provider,
-                    modelId = conversation.model,
-                    apiStyleId = apiStyle.name,
-                    createdAt = conversation.createdAt,
-                )
-                agentSessionInvalid = true
-                Diagnostics.log(
-                    "AGENT",
-                    "session_invalid conversation=${diagnosticToken(conversation.id)} " +
-                        "reason=${diagnosticToken(read.reason)} tools=disabled",
-                )
-            }
+        val invalidReason = chatAgentSession.load(
+            raw = conversation.agentSession,
+            providerId = conversation.provider,
+            modelId = conversation.model,
+            apiStyleId = apiStyle.name,
+            createdAt = conversation.createdAt,
+        )
+        if (invalidReason != null) {
+            Diagnostics.log(
+                "AGENT",
+                "session_invalid conversation=${diagnosticToken(conversation.id)} " +
+                    "reason=${diagnosticToken(invalidReason)} tools=disabled",
+            )
         }
     }
 
@@ -1075,12 +1065,11 @@ class ChatViewModel(
         // 目标会话的冻结契约要读库后才知道。加载期间（以及加载失败时）先冻结成"无工具"：
         // 沿用上一个会话的快照，可能把本会话已冻结的工具重新放开；读成功后再由
         // restoreAgentSession 覆盖成真实契约。
-        agentSession = AgentSessionSnapshot.failClosed(
+        chatAgentSession.failClosed(
             providerId = stored.providerId,
             modelId = settings.model.id,
             apiStyleId = apiStyle.name,
         )
-        agentSessionInvalid = false
         // 换会话 = 换一轮上下文：上一轮的用量与缓存命中率不再适用
         lastUsage = null
         // 标题立刻开始观察；下面那句清空只是防止旧标题残留一帧
@@ -1195,8 +1184,7 @@ class ChatViewModel(
         ++switchGeneration
         titleObserverJob?.cancel()
         currentConversationId = null
-        agentSession = null
-        agentSessionInvalid = false
+        chatAgentSession.clear()
         // 「新对话」的待用标题还在（与草稿一样，不因为点了新建就被吞掉）
         currentConversationTitle = pendingTitle
         compaction = null
@@ -1457,8 +1445,7 @@ class ChatViewModel(
 
         // 走到这里要么是新对话，要么原会话已被删除：先清掉上一会话的快照，再按当前设置
         // 重新冻结 —— 否则 [effectiveWebSearch] 会读到旧快照，把旧契约写进新会话。
-        agentSession = null
-        agentSessionInvalid = false
+        chatAgentSession.clear()
         messages.clear()
         compaction = null
         val memoryEnabled = pendingMemoryEnabled
@@ -1478,7 +1465,7 @@ class ChatViewModel(
         // 建库期间用户可能已经切走：只有仍是同一世代时才把新契约放进内存，
         // 否则会覆盖刚恢复好的目标会话快照（旧代码在世代判断前就写了）。
         if (generation != switchGeneration) return null
-        agentSession = snapshot
+        chatAgentSession.set(snapshot)
         if (pendingTitle != null) {
             // 名字是用户起的，`maybeGenerateTitle` 不该覆盖它
             titleGeneratedFor = id
@@ -2930,6 +2917,7 @@ class ChatViewModel(
         chatRuntime.close()
         chatLoading.close()
         chatFlags.close()
+        chatAgentSession.close()
         chatText.close()
         chatStyle.close()
         chatTransient.close()

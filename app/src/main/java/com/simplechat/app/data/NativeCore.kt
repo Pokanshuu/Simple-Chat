@@ -287,6 +287,11 @@ internal object NativeCore {
     // Frozen agent-session contract codec (chat-ui::agent_session).
     external fun agentSessionEncode(snapshotJson: String): String?
     external fun agentSessionParse(raw: String): String
+    // Rust-owned active frozen agent-session snapshot + invalid flag.
+    external fun chatAgentSessionNew(restoreJson: String?): Long
+    external fun chatAgentSessionFree(handle: Long)
+    external fun chatAgentSessionDispatch(handle: Long, eventJson: String): String?
+    external fun chatAgentSessionSnapshot(handle: Long): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

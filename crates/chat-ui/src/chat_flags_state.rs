@@ -1,16 +1,16 @@
 //! Chat boolean flags owned by Rust (migrated from ChatViewModel).
 //!
-//! Fourth slice of the ChatViewModel -> Rust migration: six scalar booleans
+//! Fourth slice of the ChatViewModel -> Rust migration: five scalar booleans
 //! that were independent Compose `mutableStateOf` fields in ChatViewModel.
 //! Surrounding side effects (memory/agent/settings writes) still happen in
 //! Kotlin; Rust owns the stored values and transitions.
 //!
 //! Wire default:
-//! `{"pendingMemoryEnabled":true,"openedMemoryEnabled":true,"agentSessionInvalid":false,"autoReadAloud":false,"timeAwareness":true,"holdToTalk":true}`.
+//! `{"pendingMemoryEnabled":true,"openedMemoryEnabled":true,"autoReadAloud":false,"timeAwareness":true,"holdToTalk":true}`.
 //! Events (`type`, camelCase): `setPendingMemoryEnabled{value}`,
-//! `setOpenedMemoryEnabled{value}`, `setAgentSessionInvalid{value}`,
-//! `setAutoReadAloud{value}`, `setTimeAwareness{value}`, `setHoldToTalk{value}`,
-//! `reset`, `close`.
+//! `setOpenedMemoryEnabled{value}`, `setAutoReadAloud{value}`,
+//! `setTimeAwareness{value}`, `setHoldToTalk{value}`, `reset`, `close`.
+//! (`agentSessionInvalid` moved into `chat_agent_session_state`.)
 
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,6 @@ use serde::{Deserialize, Serialize};
 pub struct ChatFlagsState {
     pub pending_memory_enabled: bool,
     pub opened_memory_enabled: bool,
-    pub agent_session_invalid: bool,
     pub auto_read_aloud: bool,
     pub time_awareness: bool,
     pub hold_to_talk: bool,
@@ -30,7 +29,6 @@ impl Default for ChatFlagsState {
         Self {
             pending_memory_enabled: true,
             opened_memory_enabled: true,
-            agent_session_invalid: false,
             auto_read_aloud: false,
             time_awareness: true,
             hold_to_talk: true,
@@ -43,7 +41,6 @@ impl Default for ChatFlagsState {
 pub enum ChatFlagsEvent {
     SetPendingMemoryEnabled { value: bool },
     SetOpenedMemoryEnabled { value: bool },
-    SetAgentSessionInvalid { value: bool },
     SetAutoReadAloud { value: bool },
     SetTimeAwareness { value: bool },
     SetHoldToTalk { value: bool },
@@ -74,7 +71,6 @@ impl ChatFlagsState {
         match event {
             ChatFlagsEvent::SetPendingMemoryEnabled { value } => next.pending_memory_enabled = *value,
             ChatFlagsEvent::SetOpenedMemoryEnabled { value } => next.opened_memory_enabled = *value,
-            ChatFlagsEvent::SetAgentSessionInvalid { value } => next.agent_session_invalid = *value,
             ChatFlagsEvent::SetAutoReadAloud { value } => next.auto_read_aloud = *value,
             ChatFlagsEvent::SetTimeAwareness { value } => next.time_awareness = *value,
             ChatFlagsEvent::SetHoldToTalk { value } => next.hold_to_talk = *value,
@@ -96,7 +92,7 @@ mod tests {
     fn default_wire_shape_is_stable() {
         assert_eq!(
             ChatFlagsState::default().to_json().unwrap(),
-            r#"{"pendingMemoryEnabled":true,"openedMemoryEnabled":true,"agentSessionInvalid":false,"autoReadAloud":false,"timeAwareness":true,"holdToTalk":true}"#
+            r#"{"pendingMemoryEnabled":true,"openedMemoryEnabled":true,"autoReadAloud":false,"timeAwareness":true,"holdToTalk":true}"#
         );
     }
 
@@ -105,13 +101,11 @@ mod tests {
         let state = ChatFlagsState::default()
             .apply(&event(r#"{"type":"setPendingMemoryEnabled","value":false}"#))
             .apply(&event(r#"{"type":"setOpenedMemoryEnabled","value":false}"#))
-            .apply(&event(r#"{"type":"setAgentSessionInvalid","value":true}"#))
             .apply(&event(r#"{"type":"setAutoReadAloud","value":true}"#))
             .apply(&event(r#"{"type":"setTimeAwareness","value":false}"#))
             .apply(&event(r#"{"type":"setHoldToTalk","value":false}"#));
         assert!(!state.pending_memory_enabled);
         assert!(!state.opened_memory_enabled);
-        assert!(state.agent_session_invalid);
         assert!(state.auto_read_aloud);
         assert!(!state.time_awareness);
         assert!(!state.hold_to_talk);

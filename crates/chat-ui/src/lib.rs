@@ -236,6 +236,7 @@ pub mod repository_text_rules;
 pub mod chat_conversation_settings_state;
 pub mod preset_reconcile;
 pub mod agent_session;
+pub mod chat_agent_session_state;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
@@ -313,6 +314,7 @@ pub use chat_models_state::{ChatModelsEvent, ChatModelsState};
 pub use chat_conversation_settings_state::{
     ChatConversationSettingsEvent, ChatConversationSettingsState, ConversationMode, ReasoningLevel,
 };
+pub use chat_agent_session_state::{ChatAgentSessionEvent, ChatAgentSessionState};
 pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
