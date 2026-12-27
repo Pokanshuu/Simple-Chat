@@ -188,6 +188,14 @@ internal object NativeCore {
     external fun chatStatusDispatch(handle: Long, eventJson: String): String?
     external fun chatStatusSnapshot(handle: Long): String?
 
+    // Rust-owned ChatViewModel notices (chat-ui::chat_notices): banner,
+    // image/retry skip notices and model hint. Independent handle registry;
+    // `chatNoticesFree` releases the handle.
+    external fun chatNoticesNew(restoreJson: String?): Long
+    external fun chatNoticesFree(handle: Long)
+    external fun chatNoticesDispatch(handle: Long, eventJson: String): String?
+    external fun chatNoticesSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

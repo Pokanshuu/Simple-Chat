@@ -281,6 +281,7 @@ pub use chat_overlays::{ChatOverlayEvent, ChatOverlayState};
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use chat_signals::{ChatSignalsEvent, ChatSignalsState};
 pub use chat_status::{ChatStatusEvent, ChatStatusState};
+pub use chat_notices::{ChatNoticeEvent, ChatNoticesState};
 pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};

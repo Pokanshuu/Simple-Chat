@@ -132,6 +132,9 @@ class ChatViewModel(
     private val savedState: SavedStateHandle? = null,
 ) : ViewModel() {
 
+    /** Rust-owned notice state (chat_ui::chat_notices); see ChatNoticesController. */
+    private val chatNotices = ChatNoticesController()
+
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
     internal suspend fun saveConversationWallpaper(id: String, wallpaper: com.simplechat.app.data.ConversationWallpaper?) =
@@ -321,15 +324,17 @@ class ChatViewModel(
     var isStreaming by mutableStateOf(false)
         private set
 
-    var imageSkipNotice by mutableStateOf<String?>(null)
-        private set
+    var imageSkipNotice: String?
+        get() = chatNotices.imageSkipNotice
+        private set(value) { chatNotices.setImageSkipNotice(value) }
     private var showImageSkipNotice = true
     private var skippedNoVision = 0
     private var skippedUnreadable = 0
     private var skippedUnsupportedFiles = 0
 
-    var retrySkipNotice by mutableStateOf<String?>(null)
-        private set
+    var retrySkipNotice: String?
+        get() = chatNotices.retrySkipNotice
+        private set(value) { chatNotices.setRetrySkipNotice(value) }
 
     fun dismissRetrySkipNotice() { retrySkipNotice = null }
     fun muteRetrySkipNotice() {
@@ -351,8 +356,9 @@ class ChatViewModel(
         }
     }
 
-    var banner by mutableStateOf<String?>(null)
-        private set
+    var banner: String?
+        get() = chatNotices.banner
+        private set(value) { chatNotices.setBanner(value) }
 
     var models by mutableStateOf(ModelCatalog.knownModels(ProviderKind.DEEPSEEK))
         private set
@@ -617,8 +623,9 @@ class ChatViewModel(
     var refreshingModels by mutableStateOf(false)
         private set
 
-    var modelHint by mutableStateOf<String?>(null)
-        private set
+    var modelHint: String?
+        get() = chatNotices.modelHint
+        private set(value) { chatNotices.setModelHint(value) }
 
     private var streamJob: Job? = null
     private var streamGeneration = 0L
@@ -2842,6 +2849,7 @@ class ChatViewModel(
     override fun onCleared() {
         thinkingOverridesController.close()
         searchController.close()
+        chatNotices.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }

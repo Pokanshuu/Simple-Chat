@@ -62,6 +62,11 @@ impl ChatNoticesState {
         serde_json::to_string(self)
     }
 
+    pub fn apply_json(&self, json: &str) -> Result<Self, serde_json::Error> {
+        let event: ChatNoticeEvent = serde_json::from_str(json)?;
+        Ok(self.apply(&event))
+    }
+
     pub fn apply(&self, event: &ChatNoticeEvent) -> Self {
         let mut next = self.clone();
         match event {
