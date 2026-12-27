@@ -9661,6 +9661,50 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownNormalize
     output(&env, &chat_ui::markdown_list_indent::normalize_list_indent(&markdown))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_typographyEffectiveFontScale(
+    _: JNIEnv,
+    _: JObject,
+    override_enabled: jboolean,
+    has_custom_scale: jboolean,
+    custom_scale: jfloat,
+    global_scale: jfloat,
+) -> jfloat {
+    chat_ui::typography_settings::effective_font_scale(
+        override_enabled != 0,
+        if has_custom_scale != 0 { Some(custom_scale) } else { None },
+        global_scale,
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_typographyEffectiveTextColor(
+    _: JNIEnv,
+    _: JObject,
+    custom_color_enabled: jboolean,
+    slot_is_user: jboolean,
+    use_theme_color: jboolean,
+    is_dark: jboolean,
+    has_light: jboolean,
+    light_argb: jint,
+    has_dark: jboolean,
+    dark_argb: jint,
+    default_argb: jint,
+    has_theme: jboolean,
+    theme_argb: jint,
+) -> jint {
+    chat_ui::typography_settings::effective_text_color(
+        custom_color_enabled != 0,
+        slot_is_user != 0,
+        use_theme_color != 0,
+        is_dark != 0,
+        if has_light != 0 { Some(light_argb) } else { None },
+        if has_dark != 0 { Some(dark_argb) } else { None },
+        default_argb,
+        if has_theme != 0 { Some(theme_argb) } else { None },
+    )
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

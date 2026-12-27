@@ -341,6 +341,21 @@ internal object NativeCore {
     external fun markdownFenceMarkerOf(trimmed: String): String?
     // List-item body indent clamp (chat-ui::markdown_list_indent).
     external fun markdownNormalizeListIndent(markdown: String): String
+    // Typography effective value rules (chat-ui::typography_settings).
+    external fun typographyEffectiveFontScale(overrideEnabled: Boolean, hasCustomScale: Boolean, customScale: Float, globalScale: Float): Float
+    external fun typographyEffectiveTextColor(
+        customColorEnabled: Boolean,
+        slotIsUser: Boolean,
+        useThemeColor: Boolean,
+        isDark: Boolean,
+        hasLight: Boolean,
+        lightArgb: Int,
+        hasDark: Boolean,
+        darkArgb: Int,
+        defaultArgb: Int,
+        hasTheme: Boolean,
+        themeArgb: Int,
+    ): Int
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

@@ -15,13 +15,27 @@ data class CategoryTypographySettings(
     val useThemeColor: Boolean = false,
 ) {
     fun effectiveFontScale(globalScale: Float): Float =
-        if (overrideFontSizeEnabled) fontScale ?: globalScale else globalScale
+        NativeCore.typographyEffectiveFontScale(
+            overrideEnabled = overrideFontSizeEnabled,
+            hasCustomScale = fontScale != null,
+            customScale = fontScale ?: 0f,
+            globalScale = globalScale,
+        )
 
-    fun effectiveTextColor(slot: FontSlot, isDark: Boolean, defaultArgb: Int, themeArgb: Int? = null): Int = when {
-        customColorEnabled -> (if (isDark) darkTextColorArgb else lightTextColorArgb) ?: defaultArgb
-        slot == FontSlot.USER && useThemeColor && themeArgb != null -> themeArgb
-        else -> defaultArgb
-    }
+    fun effectiveTextColor(slot: FontSlot, isDark: Boolean, defaultArgb: Int, themeArgb: Int? = null): Int =
+        NativeCore.typographyEffectiveTextColor(
+            customColorEnabled = customColorEnabled,
+            slotIsUser = slot == FontSlot.USER,
+            useThemeColor = useThemeColor,
+            isDark = isDark,
+            hasLight = lightTextColorArgb != null,
+            lightArgb = lightTextColorArgb ?: 0,
+            hasDark = darkTextColorArgb != null,
+            darkArgb = darkTextColorArgb ?: 0,
+            defaultArgb = defaultArgb,
+            hasTheme = themeArgb != null,
+            themeArgb = themeArgb ?: 0,
+        )
 }
 
 /** Persisted text settings. Missing/invalid legacy data decodes to these defaults. */
