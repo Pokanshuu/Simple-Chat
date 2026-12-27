@@ -359,6 +359,13 @@ internal object NativeCore {
     // Selection copy-text formatting (chat-ui::selection_copy_text); input is
     // already normalizeHtml'ed Markdown.
     external fun markdownSelectionCopyText(normalizedMarkdown: String): String
+    // Message editing / inherited thinking (chat-ui::message_editing).
+    external fun messageMarkInheritedThinking(text: String): String
+    external fun messageEditableReasoning(reasoning: String, timelineJson: String): String?
+    external fun messageInheritedThinking(assistant: Boolean, timelineJson: String, reasoning: String, reasoningSeconds: Long): String?
+    external fun messageInheritedThinkingForEdit(assistant: Boolean, timelineJson: String, reasoning: String, reasoningSeconds: Long, hasEditedReasoning: Boolean, editedReasoning: String): String?
+    external fun messageRewriteTimelineReasoning(timelineJson: String, reasoning: String): String?
+    external fun messageRewriteTimelineText(timelineJson: String, text: String): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

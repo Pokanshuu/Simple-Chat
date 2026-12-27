@@ -9717,6 +9717,144 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownSelection
     output(&env, &chat_ui::selection_copy_text::selection_copy_text(&normalized_markdown))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageMarkInheritedThinking(
+    env: JNIEnv,
+    _: JObject,
+    text: JString,
+) -> jstring {
+    let Some(text) = string(&env, &text) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::message_editing::mark_inherited_thinking(&text))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageEditableReasoning(
+    env: JNIEnv,
+    _: JObject,
+    reasoning: JString,
+    timeline_json: JString,
+) -> jstring {
+    let (Some(reasoning), Some(timeline_json)) = (string(&env, &reasoning), string(&env, &timeline_json)) else {
+        return null_mut();
+    };
+    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
+        return null_mut();
+    };
+    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
+    let value = chat_ui::message_editing::editable_reasoning_of(reasoning_opt, &timeline);
+    match serde_json::to_string(&value) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageInheritedThinking(
+    env: JNIEnv,
+    _: JObject,
+    assistant: jboolean,
+    timeline_json: JString,
+    reasoning: JString,
+    reasoning_seconds: jlong,
+) -> jstring {
+    let (Some(timeline_json), Some(reasoning)) = (string(&env, &timeline_json), string(&env, &reasoning)) else {
+        return null_mut();
+    };
+    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
+        return null_mut();
+    };
+    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
+    let seconds = if reasoning_seconds > 0 { Some(reasoning_seconds) } else { None };
+    let blocks = chat_ui::message_editing::inherited_thinking_from(
+        assistant != 0,
+        &timeline,
+        reasoning_opt,
+        seconds,
+    );
+    match serde_json::to_string(&blocks) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageInheritedThinkingForEdit(
+    env: JNIEnv,
+    _: JObject,
+    assistant: jboolean,
+    timeline_json: JString,
+    reasoning: JString,
+    reasoning_seconds: jlong,
+    has_edited_reasoning: jboolean,
+    edited_reasoning: JString,
+) -> jstring {
+    let (Some(timeline_json), Some(reasoning), Some(edited_reasoning)) =
+        (string(&env, &timeline_json), string(&env, &reasoning), string(&env, &edited_reasoning))
+    else {
+        return null_mut();
+    };
+    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
+        return null_mut();
+    };
+    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
+    let edited_opt = if has_edited_reasoning != 0 { Some(edited_reasoning.as_str()) } else { None };
+    let seconds = if reasoning_seconds > 0 { Some(reasoning_seconds) } else { None };
+    let blocks = chat_ui::message_editing::inherited_thinking_for_edit(
+        assistant != 0,
+        &timeline,
+        reasoning_opt,
+        seconds,
+        edited_opt,
+    );
+    match serde_json::to_string(&blocks) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageRewriteTimelineReasoning(
+    env: JNIEnv,
+    _: JObject,
+    timeline_json: JString,
+    reasoning: JString,
+) -> jstring {
+    let (Some(timeline_json), Some(reasoning)) = (string(&env, &timeline_json), string(&env, &reasoning)) else {
+        return null_mut();
+    };
+    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
+        return null_mut();
+    };
+    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
+    let out = chat_ui::message_editing::rewrite_timeline_reasoning(&timeline, reasoning_opt);
+    match serde_json::to_string(&out) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageRewriteTimelineText(
+    env: JNIEnv,
+    _: JObject,
+    timeline_json: JString,
+    text: JString,
+) -> jstring {
+    let (Some(timeline_json), Some(text)) = (string(&env, &timeline_json), string(&env, &text)) else {
+        return null_mut();
+    };
+    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
+        return null_mut();
+    };
+    let out = chat_ui::message_editing::rewrite_timeline_text(&timeline, &text);
+    match serde_json::to_string(&out) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
