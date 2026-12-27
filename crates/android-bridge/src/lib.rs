@@ -1,6 +1,6 @@
 //! JNI only transfers values. No Activity, thread, credential or native handle is retained.
 use chat_ui::motion;
-use jni::objects::{JObject, JString};
+use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{jboolean, jdouble, jfloat, jfloatArray, jint, jintArray, jlong, jstring};
 use jni::JNIEnv;
 use std::ptr::null_mut;
@@ -9191,6 +9191,206 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteDecodeNam
 ) -> jstring {
     let raw = string(&env, &raw).unwrap_or_default();
     output(&env, &chat_ui::favorite_content::decode_names_json(&raw))
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn gate_actions_json(actions: &chat_ui::pcm_business::GateActions) -> String {
+    let writes: Vec<String> = actions.write.iter().map(|chunk| hex_encode(chunk)).collect();
+    serde_json::json!({ "write": writes, "start": actions.start }).to_string()
+}
+
+mod pcm_business {
+    use chat_ui::pcm_business::{PcmPlaybackGateState, PcmWriterState};
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static WRITERS: OnceLock<Mutex<HashMap<i64, Box<Mutex<PcmWriterState>>>>> = OnceLock::new();
+    static GATES: OnceLock<Mutex<HashMap<i64, Box<Mutex<PcmPlaybackGateState>>>>> = OnceLock::new();
+
+    fn next_id() -> i64 {
+        NEXT_HANDLE.fetch_add(1, Ordering::Relaxed).max(1)
+    }
+
+    fn writers() -> MutexGuard<'static, HashMap<i64, Box<Mutex<PcmWriterState>>>> {
+        WRITERS.get_or_init(|| Mutex::new(HashMap::new())).lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn gates() -> MutexGuard<'static, HashMap<i64, Box<Mutex<PcmPlaybackGateState>>>> {
+        GATES.get_or_init(|| Mutex::new(HashMap::new())).lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn new_writer() -> i64 {
+        let id = next_id();
+        writers().insert(id, Box::new(Mutex::new(PcmWriterState::new())));
+        id
+    }
+
+    pub(super) fn free_writer(handle: i64) -> bool {
+        handle != 0 && writers().remove(&handle).is_some()
+    }
+
+    pub(super) fn with_writer<T>(handle: i64, fallback: T, body: impl FnOnce(&mut PcmWriterState) -> T) -> T {
+        if handle == 0 {
+            return fallback;
+        }
+        let map = writers();
+        let Some(cell) = map.get(&handle) else {
+            return fallback;
+        };
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        body(&mut state)
+    }
+
+    pub(super) fn new_gate(pre_roll_bytes: i32) -> i64 {
+        let id = next_id();
+        gates().insert(id, Box::new(Mutex::new(PcmPlaybackGateState::new(pre_roll_bytes))));
+        id
+    }
+
+    pub(super) fn free_gate(handle: i64) -> bool {
+        handle != 0 && gates().remove(&handle).is_some()
+    }
+
+    pub(super) fn with_gate<T>(handle: i64, fallback: T, body: impl FnOnce(&mut PcmPlaybackGateState) -> T) -> T {
+        if handle == 0 {
+            return fallback;
+        }
+        let map = gates();
+        let Some(cell) = map.get(&handle) else {
+            return fallback;
+        };
+        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        body(&mut state)
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmWriterNew(
+    _: JNIEnv,
+    _: JObject,
+) -> jlong {
+    pcm_business::new_writer()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmWriterFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = pcm_business::free_writer(handle);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmWriterFeed(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    buffer: JByteArray,
+    length: jint,
+) -> jstring {
+    let Some(mut data) = env.convert_byte_array(&buffer).ok() else {
+        return null_mut();
+    };
+    let len = (length.max(0) as usize).min(data.len());
+    data.truncate(len);
+    let out = pcm_business::with_writer(handle, None, |state| Some(hex_encode(&state.feed(&data))));
+    match out {
+        Some(hex) => output(&env, &hex),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmWriterCommit(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    bytes: jint,
+) {
+    let _ = pcm_business::with_writer(handle, (), |state| state.commit(bytes.max(0) as i64));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmWriterBytesWritten(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jlong {
+    pcm_business::with_writer(handle, 0, |state| state.bytes_written())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateNew(
+    _: JNIEnv,
+    _: JObject,
+    pre_roll_bytes: jint,
+) -> jlong {
+    pcm_business::new_gate(pre_roll_bytes)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = pcm_business::free_gate(handle);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateWrite(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    buffer: JByteArray,
+    offset: jint,
+    length: jint,
+) -> jstring {
+    let Ok(data) = env.convert_byte_array(&buffer) else {
+        return null_mut();
+    };
+    let start = (offset.max(0) as usize).min(data.len());
+    let end = start.saturating_add(length.max(0) as usize).min(data.len());
+    let actions = pcm_business::with_gate(handle, None, |state| Some(state.write(&data[start..end])));
+    match actions {
+        Some(actions) => output(&env, &gate_actions_json(&actions)),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateFinish(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jstring {
+    let actions = pcm_business::with_gate(handle, None, |state| Some(state.finish()));
+    match actions {
+        Some(actions) => output(&env, &gate_actions_json(&actions)),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateIsStarted(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) -> jboolean {
+    if pcm_business::with_gate(handle, false, |state| state.is_started()) { 1 } else { 0 }
 }
 
 mod chat_notices {

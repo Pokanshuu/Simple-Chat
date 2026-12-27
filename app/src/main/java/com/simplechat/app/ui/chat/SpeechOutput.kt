@@ -28,6 +28,8 @@ import com.simplechat.app.net.httpErrorText
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -816,67 +818,44 @@ internal fun drainBudgetMs(remainingFrames: Long): Long =
  *
  * 顺手兼容"服务端返回 WAV"（协议参数被网关忽略时）：首个数据块带 `RIFF` 头就跳过。
  */
+@Serializable
+private data class PcmGateActions(val write: List<String> = emptyList(), val start: Boolean = false)
+
+private val PcmGateJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+private fun hexBytes(hex: String): ByteArray {
+    require(hex.length % 2 == 0) { "odd hex length" }
+    return ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+}
+
 internal class PcmWriter(
     /** 实际写入：返回写进去的字节数（`AudioTrack.write` 的语义）。 */
     private val write: (buffer: ByteArray, offset: Int, length: Int) -> Int,
 ) {
+    /** Frame alignment, WAV-header detection and carry/bytes accounting live in Rust. */
+    private val handle: Long = NativeCore.speechPcmWriterNew()
 
-    /** 上一次剩下的半个采样（高字节）。-1 = 没有。 */
-    private var carry: Int = -1
+    init { check(handle != 0L) { "NativeCore.speechPcmWriterNew returned 0" } }
 
-    private var headerChecked = false
-
-    /**
-     * 已经交给 `AudioTrack` 的**字节数**（完整帧，含 carry 拼出来的那半个采样）。
-     *
-     * 朗读收尾要用它算"还有多少帧没播"：写完不代表播完，见 `awaitPlaybackEnd`。
-     */
-    var bytesWritten: Long = 0L
-        private set
+    /** 已交给 AudioTrack 的完整帧字节数（不含 carry / WAV 头）。 */
+    val bytesWritten: Long get() = NativeCore.speechPcmWriterBytesWritten(handle)
 
     fun write(buffer: ByteArray, length: Int) {
-        var offset = 0
-        var remaining = length
-        if (!headerChecked) {
-            headerChecked = true
-            // 网关忽略 format=pcm、回了 wav 时，前 44 字节是头，直接播会"啪"一声
-            if (remaining >= WavHeaderSize && isRiffWave(buffer)) offset = WavHeaderSize
-        }
-        remaining -= offset
-        if (remaining <= 0) return
-        if (carry >= 0) {
-            writeAll(byteArrayOf(carry.toByte(), buffer[offset]))
-            carry = -1
-            offset += 1
-            remaining -= 1
-            if (remaining <= 0) return
-        }
-        val even = remaining and 1.inv()
-        if (even > 0) writeAll(buffer, offset, even)
-        if (remaining and 1 == 1) carry = buffer[offset + remaining - 1].toInt() and 0xFF
-    }
-
-    private fun writeAll(buffer: ByteArray, offset: Int = 0, length: Int = buffer.size) {
+        val hex = NativeCore.speechPcmWriterFeed(handle, buffer, length)
+            ?: error("NativeCore.speechPcmWriterFeed returned null")
+        if (hex.isEmpty()) return
+        val ready = hexBytes(hex)
         var done = 0
-        while (done < length) {
-            val written = write(buffer, offset + done, length - done)
-            // 阻塞模式下正常应当写满；写不动（轨道被 release / 参数非法）就报错，
-            // 否则会静默丢字节 → 同样会变成杂音
+        while (done < ready.size) {
+            val written = write(ready, done, ready.size - done)
             if (written <= 0) throw IOException("AudioTrack.write returned $written")
             done += written
         }
-        bytesWritten += length
+        NativeCore.speechPcmWriterCommit(handle, ready.size)
     }
 
-    private fun isRiffWave(buffer: ByteArray): Boolean =
-        buffer.size >= 12 &&
-            buffer[0] == 'R'.code.toByte() && buffer[1] == 'I'.code.toByte() &&
-            buffer[2] == 'F'.code.toByte() && buffer[3] == 'F'.code.toByte() &&
-            buffer[8] == 'W'.code.toByte() && buffer[9] == 'A'.code.toByte() &&
-            buffer[10] == 'V'.code.toByte() && buffer[11] == 'E'.code.toByte()
-
-    private companion object {
-        const val WavHeaderSize = 44
+    protected fun finalize() {
+        NativeCore.speechPcmWriterFree(handle)
     }
 }
 
@@ -897,54 +876,44 @@ internal class PcmWriter(
  */
 internal class PcmPlaybackGate(
     /** 攒到多少字节才开嗓。0 = 一有数据就放（缓冲太小、留不出预滚空间的兜底）。 */
-    private val preRollBytes: Int,
+    preRollBytes: Int,
     /** 开嗓：`AudioTrack.play()`。 */
     private val start: () -> Unit,
     /** 写满：把 `length` 字节**全部**写进轨道（阻塞写）。 */
     private val writeAll: (buffer: ByteArray, offset: Int, length: Int) -> Unit,
 ) {
+    /** Pre-roll buffering, copied chunks, drain order and start state live in Rust. */
+    private val handle: Long = NativeCore.speechPcmGateNew(preRollBytes)
 
-    /** 预滚阶段攒下的块（已拷贝，顺序即播放顺序）。 */
-    private val pending = ArrayList<ByteArray>()
-
-    private var pendingBytes = 0
-
-    private var started = false
+    init { check(handle != 0L) { "NativeCore.speechPcmGateNew returned 0" } }
 
     /** 供界面/日志用：是否已经开嗓。 */
-    val isStarted: Boolean get() = started
+    val isStarted: Boolean get() = NativeCore.speechPcmGateIsStarted(handle)
 
     /** 收下一个（已对齐的）PCM 块；返回收到的字节数，语义同 `AudioTrack.write`。 */
     fun write(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length <= 0) return 0
-        if (started) {
-            writeAll(buffer, offset, length)
-            return length
-        }
-        pending += buffer.copyOfRange(offset, offset + length)
-        pendingBytes += length
-        if (pendingBytes >= preRollBytes) drain()
+        perform(NativeCore.speechPcmGateWrite(handle, buffer, offset, length))
         return length
     }
 
-    /**
-     * 流结束：不足预滚量也要把剩下的放出来。
-     *
-     * 一个短句（"好的。"）可能只有几百毫秒，凑不满 0.5 秒的预滚 —— 不调这个就永远
-     * 不 `play()`，用户点了朗读却一点声都没有。没有任何数据时不 `play()`：
-     * 空轨道开声又是欠载。
-     */
+    /** 流结束：不足预滚量也要把剩下的放出来；没有数据时绝不开嗓。 */
     fun finish() {
-        if (started || pendingBytes == 0) return
-        drain()
+        perform(NativeCore.speechPcmGateFinish(handle))
     }
 
-    private fun drain() {
-        started = true
-        pending.forEach { writeAll(it, 0, it.size) }
-        pending.clear()
-        pendingBytes = 0
-        start()
+    private fun perform(reply: String?) {
+        val json = reply ?: error("NativeCore speech PCM gate returned null")
+        val actions = PcmGateJson.decodeFromString(PcmGateActions.serializer(), json)
+        for (hex in actions.write) {
+            val chunk = hexBytes(hex)
+            writeAll(chunk, 0, chunk.size)
+        }
+        if (actions.start) start()
+    }
+
+    protected fun finalize() {
+        NativeCore.speechPcmGateFree(handle)
     }
 }
 

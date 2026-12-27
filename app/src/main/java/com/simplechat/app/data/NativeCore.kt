@@ -302,6 +302,17 @@ internal object NativeCore {
     external fun favoriteNormalizeName(raw: String): String?
     external fun favoriteEncodeNames(namesJson: String): String?
     external fun favoriteDecodeNames(raw: String): String
+    // PCM frame writer / pre-roll gate business (chat-ui::pcm_business).
+    external fun speechPcmWriterNew(): Long
+    external fun speechPcmWriterFree(handle: Long)
+    external fun speechPcmWriterFeed(handle: Long, buffer: ByteArray, length: Int): String?
+    external fun speechPcmWriterCommit(handle: Long, bytes: Int)
+    external fun speechPcmWriterBytesWritten(handle: Long): Long
+    external fun speechPcmGateNew(preRollBytes: Int): Long
+    external fun speechPcmGateFree(handle: Long)
+    external fun speechPcmGateWrite(handle: Long, buffer: ByteArray, offset: Int, length: Int): String?
+    external fun speechPcmGateFinish(handle: Long): String?
+    external fun speechPcmGateIsStarted(handle: Long): Boolean
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
