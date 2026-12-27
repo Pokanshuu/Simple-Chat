@@ -9999,6 +9999,43 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleIsAuto(
     if chat_ui::conversation_title::is_auto_title(&title) { 1 } else { 0 }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderNormalizeRegion(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let Some(raw) = string(&env, &raw) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::latest_reminder::normalize_region(&raw))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderFormat(
+    env: JNIEnv,
+    _: JObject,
+    date: JString,
+    weekday: JString,
+    region: JString,
+    platform: JString,
+    language_label: JString,
+) -> jstring {
+    let (Some(date), Some(weekday), Some(region), Some(platform), Some(language_label)) = (
+        string(&env, &date),
+        string(&env, &weekday),
+        string(&env, &region),
+        string(&env, &platform),
+        string(&env, &language_label),
+    ) else {
+        return null_mut();
+    };
+    output(
+        &env,
+        &chat_ui::latest_reminder::format_latest_reminder(&date, &weekday, &region, &platform, &language_label),
+    )
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;

@@ -379,6 +379,9 @@ internal object NativeCore {
     external fun titleDerived(firstUserMessage: String, fallback: String): String
     external fun titleCleanGenerated(raw: String): String?
     external fun titleIsAuto(title: String): Boolean
+    // Time/location reminder formatting (chat-ui::latest_reminder).
+    external fun latestReminderNormalizeRegion(raw: String): String
+    external fun latestReminderFormat(date: String, weekday: String, region: String, platform: String, languageLabel: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

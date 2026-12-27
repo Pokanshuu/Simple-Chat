@@ -59,13 +59,13 @@ fun createLatestReminder(
     platform: String = LatestReminderPlatform,
     /** 语言名，随界面语言（`prompt_language_name`）。 */
     languageLabel: String,
-): String = listOf(
-    now.toLocalDate().format(DATE),
-    now.dayOfWeek.getDisplayName(TextStyle.FULL, if (cjk) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH),
-    normalizeRegion(region),
-    platform,
-    languageLabel,
-).joinToString(",")
+): String = NativeCore.latestReminderFormat(
+    date = now.toLocalDate().format(DATE),
+    weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, if (cjk) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH),
+    region = region,
+    platform = platform,
+    languageLabel = languageLabel,
+)
 
 /** 地区名的长度上限。再长就不像"地点"、更像一段自我介绍了。 */
 const val RegionMaxChars = 20
@@ -90,12 +90,7 @@ const val LatestReminderPlatform = "App"
  * 纯函数，有单测。设置页存储时洗一遍，拼串时再洗一遍 ——
  * 前者防手滑，后者防"历史数据里已经存了带逗号的旧值"。
  */
-fun normalizeRegion(raw: String): String = raw
-    .replace(Regex("[,，、\\n\\r\\t]+"), " ")
-    .replace(Regex("\\s{2,}"), " ")
-    .trim()
-    .take(RegionMaxChars)
-    .trim()
+fun normalizeRegion(raw: String): String = NativeCore.latestReminderNormalizeRegion(raw)
 
 /** `yyyy-MM-dd`。刻意用 [LocalDate] 单独格式化，不复用 `toString()`。 */
 private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
