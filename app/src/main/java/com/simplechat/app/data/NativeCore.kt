@@ -330,6 +330,11 @@ internal object NativeCore {
     external fun contextCompactThresholdTokensForPercent(modelWindow: Int, thresholdPercent: Float): Int
     external fun contextCompactReserveTokens(modelWindow: Int, settingPercent: Int): Int
     external fun contextCompactRecentTokenBudget(modelWindow: Int, requestWindow: Int, settingPercent: Int): Int
+    // Rust-owned favorites observation state + derived views.
+    external fun chatFavoritesNew(restoreJson: String?): Long
+    external fun chatFavoritesFree(handle: Long)
+    external fun chatFavoritesDispatch(handle: Long, eventJson: String): String?
+    external fun chatFavoritesSnapshot(handle: Long): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

@@ -243,6 +243,7 @@ pub mod pcm_business;
 pub mod settings_model_ids;
 pub mod thinking_display;
 pub mod context_compaction_thresholds;
+pub mod chat_favorites_state;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
@@ -322,6 +323,10 @@ pub use chat_conversation_settings_state::{
 };
 pub use chat_agent_session_state::{ChatAgentSessionEvent, ChatAgentSessionState};
 pub use chat_context_stats_state::{ChatContextStatsEvent, ChatContextStatsState, ContextSegmentData, ContextSegmentKind};
+pub use chat_favorites_state::{
+    ChatFavoritesEvent, ChatFavoritesSnapshot, ChatFavoritesState, FavoriteFolderData, FavoriteItemData,
+    FavoriteMembershipData,
+};
 pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};

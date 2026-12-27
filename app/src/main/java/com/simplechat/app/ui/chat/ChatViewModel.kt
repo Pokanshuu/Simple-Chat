@@ -173,22 +173,17 @@ class ChatViewModel(
         repository.saveConversationWallpaper(id, wallpaper)
 
     /** 当前已收藏消息 id；操作栏据此切换书签图标。 */
-    val favoriteMessageIds: StateFlow<Set<String>> = repository.observeFavorites()
-        .map { list -> list.mapNotNull { it.messageId }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    private val chatFavorites = ChatFavoritesStateController(viewModelScope, repository)
+    val favoriteMessageIds: StateFlow<Set<String>> get() = chatFavorites.messageIds
 
     /** messageId → favoriteId，供长按选夹时查当前归属。 */
-    val favoriteIdByMessage: StateFlow<Map<String, String>> = repository.observeFavorites()
-        .map { list -> list.mapNotNull { favorite -> favorite.messageId?.let { it to favorite.id } }.toMap() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val favoriteIdByMessage: StateFlow<Map<String, String>> get() = chatFavorites.idByMessage
 
     val favoriteFolders: StateFlow<List<com.simplechat.app.db.FavoriteFolderEntity>> =
-        repository.observeFavoriteFolders()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        chatFavorites.folders
 
     val favoriteMemberships: StateFlow<List<com.simplechat.app.db.FavoriteMembershipEntity>> =
-        repository.observeFavoriteMemberships()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        chatFavorites.memberships
 
     fun toggleFavorite(messageId: String, folderIds: List<String> = emptyList()) {
         viewModelScope.launch {
@@ -2922,6 +2917,7 @@ class ChatViewModel(
         chatFlags.close()
         chatAgentSession.close()
         chatContextStats.close()
+        chatFavorites.close()
         chatText.close()
         chatStyle.close()
         chatTransient.close()
