@@ -239,6 +239,12 @@ internal object NativeCore {
     external fun chatTransientDispatch(handle: Long, eventJson: String): String?
     external fun chatTransientSnapshot(handle: Long): String?
 
+    // Rust-owned official TTS/ASR key snapshots (chat-ui::chat_voice_keys_state).
+    external fun chatVoiceNew(restoreJson: String?): Long
+    external fun chatVoiceFree(handle: Long)
+    external fun chatVoiceDispatch(handle: Long, eventJson: String): String?
+    external fun chatVoiceSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

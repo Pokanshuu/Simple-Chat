@@ -146,6 +146,8 @@ class ChatViewModel(
     private val chatStyle = ChatStyleStateController()
     /** Rust-owned transient usage/optimistic-search state (chat_ui::chat_transient_state). */
     private val chatTransient = ChatTransientStateController()
+    /** Rust-owned official TTS/ASR key snapshots (chat_ui::chat_voice_keys_state). */
+    private val chatVoice = ChatVoiceKeysStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -426,7 +428,9 @@ class ChatViewModel(
      * - 设置页列不列 `Stella` / `Tide` 两个官方音色；
      * - 对话页显不显示朗读按钮（用户要求：不支持的 API 直接隐藏入口）。
      */
-    var officialTts by mutableStateOf<DeepSeekTts.Config?>(null)
+    var officialTts: DeepSeekTts.Config?
+        get() = chatVoice.officialTts
+        private set(value) { chatVoice.setOfficialTts(value) }
 
     /** 第三方声音配置（朗读页配置的），连同聊天 key / 端点一起下发给播放器。 */
     var thirdPartyVoiceApi by mutableStateOf<com.simplechat.app.data.VoiceApiConfig?>(null)
@@ -438,8 +442,9 @@ class ChatViewModel(
         get() = chatText.thirdPartyChatBaseUrl ?: ""
         private set(value) { chatText.setThirdPartyChatBaseUrl(value) }
 
-    internal var officialAsr by mutableStateOf<DeepSeekAsr.Config?>(null)
-        private set
+    internal var officialAsr: DeepSeekAsr.Config?
+        get() = chatVoice.officialAsr
+        private set(value) { chatVoice.setOfficialAsr(value) }
 
     /**
      * 实际生效的协议通道。
@@ -2911,6 +2916,7 @@ class ChatViewModel(
         chatText.close()
         chatStyle.close()
         chatTransient.close()
+        chatVoice.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
