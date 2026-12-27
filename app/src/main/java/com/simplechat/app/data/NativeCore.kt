@@ -245,6 +245,12 @@ internal object NativeCore {
     external fun chatVoiceDispatch(handle: Long, eventJson: String): String?
     external fun chatVoiceSnapshot(handle: Long): String?
 
+    // Rust-owned active compaction snapshot (chat-ui::chat_compaction_state).
+    external fun chatCompactionNew(restoreJson: String?): Long
+    external fun chatCompactionFree(handle: Long)
+    external fun chatCompactionDispatch(handle: Long, eventJson: String): String?
+    external fun chatCompactionSnapshot(handle: Long): String?
+
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.
     // Independent 18th handle registry; `scrollFollowFree` releases the handle.

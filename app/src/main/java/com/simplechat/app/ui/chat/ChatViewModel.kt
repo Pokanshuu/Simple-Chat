@@ -148,6 +148,8 @@ class ChatViewModel(
     private val chatTransient = ChatTransientStateController()
     /** Rust-owned official TTS/ASR key snapshots (chat_ui::chat_voice_keys_state). */
     private val chatVoice = ChatVoiceKeysStateController()
+    /** Rust-owned active compaction snapshot (chat_ui::chat_compaction_state). */
+    private val chatCompaction = ChatCompactionStateController()
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -308,8 +310,9 @@ class ChatViewModel(
     // 被压缩掉的原文在界面上照常显示、照常可编辑、照常导出。
 
     /** 当前会话生效的压缩摘要。null 表示未压缩。 */
-    var compaction by mutableStateOf<CompactionEntity?>(null)
-        private set
+    var compaction: CompactionEntity?
+        get() = chatCompaction.compaction
+        private set(value) { chatCompaction.setCompaction(value) }
 
     /**
      * 界面上应当呈现的摘要：必须在**当前活跃路径**上且有正文。
@@ -2917,6 +2920,7 @@ class ChatViewModel(
         chatStyle.close()
         chatTransient.close()
         chatVoice.close()
+        chatCompaction.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
