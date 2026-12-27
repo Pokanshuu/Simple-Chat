@@ -382,6 +382,25 @@ internal object NativeCore {
     // Time/location reminder formatting (chat-ui::latest_reminder).
     external fun latestReminderNormalizeRegion(raw: String): String
     external fun latestReminderFormat(date: String, weekday: String, region: String, platform: String, languageLabel: String): String
+    // Time-context tail note rules (chat-ui::time_context).
+    external fun timeContextIsTrustworthy(millis: Long, nowMillis: Long): Boolean
+    external fun timeContextSpanLabel(deltaMillis: Long, cjk: Boolean): String?
+    external fun timeContextBuildNote(
+        cjk: Boolean,
+        nowMillis: Long,
+        lastMessageAtMillis: Long,
+        conversationStartMillis: Long,
+        date: String,
+        weekdayCjk: String,
+        weekdayEn: String,
+        timeHhmm: String,
+        zoneId: String,
+        offsetLabel: String,
+        startDate: String,
+        includeDate: Boolean,
+        includeWeekday: Boolean,
+    ): String
+    external fun timeContextDateInstruction(date: String): String
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

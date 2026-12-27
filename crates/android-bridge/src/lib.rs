@@ -10036,6 +10036,96 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderFor
     )
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextIsTrustworthy(
+    _: JNIEnv,
+    _: JObject,
+    millis: jlong,
+    now_millis: jlong,
+) -> jboolean {
+    if chat_ui::time_context::is_trustworthy(millis, now_millis) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextSpanLabel(
+    env: JNIEnv,
+    _: JObject,
+    delta_millis: jlong,
+    cjk: jboolean,
+) -> jstring {
+    match chat_ui::time_context::span_label(delta_millis, cjk != 0) {
+        Some(label) => output(&env, &label),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextBuildNote(
+    env: JNIEnv,
+    _: JObject,
+    cjk: jboolean,
+    now_millis: jlong,
+    last_message_at_millis: jlong,
+    conversation_start_millis: jlong,
+    date: JString,
+    weekday_cjk: JString,
+    weekday_en: JString,
+    time_hhmm: JString,
+    zone_id: JString,
+    offset_label: JString,
+    start_date: JString,
+    include_date: jboolean,
+    include_weekday: jboolean,
+) -> jstring {
+    let (
+        Some(date),
+        Some(weekday_cjk),
+        Some(weekday_en),
+        Some(time_hhmm),
+        Some(zone_id),
+        Some(offset_label),
+        Some(start_date),
+    ) = (
+        string(&env, &date),
+        string(&env, &weekday_cjk),
+        string(&env, &weekday_en),
+        string(&env, &time_hhmm),
+        string(&env, &zone_id),
+        string(&env, &offset_label),
+        string(&env, &start_date),
+    ) else {
+        return null_mut();
+    };
+    let pieces = chat_ui::time_context::NotePieces {
+        cjk: cjk != 0,
+        now_millis,
+        last_message_at_millis,
+        conversation_start_millis,
+        date: &date,
+        weekday_cjk: &weekday_cjk,
+        weekday_en: &weekday_en,
+        time_hhmm: &time_hhmm,
+        zone_id: &zone_id,
+        offset_label: &offset_label,
+        start_date: &start_date,
+        include_date: include_date != 0,
+        include_weekday: include_weekday != 0,
+    };
+    output(&env, &chat_ui::time_context::build_note(&pieces))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextDateInstruction(
+    env: JNIEnv,
+    _: JObject,
+    date: JString,
+) -> jstring {
+    let Some(date) = string(&env, &date) else {
+        return null_mut();
+    };
+    output(&env, &chat_ui::time_context::date_instruction(&date))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
