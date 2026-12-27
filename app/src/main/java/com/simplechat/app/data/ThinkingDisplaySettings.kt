@@ -1,6 +1,16 @@
 package com.simplechat.app.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+private data class ThinkingPolicyDto(
+    val expand: Boolean = false,
+    val during: String = "FULL",
+    val after: String = "EXPAND",
+)
+
+private val ThinkingPolicyJson = Json { ignoreUnknownKeys = true }
 
 /** 生成中（思维链还在流）时，思考内容的展示策略。 */
 @Serializable
@@ -41,10 +51,12 @@ data class ThinkingDisplaySettings(
     val after: ThinkingAfter = ThinkingAfter.EXPAND,
 ) {
     /** 实际生效的生成中策略：总开关关闭时一律只看尾巴。 */
-    fun effectiveDuring(): ThinkingDuring = if (expand) during else ThinkingDuring.PARTIAL
+    fun effectiveDuring(): ThinkingDuring =
+        ThinkingDuring.valueOf(NativeCore.thinkingEffectiveDuring(expand, during.name))
 
     /** 实际生效的生成结束策略：总开关关闭时一律自动收起。 */
-    fun effectiveAfter(): ThinkingAfter = if (expand) after else ThinkingAfter.COLLAPSE
+    fun effectiveAfter(): ThinkingAfter =
+        ThinkingAfter.valueOf(NativeCore.thinkingEffectiveAfter(expand, after.name))
 
     companion object {
         /**
@@ -55,12 +67,14 @@ data class ThinkingDisplaySettings(
          * - `false`（用户手动关过自动折叠）→ 展开 + 显示部分 + 保持展开，
          *   与旧行为完全一致（生成中仍是尾巴，结束后保持全文）。
          */
-        fun fromLegacyAutoCollapse(autoCollapse: Boolean?): ThinkingDisplaySettings = when (autoCollapse) {
-            null, true -> ThinkingDisplaySettings()
-            false -> ThinkingDisplaySettings(
-                expand = true,
-                during = ThinkingDuring.PARTIAL,
-                after = ThinkingAfter.EXPAND,
+        fun fromLegacyAutoCollapse(autoCollapse: Boolean?): ThinkingDisplaySettings {
+            val code = when (autoCollapse) { null -> -1; true -> 1; false -> 0 }
+            val raw = NativeCore.thinkingFromLegacyAutoCollapse(code) ?: error("thinking legacy migration returned null")
+            val dto = ThinkingPolicyJson.decodeFromString(ThinkingPolicyDto.serializer(), raw)
+            return ThinkingDisplaySettings(
+                expand = dto.expand,
+                during = ThinkingDuring.valueOf(dto.during),
+                after = ThinkingAfter.valueOf(dto.after),
             )
         }
     }
@@ -79,9 +93,9 @@ internal fun thinkingExpandedByDefault(
     reasoningStreaming: Boolean,
     policy: ThinkingDisplaySettings,
 ): Boolean = if (reasoningStreaming) {
-    policy.effectiveDuring() == ThinkingDuring.FULL
+    NativeCore.thinkingExpandedByDefault(true, policy.expand, policy.during.name, policy.after.name)
 } else {
-    policy.effectiveAfter() == ThinkingAfter.EXPAND
+    NativeCore.thinkingExpandedByDefault(false, policy.expand, policy.during.name, policy.after.name)
 }
 
 /**
@@ -93,7 +107,10 @@ internal fun resolveThinkingExpanded(
     override: Boolean?,
     reasoningStreaming: Boolean,
     policy: ThinkingDisplaySettings,
-): Boolean = override ?: thinkingExpandedByDefault(reasoningStreaming, policy)
+): Boolean {
+    val code = when (override) { null -> -1; true -> 1; false -> 0 }
+    return NativeCore.resolveThinkingExpanded(code, reasoningStreaming, policy.expand, policy.during.name, policy.after.name)
+}
 
 /**
  * 展开时是否播放 220 ms 尺寸动画。
@@ -105,4 +122,4 @@ internal fun shouldAnimateThinkingExpand(
     charCount: Int,
     contentHeightPx: Int,
     viewportHeightPx: Int,
-): Boolean = charCount < 4000 && contentHeightPx < viewportHeightPx
+): Boolean = NativeCore.shouldAnimateThinkingExpand(charCount, contentHeightPx, viewportHeightPx)

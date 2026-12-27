@@ -316,6 +316,13 @@ internal object NativeCore {
     // SettingsStore model-id list codec (chat-ui::settings_model_ids).
     external fun settingsModelIdsEncode(idsJson: String): String
     external fun settingsModelIdsDecode(raw: String): String
+    // Thinking display policy rules (chat-ui::thinking_display).
+    external fun thinkingFromLegacyAutoCollapse(autoCollapse: Int): String?
+    external fun thinkingEffectiveDuring(expand: Boolean, during: String): String
+    external fun thinkingEffectiveAfter(expand: Boolean, after: String): String
+    external fun thinkingExpandedByDefault(reasoningStreaming: Boolean, expand: Boolean, during: String, after: String): Boolean
+    external fun resolveThinkingExpanded(override: Int, reasoningStreaming: Boolean, expand: Boolean, during: String, after: String): Boolean
+    external fun shouldAnimateThinkingExpand(charCount: Int, contentHeightPx: Int, viewportHeightPx: Int): Boolean
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

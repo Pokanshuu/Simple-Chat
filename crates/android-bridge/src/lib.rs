@@ -9420,6 +9420,134 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsD
     }
 }
 
+fn thinking_during(name: &str) -> chat_ui::thinking_display::ThinkingDuring {
+    match name {
+        "PARTIAL" => chat_ui::thinking_display::ThinkingDuring::Partial,
+        _ => chat_ui::thinking_display::ThinkingDuring::Full,
+    }
+}
+
+fn thinking_after(name: &str) -> chat_ui::thinking_display::ThinkingAfter {
+    match name {
+        "COLLAPSE" => chat_ui::thinking_display::ThinkingAfter::Collapse,
+        _ => chat_ui::thinking_display::ThinkingAfter::Expand,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingFromLegacyAutoCollapse(
+    env: JNIEnv,
+    _: JObject,
+    auto_collapse: jint,
+) -> jstring {
+    use chat_ui::thinking_display::from_legacy_auto_collapse;
+    let legacy = match auto_collapse {
+        x if x < 0 => None,
+        0 => Some(false),
+        _ => Some(true),
+    };
+    match serde_json::to_string(&from_legacy_auto_collapse(legacy)) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingEffectiveDuring(
+    env: JNIEnv,
+    _: JObject,
+    expand: jboolean,
+    during: JString,
+) -> jstring {
+    use chat_ui::thinking_display::effective_during;
+    let during = string(&env, &during).unwrap_or_default();
+    let value = effective_during(expand != 0, thinking_during(&during));
+    let name = match value {
+        chat_ui::thinking_display::ThinkingDuring::Full => "FULL",
+        chat_ui::thinking_display::ThinkingDuring::Partial => "PARTIAL",
+    };
+    output(&env, name)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingEffectiveAfter(
+    env: JNIEnv,
+    _: JObject,
+    expand: jboolean,
+    after: JString,
+) -> jstring {
+    use chat_ui::thinking_display::effective_after;
+    let after = string(&env, &after).unwrap_or_default();
+    let value = effective_after(expand != 0, thinking_after(&after));
+    let name = match value {
+        chat_ui::thinking_display::ThinkingAfter::Expand => "EXPAND",
+        chat_ui::thinking_display::ThinkingAfter::Collapse => "COLLAPSE",
+    };
+    output(&env, name)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingExpandedByDefault(
+    env: JNIEnv,
+    _: JObject,
+    reasoning_streaming: jboolean,
+    expand: jboolean,
+    during: JString,
+    after: JString,
+) -> jboolean {
+    use chat_ui::thinking_display::thinking_expanded_by_default;
+    let during = string(&env, &during).unwrap_or_default();
+    let after = string(&env, &after).unwrap_or_default();
+    if thinking_expanded_by_default(
+        reasoning_streaming != 0,
+        expand != 0,
+        thinking_during(&during),
+        thinking_after(&after),
+    ) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_resolveThinkingExpanded(
+    env: JNIEnv,
+    _: JObject,
+    override_value: jint,
+    reasoning_streaming: jboolean,
+    expand: jboolean,
+    during: JString,
+    after: JString,
+) -> jboolean {
+    use chat_ui::thinking_display::resolve_thinking_expanded;
+    let override_opt = match override_value {
+        x if x < 0 => None,
+        0 => Some(false),
+        _ => Some(true),
+    };
+    let during = string(&env, &during).unwrap_or_default();
+    let after = string(&env, &after).unwrap_or_default();
+    if resolve_thinking_expanded(
+        override_opt,
+        reasoning_streaming != 0,
+        expand != 0,
+        thinking_during(&during),
+        thinking_after(&after),
+    ) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shouldAnimateThinkingExpand(
+    _: JNIEnv,
+    _: JObject,
+    char_count: jint,
+    content_height_px: jint,
+    viewport_height_px: jint,
+) -> jboolean {
+    if chat_ui::thinking_display::should_animate_thinking_expand(char_count, content_height_px, viewport_height_px) {
+        1
+    } else {
+        0
+    }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
