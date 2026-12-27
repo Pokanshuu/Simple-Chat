@@ -30,6 +30,15 @@ private data class AttachmentTokenDto(
 @Serializable
 private data class AttachmentTokenSummaryDto(val tokens: Int = 0, val unknownCount: Int = 0)
 
+@Serializable
+private data class PathMessageRefDto(
+    val id: String,
+    val role: String,
+    val status: String,
+    val imageGeneration: Boolean = false,
+    val hasImage: Boolean = false,
+)
+
 private val AttachmentTokenJson = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -55,19 +64,33 @@ private fun List<Attachment>.encodeTokenInputs(): String = AttachmentTokenJson.e
 
 /** Request-only attachment, so the same generated image is not resent on unrelated turns. */
 internal fun UiMessage.withVisualFollowUp(latestUserId: String?, image: Attachment?): UiMessage =
-    if (image != null && role == MessageRole.USER && id == latestUserId && attachments.none { it.isImage }) {
+    if (image != null && NativeCore.messageShouldAttachVisualFollowUp(
+            roleUser = role == MessageRole.USER,
+            id = id,
+            hasLatestUser = latestUserId != null,
+            latestUserId = latestUserId.orEmpty(),
+            hasImageAttachment = attachments.any { it.isImage },
+            hasImage = true,
+        )
+    ) {
         copy(attachments = attachments + image)
     } else this
 
 /** Only explicit image references may look past the immediately preceding message. */
 internal fun recentGeneratedImage(path: List<UiMessage>, latestUserId: String, explicitReference: Boolean): UiMessage? {
-    val userIndex = path.indexOfLast { it.id == latestUserId && it.role == MessageRole.USER }
-    if (userIndex <= 0) return null
-    val count = if (explicitReference) 6 else 1
-    return path.subList((userIndex - count).coerceAtLeast(0), userIndex).asReversed().firstOrNull {
-        it.role == MessageRole.ASSISTANT && it.status == MessageStatus.DONE &&
-            it.imageGeneration && it.attachments.any { attachment -> attachment.isImage }
-    }
+    val refs = AttachmentTokenJson.encodeToString(
+        path.map {
+            PathMessageRefDto(
+                id = it.id,
+                role = it.role.name,
+                status = it.status.name,
+                imageGeneration = it.imageGeneration,
+                hasImage = it.attachments.any { attachment -> attachment.isImage },
+            )
+        },
+    )
+    val id = NativeCore.generatedImageRecentId(refs, latestUserId, explicitReference) ?: return null
+    return path.firstOrNull { it.id == id }
 }
 
 /**
@@ -82,12 +105,7 @@ internal fun recentGeneratedImage(path: List<UiMessage>, latestUserId: String, e
  * v1.2.5 曾把当天日期拼在这里，成为跨零点全量失配的直接原因。
  */
 internal fun headContextForGeneratedImage(mentionsGeneratedImage: Boolean): String =
-    if (!mentionsGeneratedImage) {
-        ""
-    } else {
-        "The user refers to an image generated earlier in this chat. This chat model cannot " +
-            "view the image pixels. Do not claim to have seen the image or deny that the app generated it."
-    }
+    NativeCore.generatedImageHeadContext(mentionsGeneratedImage)
 
 /**
  * 组装一条 **user** 消息的 `content`。

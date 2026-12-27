@@ -251,6 +251,7 @@ pub mod selection_copy_text;
 pub mod message_editing;
 pub mod attachment_tokens;
 pub mod user_content;
+pub mod generated_image_reference;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

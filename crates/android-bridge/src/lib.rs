@@ -9906,6 +9906,59 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_userContentJson(
     output(&env, &chat_ui::user_content::user_content_json(&text, &attachments))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_generatedImageRecentId(
+    env: JNIEnv,
+    _: JObject,
+    path_json: JString,
+    latest_user_id: JString,
+    explicit_reference: jboolean,
+) -> jstring {
+    let (Some(path_json), Some(latest_user_id)) = (string(&env, &path_json), string(&env, &latest_user_id)) else {
+        return null_mut();
+    };
+    let Ok(path) = serde_json::from_str::<Vec<chat_ui::generated_image_reference::PathMessageRef>>(&path_json) else {
+        return null_mut();
+    };
+    match chat_ui::generated_image_reference::recent_generated_image_id(&path, &latest_user_id, explicit_reference != 0) {
+        Some(id) => output(&env, &id),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageShouldAttachVisualFollowUp(
+    env: JNIEnv,
+    _: JObject,
+    role_user: jboolean,
+    id: JString,
+    has_latest_user: jboolean,
+    latest_user_id: JString,
+    has_image_attachment: jboolean,
+    has_image: jboolean,
+) -> jboolean {
+    let (Some(id), Some(latest_user_id)) = (string(&env, &id), string(&env, &latest_user_id)) else {
+        return 0;
+    };
+    if chat_ui::generated_image_reference::should_attach_visual_follow_up(
+        role_user != 0,
+        &id,
+        has_latest_user != 0,
+        &latest_user_id,
+        has_image_attachment != 0,
+        has_image != 0,
+    ) { 1 } else { 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_generatedImageHeadContext(
+    env: JNIEnv,
+    _: JObject,
+    mentions_generated_image: jboolean,
+) -> jstring {
+    output(&env, &chat_ui::generated_image_reference::head_context_for_generated_image(mentions_generated_image != 0))
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
