@@ -5,7 +5,7 @@
 //! token costs (content + attachment summary) and performs the streaming
 //! chunking / request orchestration in `ContextCompaction.kt`.
 
-use chat_core::estimate_tokens;
+use chat_core::{estimate_tokens, token_weight_utf16};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -38,6 +38,11 @@ struct PlanRequest {
     force_latest_into_summary: bool,
     previous: Option<String>,
     next: Option<String>,
+    user_contents: Vec<String>,
+    previous_summary: Option<String>,
+    text: Option<String>,
+    max_chars: Option<i64>,
+    token_budget: Option<i64>,
 }
 
 fn covered_index(rows: &[PlanRow], compaction: Option<&CompactionRef>) -> i64 {
@@ -94,6 +99,159 @@ fn cut_index(
     }
 }
 
+const CREATIVE_CUES: &[&str] = &[
+    "角色扮演",
+    "跑团",
+    "小说",
+    "故事",
+    "剧情",
+    "角色",
+    "人物",
+    "世界观",
+    "伏笔",
+    "创作",
+    "续写角色",
+    "roleplay",
+    "role-play",
+    "fiction",
+    "character",
+    "worldbuilding",
+    "plot thread",
+    "write a novel",
+    "continue the story",
+];
+
+const TECHNICAL_CUES: &[&str] = &[
+    "代码",
+    "编程",
+    "程序",
+    "报错",
+    "异常",
+    "接口",
+    "api",
+    "bug",
+    "debug",
+    "stack trace",
+    "compile",
+    "build",
+    "test",
+    "repository",
+    "commit",
+    "pull request",
+    "数据库",
+    "架构",
+    "函数",
+    "class ",
+    "import ",
+    "gradle",
+    "kotlin",
+    "python",
+];
+
+fn strip_fenced_blocks(text: &str) -> String {
+    let mut output = String::new();
+    let mut rest = text;
+    loop {
+        let next_backticks = rest.find("```");
+        let next_tildes = rest.find("~~~");
+        let opening = match (next_backticks, next_tildes) {
+            (None, None) => break,
+            (Some(index), None) | (None, Some(index)) => (index, "```"),
+            (Some(a), Some(b)) if a <= b => (a, "```"),
+            (Some(_a), Some(b)) => (b, "~~~"),
+        };
+        let (index, marker) = opening;
+        output.push_str(&rest[..index]);
+        let after = &rest[index + 3..];
+        if let Some(close) = after.find(marker) {
+            output.push(' ');
+            rest = &after[close + 3..];
+        } else {
+            output.push_str(&rest[index..]);
+            return output;
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+fn strip_blockquote_lines(text: &str) -> String {
+    let mut output = String::new();
+    for line in text.split_inclusive('\n') {
+        if line.starts_with('>') {
+            output.push(' ');
+            if line.ends_with('\n') {
+                output.push('\n');
+            }
+        } else {
+            output.push_str(line);
+        }
+    }
+    output
+}
+
+fn classify(user_contents: &[String], previous_summary: Option<&str>) -> &'static str {
+    let mut joined = String::new();
+    for content in user_contents {
+        joined.push_str(content);
+        joined.push('\n');
+    }
+    if let Some(summary) = previous_summary.filter(|summary| !summary.trim().is_empty()) {
+        joined.push_str(summary);
+        joined.push('\n');
+    }
+    let source = strip_blockquote_lines(&strip_fenced_blocks(&joined)).to_lowercase();
+    let creative = CREATIVE_CUES
+        .iter()
+        .filter(|cue| source.contains(**cue))
+        .count();
+    let technical = TECHNICAL_CUES
+        .iter()
+        .filter(|cue| source.contains(**cue))
+        .count();
+    if creative >= 2 && creative > technical {
+        "CREATIVE"
+    } else if technical >= 2 && technical > creative {
+        "TECHNICAL"
+    } else {
+        "GENERAL"
+    }
+}
+
+fn tokens_from_utf16_units(units: &[u16]) -> i64 {
+    let weight = token_weight_utf16(units.iter().copied());
+    if weight <= 0 {
+        0
+    } else {
+        ((weight + 6) / 12).max(1)
+    }
+}
+
+fn fitting_prefix(text: &str, max_chars: i64, token_budget: i64) -> usize {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut low = 0usize;
+    let mut high = units.len().min(max_chars.max(0) as usize);
+    if high == units.len() && tokens_from_utf16_units(&units) <= token_budget {
+        return high;
+    }
+    while low < high {
+        let middle = low + (high - low + 1) / 2;
+        if tokens_from_utf16_units(&units[..middle]) <= token_budget {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    if low < units.len()
+        && low > 0
+        && (0xD800..=0xDBFF).contains(&units[low - 1])
+        && (0xDC00..=0xDFFF).contains(&units[low])
+    {
+        low -= 1;
+    }
+    low
+}
+
 /// Plan a compaction decision and return compact JSON.
 pub fn plan(input_json: &str) -> Option<String> {
     let request: PlanRequest = serde_json::from_str(input_json).ok()?;
@@ -117,160 +275,21 @@ pub fn plan(input_json: &str) -> Option<String> {
             let reduced = estimate_tokens(next) < estimate_tokens(previous);
             serde_json::to_string(&json!({ "reduced": reduced })).ok()
         }
+        "classify" => {
+            let style = classify(&request.user_contents, request.previous_summary.as_deref());
+            serde_json::to_string(&json!({ "style": style })).ok()
+        }
+        "fittingPrefix" => {
+            let text = request.text.as_deref()?;
+            let max_chars = request.max_chars?;
+            let token_budget = request.token_budget?;
+            let end = fitting_prefix(text, max_chars, token_budget);
+            serde_json::to_string(&json!({ "end": end })).ok()
+        }
         _ => None,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::{json, Value};
-
-    fn row(id: &str, user: bool, cost: i64) -> Value {
-        json!({"id": id, "isUser": user, "cost": cost})
-    }
-
-    fn plan_value(request: Value) -> Value {
-        let raw = plan(&request.to_string()).unwrap();
-        serde_json::from_str(&raw).unwrap()
-    }
-
-    #[test]
-    fn candidates_drop_streaming_blank_and_covered_rows() {
-        let rows = json!([
-            {"id": "u1", "isUser": true},
-            {"id": "a1", "contentBlank": false},
-            {"id": "stream", "streaming": true},
-            {"id": "empty", "contentBlank": true},
-            {"id": "file", "contentBlank": true, "hasAttachments": true},
-            {"id": "u2", "isUser": true}
-        ]);
-        let all = plan_value(json!({"op": "candidates", "rows": rows}));
-        assert_eq!(all["ids"], json!(["u1", "a1", "file", "u2"]));
-        let after_a1 = plan_value(json!({
-            "op": "candidates", "rows": rows,
-            "compaction": {"throughMessageId": "a1", "summaryBlank": false}
-        }));
-        assert_eq!(after_a1["ids"], json!(["file", "u2"]));
-        let blank_summary = plan_value(json!({
-            "op": "candidates", "rows": rows,
-            "compaction": {"throughMessageId": "a1", "summaryBlank": true}
-        }));
-        assert_eq!(blank_summary["ids"], json!(["u1", "a1", "file", "u2"]));
-        let stale = plan_value(json!({
-            "op": "candidates", "rows": rows,
-            "compaction": {"throughMessageId": "missing", "summaryBlank": false}
-        }));
-        assert_eq!(stale["ids"], json!(["u1", "a1", "file", "u2"]));
-    }
-
-    #[test]
-    fn cut_index_keeps_six_rows_and_lands_on_a_user_boundary() {
-        let rows = |count: usize, cost: i64| -> Value {
-            Value::Array(
-                (0..count)
-                    .map(|index| row(&format!("m{index}"), index % 2 == 0, cost))
-                    .collect(),
-            )
-        };
-        assert_eq!(
-            plan_value(json!({"op": "cutIndex", "rows": rows(10, 1), "recentTokenBudget": 1000}))
-                ["cut"],
-            json!(4)
-        );
-        assert_eq!(
-            plan_value(json!({"op": "cutIndex", "rows": rows(9, 1), "recentTokenBudget": 1000}))
-                ["cut"],
-            json!(2)
-        );
-        assert_eq!(
-            plan_value(json!({"op": "cutIndex", "rows": rows(6, 1), "recentTokenBudget": 1000}))
-                ["cut"],
-            json!(0)
-        );
-        assert_eq!(
-            plan_value(
-                json!({"op": "cutIndex", "rows": rows(4, 6000), "recentTokenBudget": 10_000})
-            )["cut"],
-            json!(2)
-        );
-        assert_eq!(
-            plan_value(
-                json!({"op": "cutIndex", "rows": rows(2, 6000), "recentTokenBudget": 10_000})
-            )["cut"],
-            json!(0)
-        );
-        assert_eq!(
-            plan_value(
-                json!({"op": "cutIndex", "rows": rows(3, 6000), "recentTokenBudget": 10_000})
-            )["cut"],
-            json!(2)
-        );
-    }
-
-    #[test]
-    fn cut_index_supports_keep_override_force_latest_and_empty_history() {
-        let rows = |count: usize, cost: i64| -> Value {
-            Value::Array(
-                (0..count)
-                    .map(|index| row(&format!("m{index}"), index % 2 == 0, cost))
-                    .collect(),
-            )
-        };
-        assert_eq!(
-            plan_value(json!({
-                "op": "cutIndex", "rows": rows(6, 1), "recentTokenBudget": 100_000
-            }))["cut"],
-            json!(0)
-        );
-        assert_eq!(
-            plan_value(json!({
-                "op": "cutIndex", "rows": rows(6, 1),
-                "recentTokenBudget": 100_000, "keepRecentMessages": 2
-            }))["cut"],
-            json!(4)
-        );
-        assert_eq!(
-            plan_value(json!({
-                "op": "cutIndex", "rows": rows(2, 1),
-                "recentTokenBudget": 100_000, "keepRecentMessages": 2
-            }))["cut"],
-            json!(0)
-        );
-        assert_eq!(
-            plan_value(json!({
-                "op": "cutIndex", "rows": rows(4, 1), "recentTokenBudget": 10_000,
-                "forceLatestIntoSummary": true
-            }))["cut"],
-            json!(4)
-        );
-        assert_eq!(
-            plan_value(json!({
-                "op": "cutIndex", "rows": [], "recentTokenBudget": 10_000,
-                "forceLatestIntoSummary": true
-            }))["cut"],
-            json!(0)
-        );
-    }
-
-    #[test]
-    fn summary_reduction_compares_token_estimates_and_bad_ops_fail() {
-        let previous = "既有摘要".repeat(5_000);
-        let next = "既有摘要".repeat(3_000);
-        assert_eq!(
-            plan_value(json!({
-                "op": "summaryReduced", "previous": previous, "next": previous
-            }))["reduced"],
-            json!(false)
-        );
-        assert_eq!(
-            plan_value(json!({
-                "op": "summaryReduced", "previous": previous, "next": next
-            }))["reduced"],
-            json!(true)
-        );
-        assert!(plan(&json!({"op": "nope"}).to_string()).is_none());
-        assert!(plan(&json!({"op": "summaryReduced", "previous": "x"}).to_string()).is_none());
-        assert!(plan("not json").is_none());
-    }
-}
+#[path = "compaction_plan_tests.rs"]
+mod tests;

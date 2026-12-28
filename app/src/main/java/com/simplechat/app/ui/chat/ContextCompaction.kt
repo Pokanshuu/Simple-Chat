@@ -16,6 +16,7 @@ import java.io.IOException
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -181,29 +182,19 @@ enum class CompactionDetailLevel(
     DETAILED(R.string.compact_detail_detailed, R.string.prompt_compact_detail_detailed, 2, 2_000),
 }
 
-private val creativeCues = listOf(
-    "角色扮演", "跑团", "小说", "故事", "剧情", "角色", "人物", "世界观", "伏笔", "创作", "续写角色",
-    "roleplay", "role-play", "fiction", "character", "worldbuilding", "plot thread", "write a novel", "continue the story",
-)
-private val technicalCues = listOf(
-    "代码", "编程", "程序", "报错", "异常", "接口", "api", "bug", "debug", "stack trace", "compile", "build", "test",
-    "repository", "commit", "pull request", "数据库", "架构", "函数", "class ", "import ", "gradle", "kotlin", "python",
-)
-
 /** Classify from user-authored context, ignoring code fences and quoted assistant output. */
 internal fun classifyCompaction(messages: List<UiMessage>, previousSummary: String? = null): CompactionStyle {
-    val source = buildString {
-        messages.asSequence().filter { it.role == MessageRole.USER }.forEach { appendLine(it.content) }
-        if (!previousSummary.isNullOrBlank()) appendLine(previousSummary)
-    }.let { text ->
-        text.replace(Regex("```[\\s\\S]*?```|~~~[\\s\\S]*?~~~"), " ")
-            .replace(Regex("(?m)^>.*$"), " ").lowercase()
+    val request = buildJsonObject {
+        put("op", "classify")
+        put(
+            "userContents",
+            JsonArray(messages.filter { it.role == MessageRole.USER }.map { JsonPrimitive(it.content) }),
+        )
+        previousSummary?.let { put("previousSummary", it) }
     }
-    val creative = creativeCues.count(source::contains)
-    val technical = technicalCues.count(source::contains)
-    return when {
-        creative >= 2 && creative > technical -> CompactionStyle.CREATIVE
-        technical >= 2 && technical > creative -> CompactionStyle.TECHNICAL
+    return when (compactionPlanCall(request).getValue("style").jsonPrimitive.content) {
+        "CREATIVE" -> CompactionStyle.CREATIVE
+        "TECHNICAL" -> CompactionStyle.TECHNICAL
         else -> CompactionStyle.GENERAL
     }
 }
@@ -393,15 +384,13 @@ internal suspend fun compactInBatches(
 } ?: throw AppTextException(R.string.compact_deadline, deadlineMillis / 1000)
 
 private fun fittingCompactionPrefix(text: String, maxChars: Int, tokenBudget: Long): Int {
-    var low = 0
-    var high = minOf(text.length, maxChars)
-    if (high == text.length && TokenEstimate.of(text) <= tokenBudget) return high
-    while (low < high) {
-        val mid = low + (high - low + 1) / 2
-        if (TokenEstimate.of(text.substring(0, mid)) <= tokenBudget) low = mid else high = mid - 1
+    val request = buildJsonObject {
+        put("op", "fittingPrefix")
+        put("text", text)
+        put("maxChars", maxChars)
+        put("tokenBudget", tokenBudget)
     }
-    if (low < text.length && low > 0 && Character.isHighSurrogate(text[low - 1]) && Character.isLowSurrogate(text[low])) low--
-    return low
+    return compactionPlanCall(request).getValue("end").jsonPrimitive.int
 }
 
 private fun skipCompactionChars(segments: Sequence<String>, count: Long): Sequence<String> = sequence {
