@@ -297,6 +297,7 @@ pub mod message_tree_query;
 pub mod message_trash;
 pub mod conversation_fork;
 pub mod request_ordering;
+pub mod tool_policy;
 pub mod message_list;
 pub mod message_share_tools;
 pub mod motion;

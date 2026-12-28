@@ -1,7 +1,9 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.TokenEstimate
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.FunctionDefinitionDto
@@ -13,6 +15,13 @@ import com.simplechat.app.net.serverSearchInstruction
 import com.simplechat.app.net.supportsOpenAiSearchTool
 import com.simplechat.app.net.webToolInstruction
 import com.simplechat.app.net.webTools
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * 下一轮请求里，除「会话正文 / 附件 / 记忆」之外还要占上下文的工具开销。
@@ -153,20 +162,28 @@ internal fun estimateToolContext(
  */
 internal fun liveToolHistoryTokens(history: WebToolHistory?): Int {
     if (history == null) return 0
-    var tokens = 0
-    history.chat.forEach { message ->
-        tokens += TokenEstimate.of(message.role) + 8
-        tokens += TokenEstimate.of(message.content.toString())
-        message.toolCalls?.forEach { tokens += TokenEstimate.of(it.toString()) + 4 }
-        message.toolCallId?.let { tokens += TokenEstimate.of(it) + 4 }
-        message.reasoningContent?.let { tokens += TokenEstimate.of(it) }
+    val request = buildJsonObject {
+        put("op", "liveToolHistoryTokens")
+        put("chat", JsonArray(history.chat.map { message ->
+            buildJsonObject {
+                put("role", message.role)
+                put("content", message.content.toString())
+                message.toolCalls?.let { calls ->
+                    put("toolCalls", JsonArray(calls.map { JsonPrimitive(it.toString()) }))
+                }
+                message.toolCallId?.let { put("toolCallId", it) }
+                message.reasoningContent?.let { put("reasoning", it) }
+            }
+        }))
+        put("messages", JsonArray(history.messages.map { message ->
+            buildJsonObject {
+                put("role", message.role)
+                put("content", message.content.toString())
+            }
+        }))
+        put("responses", JsonArray(history.responses.map { JsonPrimitive(it.toString()) }))
     }
-    history.messages.forEach { message ->
-        tokens += TokenEstimate.of(message.role) + 8
-        tokens += TokenEstimate.of(message.content.toString())
-    }
-    history.responses.forEach { item ->
-        tokens += TokenEstimate.of(item.toString()) + 6
-    }
-    return tokens
+    val raw = NativeCore.toolPolicyPlan(request.toString())
+        ?: error("Native tool policy returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("tokens").jsonPrimitive.int
 }

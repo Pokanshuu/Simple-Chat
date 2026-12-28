@@ -1,6 +1,8 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.AgentSearchRoute
@@ -14,6 +16,13 @@ import com.simplechat.app.net.isOfficialDeepSeekEndpoint
 import com.simplechat.app.net.isOfficialOpenAiEndpoint
 import com.simplechat.app.net.publicPage
 import com.simplechat.app.net.usesAutomaticOpenAiSearch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * 一次发送（或对本轮的事前估算）需要的工具/请求路由输入。
@@ -68,25 +77,32 @@ internal data class TurnToolPolicy(
      * 本轮已执行次数过滤。双方共享这一层，避免两份条件漂移。
      */
     fun runtimeState(webSwitchOn: Boolean, textOnly: Boolean): AgentRuntimeState {
-        val webSession = allowClientSession && !textOnly && searchRoute == AgentSearchRoute.INDEPENDENT
-        val searchThroughFlash = !textOnly && searchRoute == AgentSearchRoute.FLASH_BRIDGE
-        val fetchThroughFlash = !textOnly && officialFlash && imageToolEnabled && !webSession &&
-            readablePageUrls.isNotEmpty()
-        val nativeReadAvailable = !textOnly && officialFlash && !imageToolEnabled && hasUrl
-        val clientSearch = !textOnly && webSwitchOn && (webSession || searchThroughFlash)
-        val clientFetch = !textOnly && webSwitchOn && (webSession || fetchThroughFlash)
-        val nativeSearch = !textOnly && webSwitchOn && searchRoute.native
-        val automatic = !textOnly && automaticSearch
+        val request = buildJsonObject {
+            put("op", "runtimeState")
+            put("allowClientSession", allowClientSession)
+            put("searchRoute", searchRoute.name)
+            put("officialFlash", officialFlash)
+            put("imageToolEnabled", imageToolEnabled)
+            put("readablePageUrls", JsonArray(readablePageUrls.map(::JsonPrimitive)))
+            put("hasUrl", hasUrl)
+            put("automaticSearch", automaticSearch)
+            put("webSwitchOn", webSwitchOn)
+            put("textOnly", textOnly)
+            put("imageRouteAvailable", imageRouteAvailable)
+        }
+        val raw = NativeCore.toolPolicyPlan(request.toString())
+            ?: error("Native tool policy returned null")
+        val state = apiProfileJson.parseToJsonElement(raw).jsonObject
         return AgentRuntimeState(
-            webConfigured = searchRoute != AgentSearchRoute.UNAVAILABLE,
-            webFetchEnabled = clientFetch,
-            imageConfigured = imageRouteAvailable,
-            imageExposed = imageToolEnabled && !textOnly,
-            clientSearchEnabled = clientSearch,
-            webSwitchOn = webSwitchOn,
-            nativeSearchEnabled = nativeSearch,
-            nativeFetchEnabled = !textOnly && webSwitchOn && nativeReadAvailable,
-            automaticSearchEnabled = automatic,
+            webConfigured = state.getValue("webConfigured").jsonPrimitive.boolean,
+            webFetchEnabled = state.getValue("webFetchEnabled").jsonPrimitive.boolean,
+            imageConfigured = state.getValue("imageConfigured").jsonPrimitive.boolean,
+            imageExposed = state.getValue("imageExposed").jsonPrimitive.boolean,
+            clientSearchEnabled = state.getValue("clientSearchEnabled").jsonPrimitive.boolean,
+            webSwitchOn = state.getValue("webSwitchOn").jsonPrimitive.boolean,
+            nativeSearchEnabled = state.getValue("nativeSearchEnabled").jsonPrimitive.boolean,
+            nativeFetchEnabled = state.getValue("nativeFetchEnabled").jsonPrimitive.boolean,
+            automaticSearchEnabled = state.getValue("automaticSearchEnabled").jsonPrimitive.boolean,
         )
     }
 }
