@@ -227,6 +227,7 @@ pub mod chat_transient_state;
 pub mod chat_compaction_state;
 pub mod chat_presets_state;
 pub mod chat_models_state;
+pub mod chat_messages_state;
 pub mod chat_stored_settings_state;
 pub mod settings_routing;
 pub mod speech_drain;
@@ -330,6 +331,10 @@ pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransie
 pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
 pub use chat_presets_state::{ChatPresetsEvent, ChatPresetsState};
 pub use chat_models_state::{ChatModelsEvent, ChatModelsState};
+pub use chat_messages_state::{
+    AttachmentData, AttachmentKindData, ChatMessagesAck, ChatMessagesEvent, ChatMessagesState,
+    ImageRequestData, MessageRoleData, MessageStatusData, UiMessageData,
+};
 pub use chat_stored_settings_state::{
     ChatStoredSettingsEvent, ChatStoredSettingsState, StoredModelCatalogInput,
     StoredProviderKind, StoredSettingsData,

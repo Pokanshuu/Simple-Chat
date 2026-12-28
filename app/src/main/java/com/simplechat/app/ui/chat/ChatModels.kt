@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
 import com.simplechat.app.net.ModelInfo
+import kotlinx.serialization.Serializable
 
 /**
  * 会话模式。由「创作模式 / 扮演模式」的差异驱动系统提示词模板与空态文案。
@@ -38,9 +39,11 @@ enum class ConversationMode(
     val caption: String get() = Res.get(captionRes)
 }
 
+@Serializable
 enum class MessageRole { USER, ASSISTANT }
 
 /** 消息状态。真实流式需要区分「正常结束 / 用户中断 / 出错」三种终态。 */
+@Serializable
 enum class MessageStatus { DONE, STREAMING, STOPPED, ERROR }
 
 /**
@@ -295,6 +298,7 @@ data class ContextStats(
 
 /** 展示模型；M4 接入 Room 后由实体映射而来。 */
 @Immutable
+@Serializable
 data class UiMessage(
     val id: String,
     val role: MessageRole,

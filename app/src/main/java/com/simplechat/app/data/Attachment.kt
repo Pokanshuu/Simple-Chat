@@ -53,6 +53,7 @@ data class Attachment(
     val originalBytes: Long = 0,
     val remoteImage: Boolean = false,
 ) {
+    @Serializable
     enum class Kind { IMAGE, TEXT }
 
     val isImage: Boolean get() = kind == Kind.IMAGE

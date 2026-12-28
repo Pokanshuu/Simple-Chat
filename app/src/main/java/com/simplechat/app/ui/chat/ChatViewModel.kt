@@ -2,7 +2,6 @@ package com.simplechat.app.ui.chat
 
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -109,7 +108,8 @@ import com.simplechat.app.net.mentionsRecentGeneratedImage
  * 对话状态与流式调度。
  *
  * 数据流：
- * - **内存**中的 `messages` 是 UI 的唯一来源（流式增量只替换目标那一条）。
+ * - **可见消息列表**由 Rust `chat_messages_state` 持有；Compose 读取只读镜像，
+ *   所有写入走 controller intent（流式增量仍只替换目标那一条）。
  * - **Room** 是持久层，按 §4.4 的策略**节流 checkpoint**：
  *   流中每约 1.5s 落一次盘，流结束/中断时终写一次。
  *   若每个 token 都回写 Room，一次 2000 字回复就是 2000 次磁盘事务。
@@ -157,6 +157,8 @@ class ChatViewModel(
     )
     /** Rust-owned StoredSettings root snapshot (chat_ui::chat_stored_settings_state). */
     private val chatStored = ChatStoredSettingsStateController()
+    /** Rust-owned visible message list (chat_ui::chat_messages_state). */
+    private val chatMessages = ChatMessagesStateController()
     /** Read-only Compose view of the Rust-owned settings root. */
     private val stored: StoredSettings get() = chatStored.stored
 
@@ -208,7 +210,8 @@ class ChatViewModel(
         viewModelScope.launch { onResult(repository.createFavoriteFolder(name) != null) }
     }
 
-    val messages = mutableStateListOf<UiMessage>()
+    /** Read-only Compose observation mirror of the Rust-owned message list. */
+    val messages: List<UiMessage> get() = chatMessages.messages
     internal val imageDrafts = mutableMapOf<String, String>()
 
     internal val loadingWordsUseThemeColor: Boolean
@@ -1075,8 +1078,7 @@ class ChatViewModel(
              * 用户在这个窗口里发消息基本不可能；真发生了也只会体现在画面上，
              * 数据是写进新会话的，下一次 reloadPath 就对齐了。
              */
-            messages.clear()
-            messages.addAll(loaded)
+            chatMessages.replaceAll(loaded)
 
             compaction = loadedCompaction
             openedMemoryEnabled = conversation.memoryEnabled
@@ -1099,7 +1101,7 @@ class ChatViewModel(
                 throw error
             } catch (error: Exception) {
                 if (generation == switchGeneration) {
-                    messages.clear()
+                    chatMessages.clear()
                     banner = Res.get(R.string.conversation_load_failed, error.userMessage())
                 }
             } finally {
@@ -1121,7 +1123,7 @@ class ChatViewModel(
         currentConversationTitle = pendingTitle
         compaction = null
         autoCompactArmed = true
-        messages.clear()
+        chatMessages.clear()
         banner = null
         imageSkipNotice = null
         retrySkipNotice = null
@@ -1264,7 +1266,7 @@ class ChatViewModel(
                 // 首条用户消息会触发库里自动命名，顶栏同步一次
                 currentConversationTitle = repository.findConversation(conversationId)?.title
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch
-                messages += user
+                chatMessages.append(user)
 
                 // 回复挂在**刚发的这条**下面
                 val assistantId = repository.beginAssistantMessage(
@@ -1274,7 +1276,7 @@ class ChatViewModel(
                     model = model,
                 )
                 if (generation != switchGeneration || conversationId != currentConversationId) return@launch
-                messages += UiMessage(
+                chatMessages.append(UiMessage(
                     id = assistantId,
                     role = MessageRole.ASSISTANT,
                     content = "",
@@ -1289,7 +1291,7 @@ class ChatViewModel(
                      * 重新生成那条路径没这个问题：它走 `reloadPath` 从库读回来。
                      */
                     model = model,
-                )
+                ))
 
                 stoppedByUser = false
                 autoCompactBeforeStream(conversationId, assistantId, generation)
@@ -1378,7 +1380,7 @@ class ChatViewModel(
         // 走到这里要么是新对话，要么原会话已被删除：先清掉上一会话的快照，再按当前设置
         // 重新冻结 —— 否则 [effectiveWebSearch] 会读到旧快照，把旧契约写进新会话。
         chatAgentSession.clear()
-        messages.clear()
+        chatMessages.clear()
         compaction = null
         val memoryEnabled = pendingMemoryEnabled
         val snapshot = buildAgentSessionSnapshot()
@@ -1437,8 +1439,7 @@ class ChatViewModel(
         if (conversationId != currentConversationId || generation != switchGeneration) return
         androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot {
             beforePublish()
-            messages.clear()
-            messages.addAll(path)
+            chatMessages.replaceAll(path)
             compaction = selectCompaction(path, summaries)
             pathRevision++
         }
@@ -2793,7 +2794,7 @@ class ChatViewModel(
                 try {
                     id = ensureConversation(viewGeneration) ?: return@launch
                     val parentId = retryParentId ?: repository.appendUserMessage(id, description, references).also { user ->
-                        if (viewGeneration == switchGeneration) messages += user
+                        if (viewGeneration == switchGeneration) chatMessages.append(user)
                     }.id
                     ensureActive()
                     reply = repository.beginAssistantMessage(id, parentId, imageModel, imageGeneration = true, imageRequest = request)
@@ -2802,10 +2803,10 @@ class ChatViewModel(
                     if (viewGeneration != switchGeneration) return@launch
                     if (retryParentId != null) {
                         reloadPath(id)
-                    } else messages += UiMessage(
+                    } else chatMessages.append(UiMessage(
                         id = reply, role = MessageRole.ASSISTANT, content = "", status = MessageStatus.STREAMING,
                         parentId = parentId, model = imageModel, imageGeneration = true, imageRequest = request,
-                    )
+                    ))
                     onPersisted()
                 } finally {
                     sendMutex.unlock()
@@ -2862,6 +2863,7 @@ class ChatViewModel(
         chatModels.close()
         chatConversationSettings.close()
         chatStored.close()
+        chatMessages.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
@@ -4089,7 +4091,7 @@ class ChatViewModel(
     /** 只替换目标那一条，其余列表项保持引用不变 —— 避免整列表重组。 */
     private inline fun patch(id: String, transform: (UiMessage) -> UiMessage) {
         val index = messages.indexOfLast { it.id == id }
-        if (index >= 0) messages[index] = transform(messages[index])
+        if (index >= 0) chatMessages.replace(id, transform(messages[index]))
     }
 
     /**
