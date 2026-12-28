@@ -173,7 +173,7 @@ class DeviceRegression : Instrumentation() {
                     val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
                     try {
                         DataIntegrityRegression.run(context, this@DeviceRegression.context.assets, ChatRepository(db, context), db)
-                        passed("isolated data integrity: agentSession persists on create/fork, v18→v19 migration, backup and attachment references")
+                        passed("isolated data integrity: agentSession persists on create/fork, v18→v19 migration, backup and attachment references, loading words Rust plan")
                     } finally {
                         db.close()
                         root.deleteRecursively()

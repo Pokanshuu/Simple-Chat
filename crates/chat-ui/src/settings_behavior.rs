@@ -20,6 +20,9 @@ struct BehaviorRequest {
     name: Option<String>,
     label: Option<String>,
     preset_id: Option<String>,
+    word: Option<String>,
+    old_word: Option<String>,
+    new_word: Option<String>,
 }
 
 fn bool_value(request: &BehaviorRequest) -> Option<bool> {
@@ -38,6 +41,29 @@ fn write_thinking_display(work: &mut Work, policy: &ThinkingPolicy) -> Option<()
     let mirror_collapse = effective_after(policy.expand, policy.after) == ThinkingAfter::Collapse;
     work.set_string("thinking_display", serde_json::to_string(policy).ok()?);
     work.set_bool("auto_collapse_thinking", mirror_collapse);
+    Some(())
+}
+
+fn loading_words(prefs: &Map<String, Value>) -> Vec<String> {
+    let parsed: Vec<String> = prefs
+        .get("loading_words")
+        .and_then(Value::as_str)
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    let mut seen = HashSet::new();
+    parsed
+        .into_iter()
+        .filter(|word| !word.trim().is_empty())
+        .filter(|word| seen.insert(word.clone()))
+        .collect()
+}
+
+fn persist_loading_words(work: &mut Work, words: &[String]) -> Option<()> {
+    if words.is_empty() {
+        work.remove("loading_words", "string");
+    } else {
+        work.set_string("loading_words", serde_json::to_string(words).ok()?);
+    }
     Some(())
 }
 
@@ -120,6 +146,35 @@ pub fn plan(input_json: &str) -> Option<String> {
             let mut seen = HashSet::new();
             ids.retain(|id| seen.insert(id.clone()));
             work.set_string("removed_preset_ids", ids.join(","));
+        }
+        "addLoadingWord" => {
+            let word = request.word?;
+            let mut words = loading_words(&request.prefs);
+            if !word.trim().is_empty() && !words.contains(&word) {
+                words.push(word);
+            }
+            persist_loading_words(&mut work, &words)?;
+        }
+        "renameLoadingWord" => {
+            let old = request.old_word?;
+            let new = request.new_word?;
+            let mut words = loading_words(&request.prefs);
+            if !old.trim().is_empty()
+                && !new.trim().is_empty()
+                && old != new
+                && !words.contains(&new)
+            {
+                if let Some(position) = words.iter().position(|word| word == &old) {
+                    words[position] = new;
+                }
+            }
+            persist_loading_words(&mut work, &words)?;
+        }
+        "removeLoadingWord" => {
+            let word = request.word?;
+            let mut words = loading_words(&request.prefs);
+            words.retain(|existing| existing != &word);
+            persist_loading_words(&mut work, &words)?;
         }
         _ => return None,
     }
@@ -295,5 +350,48 @@ mod tests {
 
         assert!(plan(&json!({"op": "nope", "prefs": state}).to_string()).is_none());
         assert!(plan("not json").is_none());
+    }
+
+    #[test]
+    fn loading_words_add_rename_remove_normalize_and_clear_the_key() {
+        let mut state = json!({"loading_words": "[\"a\",\"\",\"b\",\"a\"]"})
+            .as_object()
+            .unwrap()
+            .clone();
+        run(&mut state, "addLoadingWord", json!({"word": "c"})).unwrap();
+        assert_eq!(state["loading_words"], json!("[\"a\",\"b\",\"c\"]"));
+
+        run(&mut state, "addLoadingWord", json!({"word": "b"})).unwrap();
+        assert_eq!(state["loading_words"], json!("[\"a\",\"b\",\"c\"]"));
+        run(&mut state, "addLoadingWord", json!({"word": "  "})).unwrap();
+        assert_eq!(state["loading_words"], json!("[\"a\",\"b\",\"c\"]"));
+
+        run(
+            &mut state,
+            "renameLoadingWord",
+            json!({"oldWord": "a", "newWord": "alpha"}),
+        )
+        .unwrap();
+        assert_eq!(state["loading_words"], json!("[\"alpha\",\"b\",\"c\"]"));
+        run(
+            &mut state,
+            "renameLoadingWord",
+            json!({"oldWord": "alpha", "newWord": "b"}),
+        )
+        .unwrap();
+        assert_eq!(state["loading_words"], json!("[\"alpha\",\"b\",\"c\"]"));
+        run(
+            &mut state,
+            "renameLoadingWord",
+            json!({"oldWord": "missing", "newWord": "x"}),
+        )
+        .unwrap();
+        assert_eq!(state["loading_words"], json!("[\"alpha\",\"b\",\"c\"]"));
+
+        run(&mut state, "removeLoadingWord", json!({"word": "b"})).unwrap();
+        assert_eq!(state["loading_words"], json!("[\"alpha\",\"c\"]"));
+        run(&mut state, "removeLoadingWord", json!({"word": "alpha"})).unwrap();
+        run(&mut state, "removeLoadingWord", json!({"word": "c"})).unwrap();
+        assert!(!state.contains_key("loading_words"));
     }
 }

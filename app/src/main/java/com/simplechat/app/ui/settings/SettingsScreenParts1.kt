@@ -942,9 +942,11 @@ internal fun SettingsScreen(
                                 updateLoadingWordsSettings { store.setLoadingWordsUseThemeColor(enabled) }
                             },
                             error = feedback.loadingWordsError,
-                            onChange = { update ->
-                                updateLoadingWordsSettings { store.editLoadingWords(update) }
+                            onAdd = { word -> updateLoadingWordsSettings { store.addLoadingWord(word) } },
+                            onRename = { old, new ->
+                                updateLoadingWordsSettings { store.renameLoadingWord(old, new) }
                             },
+                            onDelete = { word -> updateLoadingWordsSettings { store.removeLoadingWord(word) } },
                         )
 
                         SettingsPage.DATA -> DataPage(

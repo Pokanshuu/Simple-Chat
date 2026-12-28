@@ -760,17 +760,16 @@ class SettingsStore(
         setAppearance("setFollowSystemFont", buildJsonObject { put("value", follow) })
     }
 
-    private fun readLoadingWords(prefs: Preferences): List<String> =
-        prefs[Keys.LOADING_WORDS]?.let { raw ->
-            runCatching { apiProfileJson.decodeFromString<List<String>>(raw) }.getOrNull()
-        }.orEmpty().filter(String::isNotBlank).distinct()
+    suspend fun addLoadingWord(word: String) {
+        setBehavior("addLoadingWord", buildJsonObject { put("word", word) })
+    }
 
-    internal suspend fun editLoadingWords(update: (List<String>) -> List<String>) {
-        preferences.edit { prefs ->
-            val words = update(readLoadingWords(prefs))
-            if (words.isEmpty()) prefs.remove(Keys.LOADING_WORDS)
-            else prefs[Keys.LOADING_WORDS] = apiProfileJson.encodeToString(words)
-        }
+    suspend fun renameLoadingWord(oldWord: String, newWord: String) {
+        setBehavior("renameLoadingWord", buildJsonObject { put("oldWord", oldWord); put("newWord", newWord) })
+    }
+
+    suspend fun removeLoadingWord(word: String) {
+        setBehavior("removeLoadingWord", buildJsonObject { put("word", word) })
     }
 
     internal suspend fun setLoadingWordsUseThemeColor(enabled: Boolean) {

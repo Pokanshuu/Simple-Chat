@@ -168,4 +168,37 @@ class SettingsBehaviorPlanTest {
         assertNull(NativeCore.settingsBehaviorPlan("""{"op":"nope","prefs":{}}"""))
         assertNull(NativeCore.settingsBehaviorPlan("not json"))
     }
+
+    @Test
+    fun loadingWordsAddRenameRemoveNormalizeAndClearKey() {
+        requireNative()
+        fun words(prefs: JsonObject): List<String> =
+            apiProfileJson.parseToJsonElement(
+                prefs.getValue("loading_words").jsonPrimitive.content,
+            ).jsonArray.map { it.jsonPrimitive.content }
+
+        var prefs = applyBehavior(
+            JsonObject(mapOf("loading_words" to kotlinx.serialization.json.JsonPrimitive("[\"a\",\"\",\"b\",\"a\"]"))),
+            "addLoadingWord",
+            buildJsonObject { put("word", "c") },
+        )
+        assertEquals(listOf("a", "b", "c"), words(prefs))
+        prefs = applyBehavior(prefs, "addLoadingWord", buildJsonObject { put("word", "b") })
+        assertEquals(listOf("a", "b", "c"), words(prefs))
+        prefs = applyBehavior(prefs, "renameLoadingWord", buildJsonObject {
+            put("oldWord", "a")
+            put("newWord", "alpha")
+        })
+        assertEquals(listOf("alpha", "b", "c"), words(prefs))
+        prefs = applyBehavior(prefs, "renameLoadingWord", buildJsonObject {
+            put("oldWord", "alpha")
+            put("newWord", "b")
+        })
+        assertEquals(listOf("alpha", "b", "c"), words(prefs))
+        prefs = applyBehavior(prefs, "removeLoadingWord", buildJsonObject { put("word", "b") })
+        assertEquals(listOf("alpha", "c"), words(prefs))
+        prefs = applyBehavior(prefs, "removeLoadingWord", buildJsonObject { put("word", "alpha") })
+        prefs = applyBehavior(prefs, "removeLoadingWord", buildJsonObject { put("word", "c") })
+        assertFalse(prefs.containsKey("loading_words"))
+    }
 }

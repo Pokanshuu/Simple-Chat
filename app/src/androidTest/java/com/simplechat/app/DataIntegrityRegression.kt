@@ -2,10 +2,16 @@ package com.simplechat.app
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.simplechat.app.data.*
 import com.simplechat.app.db.*
 import com.simplechat.app.ui.chat.*
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 internal object DataIntegrityRegression {
@@ -60,6 +66,30 @@ internal object DataIntegrityRegression {
         check(repo.loadActivePath(fork).single().attachments.single().path == stored)
         repo.deleteConversations(listOf(fork))
         check(AttachmentFiles.read(ctx, stored) == null)
+
+        val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val settingsRoot = File(ctx.cacheDir, "settings-integrity-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            val store = SettingsStore(
+                ctx,
+                PreferenceDataStoreFactory.create(scope = settingsScope) {
+                    File(settingsRoot, "settings.preferences_pb")
+                },
+            )
+            store.addLoadingWord("alpha")
+            store.addLoadingWord("beta")
+            store.addLoadingWord("alpha")
+            check(store.flow.first().loadingWords == listOf("alpha", "beta"))
+            store.renameLoadingWord("alpha", "gamma")
+            check(store.flow.first().loadingWords == listOf("gamma", "beta"))
+            store.removeLoadingWord("beta")
+            check(store.flow.first().loadingWords == listOf("gamma"))
+            store.removeLoadingWord("gamma")
+            check(store.flow.first().loadingWords.isEmpty())
+        } finally {
+            settingsScope.cancel()
+            settingsRoot.deleteRecursively()
+        }
 
         // Edits must not immediately re-read a >CursorWindow row.
         val huge = "edit正文😀".repeat(300_000)

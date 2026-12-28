@@ -241,7 +241,9 @@ internal fun LoadingWordsPage(
     useThemeColor: Boolean,
     onUseThemeColorChange: (Boolean) -> Unit,
     error: String?,
-    onChange: ((List<String>) -> List<String>) -> Unit,
+    onAdd: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
 ) {
     // 添加/编辑/删除词条的弹窗目标归 Rust `chat_ui::loading_words_sheet`（第 29 个注册表）所有；
     // rememberSaveable 保存 Rust 快照。null 关闭编辑器，空串 "" 表示添加模式。
@@ -325,12 +327,10 @@ internal fun LoadingWordsPage(
             },
             onConfirm = { raw ->
                 val word = normalizeLoadingWord(raw)
-                onChange { current ->
-                    when {
-                        word == original || word in current -> current
-                        original.isEmpty() -> current + word
-                        else -> current.map { if (it == original) word else it }
-                    }
+                when {
+                    word == original -> Unit
+                    original.isEmpty() -> onAdd(word)
+                    else -> onRename(original, word)
                 }
                 sheets.closeEdit()
             },
@@ -342,7 +342,7 @@ internal fun LoadingWordsPage(
             confirmText = stringResource(R.string.action_delete),
             onDismiss = { sheets.closeDelete() },
             onConfirm = {
-                onChange { it - word }
+                onDelete(word)
                 sheets.closeDelete()
             },
             destructive = true,
