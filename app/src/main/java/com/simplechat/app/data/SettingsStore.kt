@@ -25,6 +25,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "simplechat_settings",
@@ -382,128 +387,41 @@ class SettingsStore(
 ) {
 
     val flow: Flow<StoredSettings> = preferences.data.map { prefs ->
-        // 思考策略：新键优先；没有新键时按旧键折算一次（老用户升级后行为必须与旧版一致）。
-        val thinkingDisplay = prefs[Keys.THINKING_DISPLAY]?.let { raw ->
-            runCatching { apiProfileJson.decodeFromString<ThinkingDisplaySettings>(raw) }.getOrNull()
-        } ?: ThinkingDisplaySettings.fromLegacyAutoCollapse(prefs[Keys.AUTO_COLLAPSE_THINKING])
-        StoredSettings(
-            providerId = prefs[Keys.PROVIDER] ?: StoredSettings().providerId,
-            baseUrl = prefs[Keys.BASE_URL] ?: StoredSettings().baseUrl,
-            modelId = effectiveModelId(prefs[Keys.BASE_URL] ?: ProviderKind.DEEPSEEK.defaultBaseUrl, prefs[Keys.MODEL] ?: DEEPSEEK_FLASH),
-            apiKey = readApiKey(prefs),
-            apiProfiles = profileRows(prefs).map { it.copy(modelId = effectiveModelId(it.baseUrl, it.modelId)) },
-            activeApiProfileId = prefs[Keys.ACTIVE_PROFILE] ?: "legacy",
-            searchApi = readService(prefs, Keys.SEARCH_API),
-            filesApi = readService(prefs, Keys.FILES_API),
-            imageGenApi = readImageGen(prefs),
-            voiceApi = prefs[Keys.VOICE_API]?.let { runCatching { apiProfileJson.decodeFromString<VoiceApiConfig>(it) }.getOrNull() } ?: VoiceApiConfig(),
-            autoReadAloud = prefs[Keys.AUTO_READ_ALOUD] ?: false,
-            showRetrySkipNotice = prefs[Keys.RETRY_SKIP_NOTICE] ?: true,
-            showImageSkipNotice = prefs[Keys.IMAGE_SKIP_NOTICE] ?: true,
-            searchInactiveBranches = prefs[Keys.SEARCH_INACTIVE_BRANCHES]
-                ?: StoredSettings().searchInactiveBranches,
-            reasoningLevelId = prefs[Keys.REASONING] ?: StoredSettings().reasoningLevelId,
-            temperature = prefs[Keys.TEMPERATURE] ?: StoredSettings().temperature,
-            topP = prefs[Keys.TOP_P] ?: StoredSettings().topP,
-            maxTokens = prefs[Keys.MAX_TOKENS] ?: StoredSettings().maxTokens,
-            themeModeId = prefs[Keys.THEME_MODE] ?: StoredSettings().themeModeId,
-            uiStyleId = prefs[Keys.UI_STYLE] ?: StoredSettings().uiStyleId,
-            inputStyleId = prefs[Keys.INPUT_STYLE] ?: StoredSettings().inputStyleId,
-            useSimpleCatIcon = prefs[Keys.USE_SIMPLE_CAT_ICON] ?: StoredSettings().useSimpleCatIcon,
-            accentColorId = prefs[Keys.ACCENT_COLOR] ?: StoredSettings().accentColorId,
-            fontScale = prefs[Keys.FONT_SCALE] ?: StoredSettings().fontScale,
-            followSystemFont = prefs[Keys.FOLLOW_SYSTEM_FONT]
-                ?: StoredSettings().followSystemFont,
-            autoCollapseThinking = thinkingDisplay.effectiveAfter() == ThinkingAfter.COLLAPSE,
-            thinkingDisplay = thinkingDisplay,
-            timeAwareness = prefs[Keys.TIME_AWARENESS] ?: StoredSettings().timeAwareness,
-            banEnglishThinking = prefs[Keys.BAN_ENGLISH_THINKING] ?: StoredSettings().banEnglishThinking,
-            autoCompactThresholdPercent = (prefs[Keys.AUTO_COMPACT_THRESHOLD_PERCENT]
-                ?: StoredSettings().autoCompactThresholdPercent).coerceIn(
-                MinAutoCompactThresholdPercent,
-                DefaultAutoCompactThresholdSentinel,
-            ),
-            syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
-            syncBaseUrl = prefs[Keys.SYNC_BASE_URL].orEmpty(),
-            syncUsername = prefs[Keys.SYNC_USERNAME].orEmpty(),
-            syncHasPassword = !prefs[Keys.SYNC_PASSWORD_ENC].isNullOrBlank(),
-            syncRootDir = prefs[Keys.SYNC_ROOT_DIR] ?: StoredSettings().syncRootDir,
-            syncDeviceId = prefs[Keys.SYNC_DEVICE_ID].orEmpty(),
-            syncDeviceName = prefs[Keys.SYNC_DEVICE_NAME].orEmpty(),
-            syncWifiOnly = prefs[Keys.SYNC_WIFI_ONLY] ?: true,
-            syncLastAtMillis = prefs[Keys.SYNC_LAST_AT] ?: 0L,
-            holdToTalk = prefs[Keys.HOLD_TO_TALK] ?: StoredSettings().holdToTalk,
-            crossChatMemory = prefs[Keys.CROSS_CHAT_MEMORY] ?: StoredSettings().crossChatMemory,
-            crossChatMemoryLimit = prefs[Keys.CROSS_CHAT_MEMORY_LIMIT]
-                ?: StoredSettings().crossChatMemoryLimit,
-            defaultModeId = prefs[Keys.DEFAULT_MODE] ?: StoredSettings().defaultModeId,
-            languageId = prefs[LANGUAGE_KEY] ?: StoredSettings().languageId,
-            apiStyleId = prefs[Keys.API_STYLE] ?: StoredSettings().apiStyleId,
-            fonts = readImportedFonts(prefs),
-            uiFontId = prefs[Keys.UI_FONT],
-            userFontId = prefs[Keys.USER_FONT],
-            assistantFontId = prefs[Keys.ASSISTANT_FONT],
-            typography = prefs[Keys.TYPOGRAPHY]?.let { raw ->
-                runCatching { apiProfileJson.decodeFromString<TypographySettings>(raw) }.getOrNull()
-            } ?: TypographySettings(),
-            shareImage = prefs[Keys.SHARE_IMAGE]?.let { raw ->
-                runCatching { apiProfileJson.decodeFromString<ShareImageSettings>(raw) }.getOrNull()
-            } ?: ShareImageSettings(),
-            favoritesGroupModeId = prefs[Keys.FAVORITES_GROUP_MODE]
-                ?: StoredSettings().favoritesGroupModeId,
-            favoritesSortId = prefs[Keys.FAVORITES_SORT]
-                ?: StoredSettings().favoritesSortId,
-            removedPresetIds = prefs[Keys.REMOVED_PRESET_IDS]
-                ?.split(',')
-                ?.filter { it.isNotBlank() }
-                ?.toSet()
-                .orEmpty(),
-            wallpaperPath = prefs[Keys.WALLPAPER],
-            wallpaperOpacity = prefs[Keys.WALLPAPER_OPACITY] ?: StoredSettings().wallpaperOpacity,
-            acrylicEnabled = prefs[Keys.ACRYLIC_ENABLED] ?: false,
-            floatingGlass = prefs[Keys.FLOATING_GLASS] ?: StoredSettings().floatingGlass,
-            wallpaperBlur = (prefs[Keys.WALLPAPER_BLUR] ?: StoredSettings().wallpaperBlur).coerceIn(0f, MaxWallpaperBlur),
-            wallpaperBrightness = prefs[Keys.WALLPAPER_BRIGHTNESS] ?: StoredSettings().wallpaperBrightness,
-            wallpaperContrast = prefs[Keys.WALLPAPER_CONTRAST] ?: StoredSettings().wallpaperContrast,
-            wallpaperSaturation = prefs[Keys.WALLPAPER_SATURATION] ?: StoredSettings().wallpaperSaturation,
-            wallpaperOffsetX = prefs[Keys.WALLPAPER_OFFSET_X] ?: StoredSettings().wallpaperOffsetX,
-            wallpaperOffsetY = prefs[Keys.WALLPAPER_OFFSET_Y] ?: StoredSettings().wallpaperOffsetY,
-            wallpaperScale = prefs[Keys.WALLPAPER_SCALE] ?: StoredSettings().wallpaperScale,
-            wallpaperDim = prefs[Keys.WALLPAPER_DIM] ?: StoredSettings().wallpaperDim,
-            wallpaperFit = prefs[Keys.WALLPAPER_FIT] ?: StoredSettings().wallpaperFit,
-            wallpaperFlipH = prefs[Keys.WALLPAPER_FLIP_H] ?: StoredSettings().wallpaperFlipH,
-            wallpaperCustomCrop = prefs[Keys.WALLPAPER_CUSTOM_CROP] ?: StoredSettings().wallpaperCustomCrop,
-            wallpaperPanelRadius = prefs[Keys.WALLPAPER_PANEL_RADIUS] ?: StoredSettings().wallpaperPanelRadius,
-            // Both styles use the existing interface sliders. The old 100% Simple
-            // default must not disable every lens on the first switch to Liquid.
-            wallpaperPanelAlpha = if (prefs[Keys.UI_STYLE] == "LIQUID") {
-                val min = dev.simpleui.android.LiquidSettings.MinPanelOpacity
-                (prefs[Keys.LIQUID_PANEL_ALPHA] ?: prefs[Keys.WALLPAPER_PANEL_ALPHA]?.takeIf { it < 1f } ?: min)
-                    .coerceIn(min, 1f)
-            } else if (prefs[Keys.WALLPAPER_GLASS_PANEL] == false) 1f else
-                (prefs[Keys.WALLPAPER_PANEL_ALPHA] ?: StoredSettings().wallpaperPanelAlpha).coerceIn(0f, 1f),
-            controlEffects = ControlEffects(
-                prefs[Keys.ACRYLIC_EXCLUDED].orEmpty(), prefs[Keys.ACCENT_EXCLUDED].orEmpty(),
-                prefs[Keys.OPACITY_EXCLUDED].orEmpty(),
-            ),
-            panelAccentEnabled = prefs[Keys.PANEL_ACCENT_ENABLED] ?: false,
-            panelAccentOpacity = prefs[Keys.PANEL_ACCENT_OPACITY] ?: StoredSettings().panelAccentOpacity,
-            webSearch = prefs[Keys.WEB_SEARCH] ?: StoredSettings().webSearch,
-            webSearchWriteId = prefs[Keys.WEB_SEARCH_WRITE_ID],
-            locationRegion = prefs[Keys.LOCATION] ?: StoredSettings().locationRegion,
-            searchReasoning = prefs[Keys.SEARCH_REASONING] ?: false,
-            readAloudEnabled = prefs[Keys.READ_ALOUD_ENABLED] ?: true,
-            ttsVoiceName = prefs[Keys.TTS_VOICE] ?: StoredSettings().ttsVoiceName,
-            ttsVoiceLabel = prefs[Keys.TTS_VOICE_LABEL] ?: StoredSettings().ttsVoiceLabel,
-            modelIds = ModelIdList.decode(prefs[Keys.MODEL_IDS]),
-            modelContextWindows = readModelContextWindows(prefs),
-            modelMetadata = readModelMap<RemoteModelMetadata>(prefs, Keys.MODEL_METADATA),
-            modelOverrides = readModelMap<ModelCapabilityOverride>(prefs, Keys.MODEL_OVERRIDES),
-            onboardingComplete = prefs[Keys.ONBOARDING_COMPLETE] == true && prefs.hasSettingsBeyondProfileSeed(),
-            loadingWords = readLoadingWords(prefs),
-            loadingWordsUseThemeColor = prefs[Keys.LOADING_WORDS_USE_THEME_COLOR] ?: true,
+        val payload = buildJsonObject {
+            put("prefs", prefs.toRustPrefsJson())
+            put("decryptedApiKey", readApiKey(prefs))
+            put("legacyProfileName", legacyProfileName(prefs))
+            put("minPanelOpacity", dev.simpleui.android.LiquidSettings.MinPanelOpacity)
+        }
+        val decoded = NativeCore.settingsDecode(payload.toString())
+            ?: throw IllegalStateException("Native settings decode returned null")
+        apiProfileJson.decodeFromString<StoredSettings>(decoded)
+    }
 
-        )
+    /**
+     * Only marshals the DataStore map. The read schema, defaults, clamping,
+     * legacy migrations and nested-config fallbacks live in Rust
+     * (`chat_ui::settings_decode`); SecretBox decryption and Android resource
+     * localization stay on this side.
+     */
+    private fun Preferences.toRustPrefsJson(): JsonObject = buildJsonObject {
+        asMap().forEach { (key, value) ->
+            when (value) {
+                is Set<*> -> put(key.name, JsonArray(value.map { JsonPrimitive(it.toString()) }))
+                is Boolean -> put(key.name, JsonPrimitive(value))
+                is Int -> put(key.name, JsonPrimitive(value))
+                is Long -> put(key.name, JsonPrimitive(value))
+                is Float -> put(key.name, JsonPrimitive(value))
+                is String -> put(key.name, JsonPrimitive(value))
+                else -> Unit
+            }
+        }
+    }
+
+    private fun legacyProfileName(prefs: Preferences): String {
+        val provider = ProviderKind.entries.firstOrNull { it.name == prefs[Keys.PROVIDER] }
+            ?: ProviderKind.DEEPSEEK
+        return provider.displayName
     }
 
     suspend fun setProvider(providerId: String, baseUrl: String, modelId: String) {
@@ -846,12 +764,6 @@ class SettingsStore(
             it[Keys.WEB_SEARCH_WRITE_ID] = writeId
         }
     }
-
-    private fun readService(prefs: Preferences, key: Preferences.Key<String>): ServiceApiConfig =
-        prefs[key]?.let { apiProfileJson.decodeFromString<ServiceApiConfig>(it) } ?: ServiceApiConfig()
-
-    private fun readImageGen(prefs: Preferences): ImageGenConfig =
-        prefs[Keys.IMAGE_GEN_API]?.let { apiProfileJson.decodeFromString<ImageGenConfig>(it) } ?: ImageGenConfig()
 
     suspend fun setImageGenApi(config: ImageGenConfig) {
         require(config.adapter in setOf("OPENAI_IMAGES", "GEMINI", "DASHSCOPE"))

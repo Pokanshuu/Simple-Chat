@@ -1,6 +1,8 @@
 //! Application UI contracts. Components consume semantic tokens; a style changes
 //! recipes rather than duplicating page code.
 
+#![recursion_limit = "512"]
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -241,6 +243,7 @@ pub mod chat_context_stats_state;
 pub mod favorite_content;
 pub mod pcm_business;
 pub mod settings_model_ids;
+pub mod settings_decode;
 pub mod thinking_display;
 pub mod context_compaction_thresholds;
 pub mod chat_favorites_state;

@@ -309,6 +309,8 @@ internal object NativeCore {
     // SettingsStore model-id list codec (chat-ui::settings_model_ids).
     external fun settingsModelIdsEncode(idsJson: String): String
     external fun settingsModelIdsDecode(raw: String): String
+    // Raw DataStore preferences -> StoredSettings wire JSON (chat-ui::settings_decode).
+    external fun settingsDecode(payloadJson: String): String?
     // Endpoint routing rules (chat-ui::settings_routing): protocol selection,
     // official endpoint detection and legacy model-id aliasing.
     external fun apiStyleResolve(providerKind: String, configuredId: String, baseUrl: String): String

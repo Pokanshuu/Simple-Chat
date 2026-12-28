@@ -9436,6 +9436,21 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsD
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDecode(
+    env: JNIEnv,
+    _: JObject,
+    payload_json: JString,
+) -> jstring {
+    let Some(payload_json) = string(&env, &payload_json) else {
+        return null_mut();
+    };
+    match chat_ui::settings_decode::decode(&payload_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiStyleResolve(
     env: JNIEnv,
     _: JObject,
