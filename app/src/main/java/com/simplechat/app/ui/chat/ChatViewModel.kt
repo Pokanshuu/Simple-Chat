@@ -139,18 +139,12 @@ class ChatViewModel(
     private val chatAgentSession = ChatAgentSessionStateController()
     /** Rust-owned text/identity fields (chat_ui::chat_text_state). */
     private val chatText = ChatTextStateController()
-    /** Rust-owned structured style state (chat_ui::chat_style_state). */
-    private val chatStyle = ChatStyleStateController()
     /** Rust-owned transient usage/optimistic-search state (chat_ui::chat_transient_state). */
     private val chatTransient = ChatTransientStateController()
-    /** Rust-owned official TTS/ASR key snapshots (chat_ui::chat_voice_keys_state). */
-    private val chatVoice = ChatVoiceKeysStateController()
     /** Rust-owned active compaction snapshot (chat_ui::chat_compaction_state). */
     private val chatCompaction = ChatCompactionStateController()
     /** Rust-owned preset prompt list snapshot (chat_ui::chat_presets_state). */
     private val chatPresets = ChatPresetsStateController()
-    /** Rust-owned third-party voice config snapshot (chat_ui::chat_third_party_voice_state). */
-    private val chatThirdPartyVoice = ChatThirdPartyVoiceStateController()
     /** Rust-owned available model catalog snapshot (chat_ui::chat_models_state). */
     private val chatModels = ChatModelsStateController(
         initial = ModelCatalog.knownModels(ProviderKind.DEEPSEEK),
@@ -217,9 +211,8 @@ class ChatViewModel(
     val messages = mutableStateListOf<UiMessage>()
     internal val imageDrafts = mutableMapOf<String, String>()
 
-    internal var loadingWordsUseThemeColor: Boolean
-        get() = chatLoading.loadingWordsUseThemeColor
-        private set(value) { chatLoading.setLoadingWordsUseThemeColor(value) }
+    internal val loadingWordsUseThemeColor: Boolean
+        get() = stored.loadingWordsUseThemeColor
 
     internal fun loadingLabelFor(messageId: String): String? =
         chatLoading.loadingPhrase.takeIf { chatLoading.loadingMessageId == messageId }
@@ -362,7 +355,6 @@ class ChatViewModel(
     var imageSkipNotice: String?
         get() = chatNotices.imageSkipNotice
         private set(value) { chatNotices.setImageSkipNotice(value) }
-    private var showImageSkipNotice = true
     private var skippedNoVision = 0
     private var skippedUnreadable = 0
     private var skippedUnsupportedFiles = 0
@@ -379,13 +371,11 @@ class ChatViewModel(
 
     fun dismissImageSkipNotice() { imageSkipNotice = null }
     fun neverRemindImageSkip() {
-        showImageSkipNotice = false
         imageSkipNotice = null
         viewModelScope.launch {
             try { settingsStore.setShowImageSkipNotice(false) }
             catch (error: kotlinx.coroutines.CancellationException) { throw error }
             catch (error: Exception) {
-                showImageSkipNotice = true
                 banner = error.userMessage()
             }
         }
@@ -402,29 +392,23 @@ class ChatViewModel(
     /**
      * 用户选择的朗读音色（空 = 系统默认）。
      *
-     * 单独开一个状态而不是把整个 `StoredSettings` 暴露出去：界面只需要这一个值，
-     * 而 `stored` 里带着 API Key 等敏感字段。设置里换音色 → 流回来 → 朗读立即生效。
+     * 值归 Rust 持有的 `StoredSettings` 根快照；这里只是只读投影，
+     * 设置里换音色 → 流回来 → 朗读立即生效。
      */
-    var ttsVoiceName: String
-        get() = chatText.ttsVoiceName ?: ""
-        private set(value) { chatText.setTtsVoiceName(value) }
+    val ttsVoiceName: String get() = stored.ttsVoiceName
 
     val readAloudEnabled: Boolean get() = stored.readAloudEnabled
 
-    var autoReadAloud: Boolean
-        get() = chatFlags.autoReadAloud
-        private set(value) { chatFlags.setAutoReadAloud(value) }
+    val autoReadAloud: Boolean get() = stored.autoReadAloud
     private val replyCompletions = MutableSharedFlow<CompletedReply>(extraBufferCapacity = 1)
     val completedReplies = replyCompletions.asSharedFlow()
 
     fun toggleAutoReadAloud() {
         val next = !autoReadAloud
-        autoReadAloud = next
         viewModelScope.launch {
             try { settingsStore.setAutoReadAloud(next) }
             catch (error: kotlinx.coroutines.CancellationException) { throw error }
             catch (error: Exception) {
-                autoReadAloud = !next
                 banner = error.userMessage()
             }
         }
@@ -438,24 +422,21 @@ class ChatViewModel(
      * - 设置页列不列 `Stella` / `Tide` 两个官方音色；
      * - 对话页显不显示朗读按钮（用户要求：不支持的 API 直接隐藏入口）。
      */
-    var officialTts: DeepSeekTts.Config?
-        get() = chatVoice.officialTts
-        private set(value) { chatVoice.setOfficialTts(value) }
+    val officialTts: DeepSeekTts.Config?
+        get() = if (DeepSeekTts.isOfficialTtsVoiceAvailable(stored.providerId, stored.apiKey)) {
+            DeepSeekTts.Config(stored.apiKey)
+        } else {
+            null
+        }
 
     /** 第三方声音配置（朗读页配置的），连同聊天 key / 端点一起下发给播放器。 */
-    var thirdPartyVoiceApi: com.simplechat.app.data.VoiceApiConfig?
-        get() = chatThirdPartyVoice.thirdPartyVoiceApi
-        private set(value) { chatThirdPartyVoice.setThirdPartyVoiceApi(value) }
-    var thirdPartyChatKey: String
-        get() = chatText.thirdPartyChatKey ?: ""
-        private set(value) { chatText.setThirdPartyChatKey(value) }
-    var thirdPartyChatBaseUrl: String
-        get() = chatText.thirdPartyChatBaseUrl ?: ""
-        private set(value) { chatText.setThirdPartyChatBaseUrl(value) }
+    val thirdPartyVoiceApi: com.simplechat.app.data.VoiceApiConfig?
+        get() = stored.voiceApi
+    val thirdPartyChatKey: String get() = stored.apiKey
+    val thirdPartyChatBaseUrl: String get() = stored.baseUrl
 
-    internal var officialAsr: DeepSeekAsr.Config?
-        get() = chatVoice.officialAsr
-        private set(value) { chatVoice.setOfficialAsr(value) }
+    internal val officialAsr: DeepSeekAsr.Config?
+        get() = DeepSeekAsr.configFor(stored.providerId, stored.baseUrl, stored.apiKey)
 
     /**
      * 实际生效的协议通道。
@@ -476,9 +457,7 @@ class ChatViewModel(
     val supportsContinuation: Boolean
         get() = apiStyle == ApiStyle.ANTHROPIC && com.simplechat.app.net.claudeAdaptiveModel(settings.model.id) == null
 
-    var apiStyle: ApiStyle
-        get() = chatStyle.apiStyle
-        private set(value) { chatStyle.setApiStyle(value) }
+    val apiStyle: ApiStyle get() = chatStored.apiStyle
 
     private fun selectedSearchRoute(): AgentSearchRoute {
         val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
@@ -562,9 +541,7 @@ class ChatViewModel(
      * 只影响展示：生成中看 [ThinkingDisplaySettings.effectiveDuring]，
      * 思维链收口后看 [ThinkingDisplaySettings.effectiveAfter]。
      */
-    var thinkingDisplay: ThinkingDisplaySettings
-        get() = chatStyle.thinkingDisplay
-        private set(value) { chatStyle.setThinkingDisplay(value) }
+    val thinkingDisplay: ThinkingDisplaySettings get() = stored.thinkingDisplay
 
     /**
      * 逐条手动展开状态：`messageId -> 是否展开`，归 Rust `chat_ui::thinking_overrides`
@@ -588,9 +565,7 @@ class ChatViewModel(
     }
 
     /** 时间感知开关：每轮在请求尾部注入当前时间上下文（docs/43）。 */
-    var timeAwareness: Boolean
-        get() = chatFlags.timeAwareness
-        private set(value) { chatFlags.setTimeAwareness(value) }
+    val timeAwareness: Boolean get() = stored.timeAwareness
 
     /**
      * 本轮的时间事实（docs/43 §53.6.1）。
@@ -646,9 +621,7 @@ class ChatViewModel(
     }
 
     /** 长按输入框开始语音输入（设置页可关）。 */
-    var holdToTalk: Boolean
-        get() = chatFlags.holdToTalk
-        private set(value) { chatFlags.setHoldToTalk(value) }
+    val holdToTalk: Boolean get() = stored.holdToTalk
 
     /**
      * 已经向服务端要过标题的会话。
@@ -878,31 +851,15 @@ class ChatViewModel(
             // 端点换了，上一轮的"已拉取 N 个"不再成立；只是列表更新则保留提示
             if (applied.endpointChanged) modelHint = null
         }
-        apiStyle = ApiStyle.resolve(kind, current.apiStyleId, current.baseUrl)
         val pendingSwitch = pendingSearchSwitch
         if (pendingSwitch != null && (pendingSwitch.profileId != current.activeApiProfileId ||
                 pendingSwitch.writeId == current.webSearchWriteId)) {
             pendingSearchSwitch = null
         }
-        thinkingDisplay = current.thinkingDisplay
-        timeAwareness = current.timeAwareness
         settings = settings.copy(banEnglishThinking = current.banEnglishThinking)
-        holdToTalk = current.holdToTalk
-        loadingWordsUseThemeColor = current.loadingWordsUseThemeColor
-        ttsVoiceName = current.ttsVoiceName
-        autoReadAloud = current.autoReadAloud
-        showImageSkipNotice = current.showImageSkipNotice
-        if (!showImageSkipNotice) imageSkipNotice = null
-        officialAsr = DeepSeekAsr.configFor(current.providerId, current.baseUrl, current.apiKey)
-        officialTts = if (DeepSeekTts.isOfficialTtsVoiceAvailable(current.providerId, current.apiKey)) {
-            DeepSeekTts.Config(current.apiKey)
-        } else {
-            null
-        }
-        // 第三方声音：把配置和聊天 key / 端点一起推给朗读控制器
-        thirdPartyVoiceApi = current.voiceApi
-        thirdPartyChatKey = current.apiKey
-        thirdPartyChatBaseUrl = current.baseUrl
+        // TTS/voice/time/thinking/style values are read-only projections of the
+        // Rust-owned stored snapshot; no per-controller mirror assignment here.
+        if (!current.showImageSkipNotice) imageSkipNotice = null
         settings = settings.copy(
             model = ModelCatalog.find(kind, current.modelId, current.modelContextWindows, current.modelMetadata, current.modelOverrides),
             reasoningLevel = runCatching { ReasoningLevel.valueOf(current.reasoningLevelId) }
@@ -2899,12 +2856,9 @@ class ChatViewModel(
         chatContextStats.close()
         chatFavorites.close()
         chatText.close()
-        chatStyle.close()
         chatTransient.close()
-        chatVoice.close()
         chatCompaction.close()
         chatPresets.close()
-        chatThirdPartyVoice.close()
         chatModels.close()
         chatConversationSettings.close()
         chatStored.close()
@@ -4172,7 +4126,7 @@ class ChatViewModel(
         // 字节读回 + 图片按真实内容校正（格式不收的转码、坏图丢掉）。见 ApiImage
         val (prepared, unreadable) = repository.prepareRequestAttachments(filtered)
         skippedUnreadable += unreadable
-        if (showImageSkipNotice) {
+        if (stored.showImageSkipNotice) {
             imageSkipNotice = when {
                 skippedUnsupportedFiles > 0 -> Res.get(R.string.attachments_skipped_unsupported, skippedUnsupportedFiles)
                 skippedUnreadable > 0 -> Res.get(R.string.images_skipped_unreadable, skippedUnreadable)

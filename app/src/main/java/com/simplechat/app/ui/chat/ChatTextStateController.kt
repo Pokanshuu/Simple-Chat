@@ -13,16 +13,14 @@ import java.io.Closeable
 
 /**
  * ChatViewModel text/identity fields owned by Rust (`chat_ui::chat_text_state`):
- * active conversation id/title, TTS voice name, third-party chat key and base
- * URL. Kotlin keeps saved-state/persistence side effects; Rust owns the values.
+ * active conversation id/title. Kotlin keeps saved-state/persistence side
+ * effects; Rust owns the values. The TTS voice name and third-party chat
+ * key/base URL are read from the Rust-owned stored-settings root (Round 176).
  */
 @Serializable
 data class ChatTextStateDto(
     val activeConversationId: String? = null,
     val currentConversationTitle: String? = null,
-    val ttsVoiceName: String? = null,
-    val thirdPartyChatKey: String? = null,
-    val thirdPartyChatBaseUrl: String? = null,
 )
 
 internal val ChatTextJson: Json = Json {
@@ -57,9 +55,6 @@ class ChatTextStateController(restoreJson: String? = null) : Closeable {
 
     val activeConversationId: String? get() = state.activeConversationId
     val currentConversationTitle: String? get() = state.currentConversationTitle
-    val ttsVoiceName: String? get() = state.ttsVoiceName
-    val thirdPartyChatKey: String? get() = state.thirdPartyChatKey
-    val thirdPartyChatBaseUrl: String? get() = state.thirdPartyChatBaseUrl
 
     private fun set(eventType: String, value: String?) {
         val event = buildJsonObject {
@@ -76,9 +71,6 @@ class ChatTextStateController(restoreJson: String? = null) : Closeable {
 
     fun setActiveConversationId(value: String?) = set("setActiveConversationId", value)
     fun setCurrentConversationTitle(value: String?) = set("setCurrentConversationTitle", value)
-    fun setTtsVoiceName(value: String?) = set("setTtsVoiceName", value)
-    fun setThirdPartyChatKey(value: String?) = set("setThirdPartyChatKey", value)
-    fun setThirdPartyChatBaseUrl(value: String?) = set("setThirdPartyChatBaseUrl", value)
 
     override fun close() {
         val current = synchronized(lock) {

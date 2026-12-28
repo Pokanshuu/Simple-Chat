@@ -21,8 +21,9 @@
 //! included here. SettingsStore/DataStore remains the storage adapter; Rust
 //! owns the live settings root consumed by the chat screen.
 
+use crate::settings_routing::ApiStyle;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
 fn default_provider_id() -> String {
@@ -35,6 +36,10 @@ fn default_base_url() -> String {
 
 fn default_model_id() -> String {
     "deepseek-flash".to_string()
+}
+
+fn default_api_style_id() -> String {
+    "AUTO".to_string()
 }
 
 fn empty_object() -> Value {
@@ -67,6 +72,14 @@ impl StoredProviderKind {
             _ => Self::Deepseek,
         }
     }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Deepseek => "DEEPSEEK",
+            Self::OpencodeGo => "OPENCODE_GO",
+            Self::Custom => "CUSTOM",
+        }
+    }
 }
 
 /// Chat-domain subset of the serialized `StoredSettings` object.
@@ -85,6 +98,8 @@ pub struct StoredSettingsData {
     #[serde(default = "default_model_id")]
     pub model_id: String,
     pub api_key: String,
+    #[serde(default = "default_api_style_id")]
+    pub api_style_id: String,
     pub model_ids: Vec<String>,
     pub model_context_windows: BTreeMap<String, i32>,
     #[serde(default = "empty_object")]
@@ -102,6 +117,7 @@ impl Default for StoredSettingsData {
             base_url: default_base_url(),
             model_id: default_model_id(),
             api_key: String::new(),
+            api_style_id: default_api_style_id(),
             model_ids: Vec::new(),
             model_context_windows: BTreeMap::new(),
             model_metadata: empty_object(),
@@ -156,6 +172,7 @@ pub struct ChatStoredSettingsState {
     pub settings: StoredSettingsData,
     pub has_key: bool,
     pub provider_kind: StoredProviderKind,
+    pub api_style: ApiStyle,
     /// Base URL or provider changed on the last publish.
     pub endpoint_changed: bool,
     /// Picker models must be rebuilt on the last publish (includes endpoints).
@@ -172,11 +189,18 @@ pub struct ChatStoredSettingsState {
 impl Default for ChatStoredSettingsState {
     fn default() -> Self {
         let settings = StoredSettingsData::default();
-        let catalog_input = Self::catalog_input_of(&settings, StoredProviderKind::Deepseek);
+        let provider_kind = StoredProviderKind::Deepseek;
+        let catalog_input = Self::catalog_input_of(&settings, provider_kind);
+        let api_style = ApiStyle::resolve(
+            provider_kind.as_str(),
+            &settings.api_style_id,
+            &settings.base_url,
+        );
         Self {
             settings,
             has_key: false,
-            provider_kind: StoredProviderKind::Deepseek,
+            provider_kind,
+            api_style,
             endpoint_changed: false,
             catalog_changed: false,
             catalog_input,
@@ -207,6 +231,11 @@ impl ChatStoredSettingsState {
         self.settings = self.settings.normalized();
         self.provider_kind = StoredProviderKind::from_provider_id(&self.settings.provider_id);
         self.has_key = !self.settings.api_key.trim().is_empty();
+        self.api_style = ApiStyle::resolve(
+            self.provider_kind.as_str(),
+            &self.settings.api_style_id,
+            &self.settings.base_url,
+        );
         self.catalog_input = Self::catalog_input_of(&self.settings, self.provider_kind);
         self.endpoint_changed = false;
         self.catalog_changed = false;
@@ -243,6 +272,11 @@ impl ChatStoredSettingsState {
     fn publish(&self, incoming: StoredSettingsData) -> Self {
         let settings = incoming.normalized();
         let provider_kind = StoredProviderKind::from_provider_id(&settings.provider_id);
+        let api_style = ApiStyle::resolve(
+            provider_kind.as_str(),
+            &settings.api_style_id,
+            &settings.base_url,
+        );
         let endpoint_changed = self.previous_provider_kind != Some(provider_kind)
             || self.previous_base_url.as_deref() != Some(settings.base_url.as_str());
         let catalog_input = Self::catalog_input_of(&settings, provider_kind);
@@ -253,6 +287,7 @@ impl ChatStoredSettingsState {
             settings,
             has_key,
             provider_kind,
+            api_style,
             endpoint_changed,
             catalog_changed,
             catalog_input,
@@ -269,6 +304,7 @@ impl ChatStoredSettingsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn publish_event(settings: Value) -> String {
         json!({ "type": "publish", "settings": settings }).to_string()
@@ -298,6 +334,7 @@ mod tests {
         assert!(json.contains(r#""providerId":"DEEPSEEK""#));
         assert!(json.contains(r#""providerKind":"DEEPSEEK""#));
         assert!(json.contains(r#""hasKey":false"#));
+        assert!(json.contains(r#""apiStyle":"ANTHROPIC""#));
         assert!(json.contains(r#""endpointChanged":false"#));
         assert!(json.contains(r#""catalogChanged":false"#));
         let restored = ChatStoredSettingsState::restore(&json).unwrap();
@@ -312,6 +349,7 @@ mod tests {
             .unwrap();
         assert!(state.has_key);
         assert_eq!(state.provider_kind, StoredProviderKind::Custom);
+        assert_eq!(state.api_style, ApiStyle::Openai);
         assert!(state.endpoint_changed);
         assert!(state.catalog_changed);
         assert_eq!(state.catalog_input.model_ids, vec!["m1", "m2"]);
@@ -392,6 +430,52 @@ mod tests {
             .unwrap();
         assert_eq!(keyed.provider_kind, StoredProviderKind::OpencodeGo);
         assert!(keyed.has_key);
+    }
+
+    #[test]
+    fn derives_api_style_from_auto_paths_and_explicit_override() {
+        let style = |provider: &str, base_url: &str, explicit: Option<&str>| {
+            let mut value = settings(provider, base_url, "sk", &[]);
+            if let Some(id) = explicit {
+                value["apiStyleId"] = json!(id);
+            }
+            ChatStoredSettingsState::default()
+                .apply_json(&publish_event(value))
+                .unwrap()
+                .api_style
+        };
+        assert_eq!(
+            style("CUSTOM", "https://gateway.example/v1", None),
+            ApiStyle::Openai
+        );
+        assert_eq!(
+            style("CUSTOM", "https://gateway.example/v1/responses/", None),
+            ApiStyle::OpenaiResponses
+        );
+        assert_eq!(
+            style("DEEPSEEK", "https://api.deepseek.com", None),
+            ApiStyle::Anthropic
+        );
+        assert_eq!(
+            style(
+                "DEEPSEEK",
+                "https://api.deepseek.com/v1/chat/completions",
+                None
+            ),
+            ApiStyle::Openai
+        );
+        assert_eq!(
+            style(
+                "CUSTOM",
+                "https://gateway.example/v1/chat/completions",
+                Some("ANTHROPIC")
+            ),
+            ApiStyle::Anthropic
+        );
+        assert_eq!(
+            style("DEEPSEEK", "https://api.deepseek.com", Some("BOGUS")),
+            ApiStyle::Anthropic
+        );
     }
 
     #[test]

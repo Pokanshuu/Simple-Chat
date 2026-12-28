@@ -12,17 +12,14 @@ import java.io.Closeable
 
 /**
  * ChatViewModel boolean flags owned by Rust (`chat_ui::chat_flags_state`):
- * pendingMemoryEnabled, openedMemoryEnabled, autoReadAloud, timeAwareness,
- * holdToTalk. Surrounding persistence/side
- * effects stay in Kotlin; Rust owns the stored flags and transitions.
+ * pendingMemoryEnabled and openedMemoryEnabled. Round 176 removed the TTS,
+ * time-awareness and hold-to-talk mirrors; those values are read from the
+ * Rust-owned stored-settings snapshot instead.
  */
 @Serializable
 data class ChatFlagsStateDto(
     val pendingMemoryEnabled: Boolean = true,
     val openedMemoryEnabled: Boolean = true,
-    val autoReadAloud: Boolean = false,
-    val timeAwareness: Boolean = true,
-    val holdToTalk: Boolean = true,
 )
 
 internal val ChatFlagsJson: Json = Json {
@@ -57,9 +54,6 @@ class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
 
     val pendingMemoryEnabled: Boolean get() = state.pendingMemoryEnabled
     val openedMemoryEnabled: Boolean get() = state.openedMemoryEnabled
-    val autoReadAloud: Boolean get() = state.autoReadAloud
-    val timeAwareness: Boolean get() = state.timeAwareness
-    val holdToTalk: Boolean get() = state.holdToTalk
 
     private fun set(eventType: String, value: Boolean) {
         val event = buildJsonObject { put("type", eventType); put("value", value) }.toString()
@@ -73,9 +67,6 @@ class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
 
     fun setPendingMemoryEnabled(value: Boolean) = set("setPendingMemoryEnabled", value)
     fun setOpenedMemoryEnabled(value: Boolean) = set("setOpenedMemoryEnabled", value)
-    fun setAutoReadAloud(value: Boolean) = set("setAutoReadAloud", value)
-    fun setTimeAwareness(value: Boolean) = set("setTimeAwareness", value)
-    fun setHoldToTalk(value: Boolean) = set("setHoldToTalk", value)
 
     override fun close() {
         val current = synchronized(lock) {

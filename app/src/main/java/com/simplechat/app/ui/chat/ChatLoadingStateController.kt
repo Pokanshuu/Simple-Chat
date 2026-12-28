@@ -12,15 +12,14 @@ import java.io.Closeable
 
 /**
  * Chat loading-word indicator state owned by Rust (`chat_ui::chat_loading_state`):
- * `loadingMessageId` + `loadingPhrase` pair and `loadingWordsUseThemeColor`.
- * Kotlin only picks/localizes the phrase and renders it; no duplicate Compose
- * state remains in ChatViewModel.
+ * `loadingMessageId` + `loadingPhrase` pair. Kotlin only picks/localizes the
+ * phrase and renders it; `loadingWordsUseThemeColor` is read from the Rust-owned
+ * stored-settings snapshot (Round 176).
  */
 @Serializable
 data class ChatLoadingStateDto(
     val loadingMessageId: String? = null,
     val loadingPhrase: String? = null,
-    val loadingWordsUseThemeColor: Boolean = true,
 )
 
 internal val ChatLoadingJson: Json = Json {
@@ -55,7 +54,6 @@ class ChatLoadingStateController(restoreJson: String? = null) : Closeable {
 
     val loadingMessageId: String? get() = state.loadingMessageId
     val loadingPhrase: String? get() = state.loadingPhrase
-    val loadingWordsUseThemeColor: Boolean get() = state.loadingWordsUseThemeColor
 
     private fun dispatch(eventJson: String): ChatLoadingStateDto? = synchronized(lock) {
         val current = handle
@@ -78,10 +76,6 @@ class ChatLoadingStateController(restoreJson: String? = null) : Closeable {
 
     fun clearLoading() {
         dispatch(buildJsonObject { put("type", "clearLoading") }.toString())
-    }
-
-    fun setLoadingWordsUseThemeColor(value: Boolean) {
-        dispatch(buildJsonObject { put("type", "setLoadingWordsUseThemeColor"); put("value", value) }.toString())
     }
 
     override fun close() {

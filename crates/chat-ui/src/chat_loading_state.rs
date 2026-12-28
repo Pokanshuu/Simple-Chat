@@ -2,14 +2,15 @@
 //!
 //! Third slice of the ChatViewModel -> Rust migration: the two-part
 //! `loadingLabel` pair (`messageId` + phrase, used only while that message is
-//! streaming) and the `loadingWordsUseThemeColor` preference snapshot.
-//! Kotlin still chooses the phrase (localized) and paints the indicator; Rust
-//! owns the stored values and their transitions.
+//! streaming). Kotlin still chooses the phrase (localized) and paints the
+//! indicator; Rust owns the stored values and their transitions. Round 176
+//! removed the `loadingWordsUseThemeColor` mirror (now read from the Rust-owned
+//! stored-settings snapshot).
 //!
 //! Wire default:
-//! `{"loadingMessageId":null,"loadingPhrase":null,"loadingWordsUseThemeColor":true}`.
+//! `{"loadingMessageId":null,"loadingPhrase":null}`.
 //! Events (`type`, camelCase): `showLoading{messageId, phrase}` (blank id/phrase
-//! clears both), `clearLoading`, `setLoadingWordsUseThemeColor{value}`, `reset`, `close`.
+//! clears both), `clearLoading`, `reset`, `close`.
 
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +19,6 @@ use serde::{Deserialize, Serialize};
 pub struct ChatLoadingState {
     pub loading_message_id: Option<String>,
     pub loading_phrase: Option<String>,
-    pub loading_words_use_theme_color: bool,
 }
 
 impl Default for ChatLoadingState {
@@ -26,7 +26,6 @@ impl Default for ChatLoadingState {
         Self {
             loading_message_id: None,
             loading_phrase: None,
-            loading_words_use_theme_color: true,
         }
     }
 }
@@ -40,13 +39,16 @@ pub enum ChatLoadingEvent {
         phrase: String,
     },
     ClearLoading,
-    SetLoadingWordsUseThemeColor { value: bool },
     Reset,
     Close,
 }
 
 fn clean(value: String) -> Option<String> {
-    if value.trim().is_empty() { None } else { Some(value) }
+    if value.trim().is_empty() {
+        None
+    } else {
+        Some(value)
+    }
 }
 
 impl ChatLoadingState {
@@ -93,9 +95,6 @@ impl ChatLoadingState {
                 next.loading_message_id = None;
                 next.loading_phrase = None;
             }
-            ChatLoadingEvent::SetLoadingWordsUseThemeColor { value } => {
-                next.loading_words_use_theme_color = *value;
-            }
             ChatLoadingEvent::Reset | ChatLoadingEvent::Close => next = Self::default(),
         }
         next
@@ -114,17 +113,20 @@ mod tests {
     fn default_wire_shape_is_stable() {
         assert_eq!(
             ChatLoadingState::default().to_json().unwrap(),
-            r#"{"loadingMessageId":null,"loadingPhrase":null,"loadingWordsUseThemeColor":true}"#
+            r#"{"loadingMessageId":null,"loadingPhrase":null}"#
         );
     }
 
     #[test]
     fn show_and_clear_pair_and_blank_clears_both() {
-        let shown = ChatLoadingState::default()
-            .apply(&event(r#"{"type":"showLoading","messageId":"m1","phrase":"思考中"}"#));
+        let shown = ChatLoadingState::default().apply(&event(
+            r#"{"type":"showLoading","messageId":"m1","phrase":"思考中"}"#,
+        ));
         assert_eq!(shown.loading_message_id.as_deref(), Some("m1"));
         assert_eq!(shown.loading_phrase.as_deref(), Some("思考中"));
-        let blank = shown.apply(&event(r#"{"type":"showLoading","messageId":"m1","phrase":"  "}"#));
+        let blank = shown.apply(&event(
+            r#"{"type":"showLoading","messageId":"m1","phrase":"  "}"#,
+        ));
         assert_eq!(blank.loading_message_id, None);
         assert_eq!(blank.loading_phrase, None);
         let cleared = shown.apply(&event(r#"{"type":"clearLoading"}"#));
@@ -133,19 +135,17 @@ mod tests {
     }
 
     #[test]
-    fn theme_flag_persists_across_clear_and_restore_cleans_orphans() {
+    fn clear_and_restore_cleans_orphans() {
         let state = ChatLoadingState::default()
-            .apply(&event(r#"{"type":"setLoadingWordsUseThemeColor","value":false}"#))
-            .apply(&event(r#"{"type":"showLoading","messageId":"m1","phrase":"x"}"#))
+            .apply(&event(
+                r#"{"type":"showLoading","messageId":"m1","phrase":"x"}"#,
+            ))
             .apply(&event(r#"{"type":"clearLoading"}"#));
-        assert!(!state.loading_words_use_theme_color);
-        let restored = ChatLoadingState::restore(
-            r#"{"loadingMessageId":"m1","loadingPhrase":" ","loadingWordsUseThemeColor":false,"extra":1}"#,
-        )
-        .unwrap();
+        let restored =
+            ChatLoadingState::restore(r#"{"loadingMessageId":"m1","loadingPhrase":" ","extra":1}"#)
+                .unwrap();
         assert_eq!(restored.loading_message_id, None);
         assert_eq!(restored.loading_phrase, None);
-        assert!(!restored.loading_words_use_theme_color);
         assert!(ChatLoadingState::restore("[]").is_err());
     }
 }

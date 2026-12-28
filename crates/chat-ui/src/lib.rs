@@ -223,14 +223,12 @@ pub mod chat_runtime_state;
 pub mod chat_loading_state;
 pub mod chat_flags_state;
 pub mod chat_text_state;
-pub mod chat_style_state;
 pub mod chat_transient_state;
-pub mod chat_voice_keys_state;
 pub mod chat_compaction_state;
 pub mod chat_presets_state;
-pub mod chat_third_party_voice_state;
 pub mod chat_models_state;
 pub mod chat_stored_settings_state;
+pub mod settings_routing;
 pub mod speech_drain;
 pub mod speech_text;
 pub mod repository_text_rules;
@@ -327,17 +325,15 @@ pub use chat_runtime_state::{ChatRuntimeEvent, ChatRuntimeState};
 pub use chat_loading_state::{ChatLoadingEvent, ChatLoadingState};
 pub use chat_flags_state::{ChatFlagsEvent, ChatFlagsState};
 pub use chat_text_state::{ChatTextEvent, ChatTextState};
-pub use chat_style_state::{ChatStyleEvent, ChatStyleState};
 pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransientState as ChatUsageState};
-pub use chat_voice_keys_state::{ChatVoiceKeysEvent, ChatVoiceKeysState};
 pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
 pub use chat_presets_state::{ChatPresetsEvent, ChatPresetsState};
-pub use chat_third_party_voice_state::{ChatThirdPartyVoiceEvent, ChatThirdPartyVoiceState};
 pub use chat_models_state::{ChatModelsEvent, ChatModelsState};
 pub use chat_stored_settings_state::{
     ChatStoredSettingsEvent, ChatStoredSettingsState, StoredModelCatalogInput,
     StoredProviderKind, StoredSettingsData,
 };
+pub use settings_routing::ApiStyle;
 pub use chat_conversation_settings_state::{
     ChatConversationSettingsEvent, ChatConversationSettingsState, ConversationMode, ReasoningLevel,
 };

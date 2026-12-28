@@ -2,6 +2,7 @@ package com.simplechat.app.net
 
 import androidx.annotation.StringRes
 import com.simplechat.app.R
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.Res
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -304,7 +305,7 @@ object ModelCatalog {
 private val geminiPreviewSuffix = Regex("-preview(?:-\\d{2}-\\d{2,4})?$")
 
 internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
-    baseUrl.trim().toHttpUrlOrNull()?.let { it.isHttps && it.host == "api.openai.com" } == true
+    NativeCore.isOfficialOpenAiEndpoint(baseUrl)
 
 /**
  * 是否需要在请求里打 `cache_control` 断点。
@@ -326,7 +327,7 @@ internal fun adjustableTopP(model: String, thinking: Boolean): Boolean =
 
 /** Old onboarding versions saved a gateway ID in official profiles. */
 internal fun effectiveModelId(baseUrl: String, id: String): String =
-    if (id in setOf("deepseek-v4-flash", "deepseek-v4.1-flash") && isOfficialDeepSeekEndpoint(baseUrl)) DEEPSEEK_FLASH else id
+    NativeCore.effectiveModelId(baseUrl, id)
 
 /** Only strip known API routes on the official host. Preserve /beta and gateway prefixes. */
 internal fun officialChatRoot(baseUrl: String): String? {
@@ -381,14 +382,6 @@ enum class ApiStyle {
     ANTHROPIC;
 
     companion object {
-        fun fromId(id: String?): ApiStyle? = when (id) {
-            "OPENAI" -> OPENAI
-            "OPENAI_RESPONSES" -> OPENAI_RESPONSES
-            "ANTHROPIC" -> ANTHROPIC
-            // "AUTO" 与未知值都交给下面的按端点解析
-            else -> null
-        }
-
         /**
          * 实际走哪条通道。
          *
@@ -400,21 +393,14 @@ enum class ApiStyle {
          * 用户可以把它改成任何地址。那种情况下扩展端点不存在，猜过去就是**每一次请求都 404**，
          * 而"没拿到搜索能力"只是少个功能 —— 两害相权，默认走覆盖面最广的那条。
          * 用户确实需要扩展能力时，在设置里把通道显式设成 Anthropic 即可。
+         *
+         * Round 176: the rule (including the OkHttp URL subset) lives in
+         * `chat_ui::settings_routing`; this is a thin JNI adapter only.
          */
         fun resolve(kind: ProviderKind, configuredId: String?, baseUrl: String): ApiStyle =
-            fromId(configuredId) ?: run {
-                val endpoint = baseUrl.trim().toHttpUrlOrNull()
-                val path = endpoint?.encodedPath?.trimEnd('/').orEmpty()
-                val official = isOfficialDeepSeekEndpoint(baseUrl)
-                when {
-                    path.endsWith("/responses") -> OPENAI_RESPONSES
-                    path.endsWith("/chat/completions") -> OPENAI
-                    path.endsWith("/messages") || endpoint?.host == "api.anthropic.com" ||
-                        (official && path.startsWith("/anthropic")) -> ANTHROPIC
-                    kind == ProviderKind.DEEPSEEK && official -> ANTHROPIC
-                    else -> OPENAI
-                }
-            }
+            ApiStyle.valueOf(
+                NativeCore.apiStyleResolve(kind.name, configuredId.orEmpty(), baseUrl),
+            )
     }
 }
 
@@ -443,4 +429,4 @@ internal fun openAiVersionedBase(baseUrl: String): String {
  * 发出去只会 400 或 404。所有"要不要发官方专有东西"的判断都走这一个函数。
  */
 fun isOfficialDeepSeekEndpoint(baseUrl: String): Boolean =
-    baseUrl.trim().toHttpUrlOrNull()?.let { it.isHttps && it.host == "api.deepseek.com" && it.port == 443 } == true
+    NativeCore.isOfficialDeepSeekEndpoint(baseUrl)

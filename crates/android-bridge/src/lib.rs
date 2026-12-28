@@ -9420,6 +9420,68 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsD
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiStyleResolve(
+    env: JNIEnv,
+    _: JObject,
+    provider_kind: JString,
+    configured_id: JString,
+    base_url: JString,
+) -> jstring {
+    let provider_kind = string(&env, &provider_kind).unwrap_or_default();
+    let configured_id = string(&env, &configured_id).unwrap_or_default();
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let style = chat_ui::settings_routing::ApiStyle::resolve(
+        &provider_kind,
+        &configured_id,
+        &base_url,
+    );
+    output(&env, style.as_str())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_isOfficialDeepSeekEndpoint(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jboolean {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    if chat_ui::settings_routing::is_official_deepseek_endpoint(&base_url) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_isOfficialOpenAiEndpoint(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jboolean {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    if chat_ui::settings_routing::is_official_openai_endpoint(&base_url) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_effectiveModelId(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+    model_id: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let model_id = string(&env, &model_id).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::settings_routing::effective_model_id(&base_url, &model_id),
+    )
+}
+
 fn thinking_during(name: &str) -> chat_ui::thinking_display::ThinkingDuring {
     match name {
         "PARTIAL" => chat_ui::thinking_display::ThinkingDuring::Partial,
@@ -10888,127 +10950,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatTextSnapshot(
     })
 }
 
-mod chat_style {
-    use chat_ui::ChatStyleState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatStyleState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatStyleState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => ChatStyleState::restore(json).unwrap_or_default(),
-            None => ChatStyleState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStyleNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    chat_style::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        chat_style::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStyleFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = chat_style::guarded(false, || chat_style::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStyleDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    chat_style::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = chat_style::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStyleSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    chat_style::guarded(null_mut(), || {
-        let Some(snapshot) = chat_style::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
 mod chat_transient {
     use chat_ui::ChatUsageState;
     use std::collections::HashMap;
@@ -11124,127 +11065,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatTransientSnap
 ) -> jstring {
     chat_transient::guarded(null_mut(), || {
         let Some(snapshot) = chat_transient::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-mod chat_voice {
-    use chat_ui::ChatVoiceKeysState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatVoiceKeysState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatVoiceKeysState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => ChatVoiceKeysState::restore(json).unwrap_or_default(),
-            None => ChatVoiceKeysState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatVoiceNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    chat_voice::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        chat_voice::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatVoiceFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = chat_voice::guarded(false, || chat_voice::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatVoiceDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    chat_voice::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = chat_voice::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatVoiceSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    chat_voice::guarded(null_mut(), || {
-        let Some(snapshot) = chat_voice::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)
@@ -11487,127 +11307,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatPresetsSnapsh
 ) -> jstring {
     chat_presets::guarded(null_mut(), || {
         let Some(snapshot) = chat_presets::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-mod chat_third_party_voice {
-    use chat_ui::ChatThirdPartyVoiceState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatThirdPartyVoiceState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatThirdPartyVoiceState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => ChatThirdPartyVoiceState::restore(json).unwrap_or_default(),
-            None => ChatThirdPartyVoiceState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatThirdPartyVoiceNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    chat_third_party_voice::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        chat_third_party_voice::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatThirdPartyVoiceFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = chat_third_party_voice::guarded(false, || chat_third_party_voice::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatThirdPartyVoiceDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    chat_third_party_voice::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = chat_third_party_voice::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatThirdPartyVoiceSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    chat_third_party_voice::guarded(null_mut(), || {
-        let Some(snapshot) = chat_third_party_voice::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)

@@ -205,32 +205,25 @@ internal object NativeCore {
     external fun chatRuntimeSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel loading indicator state (chat-ui::chat_loading_state):
-    // message id + phrase pair and loading-words theme-color preference.
+    // message id + phrase pair. The theme-color preference lives in StoredSettings.
     external fun chatLoadingNew(restoreJson: String?): Long
     external fun chatLoadingFree(handle: Long)
     external fun chatLoadingDispatch(handle: Long, eventJson: String): String?
     external fun chatLoadingSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel boolean flags (chat-ui::chat_flags_state):
-    // memory/agent flags, auto-read-aloud, time awareness, hold-to-talk.
+    // pending/opened conversation-memory flags. StoredSettings owns TTS/time/hold flags.
     external fun chatFlagsNew(restoreJson: String?): Long
     external fun chatFlagsFree(handle: Long)
     external fun chatFlagsDispatch(handle: Long, eventJson: String): String?
     external fun chatFlagsSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel text fields (chat-ui::chat_text_state): active
-    // conversation id/title, TTS voice name, third-party chat key/base URL.
+    // conversation id/title. TTS voice and third-party route live in StoredSettings.
     external fun chatTextNew(restoreJson: String?): Long
     external fun chatTextFree(handle: Long)
     external fun chatTextDispatch(handle: Long, eventJson: String): String?
     external fun chatTextSnapshot(handle: Long): String?
-
-    // Rust-owned ChatViewModel structured style state (chat-ui::chat_style_state):
-    // thinking display policy (expand/during/after) and apiStyle enum.
-    external fun chatStyleNew(restoreJson: String?): Long
-    external fun chatStyleFree(handle: Long)
-    external fun chatStyleDispatch(handle: Long, eventJson: String): String?
-    external fun chatStyleSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel transient usage/optimistic-search state
     // (chat-ui::chat_transient_state): last request usage + pending search switch.
@@ -238,12 +231,6 @@ internal object NativeCore {
     external fun chatTransientFree(handle: Long)
     external fun chatTransientDispatch(handle: Long, eventJson: String): String?
     external fun chatTransientSnapshot(handle: Long): String?
-
-    // Rust-owned official TTS/ASR key snapshots (chat-ui::chat_voice_keys_state).
-    external fun chatVoiceNew(restoreJson: String?): Long
-    external fun chatVoiceFree(handle: Long)
-    external fun chatVoiceDispatch(handle: Long, eventJson: String): String?
-    external fun chatVoiceSnapshot(handle: Long): String?
 
     // Rust-owned active compaction snapshot (chat-ui::chat_compaction_state).
     external fun chatCompactionNew(restoreJson: String?): Long
@@ -256,12 +243,6 @@ internal object NativeCore {
     external fun chatPresetsFree(handle: Long)
     external fun chatPresetsDispatch(handle: Long, eventJson: String): String?
     external fun chatPresetsSnapshot(handle: Long): String?
-
-    // Rust-owned third-party voice API config snapshot (chat-ui::chat_third_party_voice_state).
-    external fun chatThirdPartyVoiceNew(restoreJson: String?): Long
-    external fun chatThirdPartyVoiceFree(handle: Long)
-    external fun chatThirdPartyVoiceDispatch(handle: Long, eventJson: String): String?
-    external fun chatThirdPartyVoiceSnapshot(handle: Long): String?
 
     // Rust-owned available model catalog snapshot (chat-ui::chat_models_state).
     external fun chatModelsNew(restoreJson: String?): Long
@@ -322,6 +303,12 @@ internal object NativeCore {
     // SettingsStore model-id list codec (chat-ui::settings_model_ids).
     external fun settingsModelIdsEncode(idsJson: String): String
     external fun settingsModelIdsDecode(raw: String): String
+    // Endpoint routing rules (chat-ui::settings_routing): protocol selection,
+    // official endpoint detection and legacy model-id aliasing.
+    external fun apiStyleResolve(providerKind: String, configuredId: String, baseUrl: String): String
+    external fun isOfficialDeepSeekEndpoint(baseUrl: String): Boolean
+    external fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean
+    external fun effectiveModelId(baseUrl: String, modelId: String): String
     // Thinking display policy rules (chat-ui::thinking_display).
     external fun thinkingFromLegacyAutoCollapse(autoCollapse: Int): String?
     external fun thinkingEffectiveDuring(expand: Boolean, during: String): String

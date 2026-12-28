@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.RemoteModelMetadata
 import org.junit.Assert.assertEquals
@@ -43,6 +44,7 @@ class ChatStoredSettingsStateControllerTest {
         try {
             assertFalse(controller.hasKey)
             assertEquals(ProviderKind.DEEPSEEK, controller.providerKind)
+            assertEquals(ApiStyle.ANTHROPIC, controller.apiStyle)
             assertEquals("SYSTEM", controller.stored.themeModeId)
 
             val first = settings()
@@ -52,6 +54,7 @@ class ChatStoredSettingsStateControllerTest {
             assertTrue(applied.catalogChanged)
             assertTrue(controller.hasKey)
             assertEquals(ProviderKind.CUSTOM, controller.providerKind)
+            assertEquals(ApiStyle.OPENAI, controller.apiStyle)
             assertEquals(first, controller.stored)
             assertEquals(listOf("m1", "m2"), applied.catalogInput.modelIds)
             assertEquals(32_000, applied.catalogInput.modelContextWindows["m1"])

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ModelCapabilityOverride
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.net.RemoteModelMetadata
@@ -27,6 +28,7 @@ data class ChatStoredSettingsSnapshotDto(
     val settings: StoredSettings = StoredSettings(),
     val hasKey: Boolean = false,
     val providerKind: String = "DEEPSEEK",
+    val apiStyle: String = "ANTHROPIC",
     val endpointChanged: Boolean = false,
     val catalogChanged: Boolean = false,
     val catalogInput: StoredCatalogInputDto = StoredCatalogInputDto(),
@@ -78,6 +80,14 @@ class ChatStoredSettingsStateController(
             "OPENCODE_GO" -> ProviderKind.OPENCODE_GO
             "CUSTOM" -> ProviderKind.CUSTOM
             else -> ProviderKind.DEEPSEEK
+        }
+
+    /** Protocol selected by Rust from provider + base URL + configured style. */
+    val apiStyle: ApiStyle
+        get() = when (state.apiStyle) {
+            "OPENAI" -> ApiStyle.OPENAI
+            "OPENAI_RESPONSES" -> ApiStyle.OPENAI_RESPONSES
+            else -> ApiStyle.ANTHROPIC
         }
 
     init {
