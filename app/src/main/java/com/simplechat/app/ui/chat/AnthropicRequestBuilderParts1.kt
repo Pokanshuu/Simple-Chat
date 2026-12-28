@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
@@ -19,12 +18,11 @@ import com.simplechat.app.net.anthropic.AnthropicTool
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 
@@ -32,13 +30,12 @@ internal val HttpLink = Regex("https?://[^\\s<>]+", RegexOption.IGNORE_CASE)
 
 // 含附件的输入无法从请求体估算；这类会话和长正文交给独立标题流程。
 internal fun titleFitsInline(system: String, messages: List<AnthropicMessageParam>): Boolean {
-    var remaining = 8_000 - system.length
-    for (message in messages) {
-        val text = message.content as? JsonPrimitive ?: return false
-        remaining -= text.content.length + 32
-        if (remaining < 0) return false
+    val request = buildJsonObject {
+        put("op", "titleFitsInline")
+        put("system", system)
+        put("contents", JsonArray(messages.map { it.content }))
     }
-    return remaining >= 0
+    return anthropicContentCall(request).getValue("fits").jsonPrimitive.boolean
 }
 
 /**
@@ -56,73 +53,18 @@ internal fun titleFitsInline(system: String, messages: List<AnthropicMessagePara
  * 这是 Anthropic 协议的写法，也是本项目不引入 Files API 上传链路时唯一的选择。
  */
 internal fun userParam(message: UiMessage, includeAttachments: Boolean = true): AnthropicMessageParam {
-    if (!includeAttachments) {
-        return AnthropicMessageParam(
-            role = AnthropicMessageParam.RoleUser,
-            content = JsonPrimitive(message.content),
+    val request = buildJsonObject {
+        put("op", "userParam")
+        put("includeAttachments", includeAttachments)
+        put("content", message.content)
+        put(
+            "attachments",
+            JsonArray(message.attachments.map { apiProfileJson.encodeToJsonElement(Attachment.serializer(), it) }),
         )
     }
-    val text = bodyText(message)
-    /*
-     * 只发**有内容**的图片。
-     *
-     * 落盘附件的 `data` 默认是空的，要靠 `prepareRequestAttachments` 读回；
-     * 万一某条路径漏了这一步，这里必须把空图挡掉 —— 空 base64 发上去，
-     * 服务端只会回 `unsupported image`，而且整个会话每轮都会失败。
-     * 少一张图 < 整个会话发不出去。
-     */
-    val images = message.attachments.filter { it.isImage && it.data.isNotBlank() }
-    val files = message.attachments.filter { !it.fileId.isNullOrBlank() }
-    if (images.isEmpty() && files.isEmpty()) {
-        return AnthropicMessageParam(
-            role = AnthropicMessageParam.RoleUser,
-            content = JsonPrimitive(text),
-        )
-    }
-    return AnthropicMessageParam(
-        role = AnthropicMessageParam.RoleUser,
-        content = buildJsonArray {
-            files.forEach { file -> addJsonObject {
-                put("type", if (file.remoteImage) "image" else "document")
-                put("source", buildJsonObject { put("type", "file"); put("file_id", file.fileId) })
-            } }
-            // 先图后文：块数组是有序的，图片放在问题前面才符合"这是我看的资料"的语序
-            images.forEach { image ->
-                addJsonObject {
-                    put("type", "image")
-                    put(
-                        "source",
-                        buildJsonObject {
-                            put("type", "base64")
-                            // 协议 enum 只认四个值（见 ApiImage.legalMediaType）
-                            put("media_type", ApiImage.legalMediaType(image.mime))
-                            put("data", image.data)
-                        },
-                    )
-                }
-            }
-            if (text.isNotBlank()) {
-                addJsonObject {
-                    put("type", "text")
-                    put("text", text)
-                }
-            }
-        },
-    )
-}
-
-/** 正文 + 文本附件拼成的一段话（附件用定界块，模型才分得清哪段是资料）。 */
-internal fun bodyText(message: UiMessage): String {
-    val textFiles = message.attachments.filter { it.kind == Attachment.Kind.TEXT && it.fileId == null }
-    if (textFiles.isEmpty()) return message.content
-    return buildString {
-        append(message.content)
-        textFiles.forEach { file ->
-            if (isNotEmpty()) appendLine()
-            appendLine()
-            append(file.toPromptBlock())
-        }
-    }.trim()
+    val raw = NativeCore.anthropicContentPlan(request.toString())
+        ?: error("Native anthropic content returned null")
+    return apiProfileJson.decodeFromString(raw)
 }
 
 /** 块数组里至少得有一块真内容，否则不发出这条消息。 */
@@ -256,11 +198,14 @@ internal fun fetchContent(block: ReplyBlock.FetchResult): JsonElement = buildJso
 }
 
 internal fun textBlock(text: String): JsonElement? {
-    if (text.isEmpty()) return null
-    return buildJsonObject {
-        put("type", "text")
+    val request = buildJsonObject {
+        put("op", "textBlock")
         put("text", text)
     }
+    val raw = NativeCore.anthropicContentPlan(request.toString())
+        ?: error("Native anthropic content returned null")
+    if (raw == "null") return null
+    return apiProfileJson.parseToJsonElement(raw)
 }
 
 /** 读链接的 kind 字面值。集中一处，免得散落各处的字符串拼错还查不出来。 */
@@ -282,9 +227,6 @@ internal const val ReadLinkKind = "read_link"
  *
  * 纯函数，有单测。只影响请求，不碰本地数据。
  */
-/** `cache_control` 断点载荷（Anthropic 提示词缓存）。 */
-internal val EphemeralCacheControl: JsonObject = buildJsonObject { put("type", "ephemeral") }
-
 /**
  * 在稳定历史的末尾打断点，让服务端下一轮能复用整段前缀。
  *
@@ -292,17 +234,14 @@ internal val EphemeralCacheControl: JsonObject = buildJsonObject { put("type", "
  * 块数组则挂在最后一块上。易变的尾部指令（`withTrailingTurnNote` 追加的那段）在断点之后，
  * 因此不会被缓存，也不会让断点失效。
  */
-internal fun withCacheBreakpoint(content: JsonElement): JsonElement = when (content) {
-    is JsonArray -> JsonArray(content.mapIndexed { index, block ->
-        if (index != content.lastIndex) block
-        else (block as? JsonObject)?.let { JsonObject(it + ("cache_control" to EphemeralCacheControl)) } ?: block
-    })
-    is JsonPrimitive -> JsonArray(listOf(buildJsonObject {
-        put("type", "text")
-        put("text", content.contentOrNull.orEmpty())
-        put("cache_control", EphemeralCacheControl)
-    }))
-    else -> content
+internal fun withCacheBreakpoint(content: JsonElement): JsonElement {
+    val request = buildJsonObject {
+        put("op", "withCacheBreakpoint")
+        put("value", content)
+    }
+    val raw = NativeCore.anthropicContentPlan(request.toString())
+        ?: error("Native anthropic content returned null")
+    return apiProfileJson.parseToJsonElement(raw)
 }
 
 internal fun sanitizeTurns(messages: List<AnthropicMessageParam>): List<AnthropicMessageParam> {
@@ -322,4 +261,10 @@ internal fun sanitizeTurns(messages: List<AnthropicMessageParam>): List<Anthropi
     val raw = NativeCore.anthropicTurnsPlan(request.toString())
         ?: error("Native anthropic turns returned null")
     return apiProfileJson.decodeFromString(raw)
+}
+
+private fun anthropicContentCall(request: JsonObject): JsonObject {
+    val raw = NativeCore.anthropicContentPlan(request.toString())
+        ?: error("Native anthropic content returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject
 }

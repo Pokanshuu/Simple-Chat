@@ -18,6 +18,7 @@ internal object NativeCore {
     external fun toolPolicyPlan(requestJson: String): String?
     external fun compactionPlan(requestJson: String): String?
     external fun anthropicTurnsPlan(requestJson: String): String?
+    external fun anthropicContentPlan(requestJson: String): String?
     external fun composerView(
         hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
         recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,

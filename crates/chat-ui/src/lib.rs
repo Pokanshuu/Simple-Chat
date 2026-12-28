@@ -300,6 +300,7 @@ pub mod request_ordering;
 pub mod tool_policy;
 pub mod compaction_plan;
 pub mod anthropic_turns;
+pub mod anthropic_content;
 pub mod message_list;
 pub mod message_share_tools;
 pub mod motion;
