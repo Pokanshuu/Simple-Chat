@@ -112,7 +112,7 @@ pub struct Preset {
     pub top_p: Option<f32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageLight {
     pub id: String,
     pub parent_id: String,
@@ -146,13 +146,19 @@ pub enum MessageDeletionScope {
     CurrentAndDescendants,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeletionPlan {
     pub deleted_ids: HashSet<String>,
     pub promoted: Vec<MessageLight>,
     pub activate_existing: HashSet<String>,
     pub clear_active_children: HashSet<String>,
     pub replacement_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkLink {
+    pub id: String,
+    pub parent_id: String,
 }
 
 pub mod message_tree {
@@ -359,6 +365,258 @@ pub mod message_tree {
             .position(|m| m.id == message.id)
             .unwrap_or(0);
         (index + 1, siblings.len().max(1))
+    }
+
+    /// Hidden ancestors stay reachable while they lead to a visible message.
+    /// `include_trash` also seeds from trashed rows (trash restore/export).
+    pub fn reachable_ids(all: &[MessageLight], include_trash: bool) -> HashSet<String> {
+        let by_id: HashMap<&str, &MessageLight> =
+            all.iter().map(|row| (row.id.as_str(), row)).collect();
+        let mut reachable = HashSet::new();
+        for row in all {
+            if !row.visible && !(include_trash && row.trashed_at.is_some()) {
+                continue;
+            }
+            let mut node = Some(row);
+            while let Some(current) = node {
+                if !reachable.insert(current.id.clone()) {
+                    break;
+                }
+                node = by_id.get(current.parent_id.as_str()).copied();
+            }
+        }
+        reachable
+    }
+
+    pub fn navigable(all: &[MessageLight]) -> Vec<MessageLight> {
+        let reachable = reachable_ids(all, false);
+        all.iter()
+            .filter(|row| reachable.contains(&row.id))
+            .cloned()
+            .collect()
+    }
+
+    pub fn path_to(all: &[MessageLight], message_id: &str) -> Vec<MessageLight> {
+        let path = active_path(all);
+        let Some(end) = path.iter().position(|row| row.id == message_id) else {
+            return Vec::new();
+        };
+        path[..=end].to_vec()
+    }
+
+    /// Same tie-breaking as Kotlin's `maxByOrNull`: the first row with the
+    /// largest `variant_index` wins.
+    pub fn last_sibling(all: &[MessageLight], parent_id: &str) -> Option<MessageLight> {
+        let mut best: Option<&MessageLight> = None;
+        for row in all.iter().filter(|row| row.parent_id == parent_id) {
+            if best.is_none_or(|current| row.variant_index > current.variant_index) {
+                best = Some(row);
+            }
+        }
+        best.cloned()
+    }
+
+    /// Forking copies only the selected path: fresh IDs, every parent points at
+    /// the previous new ID, variants flatten to one active version.
+    pub fn fork_links(path: &[MessageLight], new_ids: &[String]) -> Option<Vec<ForkLink>> {
+        if new_ids.len() < path.len() {
+            return None;
+        }
+        let mut links = Vec::with_capacity(path.len());
+        let mut parent_id = ROOT_PARENT.to_string();
+        for (index, _) in path.iter().enumerate() {
+            let id = new_ids[index].clone();
+            links.push(ForkLink {
+                id: id.clone(),
+                parent_id: parent_id.clone(),
+            });
+            parent_id = id;
+        }
+        Some(links)
+    }
+
+    fn version_group_key(message: &MessageLight) -> String {
+        message
+            .version_group
+            .clone()
+            .unwrap_or_else(|| message.parent_id.clone())
+    }
+
+    /// Legacy delete-and-splice plan, ported from Kotlin `MessageTree.deletionPlan`
+    /// (pinned by `MessageTreeTest`; production delete uses `deletion_ids`).
+    pub fn deletion_plan(
+        all: &[MessageLight],
+        selected: &HashSet<String>,
+        all_versions: bool,
+    ) -> DeletionPlan {
+        let selected_nodes: Vec<&MessageLight> =
+            all.iter().filter(|row| selected.contains(&row.id)).collect();
+        let deleted_ids: HashSet<String> = if all_versions {
+            let groups: HashSet<String> = selected_nodes
+                .iter()
+                .map(|row| version_group_key(row))
+                .collect();
+            all.iter()
+                .filter(|row| groups.contains(&version_group_key(row)))
+                .map(|row| row.id.clone())
+                .collect()
+        } else {
+            selected_nodes.iter().map(|row| row.id.clone()).collect()
+        };
+
+        let mut sorted: Vec<&MessageLight> = all.iter().collect();
+        sorted.sort_by_key(|row| row.variant_index);
+        let mut children_by_parent: HashMap<&str, Vec<&MessageLight>> = HashMap::new();
+        for row in sorted {
+            children_by_parent
+                .entry(row.parent_id.as_str())
+                .or_default()
+                .push(row);
+        }
+
+        let deleted_version = if selected_nodes.len() == 1 && !all_versions && selected_nodes[0].active
+        {
+            Some(selected_nodes[0])
+        } else {
+            None
+        };
+        let replacement = deleted_version.and_then(|target| {
+            let children = children_by_parent
+                .get(target.parent_id.as_str())
+                .map(|rows| rows.as_slice())
+                .unwrap_or(&[]);
+            let target_group = version_group_key(target);
+            let versions: Vec<&MessageLight> = children
+                .iter()
+                .copied()
+                .filter(|row| {
+                    !deleted_ids.contains(&row.id) && version_group_key(row) == target_group
+                })
+                .collect();
+            versions
+                .iter()
+                .rev()
+                .find(|row| row.variant_index < target.variant_index)
+                .copied()
+                .or_else(|| versions.first().copied())
+        });
+
+        let mut boundary: Vec<(String, Vec<(MessageLight, bool)>)> = Vec::new();
+        let mut active_parents: HashSet<String> = HashSet::new();
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut roots: Vec<&MessageLight> = all
+            .iter()
+            .filter(|row| deleted_ids.contains(&row.id) && !deleted_ids.contains(&row.parent_id))
+            .collect();
+        roots.sort_by_key(|row| row.variant_index);
+
+        for root in roots.iter().copied() {
+            if root.active {
+                active_parents.insert(root.parent_id.clone());
+            }
+            let destination = replacement
+                .map(|row| row.id.clone())
+                .unwrap_or_else(|| root.parent_id.clone());
+            let mut pending: Vec<(MessageLight, bool)> = vec![((*root).clone(), root.active)];
+            while let Some((node, on_path)) = pending.pop() {
+                if !visited.insert(node.id.clone()) {
+                    continue;
+                }
+                if !deleted_ids.contains(&node.id) {
+                    if let Some((_, entries)) =
+                        boundary.iter_mut().find(|(parent, _)| parent == &destination)
+                    {
+                        entries.push((node, on_path));
+                    } else {
+                        boundary.push((destination.clone(), vec![(node, on_path)]));
+                    }
+                    continue;
+                }
+                if let Some(children) = children_by_parent.get(node.id.as_str()) {
+                    for child in children.iter().rev() {
+                        pending.push(((*child).clone(), on_path && child.active));
+                    }
+                }
+            }
+        }
+
+        let mut parent_order: Vec<String> = roots
+            .iter()
+            .map(|row| row.parent_id.clone())
+            .chain(boundary.iter().map(|(parent, _)| parent.clone()))
+            .collect();
+        let mut seen_parents = HashSet::new();
+        parent_order.retain(|parent| seen_parents.insert(parent.clone()));
+
+        // `roots` was consumed above; gather the root parents again from `all`.
+        let mut promoted = Vec::new();
+        let mut activate_existing: HashSet<String> = replacement
+            .map(|row| row.id.clone())
+            .into_iter()
+            .collect();
+        let mut clear_active_children = HashSet::new();
+        for parent_id in parent_order {
+            let candidates: &[(MessageLight, bool)] = boundary
+                .iter()
+                .find(|(parent, _)| parent == &parent_id)
+                .map(|(_, entries)| entries.as_slice())
+                .unwrap_or(&[]);
+            let children: &[&MessageLight] = children_by_parent
+                .get(parent_id.as_str())
+                .map(|rows| rows.as_slice())
+                .unwrap_or(&[]);
+            let surviving_sibling = children
+                .iter()
+                .rev()
+                .find(|row| !deleted_ids.contains(&row.id))
+                .copied();
+            let first_index = surviving_sibling
+                .map(|row| row.variant_index)
+                .unwrap_or(-1)
+                + 1;
+            let mut active_candidate = candidates
+                .iter()
+                .find(|(_, on_path)| *on_path)
+                .map(|(row, _)| row.id.clone());
+            if active_parents.contains(&parent_id)
+                && active_candidate.is_none()
+                && replacement.is_none()
+            {
+                if let Some(sibling) = surviving_sibling {
+                    activate_existing.insert(sibling.id.clone());
+                } else {
+                    active_candidate = candidates
+                        .iter()
+                        .find(|(row, _)| row.active)
+                        .or_else(|| candidates.first())
+                        .map(|(row, _)| row.id.clone());
+                }
+            }
+            if replacement.is_some_and(|row| row.id == parent_id)
+                && active_candidate.is_some()
+            {
+                clear_active_children.insert(parent_id.clone());
+            }
+            for (index, (message, _)) in candidates.iter().enumerate() {
+                let mut promoted_message = message.clone();
+                promoted_message.parent_id = parent_id.clone();
+                promoted_message.variant_index = first_index + index as i32;
+                promoted_message.active =
+                    active_candidate.as_deref() == Some(message.id.as_str());
+                promoted_message.version_group = message
+                    .version_group
+                    .clone()
+                    .or_else(|| Some(message.parent_id.clone()));
+                promoted.push(promoted_message);
+            }
+        }
+        DeletionPlan {
+            deleted_ids,
+            promoted,
+            activate_existing,
+            clear_active_children,
+            replacement_id: replacement.map(|row| row.id.clone()),
+        }
     }
 }
 

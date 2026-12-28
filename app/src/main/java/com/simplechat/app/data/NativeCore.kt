@@ -10,6 +10,7 @@ internal object NativeCore {
         width: Float, height: Float, x: Float, y: Float, ageMs: Float, releasedAt: Float, output: FloatArray,
     ): Int
     external fun treeIndices(metadata: String, op: Int): IntArray?
+    external fun messageTreeQuery(requestJson: String): String?
     external fun composerView(
         hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
         recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,

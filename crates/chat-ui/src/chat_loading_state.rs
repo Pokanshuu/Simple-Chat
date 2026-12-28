@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn clear_and_restore_cleans_orphans() {
-        let state = ChatLoadingState::default()
+        ChatLoadingState::default()
             .apply(&event(
                 r#"{"type":"showLoading","messageId":"m1","phrase":"x"}"#,
             ))
