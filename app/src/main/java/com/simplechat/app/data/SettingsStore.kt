@@ -507,6 +507,24 @@ class SettingsStore(
         return true
     }
 
+    private fun applyBehaviorPlan(op: String, prefs: MutablePreferences, extras: JsonObject): Boolean {
+        val payload = buildJsonObject {
+            put("op", op)
+            put("prefs", prefs.toRustPrefsJson())
+            extras.forEach { (key, value) -> put(key, value) }
+        }.toString()
+        val raw = NativeCore.settingsBehaviorPlan(payload) ?: return false
+        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        plan.patches.forEach { patch -> applyPatch(prefs, patch) }
+        return true
+    }
+
+    private suspend fun setBehavior(op: String, extras: JsonObject = JsonObject(emptyMap())) {
+        preferences.edit { prefs ->
+            check(applyBehaviorPlan(op, prefs, extras)) { "Behavior settings update rejected: $op" }
+        }
+    }
+
     private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
         val value = patch.value
         val remove = value == null || value is JsonNull
@@ -697,13 +715,7 @@ class SettingsStore(
      * 数量级永远是个位数，不值得为它开一张表或走 JSON。
      */
     suspend fun markPresetRemoved(presetId: String) {
-        preferences.edit { prefs ->
-            val current = prefs[Keys.REMOVED_PRESET_IDS]
-                ?.split(',')
-                ?.filter { it.isNotBlank() }
-                .orEmpty()
-            prefs[Keys.REMOVED_PRESET_IDS] = (current + presetId).distinct().joinToString(",")
-        }
+        setBehavior("markPresetRemoved", buildJsonObject { put("presetId", presetId) })
     }
 
     suspend fun setFollowSystemFont(follow: Boolean) {
@@ -724,16 +736,12 @@ class SettingsStore(
     }
 
     internal suspend fun setLoadingWordsUseThemeColor(enabled: Boolean) {
-        preferences.edit { it[Keys.LOADING_WORDS_USE_THEME_COLOR] = enabled }
+        setBehavior("setLoadingWordsUseThemeColor", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setAutoCollapseThinking(enabled: Boolean) {
         // 旧入口：等价于"生成结束是否折叠"这一半策略，保留给旧调用方。
-        setThinkingDisplay(StoredSettings().thinkingDisplay.copy(
-            expand = !enabled,
-            during = if (enabled) ThinkingDuring.FULL else ThinkingDuring.PARTIAL,
-            after = if (enabled) ThinkingAfter.COLLAPSE else ThinkingAfter.EXPAND,
-        ))
+        setBehavior("setAutoCollapseThinking", buildJsonObject { put("value", enabled) })
     }
 
     /**
@@ -742,30 +750,25 @@ class SettingsStore(
      * 镜像让用户降级回旧版本时，至少这一半行为仍然合理；新版本读取时新键优先。
      */
     suspend fun setThinkingDisplay(settings: ThinkingDisplaySettings) {
-        preferences.edit {
-            it[Keys.THINKING_DISPLAY] = apiProfileJson.encodeToString(settings)
-            it[Keys.AUTO_COLLAPSE_THINKING] = settings.effectiveAfter() == ThinkingAfter.COLLAPSE
-        }
+        setBehavior(
+            "setThinkingDisplay",
+            buildJsonObject { put("value", apiProfileJson.encodeToJsonElement(ThinkingDisplaySettings.serializer(), settings)) },
+        )
     }
 
     /** 时间感知开关（docs/43 §53.13）。 */
     suspend fun setTimeAwareness(enabled: Boolean) {
-        preferences.edit { it[Keys.TIME_AWARENESS] = enabled }
+        setBehavior("setTimeAwareness", buildJsonObject { put("value", enabled) })
     }
 
     /** 禁止英文思考开关。 */
     suspend fun setBanEnglishThinking(enabled: Boolean) {
-        preferences.edit { it[Keys.BAN_ENGLISH_THINKING] = enabled }
+        setBehavior("setBanEnglishThinking", buildJsonObject { put("value", enabled) })
     }
 
     /** 自动压缩阈值：25 / 50 / 默认 32k 是三个阻尼点，中间值允许用户自定义。 */
     suspend fun setAutoCompactThresholdPercent(percent: Int) {
-        preferences.edit {
-            it[Keys.AUTO_COMPACT_THRESHOLD_PERCENT] = percent.coerceIn(
-                MinAutoCompactThresholdPercent,
-                DefaultAutoCompactThresholdSentinel,
-            )
-        }
+        setBehavior("setAutoCompactThresholdPercent", buildJsonObject { put("value", percent) })
     }
 
     // ── 云同步配置（docs/40 §50.8.5）──────────────────────
@@ -854,23 +857,23 @@ class SettingsStore(
     }
 
     suspend fun setHoldToTalk(enabled: Boolean) {
-        preferences.edit { it[Keys.HOLD_TO_TALK] = enabled }
+        setBehavior("setHoldToTalk", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setCrossChatMemory(enabled: Boolean) {
-        preferences.edit { it[Keys.CROSS_CHAT_MEMORY] = enabled }
+        setBehavior("setCrossChatMemory", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setCrossChatMemoryLimit(limit: Int) {
-        preferences.edit { it[Keys.CROSS_CHAT_MEMORY_LIMIT] = limit.coerceIn(1, 10) }
+        setBehavior("setCrossChatMemoryLimit", buildJsonObject { put("value", limit) })
     }
 
     suspend fun setDefaultMode(modeId: String) {
-        preferences.edit { it[Keys.DEFAULT_MODE] = modeId }
+        setBehavior("setDefaultMode", buildJsonObject { put("value", modeId) })
     }
 
     suspend fun setLanguage(languageId: String) {
-        preferences.edit { it[LANGUAGE_KEY] = languageId }
+        setBehavior("setLanguage", buildJsonObject { put("value", languageId) })
     }
 
     suspend fun setApiStyle(styleId: String) {
@@ -1034,15 +1037,7 @@ class SettingsStore(
 
     /** 朗读音色：名字用来精确选中，标签用来在设置页显示（见 [StoredSettings.ttsVoiceName]）。 */
     suspend fun setTtsVoice(name: String, label: String) {
-        preferences.edit { prefs ->
-            if (name.isBlank()) {
-                prefs.remove(Keys.TTS_VOICE)
-                prefs.remove(Keys.TTS_VOICE_LABEL)
-            } else {
-                prefs[Keys.TTS_VOICE] = name
-                prefs[Keys.TTS_VOICE_LABEL] = label
-            }
-        }
+        setBehavior("setTtsVoice", buildJsonObject { put("name", name); put("label", label) })
     }
 
 
@@ -1063,27 +1058,27 @@ class SettingsStore(
     }
 
     suspend fun muteRetrySkipNotice() {
-        preferences.edit { it[Keys.RETRY_SKIP_NOTICE] = false }
+        setBehavior("muteRetrySkipNotice")
     }
 
     suspend fun setShowImageSkipNotice(enabled: Boolean) {
-        preferences.edit { it[Keys.IMAGE_SKIP_NOTICE] = enabled }
+        setBehavior("setShowImageSkipNotice", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setSearchInactiveBranches(enabled: Boolean) {
-        preferences.edit { it[Keys.SEARCH_INACTIVE_BRANCHES] = enabled }
+        setBehavior("setSearchInactiveBranches", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setSearchReasoning(enabled: Boolean) {
-        preferences.edit { it[Keys.SEARCH_REASONING] = enabled }
+        setBehavior("setSearchReasoning", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setReadAloudEnabled(enabled: Boolean) {
-        preferences.edit { it[Keys.READ_ALOUD_ENABLED] = enabled }
+        setBehavior("setReadAloudEnabled", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setAutoReadAloud(enabled: Boolean) {
-        preferences.edit { it[Keys.AUTO_READ_ALOUD] = enabled }
+        setBehavior("setAutoReadAloud", buildJsonObject { put("value", enabled) })
     }
 
     /** Update a profile without selecting it or changing its recency. */

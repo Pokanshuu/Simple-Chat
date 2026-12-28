@@ -9541,6 +9541,21 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsThemePlan
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsBehaviorPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let Some(request_json) = string(&env, &request_json) else {
+        return null_mut();
+    };
+    match chat_ui::settings_behavior::plan(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsProfileGet(
     env: JNIEnv,
     _: JObject,
