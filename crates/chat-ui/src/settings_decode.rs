@@ -34,34 +34,34 @@ struct DecodeInput {
     min_panel_opacity: f32,
 }
 
-struct Prefs<'a>(&'a Map<String, Value>);
+pub(crate) struct Prefs<'a>(pub(crate) &'a Map<String, Value>);
 
 impl<'a> Prefs<'a> {
-    fn get(&self, key: &str) -> Option<&'a Value> {
+    pub(crate) fn get(&self, key: &str) -> Option<&'a Value> {
         self.0.get(key)
     }
-    fn string(&self, key: &str, default: &str) -> String {
+    pub(crate) fn string(&self, key: &str, default: &str) -> String {
         self.get(key)
             .and_then(Value::as_str)
             .unwrap_or(default)
             .to_string()
     }
-    fn opt_string(&self, key: &str) -> Option<String> {
+    pub(crate) fn opt_string(&self, key: &str) -> Option<String> {
         self.get(key).and_then(Value::as_str).map(str::to_string)
     }
-    fn bool(&self, key: &str, default: bool) -> bool {
+    pub(crate) fn bool(&self, key: &str, default: bool) -> bool {
         self.get(key).and_then(Value::as_bool).unwrap_or(default)
     }
-    fn bool_opt(&self, key: &str) -> Option<bool> {
+    pub(crate) fn bool_opt(&self, key: &str) -> Option<bool> {
         self.get(key).and_then(Value::as_bool)
     }
     fn i64(&self, key: &str, default: i64) -> i64 {
         self.get(key).and_then(Value::as_i64).unwrap_or(default)
     }
-    fn i32(&self, key: &str, default: i32) -> i32 {
+    pub(crate) fn i32(&self, key: &str, default: i32) -> i32 {
         self.i64(key, default as i64) as i32
     }
-    fn f32(&self, key: &str, default: f32) -> f32 {
+    pub(crate) fn f32(&self, key: &str, default: f32) -> f32 {
         self.get(key)
             .and_then(Value::as_f64)
             .map(|value| value as f32)
@@ -79,12 +79,12 @@ impl<'a> Prefs<'a> {
             })
             .unwrap_or_default()
     }
-    fn raw_json(&self, key: &str) -> Option<&'a str> {
+    pub(crate) fn raw_json(&self, key: &str) -> Option<&'a str> {
         self.get(key).and_then(Value::as_str)
     }
 }
 
-fn parsed_object(raw: Option<&str>) -> Value {
+pub(crate) fn parsed_object(raw: Option<&str>) -> Value {
     raw.and_then(|text| serde_json::from_str::<Value>(text).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}))

@@ -25,10 +25,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.float
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -37,6 +44,16 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 
 /** 语言档位（[AppLanguage] 的枚举名）。抽到文件级，供 [readStoredLanguageSync] 共用。 */
 private val LANGUAGE_KEY = stringPreferencesKey("language_id")
+
+@Serializable
+private data class ProfilePatchDto(
+    val key: String,
+    val kind: String,
+    val value: JsonElement? = null,
+)
+
+@Serializable
+private data class ProfilePlanDto(val patches: List<ProfilePatchDto> = emptyList())
 
 /**
  * 「这个端点有哪些模型」的持久化格式（换行分隔）。
@@ -424,6 +441,68 @@ class SettingsStore(
         return provider.displayName
     }
 
+    /** SecretBox stays a Kotlin/Android boundary; Rust only sees the ciphertext. */
+    private fun encryptedLegacyKey(prefs: Preferences): String? {
+        val legacy = prefs[Keys.API_KEY]
+        if (!legacy.isNullOrBlank() && prefs[Keys.API_KEY_ENC] == null) {
+            return SecretBox.encrypt(legacy)
+                ?: throw AppTextException(com.simplechat.app.R.string.api_profile_save_failed)
+        }
+        return null
+    }
+
+    private fun profilePlanPayload(op: String, prefs: Preferences, extras: JsonObject): String =
+        buildJsonObject {
+            put("op", op)
+            put("prefs", prefs.toRustPrefsJson())
+            put("legacyProfileName", legacyProfileName(prefs))
+            encryptedLegacyKey(prefs)?.let { put("encryptedLegacyKey", it) }
+            put("nowMillis", System.currentTimeMillis())
+            extras.forEach { (key, value) -> put(key, value) }
+        }.toString()
+
+    /** Apply a Rust-planned profile transaction to the DataStore edit buffer. */
+    private fun applyProfilePlan(op: String, prefs: MutablePreferences, extras: JsonObject = JsonObject(emptyMap())): Boolean {
+        val raw = NativeCore.settingsProfilesPlan(profilePlanPayload(op, prefs, extras)) ?: return false
+        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        plan.patches.forEach { patch -> applyPatch(prefs, patch) }
+        return true
+    }
+
+    private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
+        val value = patch.value
+        val remove = value == null || value is JsonNull
+        when (patch.kind) {
+            "string" -> {
+                val key = stringPreferencesKey(patch.key)
+                if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.content
+            }
+            "bool" -> {
+                val key = booleanPreferencesKey(patch.key)
+                if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.boolean
+            }
+            "int" -> {
+                val key = intPreferencesKey(patch.key)
+                if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.int
+            }
+            "float" -> {
+                val key = floatPreferencesKey(patch.key)
+                if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.float
+            }
+            else -> error("Unknown settings profile patch kind: ${patch.kind}")
+        }
+    }
+
+    private fun profileGet(id: String, prefs: Preferences): ApiProfile? {
+        val payload = buildJsonObject {
+            put("prefs", prefs.toRustPrefsJson())
+            put("legacyProfileName", legacyProfileName(prefs))
+            put("id", id)
+        }.toString()
+        val raw = NativeCore.settingsProfileGet(payload) ?: return null
+        return apiProfileJson.decodeFromString(ApiProfile.serializer(), raw)
+    }
+
     suspend fun setProvider(providerId: String, baseUrl: String, modelId: String) {
         editApi { prefs ->
             // 换了端点，旧端点拉到的模型列表就不再成立
@@ -454,16 +533,6 @@ class SettingsStore(
     suspend fun setModel(modelId: String, expectedProfileId: String? = null) {
         editApi(expectedProfileId) { it[Keys.MODEL] = modelId }
     }
-
-    private fun readModelContextWindows(prefs: Preferences): Map<String, Int> =
-        prefs[Keys.MODEL_CONTEXT_WINDOWS]?.let { raw ->
-            runCatching { apiProfileJson.decodeFromString<Map<String, Int>>(raw) }.getOrNull()
-        }.orEmpty()
-
-    private inline fun <reified T> readModelMap(prefs: Preferences, key: Preferences.Key<String>): Map<String, T> =
-        prefs[key]?.let { raw ->
-            runCatching { apiProfileJson.decodeFromString<Map<String, T>>(raw) }.getOrNull()
-        }.orEmpty()
 
     private fun clearModelCatalog(prefs: MutablePreferences) {
         prefs.remove(Keys.MODEL_IDS)
@@ -498,11 +567,7 @@ class SettingsStore(
      */
     suspend fun migrateLegacyApiKey() {
         preferences.edit { prefs ->
-            val legacy = prefs[Keys.API_KEY]
-            if (!legacy.isNullOrBlank() && prefs[Keys.API_KEY_ENC] == null) {
-                prefs[Keys.API_KEY_ENC] = SecretBox.encrypt(legacy)
-                    ?: throw AppTextException(com.simplechat.app.R.string.api_profile_save_failed)
-            }
+            encryptedLegacyKey(prefs)?.let { prefs[Keys.API_KEY_ENC] = it }
             prefs.remove(Keys.API_KEY)
         }
     }
@@ -935,7 +1000,7 @@ class SettingsStore(
             val onboardingComplete = prefs[Keys.ONBOARDING_COMPLETE]
             // Build 36 could mark a seed-only install complete on its second launch.
             prefs[Keys.ONBOARDING_COMPLETE] = (onboardingComplete ?: true) && hasExistingSettings
-            ensureProfiles(prefs)
+            check(applyProfilePlan("ensure", prefs)) { "Settings profile migration was rejected" }
         }
     }
 
@@ -967,152 +1032,94 @@ class SettingsStore(
         preferences.edit { it[Keys.AUTO_READ_ALOUD] = enabled }
     }
 
-    private fun profileRows(prefs: Preferences): List<ApiProfile> =
-        prefs[Keys.PROFILES]?.let(::decodeApiProfiles)
-            ?: listOf(snapshotProfile(prefs, "legacy", com.simplechat.app.net.ProviderKind.entries
-                .firstOrNull { it.name == prefs[Keys.PROVIDER] }?.displayName
-                ?: com.simplechat.app.net.ProviderKind.DEEPSEEK.displayName))
-
-    private fun snapshotProfile(prefs: Preferences, id: String, name: String, lastUsedAt: Long = 0): ApiProfile = ApiProfile(
-        id = id, name = name,
-        providerId = prefs[Keys.PROVIDER] ?: "DEEPSEEK",
-        baseUrl = prefs[Keys.BASE_URL] ?: "https://api.deepseek.com",
-        modelId = effectiveModelId(prefs[Keys.BASE_URL] ?: ProviderKind.DEEPSEEK.defaultBaseUrl, prefs[Keys.MODEL] ?: DEEPSEEK_FLASH),
-        apiKeyEncrypted = prefs[Keys.API_KEY_ENC].orEmpty(),
-        apiStyleId = prefs[Keys.API_STYLE] ?: "AUTO",
-        modelIds = ModelIdList.decode(prefs[Keys.MODEL_IDS]),
-        modelContextWindows = readModelContextWindows(prefs),
-        modelMetadata = readModelMap<RemoteModelMetadata>(prefs, Keys.MODEL_METADATA),
-        modelOverrides = readModelMap<ModelCapabilityOverride>(prefs, Keys.MODEL_OVERRIDES),
-        reasoningLevelId = prefs[Keys.REASONING] ?: "OFF",
-        temperature = prefs[Keys.TEMPERATURE] ?: 1f, topP = prefs[Keys.TOP_P] ?: 1f,
-        maxTokens = prefs[Keys.MAX_TOKENS] ?: 0, webSearch = prefs[Keys.WEB_SEARCH] ?: false,
-        lastUsedAt = lastUsedAt,
-    )
-
-    private fun ensureProfiles(prefs: MutablePreferences): List<ApiProfile> {
-        prefs[Keys.PROFILES]?.let { return decodeApiProfiles(it) }
-        val legacy = prefs[Keys.API_KEY]
-        if (!legacy.isNullOrBlank() && prefs[Keys.API_KEY_ENC] == null) {
-            prefs[Keys.API_KEY_ENC] = SecretBox.encrypt(legacy)
-                ?: throw AppTextException(com.simplechat.app.R.string.api_profile_save_failed)
-        }
-        prefs.remove(Keys.API_KEY)
-        val profiles = profileRows(prefs)
-        prefs[Keys.PROFILES] = apiProfileJson.encodeToString(profiles)
-        prefs[Keys.ACTIVE_PROFILE] = profiles.first().id
-        return profiles
-    }
-
     private suspend fun editApi(expectedProfileId: String? = null, block: (MutablePreferences) -> Unit) {
         preferences.edit { prefs ->
-            val profiles = ensureProfiles(prefs)
+            check(applyProfilePlan("ensure", prefs)) { "Settings profile migration was rejected" }
             val activeId = checkNotNull(prefs[Keys.ACTIVE_PROFILE])
             if (expectedProfileId != null && expectedProfileId != activeId) return@edit
             block(prefs)
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(profiles.map {
-                if (it.id == activeId) snapshotProfile(prefs, it.id, it.name, it.lastUsedAt) else it
-            })
+            check(applyProfilePlan("syncActive", prefs)) { "Settings profile sync was rejected" }
         }
-    }
-
-    private fun activate(prefs: MutablePreferences, profile: ApiProfile) {
-        prefs[Keys.ACTIVE_PROFILE] = profile.id
-        prefs[Keys.PROVIDER] = profile.providerId
-        prefs[Keys.BASE_URL] = profile.baseUrl
-        prefs[Keys.MODEL] = profile.modelId
-        if (profile.apiKeyEncrypted.isEmpty()) prefs.remove(Keys.API_KEY_ENC)
-        else prefs[Keys.API_KEY_ENC] = profile.apiKeyEncrypted
-        prefs.remove(Keys.API_KEY)
-        prefs[Keys.API_STYLE] = profile.apiStyleId
-        prefs[Keys.MODEL_IDS] = ModelIdList.encode(profile.modelIds)
-        if (profile.modelContextWindows.isEmpty()) prefs.remove(Keys.MODEL_CONTEXT_WINDOWS)
-        else prefs[Keys.MODEL_CONTEXT_WINDOWS] = apiProfileJson.encodeToString(profile.modelContextWindows)
-        if (profile.modelMetadata.isEmpty()) prefs.remove(Keys.MODEL_METADATA)
-        else prefs[Keys.MODEL_METADATA] = apiProfileJson.encodeToString(profile.modelMetadata)
-        if (profile.modelOverrides.isEmpty()) prefs.remove(Keys.MODEL_OVERRIDES)
-        else prefs[Keys.MODEL_OVERRIDES] = apiProfileJson.encodeToString(profile.modelOverrides)
-        prefs[Keys.REASONING] = profile.reasoningLevelId
-        prefs[Keys.TEMPERATURE] = profile.temperature
-        prefs[Keys.TOP_P] = profile.topP
-        prefs[Keys.MAX_TOKENS] = profile.maxTokens
-        prefs[Keys.WEB_SEARCH] = profile.webSearch
     }
 
     /** Update a profile without selecting it or changing its recency. */
     internal suspend fun updateApiProfile(id: String, transform: (ApiProfile) -> ApiProfile) {
         preferences.edit { prefs ->
             if (prefs[Keys.PROFILES] == null && id != "legacy") return@edit
-            val profiles = ensureProfiles(prefs)
-            val current = profiles.firstOrNull { it.id == id } ?: return@edit
+            check(applyProfilePlan("ensure", prefs)) { "Settings profile migration was rejected" }
+            val current = profileGet(id, prefs) ?: return@edit
             val updated = transform(current)
-            require(updated.id == id) { "Cannot change a profile ID" }
-            if (prefs[Keys.ACTIVE_PROFILE] == id) activate(prefs, updated)
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(profiles.map { if (it.id == id) updated else it })
+            val extras = buildJsonObject {
+                put("id", id)
+                put("updatedProfile", apiProfileJson.encodeToJsonElement(ApiProfile.serializer(), updated))
+            }
+            if (!applyProfilePlan("update", prefs, extras)) {
+                throw IllegalArgumentException("Cannot change a profile ID")
+            }
         }
     }
 
     internal suspend fun readApiKeyForProfile(id: String): String {
         val prefs = preferences.data.first()
         if (prefs[Keys.PROFILES] == null) return if (id == "legacy") readApiKey(prefs) else ""
-        return profileRows(prefs).firstOrNull { it.id == id }?.apiKeyEncrypted
-            ?.takeIf { it.isNotBlank() }?.let(SecretBox::decrypt).orEmpty()
+        val profile = profileGet(id, prefs) ?: return ""
+        return profile.apiKeyEncrypted.takeIf { it.isNotBlank() }?.let(SecretBox::decrypt).orEmpty()
     }
 
     suspend fun selectApiProfile(id: String) {
         preferences.edit { prefs ->
-            val profiles = ensureProfiles(prefs)
-            val selected = profiles.firstOrNull { it.id == id } ?: return@edit
-            val current = selected.copy(lastUsedAt = System.currentTimeMillis())
-            activate(prefs, current)
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(profiles.map { if (it.id == id) current else it })
+            check(applyProfilePlan("select", prefs, buildJsonObject { put("id", id) })) {
+                "Settings profile selection was rejected"
+            }
         }
     }
 
     /** Provider picker recalls the last used profile for that provider, including its own key. */
     suspend fun selectProvider(provider: ProviderKind) {
         preferences.edit { prefs ->
-            val profiles = ensureProfiles(prefs)
-            if (prefs[Keys.PROVIDER] == provider.name) return@edit
-            val selected = profiles.filter { it.providerId == provider.name }.maxByOrNull { it.lastUsedAt }
-                ?: ApiProfile(java.util.UUID.randomUUID().toString(), provider.displayName,
-                    provider.name, provider.defaultBaseUrl, provider.defaultModel)
-            val current = selected.copy(lastUsedAt = System.currentTimeMillis())
-            activate(prefs, current)
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(profiles.filterNot { it.id == current.id } + current)
+            val extras = buildJsonObject {
+                put("providerId", provider.name)
+                put("providerName", provider.displayName)
+                put("providerBaseUrl", provider.defaultBaseUrl)
+                put("providerDefaultModel", provider.defaultModel)
+                put("newProfileId", java.util.UUID.randomUUID().toString())
+            }
+            check(applyProfilePlan("selectProvider", prefs, extras)) {
+                "Settings provider selection was rejected"
+            }
         }
     }
 
     suspend fun createApiProfile(name: String, copyCurrent: Boolean = false) {
-        val title = name.trim().take(80)
-        require(title.isNotEmpty())
         preferences.edit { prefs ->
-            val profiles = ensureProfiles(prefs)
-            val id = java.util.UUID.randomUUID().toString()
-            val profile = if (copyCurrent) snapshotProfile(prefs, id, title, System.currentTimeMillis())
-                else ApiProfile(id, title, "CUSTOM", "", "", lastUsedAt = System.currentTimeMillis())
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(profiles + profile)
-            activate(prefs, profile)
+            val extras = buildJsonObject {
+                put("name", name)
+                put("copyCurrent", copyCurrent)
+                put("newProfileId", java.util.UUID.randomUUID().toString())
+            }
+            if (!applyProfilePlan("create", prefs, extras)) {
+                throw IllegalArgumentException("Profile name must not be blank")
+            }
         }
     }
 
     suspend fun renameApiProfile(id: String, name: String) {
-        val title = name.trim().take(80)
-        require(title.isNotEmpty())
         preferences.edit { prefs ->
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(ensureProfiles(prefs).map {
-                if (it.id == id) it.copy(name = title) else it
-            })
+            val extras = buildJsonObject {
+                put("id", id)
+                put("name", name)
+            }
+            if (!applyProfilePlan("rename", prefs, extras)) {
+                throw IllegalArgumentException("Profile name must not be blank")
+            }
         }
     }
 
     suspend fun deleteApiProfile(id: String) {
         preferences.edit { prefs ->
-            val profiles = ensureProfiles(prefs)
-            require(profiles.size > 1)
-            val remaining = profiles.filterNot { it.id == id }
-            if (prefs[Keys.ACTIVE_PROFILE] == id) activate(prefs, remaining.maxBy { it.lastUsedAt })
-            prefs[Keys.PROFILES] = apiProfileJson.encodeToString(remaining)
+            if (!applyProfilePlan("delete", prefs, buildJsonObject { put("id", id) })) {
+                throw IllegalArgumentException("Cannot delete the last profile")
+            }
         }
     }
 

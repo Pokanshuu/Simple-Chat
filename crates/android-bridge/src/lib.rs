@@ -9451,6 +9451,36 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDecode(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsProfilesPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let Some(request_json) = string(&env, &request_json) else {
+        return null_mut();
+    };
+    match chat_ui::settings_profiles::plan(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsProfileGet(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let Some(request_json) = string(&env, &request_json) else {
+        return null_mut();
+    };
+    match chat_ui::settings_profiles::profile_get(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiStyleResolve(
     env: JNIEnv,
     _: JObject,
