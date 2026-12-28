@@ -346,99 +346,8 @@ class MessageTreeTest {
         assertTrue("应当及时停下，实际走了 ${path.size} 步", path.size <= 2)
     }
 
-    // ── 「从这里新建对话」（§21）────────────────────────────
-
-    @Test
-    fun `pathTo cuts the active path at the given message`() {
-        val tree = listOf(
-            node("u1", active = true),
-            node("a1", parentId = "u1", active = true),
-            node("u2", parentId = "a1", active = true),
-            node("a2", parentId = "u2", active = true),
-        )
-
-        assertEquals(
-            listOf("u1", "a1", "u2"),
-            MessageTree.pathTo(tree, "u2").ids(),
-        )
-    }
-
-    @Test
-    fun `pathTo of the first message is just that message`() {
-        val tree = listOf(
-            node("u1", active = true),
-            node("a1", parentId = "u1", active = true),
-        )
-
-        assertEquals(listOf("u1"), MessageTree.pathTo(tree, "u1").ids())
-    }
-
-    @Test
-    fun `pathTo ignores messages that are not on the active path`() {
-        // u2 是旧分支上的，当前 active 走的是 u2b —— 不该复制到它
-        val tree = listOf(
-            node("u1", active = true),
-            node("a1", parentId = "u1", active = true),
-            node("u2", parentId = "a1", variantIndex = 0, active = false),
-            node("u2b", parentId = "a1", variantIndex = 1, active = true),
-        )
-
-        assertTrue(MessageTree.pathTo(tree, "u2").isEmpty())
-    }
-
-    @Test
-    fun `fork rewires the parent chain onto fresh ids`() {
-        val path = listOf(
-            node("u1", active = true),
-            node("a1", parentId = "u1", active = true),
-            node("u2", parentId = "a1", active = true),
-        )
-        var n = 0
-
-        val forked = MessageTree.forkMessages(path, conversationId = "new") { "n${n++}" }
-
-        // id 全新，parentId 指向前一条的**新** id，首条指根
-        assertEquals(listOf("n0", "n1", "n2"), forked.ids())
-        assertEquals(
-            listOf(MessageEntity.ROOT_PARENT, "n0", "n1"),
-            forked.map { it.parentId },
-        )
-        assertTrue("全部应指向新会话", forked.all { it.conversationId == "new" })
-    }
-
-    @Test
-    fun `fork flattens variants and keeps content`() {
-        // u2 是 1/2 里的第 2 版；复制过去应该变成单版本
-        val path = listOf(
-            node("u1", active = true, content = "第一句"),
-            node("u2", parentId = "u1", variantIndex = 1, active = true, content = "第二句"),
-        )
-
-        val forked = MessageTree.forkMessages(path, "new") { "x" + java.util.UUID.randomUUID() }
-
-        assertTrue(forked.all { it.variantIndex == 0 && it.active })
-        assertEquals(listOf("第一句", "第二句"), forked.map { it.content })
-    }
-
-    @Test
-    fun `forked path is itself a valid active path`() {
-        // 复制出来的东西必须能被 activePath 走通 —— 否则新会话打开是空白的
-        val path = listOf(
-            node("u1", active = true),
-            node("a1", parentId = "u1", active = true),
-            node("u2", parentId = "a1", active = true),
-        )
-        var n = 0
-
-        val forked = MessageTree.forkMessages(path, "new") { "n${n++}" }
-
-        assertEquals(forked.ids(), MessageTree.activePath(forked).ids())
-    }
-
-    @Test
-    fun `forking an empty path yields nothing`() {
-        assertTrue(MessageTree.forkMessages(emptyList(), "new") { "x" }.isEmpty())
-    }
+    // Fork path/title/link planning moved to Rust `chat_ui::conversation_fork`
+    // (Round 186); the Kotlin forkMessages/pathTo wrappers were deleted.
     // ── 骨架版：打开长会话时只读这几列（见 ChatRepository.loadActivePath） ──
 
     private fun light(
@@ -664,4 +573,3 @@ class MessageTreeTest {
         createdAt = createdAt,
     )
 }
-

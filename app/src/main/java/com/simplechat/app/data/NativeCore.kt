@@ -13,6 +13,7 @@ internal object NativeCore {
     external fun messageTreeQuery(requestJson: String): String?
     external fun messageTrashPlanChange(requestJson: String): String?
     external fun messageTrashPlanDelete(requestJson: String): String?
+    external fun conversationForkPlan(requestJson: String): String?
     external fun composerView(
         hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
         recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,

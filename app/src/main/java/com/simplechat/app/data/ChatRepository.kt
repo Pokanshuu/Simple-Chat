@@ -11,6 +11,7 @@ import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.db.AttachmentRefEntity
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
+import com.simplechat.app.db.ConversationForkPlanner
 import com.simplechat.app.db.ConversationPresetEntity
 import com.simplechat.app.db.UsageTotals
 import com.simplechat.app.db.ConversationSearchHit
@@ -587,18 +588,24 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
     suspend fun forkConversation(fromMessageId: String): String? = db.withTransaction {
         val source = messages.exportHeader(fromMessageId) ?: return@withTransaction null
         val origin = conversations.findById(source.conversationId) ?: return@withTransaction null
-
-        val path = MessageTree.pathTo(loadMessagesSafely(source.conversationId), fromMessageId)
-            .filter { it.trashedAt == null && !it.isDeletedNode }
-        if (path.isEmpty()) return@withTransaction null
-
+        val rows = messages.getLightFor(source.conversationId)
+        val plan = ConversationForkPlanner.plan(
+            fromMessageId = fromMessageId,
+            rows = rows,
+            title = origin.title,
+            takenTitles = conversations.allTitles(),
+            forkSuffix = Res.get(R.string.conversation_fork_suffix),
+            forkSuffixN = Res.get(R.string.conversation_fork_suffix_n),
+            newMessageIds = List(rows.size) { UUID.randomUUID().toString() },
+        ) ?: return@withTransaction null
+        val sources = loadMessagesByIds(plan.links.map { it.sourceId }).associateBy { it.id }
         val now = System.currentTimeMillis()
         val newId = UUID.randomUUID().toString()
 
         conversations.upsert(
             ConversationEntity(
                 id = newId,
-                title = forkedTitle(origin.title),
+                title = plan.title,
                 mode = origin.mode,
                 provider = origin.provider,
                 model = origin.model,
@@ -611,39 +618,23 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 updatedAt = now,
             ),
         )
-        messages.upsertAll(
-            MessageTree.forkMessages(path, conversationId = newId) {
-                UUID.randomUUID().toString()
-            },
-        )
-        val sharedPaths = path.flatMap { Attachments.decode(it.attachments).mapNotNull { attachment -> attachment.path } }.distinct()
+        val copies = plan.links.map { link ->
+            val entity = checkNotNull(sources[link.sourceId]) { "Fork source message missing: ${link.sourceId}" }
+            entity.copy(
+                id = link.id,
+                conversationId = newId,
+                parentId = link.parentId,
+                versionGroup = null,
+                variantIndex = 0,
+                active = true,
+            )
+        }
+        messages.upsertAll(copies)
+        val sharedPaths = copies.flatMap { Attachments.decode(it.attachments).mapNotNull { attachment -> attachment.path } }.distinct()
         attachmentRefs.upsertAll(sharedPaths.map { AttachmentRefEntity(it, newId) })
         writePresetLinks(newId, getEnabledPresetIds(origin.id))
 
         newId
-    }
-
-    /**
-     * 副本标题后缀。把已有的后缀剥掉，免得"副本的副本"一路叠下去。
-     * 中英两种后缀都要认 —— 会话可能建于另一种界面语言下。
-     */
-    private val forkSuffix = Regex("(（副本( \\d+)?）|\\(copy( \\d+)?\\))$")
-
-    /**
-     * 副本标题：`原标题（副本）`；同名已存在则 `（副本 2）`、`（副本 3）`…
-     *
-     * 会话列表靠标题区分，重名会让人根本认不出哪个是刚分出来的。
-     * 后缀随界面语言取（`conversation_fork_suffix*`）。
-     */
-    private suspend fun forkedTitle(title: String): String {
-        val base = title.replace(forkSuffix, "").ifBlank { title }
-        // 与导入的"同名新命名"共用一套编号规则（`uniqueCopyTitle`，纯函数有单测）
-        return uniqueCopyTitle(
-            title = base,
-            taken = conversations.allTitles().toHashSet(),
-            suffix = Res.get(R.string.conversation_fork_suffix),
-            suffixN = { n -> Res.get(R.string.conversation_fork_suffix_n, n) },
-        )
     }
 
     // ── 消息（树）─────────────────────────────────────────

@@ -212,23 +212,4 @@ internal object NativeTree {
         return (response["id"] as? JsonPrimitive)?.contentOrNull
     }
 
-    fun pathTo(rows: List<MessageLight>, messageId: String): List<String> {
-        if (rows.isEmpty()) return emptyList()
-        return ids(call(request("pathTo", rows, "messageId" to JsonPrimitive(messageId))))
-    }
-
-    fun forkLinks(rows: List<MessageLight>, newIds: List<String>): List<Pair<String, String>> {
-        if (rows.isEmpty()) return emptyList()
-        val response = call(
-            request(
-                "forkLinks",
-                rows,
-                "newIds" to JsonArray(newIds.map(::JsonPrimitive)),
-            ),
-        )
-        return response.getValue("links").jsonArray.map { element ->
-            val item = element.jsonObject
-            item.getValue("id").jsonPrimitive.content to item.getValue("parentId").jsonPrimitive.content
-        }
-    }
 }

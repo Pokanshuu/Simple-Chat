@@ -135,35 +135,4 @@ object MessageTree {
         return all.firstOrNull { it.id == id }
     }
 
-    /** Active path up to and including [messageId]; empty when it is off-path. */
-    fun pathTo(all: List<MessageEntity>, messageId: String): List<MessageEntity> {
-        if (all.isEmpty()) return emptyList()
-        val byId = all.associateBy { it.id }
-        return NativeTree.pathTo(all.map(NativeTree::lightOf), messageId).mapNotNull(byId::get)
-    }
-
-    /**
-     * Copy a path into a new conversation: fresh IDs, parent chain rewired,
-     * variants flattened to one active version. Only the first ID generator
-     * call per path row crosses the bridge.
-     */
-    fun forkMessages(
-        path: List<MessageEntity>,
-        conversationId: String,
-        newId: () -> String,
-    ): List<MessageEntity> {
-        if (path.isEmpty()) return emptyList()
-        val links = NativeTree.forkLinks(path.map(NativeTree::lightOf), path.map { newId() })
-        return path.mapIndexed { index, source ->
-            val (id, parentId) = links[index]
-            source.copy(
-                id = id,
-                conversationId = conversationId,
-                parentId = parentId,
-                versionGroup = null,
-                variantIndex = 0,
-                active = true,
-            )
-        }
-    }
 }
