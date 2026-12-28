@@ -2,10 +2,7 @@ package com.simplechat.app.ui.chat
 
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -51,8 +48,6 @@ import com.simplechat.app.db.MessageDeletionScope
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.DEEPSEEK_FLASH
 import com.simplechat.app.net.ImageGenerationApi
-import com.simplechat.app.net.RemoteModelMetadata
-import com.simplechat.app.net.ModelCapabilityOverride
 import com.simplechat.app.net.DeepSeekAsr
 import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ApiStyle
@@ -166,6 +161,10 @@ class ChatViewModel(
             model = ModelCatalog.find(ProviderKind.DEEPSEEK, ProviderKind.DEEPSEEK.defaultModel),
         ),
     )
+    /** Rust-owned StoredSettings root snapshot (chat_ui::chat_stored_settings_state). */
+    private val chatStored = ChatStoredSettingsStateController()
+    /** Read-only Compose view of the Rust-owned settings root. */
+    private val stored: StoredSettings get() = chatStored.stored
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -716,18 +715,6 @@ class ChatViewModel(
     private var switchGeneration = 0
 
     private var stoppedByUser = false
-    private var stored by mutableStateOf(StoredSettings())
-    private var previousProviderKind: ProviderKind? = null
-
-    /** 上一次见到的端点，用来判断"模型列表该不该作废 / 换一份"。 */
-    private var previousBaseUrl: String? = null
-
-    /** 上一次见到的远端模型列表（落库的那份），同理只用来比较。 */
-    private var previousModelIds: List<String> = emptyList()
-    private var previousModelContextWindows: Map<String, Int> = emptyMap()
-    private var previousModelMetadata: Map<String, RemoteModelMetadata> = emptyMap()
-    private var previousModelOverrides: Map<String, ModelCapabilityOverride> = emptyMap()
-
     /**
      * 上下文占用的生成侧状态（记忆注入、临时工具历史）。
      *
@@ -738,14 +725,11 @@ class ChatViewModel(
      */
     private val contextUsageTracker = ContextUsageTracker()
 
-    private val providerKind: ProviderKind
-        get() = runCatching { ProviderKind.valueOf(stored.providerId) }
-            .getOrDefault(ProviderKind.DEEPSEEK)
+    private val providerKind: ProviderKind get() = chatStored.providerKind
 
     init {
         viewModelScope.launch {
             settingsStore.flow.collect { value ->
-                stored = value
                 applyStored(value)
             }
         }
@@ -874,8 +858,11 @@ class ChatViewModel(
     }
 
     private fun applyStored(value: StoredSettings) {
-        val kind = runCatching { ProviderKind.valueOf(value.providerId) }
-            .getOrDefault(ProviderKind.DEEPSEEK)
+        // Rust owns the stored snapshot and the endpoint/catalog transition
+        // state that used to live in six `previous*` fields here.
+        val applied = chatStored.publish(value) ?: return
+        val current = applied.settings
+        val kind = chatStored.providerKind
         /*
          * 模型列表有两个来源，都要跟：**端点换了**（服务商 / Base URL）要换一份，
          * **拉取结果变了**（设置页测试连接、或本页刷新）要跟着更新。
@@ -884,52 +871,45 @@ class ChatViewModel(
          * 目录是空的，早先它会把拉到的模型列表整个抹掉 —— 于是"拉取成功"之后
          * 一进设置、或重启一次，列表就空了。
          */
-        val endpointChanged = kind != previousProviderKind || value.baseUrl != previousBaseUrl
-        if (endpointChanged || value.modelIds != previousModelIds || value.modelContextWindows != previousModelContextWindows ||
-            value.modelMetadata != previousModelMetadata || value.modelOverrides != previousModelOverrides) {
-            previousProviderKind = kind
-            previousBaseUrl = value.baseUrl
-            previousModelIds = value.modelIds
-            previousModelContextWindows = value.modelContextWindows
-            previousModelMetadata = value.modelMetadata
-            previousModelOverrides = value.modelOverrides
-            models = ModelCatalog.pickerModels(kind, value.modelIds, value.modelContextWindows,
-                value.modelMetadata, value.modelOverrides)
+        if (applied.catalogChanged) {
+            val catalog = applied.catalogInput
+            models = ModelCatalog.pickerModels(kind, catalog.modelIds, catalog.modelContextWindows,
+                catalog.modelMetadata, catalog.modelOverrides)
             // 端点换了，上一轮的"已拉取 N 个"不再成立；只是列表更新则保留提示
-            if (endpointChanged) modelHint = null
+            if (applied.endpointChanged) modelHint = null
         }
-        apiStyle = ApiStyle.resolve(kind, value.apiStyleId, value.baseUrl)
+        apiStyle = ApiStyle.resolve(kind, current.apiStyleId, current.baseUrl)
         val pendingSwitch = pendingSearchSwitch
-        if (pendingSwitch != null && (pendingSwitch.profileId != value.activeApiProfileId ||
-                pendingSwitch.writeId == value.webSearchWriteId)) {
+        if (pendingSwitch != null && (pendingSwitch.profileId != current.activeApiProfileId ||
+                pendingSwitch.writeId == current.webSearchWriteId)) {
             pendingSearchSwitch = null
         }
-        thinkingDisplay = value.thinkingDisplay
-        timeAwareness = value.timeAwareness
-        settings = settings.copy(banEnglishThinking = value.banEnglishThinking)
-        holdToTalk = value.holdToTalk
-        loadingWordsUseThemeColor = value.loadingWordsUseThemeColor
-        ttsVoiceName = value.ttsVoiceName
-        autoReadAloud = value.autoReadAloud
-        showImageSkipNotice = value.showImageSkipNotice
+        thinkingDisplay = current.thinkingDisplay
+        timeAwareness = current.timeAwareness
+        settings = settings.copy(banEnglishThinking = current.banEnglishThinking)
+        holdToTalk = current.holdToTalk
+        loadingWordsUseThemeColor = current.loadingWordsUseThemeColor
+        ttsVoiceName = current.ttsVoiceName
+        autoReadAloud = current.autoReadAloud
+        showImageSkipNotice = current.showImageSkipNotice
         if (!showImageSkipNotice) imageSkipNotice = null
-        officialAsr = DeepSeekAsr.configFor(value.providerId, value.baseUrl, value.apiKey)
-        officialTts = if (DeepSeekTts.isOfficialTtsVoiceAvailable(value.providerId, value.apiKey)) {
-            DeepSeekTts.Config(value.apiKey)
+        officialAsr = DeepSeekAsr.configFor(current.providerId, current.baseUrl, current.apiKey)
+        officialTts = if (DeepSeekTts.isOfficialTtsVoiceAvailable(current.providerId, current.apiKey)) {
+            DeepSeekTts.Config(current.apiKey)
         } else {
             null
         }
         // 第三方声音：把配置和聊天 key / 端点一起推给朗读控制器
-        thirdPartyVoiceApi = value.voiceApi
-        thirdPartyChatKey = value.apiKey
-        thirdPartyChatBaseUrl = value.baseUrl
+        thirdPartyVoiceApi = current.voiceApi
+        thirdPartyChatKey = current.apiKey
+        thirdPartyChatBaseUrl = current.baseUrl
         settings = settings.copy(
-            model = ModelCatalog.find(kind, value.modelId, value.modelContextWindows, value.modelMetadata, value.modelOverrides),
-            reasoningLevel = runCatching { ReasoningLevel.valueOf(value.reasoningLevelId) }
+            model = ModelCatalog.find(kind, current.modelId, current.modelContextWindows, current.modelMetadata, current.modelOverrides),
+            reasoningLevel = runCatching { ReasoningLevel.valueOf(current.reasoningLevelId) }
                 .getOrDefault(ReasoningLevel.OFF),
-            temperature = value.temperature,
-            topP = value.topP,
-            maxTokens = value.maxTokens.takeIf { it > 0 },
+            temperature = current.temperature,
+            topP = current.topP,
+            maxTokens = current.maxTokens.takeIf { it > 0 },
         )
     }
 
@@ -2927,6 +2907,7 @@ class ChatViewModel(
         chatThirdPartyVoice.close()
         chatModels.close()
         chatConversationSettings.close()
+        chatStored.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }

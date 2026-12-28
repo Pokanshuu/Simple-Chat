@@ -281,6 +281,12 @@ internal object NativeCore {
     external fun chatConversationSettingsFree(handle: Long)
     external fun chatConversationSettingsDispatch(handle: Long, eventJson: String): String?
     external fun chatConversationSettingsSnapshot(handle: Long): String?
+    // Rust-owned StoredSettings root snapshot + endpoint/catalog change state
+    // (chat-ui::chat_stored_settings_state).
+    external fun chatStoredSettingsNew(restoreJson: String?): Long
+    external fun chatStoredSettingsFree(handle: Long)
+    external fun chatStoredSettingsDispatch(handle: Long, eventJson: String): String?
+    external fun chatStoredSettingsSnapshot(handle: Long): String?
     // Built-in preset reconciliation business (chat-ui::preset_reconcile).
     external fun presetReconcileFingerprint(name: String, content: String): String
     external fun presetReconcilePlan(requestJson: String): String?

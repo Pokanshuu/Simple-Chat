@@ -102,6 +102,7 @@ enum class InterfaceControl(val id: String) {
 }
 
 /** Store exclusions so older profiles and newly introduced controls inherit the global effects. */
+@kotlinx.serialization.Serializable
 data class ControlEffects(
     val acrylicExcluded: Set<String> = emptySet(),
     val accentExcluded: Set<String> = emptySet(),
@@ -146,6 +147,7 @@ internal data class PanelAppearance(
 )
 
 /** 持久化的全局配置。 */
+@kotlinx.serialization.Serializable
 data class StoredSettings(
     val providerId: String = "DEEPSEEK",
     val baseUrl: String = "https://api.deepseek.com",
