@@ -2,6 +2,8 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.DEEPSEEK_FLASH
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.imageToolDefinition
@@ -14,6 +16,7 @@ import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.net.anthropic.AnthropicThinking
 import com.simplechat.app.net.anthropic.AnthropicTitle
 import com.simplechat.app.net.anthropic.AnthropicTool
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -302,65 +305,21 @@ internal fun withCacheBreakpoint(content: JsonElement): JsonElement = when (cont
     else -> content
 }
 
-internal fun sanitizeTurns(messages: List<AnthropicMessageParam>): List<AnthropicMessageParam> {    val out = ArrayList<AnthropicMessageParam>(messages.size)
-    for (message in messages) {
-        if (message.role == AnthropicMessageParam.RoleReminder) {
-            out += message
-            continue
-        }
-        if (isBlankContent(message.content)) continue
-        val last = out.lastOrNull()
-        if (last != null && last.role == message.role && last.role != AnthropicMessageParam.RoleReminder) {
-            out[out.lastIndex] = AnthropicMessageParam(
-                role = message.role,
-                content = mergeContent(last.content, message.content),
-            )
-        } else {
-            out += message
-        }
+internal fun sanitizeTurns(messages: List<AnthropicMessageParam>): List<AnthropicMessageParam> {
+    if (messages.isEmpty()) return emptyList()
+    val request = buildJsonObject {
+        put("op", "sanitizeTurns")
+        put(
+            "messages",
+            JsonArray(messages.map { message ->
+                buildJsonObject {
+                    put("role", message.role)
+                    put("content", message.content)
+                }
+            }),
+        )
     }
-    /*
-     * 提醒角色还有一条硬约束：**后面必须紧跟一条 user**。
-     * 上面丢空消息之后，提醒可能落到末尾、或落到一条 assistant 前面 —— 都是 400。
-     */
-    val kept = out.filterIndexed { index, message ->
-        message.role != AnthropicMessageParam.RoleReminder ||
-            out.getOrNull(index + 1)?.role == AnthropicMessageParam.RoleUser
-    }
-    // 第一条必须是 user：导入数据 / 删过消息的历史可能以 assistant 开头
-    return kept.dropWhile { it.role == AnthropicMessageParam.RoleAssistant }
-}
-
-/** 这条消息有没有可发的内容（空字符串 / 空白文本块 / 空数组都算没有）。 */
-internal fun isBlankContent(content: JsonElement): Boolean = when (content) {
-    is JsonArray -> content.isEmpty() || content.all { block ->
-        val obj = block as? JsonObject ?: return@all false
-        val type = (obj["type"] as? JsonPrimitive)?.contentOrNull
-        type == "text" && (obj["text"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()
-    }
-
-    is JsonPrimitive -> !content.isString || content.content.isBlank()
-    else -> true
-}
-
-/** 合并两条同角色消息的 content。 */
-internal fun mergeContent(first: JsonElement, second: JsonElement): JsonElement {
-    fun JsonElement.asBlocks(): JsonArray = when (this) {
-        is JsonArray -> this
-        else -> buildJsonArray {
-            addJsonObject {
-                put("type", "text")
-                put("text", (this@asBlocks as? JsonPrimitive)?.contentOrNull.orEmpty())
-            }
-        }
-    }
-
-    if (first is JsonPrimitive && first.isString && second is JsonPrimitive && second.isString) {
-        // 两条纯文本消息：空行连接，模型能看出这是两次输入
-        val text = listOf(first.content, second.content)
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n")
-        return JsonPrimitive(text)
-    }
-    return JsonArray(first.asBlocks() + second.asBlocks())
+    val raw = NativeCore.anthropicTurnsPlan(request.toString())
+        ?: error("Native anthropic turns returned null")
+    return apiProfileJson.decodeFromString(raw)
 }
