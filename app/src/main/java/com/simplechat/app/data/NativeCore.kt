@@ -412,6 +412,10 @@ internal object NativeCore {
     external fun apiImageLegalMediaType(mime: String): String
     // Compaction checkpoint incremental fingerprint (chat-ui::compaction_checkpoint).
     external fun compactionFingerprint(partsJson: String): String
+    // Backup import copy-title numbering + fresh-id remapping (chat-ui::backup_import).
+    external fun backupUniqueCopyTitle(candidatesJson: String, takenJson: String): String?
+    external fun backupFreshMessageRefs(newId: String, refsJson: String): String?
+    external fun backupFreshCompactionRefs(newId: String, refsJson: String): String?
 
     // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
     // flag separating "user left the bottom" from mere scroll position.

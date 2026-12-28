@@ -258,6 +258,7 @@ pub mod time_context;
 pub mod api_key;
 pub mod api_image;
 pub mod compaction_checkpoint;
+pub mod backup_import;
 pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;

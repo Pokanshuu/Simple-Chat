@@ -329,13 +329,23 @@ internal fun uniqueCopyTitle(
     suffix: String,
     suffixN: (Int) -> String,
 ): String {
-    if (title !in taken) return title
-    val first = title + suffix
-    if (first !in taken) return first
-    var n = 2
-    while (title + suffixN(n) in taken) n++
-    return title + suffixN(n)
+    // 本地化文案由调用方给；候选顺序（原名 → 副本 → 副本 2…）与撞名跳过在 Rust。
+    val candidates = buildList {
+        add(title)
+        add(title + suffix)
+        for (n in 2..taken.size + 2) add(title + suffixN(n))
+    }
+    return NativeCore.backupUniqueCopyTitle(
+        backupJson.encodeToString(candidates),
+        backupJson.encodeToString(taken.toList()),
+    ) ?: error("NativeCore.backupUniqueCopyTitle returned null")
 }
+
+@Serializable
+private data class FreshMessageRefDto(val id: String, val parentId: String, val versionGroup: String? = null)
+
+@Serializable
+private data class FreshCompactionRefDto(val id: String, val throughMessageId: String)
 
 /**
  * 换掉会话与**全部消息**的 id，父子引用同步重映射。
@@ -344,15 +354,25 @@ internal fun uniqueCopyTitle(
  * 而用户选的是"两条都留着"。消息同理，主键是全局的。
  */
 internal fun BackupConversation.withFreshIds(newId: String): BackupConversation {
-    fun remap(old: String): String = if (old.isBlank()) "" else "$newId#$old"
+    val freshMessages = NativeCore.backupFreshMessageRefs(
+        newId,
+        backupJson.encodeToString(messages.map { FreshMessageRefDto(it.id, it.parentId, it.versionGroup) }),
+    )?.let { backupJson.decodeFromString<List<FreshMessageRefDto>>(it) }
+        ?: error("NativeCore.backupFreshMessageRefs returned null")
+    val freshCompactions = NativeCore.backupFreshCompactionRefs(
+        newId,
+        backupJson.encodeToString(compactions.map { FreshCompactionRefDto(it.id, it.throughMessageId) }),
+    )?.let { backupJson.decodeFromString<List<FreshCompactionRefDto>>(it) }
+        ?: error("NativeCore.backupFreshCompactionRefs returned null")
     return copy(
         id = newId,
-        messages = messages.map { it.copy(id = remap(it.id), parentId = remap(it.parentId), versionGroup = it.versionGroup?.let(::remap)) },
-        // 摘要主键也必须换：同一个 id 再导入一次会 upsert 到旧会话上，把原摘要搬走。
-        compactions = compactions.map {
-            it.copy(
-                id = remap(it.id),
-                throughMessageId = remap(it.throughMessageId),
+        messages = messages.zip(freshMessages) { old, fresh ->
+            old.copy(id = fresh.id, parentId = fresh.parentId, versionGroup = fresh.versionGroup)
+        },
+        compactions = compactions.zip(freshCompactions) { old, fresh ->
+            old.copy(
+                id = fresh.id,
+                throughMessageId = fresh.throughMessageId,
             )
         },
     )

@@ -10223,6 +10223,66 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_compactionFingerp
     output(&env, &chat_ui::compaction_checkpoint::compaction_fingerprint(&parts))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_backupUniqueCopyTitle(
+    env: JNIEnv,
+    _: JObject,
+    candidates_json: JString,
+    taken_json: JString,
+) -> jstring {
+    let (Some(candidates_json), Some(taken_json)) = (string(&env, &candidates_json), string(&env, &taken_json)) else {
+        return null_mut();
+    };
+    let (Ok(candidates), Ok(taken)) = (
+        serde_json::from_str::<Vec<String>>(&candidates_json),
+        serde_json::from_str::<Vec<String>>(&taken_json),
+    ) else {
+        return null_mut();
+    };
+    match chat_ui::backup_import::unique_copy_title(&candidates, &taken) {
+        Some(title) => output(&env, &title),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_backupFreshMessageRefs(
+    env: JNIEnv,
+    _: JObject,
+    new_id: JString,
+    refs_json: JString,
+) -> jstring {
+    let (Some(new_id), Some(refs_json)) = (string(&env, &new_id), string(&env, &refs_json)) else {
+        return null_mut();
+    };
+    let Ok(refs) = serde_json::from_str::<Vec<chat_ui::backup_import::FreshMessageRef>>(&refs_json) else {
+        return null_mut();
+    };
+    match serde_json::to_string(&chat_ui::backup_import::fresh_message_refs(&new_id, &refs)) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_backupFreshCompactionRefs(
+    env: JNIEnv,
+    _: JObject,
+    new_id: JString,
+    refs_json: JString,
+) -> jstring {
+    let (Some(new_id), Some(refs_json)) = (string(&env, &new_id), string(&env, &refs_json)) else {
+        return null_mut();
+    };
+    let Ok(refs) = serde_json::from_str::<Vec<chat_ui::backup_import::FreshCompactionRef>>(&refs_json) else {
+        return null_mut();
+    };
+    match serde_json::to_string(&chat_ui::backup_import::fresh_compaction_refs(&new_id, &refs)) {
+        Ok(json) => output(&env, &json),
+        Err(_) => null_mut(),
+    }
+}
+
 mod chat_notices {
     use chat_ui::ChatNoticesState;
     use std::collections::HashMap;
