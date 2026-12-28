@@ -313,6 +313,7 @@ internal object NativeCore {
     external fun settingsDecode(payloadJson: String): String?
     // API-profile registry transaction plan -> DataStore patches, plus profile lookup.
     external fun settingsProfilesPlan(requestJson: String): String?
+    external fun settingsConnectionPlan(requestJson: String): String?
     external fun settingsProfileGet(requestJson: String): String?
     // Endpoint routing rules (chat-ui::settings_routing): protocol selection,
     // official endpoint detection and legacy model-id aliasing.

@@ -469,6 +469,13 @@ class SettingsStore(
         return true
     }
 
+    private fun applyConnectionPlan(op: String, prefs: MutablePreferences, extras: JsonObject): Boolean {
+        val raw = NativeCore.settingsConnectionPlan(profilePlanPayload(op, prefs, extras)) ?: return false
+        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        plan.patches.forEach { patch -> applyPatch(prefs, patch) }
+        return true
+    }
+
     private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
         val value = patch.value
         val remove = value == null || value is JsonNull
@@ -504,58 +511,49 @@ class SettingsStore(
     }
 
     suspend fun setProvider(providerId: String, baseUrl: String, modelId: String) {
-        editApi { prefs ->
-            // 换了端点，旧端点拉到的模型列表就不再成立
-            val endpointChanged = prefs[Keys.PROVIDER] != providerId ||
-                prefs[Keys.BASE_URL] != baseUrl.trim()
-            if (endpointChanged) {
-                clearModelCatalog(prefs)
-                prefs.remove(Keys.MODEL_OVERRIDES)
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("providerId", providerId)
+                put("baseUrl", baseUrl)
+                put("modelId", modelId)
             }
-            prefs[Keys.PROVIDER] = providerId
-            prefs[Keys.BASE_URL] = baseUrl.trim()
-            prefs[Keys.MODEL] = modelId
+            check(applyConnectionPlan("setProvider", prefs, extras)) { "Connection settings update was rejected" }
         }
     }
 
     suspend fun setBaseUrl(baseUrl: String) {
-        val trimmed = baseUrl.trim()
-        editApi { prefs ->
-            // 只改大小写 / 前后空格不算换端点；真的改了才丢掉旧列表
-            if (prefs[Keys.BASE_URL].orEmpty().trim() != trimmed) {
-                clearModelCatalog(prefs)
-                prefs.remove(Keys.MODEL_OVERRIDES)
+        preferences.edit { prefs ->
+            check(applyConnectionPlan("setBaseUrl", prefs, buildJsonObject { put("baseUrl", baseUrl) })) {
+                "Connection settings update was rejected"
             }
-            prefs[Keys.BASE_URL] = trimmed
         }
     }
 
     suspend fun setModel(modelId: String, expectedProfileId: String? = null) {
-        editApi(expectedProfileId) { it[Keys.MODEL] = modelId }
-    }
-
-    private fun clearModelCatalog(prefs: MutablePreferences) {
-        prefs.remove(Keys.MODEL_IDS)
-        prefs.remove(Keys.MODEL_CONTEXT_WINDOWS)
-        prefs.remove(Keys.MODEL_METADATA)
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("modelId", modelId)
+                expectedProfileId?.let { put("expectedProfileId", it) }
+            }
+            check(applyConnectionPlan("setModel", prefs, extras)) { "Connection settings update was rejected" }
+        }
     }
 
     suspend fun setApiKey(apiKey: String) {
         // 清洗在**入口**做一次：粘贴带进来的换行/空格是 OkHttp 报
         // `Unexpected char 0x0a in Authorization value` 的头号原因
         // （见 ApiKey 的说明）。非 ASCII 不在这里静默丢弃，交给界面拦。
-        val trimmed = ApiKey.normalize(apiKey)
-        editApi { prefs ->
-            // Different credentials at the same URL can expose a different model catalog.
-            clearModelCatalog(prefs)
-            if (trimmed.isEmpty()) {
-                prefs.remove(Keys.API_KEY_ENC)
-            } else {
-                prefs[Keys.API_KEY_ENC] = SecretBox.encrypt(trimmed)
-                    ?: throw AppTextException(com.simplechat.app.R.string.api_profile_save_failed)
+        val normalized = ApiKey.normalize(apiKey)
+        val encrypted = if (normalized.isEmpty()) null else {
+            SecretBox.encrypt(normalized)
+                ?: throw AppTextException(com.simplechat.app.R.string.api_profile_save_failed)
+        }
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("apiKey", apiKey)
+                encrypted?.let { put("encryptedApiKey", it) }
             }
-            // 明文槽位彻底弃用，写入时顺手清掉历史遗留
-            prefs.remove(Keys.API_KEY)
+            check(applyConnectionPlan("setApiKey", prefs, extras)) { "API key update was rejected" }
         }
     }
 
@@ -573,19 +571,43 @@ class SettingsStore(
     }
 
     suspend fun setReasoningLevel(levelId: String, expectedProfileId: String? = null) {
-        editApi(expectedProfileId) { it[Keys.REASONING] = levelId }
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("levelId", levelId)
+                expectedProfileId?.let { put("expectedProfileId", it) }
+            }
+            check(applyConnectionPlan("setReasoningLevel", prefs, extras)) { "Connection settings update was rejected" }
+        }
     }
 
     suspend fun setTemperature(value: Float, expectedProfileId: String? = null) {
-        editApi(expectedProfileId) { it[Keys.TEMPERATURE] = value }
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("valueFloat", value)
+                expectedProfileId?.let { put("expectedProfileId", it) }
+            }
+            check(applyConnectionPlan("setTemperature", prefs, extras)) { "Connection settings update was rejected" }
+        }
     }
 
     suspend fun setTopP(value: Float, expectedProfileId: String? = null) {
-        editApi(expectedProfileId) { it[Keys.TOP_P] = value }
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("valueFloat", value)
+                expectedProfileId?.let { put("expectedProfileId", it) }
+            }
+            check(applyConnectionPlan("setTopP", prefs, extras)) { "Connection settings update was rejected" }
+        }
     }
 
     suspend fun setMaxTokens(value: Int, expectedProfileId: String? = null) {
-        editApi(expectedProfileId) { it[Keys.MAX_TOKENS] = value }
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("valueInt", value)
+                expectedProfileId?.let { put("expectedProfileId", it) }
+            }
+            check(applyConnectionPlan("setMaxTokens", prefs, extras)) { "Connection settings update was rejected" }
+        }
     }
 
     suspend fun setThemeMode(modeId: String) {
@@ -817,16 +839,21 @@ class SettingsStore(
     }
 
     suspend fun setApiStyle(styleId: String) {
-        editApi { prefs ->
-            if (prefs[Keys.API_STYLE] != styleId) clearModelCatalog(prefs)
-            prefs[Keys.API_STYLE] = styleId
+        preferences.edit { prefs ->
+            check(applyConnectionPlan("setApiStyle", prefs, buildJsonObject { put("styleId", styleId) })) {
+                "Connection settings update was rejected"
+            }
         }
     }
 
     suspend fun setWebSearch(enabled: Boolean, profileId: String, writeId: String) {
-        editApi(profileId) {
-            it[Keys.WEB_SEARCH] = enabled
-            it[Keys.WEB_SEARCH_WRITE_ID] = writeId
+        preferences.edit { prefs ->
+            val extras = buildJsonObject {
+                put("enabled", enabled)
+                put("expectedProfileId", profileId)
+                put("writeId", writeId)
+            }
+            check(applyConnectionPlan("setWebSearch", prefs, extras)) { "Connection settings update was rejected" }
         }
     }
 
@@ -1030,16 +1057,6 @@ class SettingsStore(
 
     suspend fun setAutoReadAloud(enabled: Boolean) {
         preferences.edit { it[Keys.AUTO_READ_ALOUD] = enabled }
-    }
-
-    private suspend fun editApi(expectedProfileId: String? = null, block: (MutablePreferences) -> Unit) {
-        preferences.edit { prefs ->
-            check(applyProfilePlan("ensure", prefs)) { "Settings profile migration was rejected" }
-            val activeId = checkNotNull(prefs[Keys.ACTIVE_PROFILE])
-            if (expectedProfileId != null && expectedProfileId != activeId) return@edit
-            block(prefs)
-            check(applyProfilePlan("syncActive", prefs)) { "Settings profile sync was rejected" }
-        }
     }
 
     /** Update a profile without selecting it or changing its recency. */

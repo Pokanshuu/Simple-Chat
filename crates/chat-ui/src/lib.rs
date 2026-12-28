@@ -244,6 +244,7 @@ pub mod favorite_content;
 pub mod pcm_business;
 pub mod settings_model_ids;
 pub mod settings_decode;
+pub mod settings_connection;
 pub mod settings_profile_state;
 pub mod settings_profiles;
 pub mod thinking_display;

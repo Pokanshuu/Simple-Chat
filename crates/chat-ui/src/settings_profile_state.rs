@@ -49,7 +49,7 @@ impl Work {
         });
     }
 
-    fn set_bool(&mut self, key: &str, value: bool) {
+    pub(crate) fn set_bool(&mut self, key: &str, value: bool) {
         self.current.insert(key.to_string(), json!(value));
         self.patches.push(Patch {
             key: key.to_string(),
@@ -58,7 +58,7 @@ impl Work {
         });
     }
 
-    fn set_int(&mut self, key: &str, value: i64) {
+    pub(crate) fn set_int(&mut self, key: &str, value: i64) {
         self.current.insert(key.to_string(), json!(value));
         self.patches.push(Patch {
             key: key.to_string(),
@@ -67,7 +67,7 @@ impl Work {
         });
     }
 
-    fn set_float(&mut self, key: &str, value: f32) {
+    pub(crate) fn set_float(&mut self, key: &str, value: f32) {
         self.current.insert(key.to_string(), json!(value));
         self.patches.push(Patch {
             key: key.to_string(),
@@ -76,7 +76,7 @@ impl Work {
         });
     }
 
-    fn remove(&mut self, key: &str, kind: &'static str) {
+    pub(crate) fn remove(&mut self, key: &str, kind: &'static str) {
         self.current.remove(key);
         self.patches.push(Patch {
             key: key.to_string(),
