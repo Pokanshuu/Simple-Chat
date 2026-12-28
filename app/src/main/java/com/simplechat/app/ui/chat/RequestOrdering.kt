@@ -1,87 +1,126 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.db.CompactionEntity
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
-/**
- * 当前路径上真正生效的摘要。
+/*
+ * Request-assembly ordering rules (Round 190).
  *
- * **空摘要不算压缩**：否则用户手工清空摘要后，覆盖范围内的原文会被丢掉，
- * 而请求里又因为没有摘要可注入而不带任何前情 —— 等于静默丢了整段上下文。
+ * The rules live in Rust `chat_ui::request_ordering`. Kotlin sends only compact
+ * per-row flags derived from UiMessage (never full content/attachments) and
+ * maps returned ids back to its objects. Invalid Rust responses fail closed.
  */
-internal fun validCompaction(path: List<UiMessage>, compaction: CompactionEntity?): CompactionEntity? =
-    compaction?.takeIf { summary ->
-        summary.summary.isNotBlank() && path.any { it.id == summary.throughMessageId }
+
+private fun CompactionEntity.orderingJson(): JsonObject = buildJsonObject {
+    put("id", id)
+    put("throughMessageId", throughMessageId)
+    put("summaryBlank", summary.isBlank())
+    put("updatedAt", updatedAt)
+}
+
+private fun UiMessage.orderingRow(): JsonObject = buildJsonObject {
+    put("id", id)
+    put("isUser", role == MessageRole.USER)
+    put("isAssistant", role == MessageRole.ASSISTANT)
+    put("streaming", status == MessageStatus.STREAMING)
+    put("contentBlank", content.isBlank())
+    put("hasAttachments", attachments.isNotEmpty())
+    put("deletedNavigation", deletedNavigation)
+    model?.let { put("model", it) }
+}
+
+private fun orderingCall(
+    op: String,
+    path: List<UiMessage>,
+    compaction: CompactionEntity? = null,
+    candidates: List<CompactionEntity> = emptyList(),
+    messageId: String? = null,
+    selectedModel: String? = null,
+): JsonObject {
+    val request = buildJsonObject {
+        put("op", op)
+        put("rows", JsonArray(path.map { it.orderingRow() }))
+        compaction?.let { put("compaction", it.orderingJson()) }
+        if (candidates.isNotEmpty()) put("candidates", JsonArray(candidates.map { it.orderingJson() }))
+        messageId?.let { put("messageId", it) }
+        selectedModel?.let { put("selectedModel", it) }
     }
+    val raw = NativeCore.requestOrderingPlan(request.toString())
+        ?: error("Native request ordering returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject
+}
 
 /**
- * 从同一会话可能留下的多份摘要中挑出**当前路径生效**的那一份。
+ * Current-path compaction that is actually effective.
  *
- * 切换分支、重新生成都会留下覆盖不同路径的摘要行。只认 boundary 在当前路径上的，
- * 取覆盖最远的一份；覆盖一样远时取最近更新的（防止旧摘要盖住新摘要）。
+ * A blank summary is not a compaction: otherwise its covered originals would be
+ * dropped while no recap is injected, silently losing context.
+ */
+internal fun validCompaction(path: List<UiMessage>, compaction: CompactionEntity?): CompactionEntity? {
+    if (compaction == null) return null
+    val result = orderingCall("validCompaction", path, compaction = compaction)
+    return if (result["valid"]?.jsonPrimitive?.boolean == true) compaction else null
+}
+
+/**
+ * Pick the effective summary from several conversation summaries: prefer the
+ * one covering furthest along the current path; ties pick the most recent
+ * `updatedAt`, then the first candidate.
  */
 internal fun selectCompaction(
     path: List<UiMessage>,
     candidates: List<CompactionEntity>,
-): CompactionEntity? = candidates
-    .mapNotNull { candidate ->
-        val index = path.indexOfFirst { it.id == candidate.throughMessageId }
-        if (index >= 0 && candidate.summary.isNotBlank()) candidate to index else null
-    }
-    .maxWithOrNull(compareBy<Pair<CompactionEntity, Int>> { it.second }.thenBy { it.first.updatedAt })
-    ?.first
+): CompactionEntity? {
+    if (candidates.isEmpty()) return null
+    val result = orderingCall("selectCompaction", path, candidates = candidates)
+    val id = (result["id"] as? JsonPrimitive)?.contentOrNull ?: return null
+    return candidates.firstOrNull { it.id == id }
+}
 
 internal fun compactionInvalidatedByEdit(
     path: List<UiMessage>,
     compaction: CompactionEntity?,
     messageId: String,
 ): Boolean {
-    val boundary = compaction?.let { summary -> path.indexOfFirst { it.id == summary.throughMessageId } } ?: -1
-    val edited = path.indexOfFirst { it.id == messageId }
-    return boundary >= 0 && edited in 0..boundary
+    if (compaction == null) return false
+    val result = orderingCall(
+        "compactionInvalidatedByEdit",
+        path,
+        compaction = compaction,
+        messageId = messageId,
+    )
+    return result["invalidated"]?.jsonPrimitive?.boolean == true
 }
 
-internal fun modelSwitchedFrom(path: List<UiMessage>, selectedModel: String): String? =
-    path.lastOrNull { it.role == MessageRole.ASSISTANT && !it.streaming && it.content.isNotBlank() && !it.model.isNullOrBlank() }
-        ?.model?.takeIf { it != selectedModel }
+internal fun modelSwitchedFrom(path: List<UiMessage>, selectedModel: String): String? {
+    val result = orderingCall("modelSwitchedFrom", path, selectedModel = selectedModel)
+    return (result["model"] as? JsonPrimitive)?.contentOrNull
+}
 
 /**
- * 从**活跃路径**与压缩状态算出实际发出去的消息序列。
- *
- * 刻意抽成纯函数：这一层错了只会表现为"模型答非所问"，从现象上几乎不可能定位。
- *
- * 路径本身已经有序（`MessageTree.activePath` 走出来的），所以这里只做筛选：
- *
- * 1. 跳过流式未定稿的，以及**既没有正文、也没有附件**的
- * 2. 被压缩覆盖的跳过 —— 摘要里已经有它们了
- * 3. **首条必须是 user** —— 以 assistant 开头等于"一个没有问题的回答"
+ * Active-path messages that are actually sent: no streaming/blank/deleted rows,
+ * no rows covered by an effective compaction, and the sequence never starts
+ * with an assistant message. Path order is preserved.
  */
 internal fun orderedOutgoingMessages(
     path: List<UiMessage>,
     compaction: CompactionEntity?,
 ): List<UiMessage> {
-    // 摘要覆盖到路径上的哪一条；找不到说明摘要是别的分支留下的，直接忽略。
-    // 空摘要也不算压缩：否则原文被丢掉、又没有前情可发。
-    val coveredIndex = compaction
-        ?.takeIf { it.summary.isNotBlank() }
-        ?.let { c -> path.indexOfFirst { it.id == c.throughMessageId } }
-        ?: -1
-
-    val filtered = path
-        .filterIndexed { index, _ -> coveredIndex < 0 || index > coveredIndex }
-        .filter { !it.deletedNavigation && it.status != MessageStatus.STREAMING }
-        /*
-         * ⚠️ 判据是"有没有东西可发"，不是"正文是否非空"。
-         *
-         * 只挂了附件、没打字的用户消息（"你看看这个"的最自然写法）正文是空的 ——
-         * 只按 content 判会被整条丢掉，请求里只剩下一串 assistant，
-         * 服务端直接回 `Empty input messages`。
-         */
-        .filter { it.content.isNotBlank() || it.attachments.isNotEmpty() }
-
-    val firstUser = filtered.indexOfFirst { it.role == MessageRole.USER }
-    return when {
-        firstUser < 0 -> emptyList()
-        firstUser == 0 -> filtered
-        else -> filtered.drop(firstUser)
+    if (path.isEmpty()) return emptyList()
+    val result = orderingCall("orderedOutgoingMessages", path, compaction = compaction)
+    val byId = path.associateBy { it.id }
+    return result.getValue("ids").jsonArray.mapNotNull { element ->
+        byId[element.jsonPrimitive.content]
     }
 }
