@@ -37,6 +37,7 @@ import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -55,6 +56,12 @@ private data class ProfilePatchDto(
 
 @Serializable
 private data class ProfilePlanDto(val patches: List<ProfilePatchDto> = emptyList())
+
+@Serializable
+private data class ConfigPlanDto(
+    val patches: List<ProfilePatchDto> = emptyList(),
+    val error: String? = null,
+)
 
 /**
  * 「这个端点有哪些模型」的持久化格式（换行分隔）。
@@ -525,6 +532,33 @@ class SettingsStore(
         }
     }
 
+    private fun applyConfigPlan(op: String, prefs: MutablePreferences, extras: JsonObject): String {
+        val payload = buildJsonObject {
+            put("op", op)
+            put("prefs", prefs.toRustPrefsJson())
+            extras.forEach { (key, value) -> put(key, value) }
+        }.toString()
+        val raw = NativeCore.settingsConfigPlan(payload) ?: return "rejected"
+        val plan = apiProfileJson.decodeFromString(ConfigPlanDto.serializer(), raw)
+        plan.error?.let { return it }
+        plan.patches.forEach { patch -> applyPatch(prefs, patch) }
+        return ""
+    }
+
+    private suspend fun setConfig(op: String, extras: JsonObject = JsonObject(emptyMap())) {
+        preferences.edit { prefs ->
+            val error = applyConfigPlan(op, prefs, extras)
+            if (error.isNotEmpty()) {
+                throw settingsConfigError(error)
+            }
+        }
+    }
+
+    private fun settingsConfigError(code: String): RuntimeException = when (code) {
+        "noModel" -> AppTextException(com.simplechat.app.R.string.error_no_model)
+        else -> IllegalArgumentException("Invalid settings configuration: $code")
+    }
+
     private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
         val value = patch.value
         val remove = value == null || value is JsonNull
@@ -544,6 +578,10 @@ class SettingsStore(
             "float" -> {
                 val key = floatPreferencesKey(patch.key)
                 if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.float
+            }
+            "long" -> {
+                val key = longPreferencesKey(patch.key)
+                if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.long
             }
             "stringSet" -> {
                 val key = stringSetPreferencesKey(patch.key)
@@ -774,11 +812,11 @@ class SettingsStore(
     // ── 云同步配置（docs/40 §50.8.5）──────────────────────
 
     suspend fun setSyncBaseUrl(url: String) {
-        preferences.edit { it[Keys.SYNC_BASE_URL] = url.trim().trimEnd('/') }
+        setConfig("setSyncBaseUrl", buildJsonObject { put("value", url) })
     }
 
     suspend fun setSyncUsername(username: String) {
-        preferences.edit { it[Keys.SYNC_USERNAME] = username.trim() }
+        setConfig("setSyncUsername", buildJsonObject { put("value", username) })
     }
 
     /**
@@ -805,20 +843,19 @@ class SettingsStore(
     }
 
     suspend fun setSyncRootDir(dir: String) {
-        val normalized = dir.trim().trim('/').ifEmpty { "SimpleChat" }
-        preferences.edit { it[Keys.SYNC_ROOT_DIR] = normalized }
+        setConfig("setSyncRootDir", buildJsonObject { put("value", dir) })
     }
 
     suspend fun setSyncWifiOnly(enabled: Boolean) {
-        preferences.edit { it[Keys.SYNC_WIFI_ONLY] = enabled }
+        setConfig("setSyncWifiOnly", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setSyncEnabled(enabled: Boolean) {
-        preferences.edit { it[Keys.SYNC_ENABLED] = enabled }
+        setConfig("setSyncEnabled", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setSyncLastAt(millis: Long) {
-        preferences.edit { it[Keys.SYNC_LAST_AT] = millis }
+        setConfig("setSyncLastAt", buildJsonObject { put("value", millis) })
     }
 
     /** 首次同步时生成并记住设备身份；[defaultName] 一般是「厂商 型号」。 */
@@ -839,7 +876,7 @@ class SettingsStore(
     }
 
     suspend fun setSyncDeviceName(name: String) {
-        preferences.edit { it[Keys.SYNC_DEVICE_NAME] = name.trim() }
+        setConfig("setSyncDeviceName", buildJsonObject { put("value", name) })
     }
 
     /**
@@ -847,13 +884,7 @@ class SettingsStore(
      * 同步状态文件由协调器清空。
      */
     suspend fun clearSyncConfig() {
-        preferences.edit {
-            it.remove(Keys.SYNC_BASE_URL)
-            it.remove(Keys.SYNC_USERNAME)
-            it.remove(Keys.SYNC_PASSWORD_ENC)
-            it.remove(Keys.SYNC_LAST_AT)
-            it[Keys.SYNC_ENABLED] = false
-        }
+        setConfig("clearSyncConfig")
     }
 
     suspend fun setHoldToTalk(enabled: Boolean) {
@@ -896,18 +927,18 @@ class SettingsStore(
     }
 
     suspend fun setImageGenApi(config: ImageGenConfig) {
-        require(config.adapter in setOf("OPENAI_IMAGES", "GEMINI", "DASHSCOPE"))
-        if (config.enabled && config.modelId.isBlank()) throw AppTextException(com.simplechat.app.R.string.error_no_model)
-        require(config.size.matches(Regex("[0-9]{2,5}x[0-9]{2,5}")))
-        require(config.aspectRatio in setOf("1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"))
-        require(config.geminiImageSize in setOf("1K", "2K", "4K"))
-        preferences.edit { it[Keys.IMAGE_GEN_API] = apiProfileJson.encodeToString(config) }
+        setConfig(
+            "setImageGenApi",
+            buildJsonObject { put("value", apiProfileJson.encodeToJsonElement(ImageGenConfig.serializer(), config)) },
+        )
     }
 
     /** 第三方声音模型配置。 */
     suspend fun setVoiceApi(config: VoiceApiConfig) {
-        require(config.adapter in setOf("OPENAI_TTS", "CUSTOM_OPENAI", "DASHSCOPE_TTS"))
-        preferences.edit { it[Keys.VOICE_API] = apiProfileJson.encodeToString(config) }
+        setConfig(
+            "setVoiceApi",
+            buildJsonObject { put("value", apiProfileJson.encodeToJsonElement(VoiceApiConfig.serializer(), config)) },
+        )
     }
 
     /** 保存导入的字体列表（只存元数据，字节在 filesDir/fonts）。 */
@@ -964,7 +995,7 @@ class SettingsStore(
 
     suspend fun setLocationRegion(region: String) {
         // 存**洗过**的值：逗号会把时间地点提醒的五个字段挤成六段（见 normalizeRegion）
-        preferences.edit { it[Keys.LOCATION] = normalizeRegion(region) }
+        setConfig("setLocationRegion", buildJsonObject { put("value", region) })
     }
 
     /** 提交同一次主题编辑，避免聊天页看到新壁纸和旧面板参数的混合状态。 */

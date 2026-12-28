@@ -67,6 +67,15 @@ impl Work {
         });
     }
 
+    pub(crate) fn set_long(&mut self, key: &str, value: i64) {
+        self.current.insert(key.to_string(), json!(value));
+        self.patches.push(Patch {
+            key: key.to_string(),
+            kind: "long",
+            value: Some(json!(value)),
+        });
+    }
+
     pub(crate) fn set_float(&mut self, key: &str, value: f32) {
         self.current.insert(key.to_string(), json!(value));
         self.patches.push(Patch {

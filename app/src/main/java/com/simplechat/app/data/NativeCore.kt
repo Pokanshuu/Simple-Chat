@@ -320,6 +320,7 @@ internal object NativeCore {
     external fun settingsAppearancePlan(requestJson: String): String?
     external fun settingsThemePlan(requestJson: String): String?
     external fun settingsBehaviorPlan(requestJson: String): String?
+    external fun settingsConfigPlan(requestJson: String): String?
     external fun settingsProfileGet(requestJson: String): String?
     // Endpoint routing rules (chat-ui::settings_routing): protocol selection,
     // official endpoint detection and legacy model-id aliasing.
