@@ -76,6 +76,22 @@ impl Work {
         });
     }
 
+    pub(crate) fn set_string_set(&mut self, key: &str, values: Vec<String>) {
+        let mut seen = HashSet::new();
+        let values: Vec<Value> = values
+            .into_iter()
+            .filter(|value| seen.insert(value.clone()))
+            .map(Value::String)
+            .collect();
+        let value = Value::Array(values);
+        self.current.insert(key.to_string(), value.clone());
+        self.patches.push(Patch {
+            key: key.to_string(),
+            kind: "stringSet",
+            value: Some(value),
+        });
+    }
+
     pub(crate) fn remove(&mut self, key: &str, kind: &'static str) {
         self.current.remove(key);
         self.patches.push(Patch {

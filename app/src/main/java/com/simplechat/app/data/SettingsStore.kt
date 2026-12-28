@@ -35,6 +35,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -494,6 +495,18 @@ class SettingsStore(
         }
     }
 
+    private fun applyThemePlan(op: String, prefs: MutablePreferences, extras: JsonObject): Boolean {
+        val payload = buildJsonObject {
+            put("op", op)
+            put("prefs", prefs.toRustPrefsJson())
+            extras.forEach { (key, value) -> put(key, value) }
+        }.toString()
+        val raw = NativeCore.settingsThemePlan(payload) ?: return false
+        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        plan.patches.forEach { patch -> applyPatch(prefs, patch) }
+        return true
+    }
+
     private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
         val value = patch.value
         val remove = value == null || value is JsonNull
@@ -513,6 +526,10 @@ class SettingsStore(
             "float" -> {
                 val key = floatPreferencesKey(patch.key)
                 if (remove) prefs.remove(key) else prefs[key] = value.jsonPrimitive.float
+            }
+            "stringSet" -> {
+                val key = stringSetPreferencesKey(patch.key)
+                if (remove) prefs.remove(key) else prefs[key] = value.jsonArray.map { it.jsonPrimitive.content }.toSet()
             }
             else -> error("Unknown settings profile patch kind: ${patch.kind}")
         }
@@ -955,58 +972,54 @@ class SettingsStore(
         resetWallpaperPlacement: Boolean,
         typographyDraft: TypographyDraft? = null,
     ) {
+        val extras = buildJsonObject {
+            if (wallpaperPath == null) put("wallpaperPath", JsonNull)
+            else put("wallpaperPath", wallpaperPath)
+            put("wallpaper", buildJsonObject {
+                put("opacity", wallpaper.opacity)
+                put("blur", wallpaper.blur)
+                put("brightness", wallpaper.brightness)
+                put("contrast", wallpaper.contrast)
+                put("saturation", wallpaper.saturation)
+                put("dim", wallpaper.dim)
+                put("flipH", wallpaper.flipH)
+            })
+            put("panels", buildJsonObject {
+                put("floatingGlass", panels.floatingGlass)
+                put("acrylicEnabled", panels.acrylicEnabled)
+                put("opacity", panels.opacity)
+                put("accentEnabled", panels.accentEnabled)
+                put("accentOpacity", panels.accentOpacity)
+                put("controlEffects", buildJsonObject {
+                    put("acrylicExcluded", JsonArray(panels.controlEffects.acrylicExcluded.map { JsonPrimitive(it) }))
+                    put("accentExcluded", JsonArray(panels.controlEffects.accentExcluded.map { JsonPrimitive(it) }))
+                    put("opacityExcluded", JsonArray(panels.controlEffects.opacityExcluded.map { JsonPrimitive(it) }))
+                })
+            })
+            put("resetWallpaperPlacement", resetWallpaperPlacement)
+            typographyDraft?.let { put("typographyDraft", typographyPayload(it)) }
+        }
         preferences.edit { prefs ->
-            if (wallpaperPath == null) prefs.remove(Keys.WALLPAPER) else prefs[Keys.WALLPAPER] = wallpaperPath
-            prefs[Keys.WALLPAPER_OPACITY] = wallpaper.opacity.coerceIn(0f, 1f)
-            prefs[Keys.WALLPAPER_BLUR] = wallpaper.blur.coerceIn(0f, MaxWallpaperBlur)
-            prefs[Keys.WALLPAPER_BRIGHTNESS] = wallpaper.brightness.coerceIn(0.2f, 2f)
-            prefs[Keys.WALLPAPER_CONTRAST] = wallpaper.contrast.coerceIn(0.2f, 2f)
-            prefs[Keys.WALLPAPER_SATURATION] = wallpaper.saturation.coerceIn(0f, 2f)
-            prefs[Keys.WALLPAPER_DIM] = wallpaper.dim.coerceIn(0f, 1f)
-            prefs[Keys.WALLPAPER_FLIP_H] = wallpaper.flipH
-            if (resetWallpaperPlacement) {
-                prefs[Keys.WALLPAPER_OFFSET_X] = 0.5f
-                prefs[Keys.WALLPAPER_OFFSET_Y] = 0.5f
-                prefs[Keys.WALLPAPER_SCALE] = 1f
-                prefs[Keys.WALLPAPER_FIT] = "COVER"
-            }
-            prefs[Keys.ACRYLIC_ENABLED] = panels.acrylicEnabled
-            prefs[Keys.FLOATING_GLASS] = panels.floatingGlass.coerceIn(0f, 1f)
-            if (prefs[Keys.UI_STYLE] == "LIQUID") {
-                prefs[Keys.LIQUID_PANEL_ALPHA] = panels.opacity.coerceIn(dev.simpleui.android.LiquidSettings.MinPanelOpacity, 1f)
-            } else {
-                prefs.remove(Keys.WALLPAPER_GLASS_PANEL)
-                prefs[Keys.WALLPAPER_PANEL_ALPHA] = panels.opacity.coerceIn(0f, 1f)
-            }
-            prefs[Keys.ACRYLIC_EXCLUDED] = panels.controlEffects.acrylicExcluded
-            prefs[Keys.ACCENT_EXCLUDED] = panels.controlEffects.accentExcluded
-            prefs[Keys.OPACITY_EXCLUDED] = panels.controlEffects.opacityExcluded
-            prefs[Keys.PANEL_ACCENT_ENABLED] = panels.accentEnabled
-            prefs[Keys.PANEL_ACCENT_OPACITY] = panels.accentOpacity.coerceIn(0f, MaxPanelAccentOpacity)
-            typographyDraft?.let { prefs.writeTypographySettings(it) }
+            check(applyThemePlan("saveCustomTheme", prefs, extras)) { "Theme settings update rejected" }
         }
     }
 
     /** Save the global font preferences, font selections and text overrides in one update. */
     suspend fun saveTypographySettings(draft: TypographyDraft) {
-        preferences.edit { it.writeTypographySettings(draft) }
+        preferences.edit { prefs ->
+            check(applyThemePlan("saveTypographySettings", prefs, buildJsonObject { put("draft", typographyPayload(draft)) })) {
+                "Typography settings update rejected"
+            }
+        }
     }
 
-    private fun MutablePreferences.writeTypographySettings(draft: TypographyDraft) {
-        require(draft.fontScale.isFinite() && draft.fontScale > 0f)
-        require(FontSlot.entries.all { slot ->
-            draft.typography[slot].fontScale?.let { it.isFinite() && it > 0f } ?: true
-        })
-        this[Keys.FONT_SCALE] = draft.fontScale
-        this[Keys.FOLLOW_SYSTEM_FONT] = draft.followSystemFont
-        writeFontId(Keys.UI_FONT, draft.uiFontId)
-        writeFontId(Keys.USER_FONT, draft.userFontId)
-        writeFontId(Keys.ASSISTANT_FONT, draft.assistantFontId)
-        this[Keys.TYPOGRAPHY] = apiProfileJson.encodeToString(draft.typography)
-    }
-
-    private fun MutablePreferences.writeFontId(key: Preferences.Key<String>, fontId: String?) {
-        if (fontId == null) remove(key) else this[key] = fontId
+    private fun typographyPayload(draft: TypographyDraft): JsonObject = buildJsonObject {
+        put("fontScale", draft.fontScale)
+        put("followSystemFont", draft.followSystemFont)
+        if (draft.uiFontId == null) put("uiFontId", JsonNull) else put("uiFontId", draft.uiFontId)
+        if (draft.userFontId == null) put("userFontId", JsonNull) else put("userFontId", draft.userFontId)
+        if (draft.assistantFontId == null) put("assistantFontId", JsonNull) else put("assistantFontId", draft.assistantFontId)
+        put("typography", apiProfileJson.encodeToJsonElement(TypographySettings.serializer(), draft.typography))
     }
 
     /** 自定义截取位置开关。 */
