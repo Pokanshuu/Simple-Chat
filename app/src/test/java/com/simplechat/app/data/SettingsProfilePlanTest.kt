@@ -142,4 +142,32 @@ class SettingsProfilePlanTest {
         assertEquals("p3", profile(prefs, "p3")!!.id)
         assertNull(plan(prefs, "create", "name" to JsonPrimitive("  "), "newProfileId" to JsonPrimitive("x")))
     }
+
+    @Test
+    fun legacySeedMigrationKeepsOnboardingOnlyWhenSettingsExist() {
+        requireNative()
+        val empty = JsonObject(emptyMap())
+        val seed = apply(empty, plan(empty, "migrateLegacySeed")!!)
+        assertEquals("false", seed.getValue("onboarding_complete").jsonPrimitive.content)
+        assertEquals("legacy", seed.getValue("active_api_profile").jsonPrimitive.content)
+
+        val existing = JsonObject(
+            mapOf(
+                "theme_mode" to JsonPrimitive("DARK"),
+                "onboarding_complete" to JsonPrimitive(true),
+            ),
+        )
+        val kept = apply(existing, plan(existing, "migrateLegacySeed")!!)
+        assertEquals("true", kept.getValue("onboarding_complete").jsonPrimitive.content)
+        assertNotNull(kept.getValue("api_profiles_v1").jsonPrimitive.content)
+
+        val declined = JsonObject(
+            mapOf(
+                "theme_mode" to JsonPrimitive("DARK"),
+                "onboarding_complete" to JsonPrimitive(false),
+            ),
+        )
+        val keptDeclined = apply(declined, plan(declined, "migrateLegacySeed")!!)
+        assertEquals("false", keptDeclined.getValue("onboarding_complete").jsonPrimitive.content)
+    }
 }

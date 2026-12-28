@@ -978,12 +978,17 @@ class SettingsStore(
     }
 
     suspend fun setServiceApi(files: Boolean, config: ServiceApiConfig) {
+        // URL/endpoint validation stays with the network layer; Rust owns the
+        // count/long-text/purpose rules and the persisted JSON shape.
         config.endpoint("https://api.deepseek.com", if (files) config.filesPath else config.searchPath)
         if (!files) config.endpoint("https://api.deepseek.com", config.fetchPath)
-        require(config.count in 1..50)
-        require(config.longTextChars in 4_000..1_000_000)
-        require(config.purpose in listOf("user_data", "text_recognition", "rich_layout_recognition"))
-        preferences.edit { it[if (files) Keys.FILES_API else Keys.SEARCH_API] = apiProfileJson.encodeToString(config) }
+        setConfig(
+            "setServiceApi",
+            buildJsonObject {
+                put("files", files)
+                put("value", apiProfileJson.encodeToJsonElement(ServiceApiConfig.serializer(), config))
+            },
+        )
     }
 
     fun encryptServiceKey(key: String): String {
@@ -1076,16 +1081,8 @@ class SettingsStore(
     /** Seed the registry without mistaking the automatic default profile for a legacy setup. */
     suspend fun migrateApiProfiles() {
         preferences.edit { prefs ->
-            val hasExistingSettings = prefs.hasSettingsBeyondProfileSeed()
-            val onboardingComplete = prefs[Keys.ONBOARDING_COMPLETE]
-            // Build 36 could mark a seed-only install complete on its second launch.
-            prefs[Keys.ONBOARDING_COMPLETE] = (onboardingComplete ?: true) && hasExistingSettings
-            check(applyProfilePlan("ensure", prefs)) { "Settings profile migration was rejected" }
+            check(applyProfilePlan("migrateLegacySeed", prefs)) { "Settings profile migration was rejected" }
         }
-    }
-
-    private fun Preferences.hasSettingsBeyondProfileSeed(): Boolean = asMap().keys.any {
-        it != Keys.PROFILES && it != Keys.ACTIVE_PROFILE && it != Keys.ONBOARDING_COMPLETE
     }
 
     suspend fun muteRetrySkipNotice() {

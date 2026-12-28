@@ -129,3 +129,24 @@ fn invalid_ops_fail_closed() {
     .is_none());
     assert!(plan_for("bogus", &one, json!({})).is_none());
 }
+
+#[test]
+fn legacy_seed_migration_only_keeps_onboarding_for_installs_with_settings() {
+    let mut seed_only = Map::new();
+    let seed_plan = plan_for("migrateLegacySeed", &seed_only, json!({})).unwrap();
+    apply(&mut seed_only, &seed_plan);
+    assert_eq!(seed_only["onboarding_complete"], json!(false));
+    assert_eq!(seed_only["active_api_profile"], json!("legacy"));
+
+    let mut existing = prefs(json!({"theme_mode":"DARK","onboarding_complete":true}));
+    let existing_plan = plan_for("migrateLegacySeed", &existing, json!({})).unwrap();
+    apply(&mut existing, &existing_plan);
+    assert_eq!(existing["onboarding_complete"], json!(true));
+    assert_eq!(existing["active_api_profile"], json!("legacy"));
+
+    let mut declined = prefs(json!({"theme_mode":"DARK","onboarding_complete":false}));
+    let declined_plan = plan_for("migrateLegacySeed", &declined, json!({})).unwrap();
+    apply(&mut declined, &declined_plan);
+    assert_eq!(declined["onboarding_complete"], json!(false));
+    assert_eq!(declined["active_api_profile"], json!("legacy"));
+}

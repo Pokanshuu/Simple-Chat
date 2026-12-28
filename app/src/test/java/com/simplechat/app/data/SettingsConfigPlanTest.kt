@@ -28,11 +28,12 @@ class SettingsConfigPlanTest {
         )
     }
 
-    private fun call(prefs: JsonObject, op: String, value: JsonElement? = null): String {
+    private fun call(prefs: JsonObject, op: String, value: JsonElement? = null, files: Boolean? = null): String {
         val request = buildJsonObject {
             put("prefs", prefs)
             put("op", op)
             value?.let { put("value", it) }
+            files?.let { put("files", it) }
         }
         return checkNotNull(NativeCore.settingsConfigPlan(request.toString())) {
             "config plan for $op"
@@ -183,5 +184,54 @@ class SettingsConfigPlanTest {
         assertNull(NativeCore.settingsConfigPlan("""{"op":"nope","prefs":{}}"""))
         assertNull(NativeCore.settingsConfigPlan("""{"op":"setSyncBaseUrl","prefs":{}}"""))
         assertNull(NativeCore.settingsConfigPlan("not json"))
+    }
+
+    @Test
+    fun serviceApiValidatesParametersAndSelectsSearchOrFilesKey() {
+        requireNative()
+        val prefs = JsonObject(emptyMap())
+        val config = ServiceApiConfig(
+            enabled = true,
+            count = 7,
+            longTextChars = 16_000,
+            purpose = "user_data",
+        )
+        val value = apiProfileJson.encodeToJsonElement(ServiceApiConfig.serializer(), config)
+
+        val filesPlan = apiProfileJson.parseToJsonElement(
+            call(prefs, "setServiceApi", value, files = true),
+        ).jsonObject
+        val withFiles = applyPatches(prefs, filesPlan)
+        val storedFiles = apiProfileJson.decodeFromString<ServiceApiConfig>(
+            withFiles.getValue("files_api_config").jsonPrimitive.content,
+        )
+        assertEquals(7, storedFiles.count)
+        assertEquals("user_data", storedFiles.purpose)
+        assertFalse(withFiles.containsKey("search_api_config"))
+
+        val searchPlan = apiProfileJson.parseToJsonElement(
+            call(prefs, "setServiceApi", value, files = false),
+        ).jsonObject
+        val withSearch = applyPatches(prefs, searchPlan)
+        assertTrue(withSearch.containsKey("search_api_config"))
+        assertFalse(withSearch.containsKey("files_api_config"))
+
+        for (bad in listOf(
+            config.copy(count = 0),
+            config.copy(count = 51),
+            config.copy(longTextChars = 3_999),
+            config.copy(longTextChars = 1_000_001),
+            config.copy(purpose = "bogus"),
+        )) {
+            val response = apiProfileJson.parseToJsonElement(
+                call(
+                    prefs,
+                    "setServiceApi",
+                    apiProfileJson.encodeToJsonElement(ServiceApiConfig.serializer(), bad),
+                    files = true,
+                ),
+            ).jsonObject
+            assertEquals("invalid", response.getValue("error").jsonPrimitive.content)
+        }
     }
 }

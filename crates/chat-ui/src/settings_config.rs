@@ -16,6 +16,7 @@ struct ConfigRequest {
     op: String,
     prefs: Map<String, Value>,
     value: Option<Value>,
+    files: Option<bool>,
 }
 
 fn string_value(request: &ConfigRequest) -> Option<String> {
@@ -94,6 +95,25 @@ fn validate_voice(config: &Value) -> bool {
     )
 }
 
+fn validate_service(config: &Value) -> bool {
+    let Some(object) = config.as_object() else {
+        return false;
+    };
+    let count_ok = object
+        .get("count")
+        .and_then(Value::as_i64)
+        .is_some_and(|count| (1..=50).contains(&count));
+    let chars_ok = object
+        .get("longTextChars")
+        .and_then(Value::as_i64)
+        .is_some_and(|chars| (4_000..=1_000_000).contains(&chars));
+    let purpose_ok = matches!(
+        object.get("purpose").and_then(Value::as_str),
+        Some("user_data" | "text_recognition" | "rich_layout_recognition")
+    );
+    count_ok && chars_ok && purpose_ok
+}
+
 /// Plan a sync/location/image/voice settings write into DataStore patches.
 pub fn plan(input_json: &str) -> Option<String> {
     let request: ConfigRequest = serde_json::from_str(input_json).ok()?;
@@ -149,6 +169,19 @@ pub fn plan(input_json: &str) -> Option<String> {
                 return module_error("invalid");
             }
             work.set_string("voice_api_config", serde_json::to_string(&value).ok()?);
+        }
+        "setServiceApi" => {
+            let files = request.files?;
+            let value = request.value.clone()?;
+            if !validate_service(&value) {
+                return module_error("invalid");
+            }
+            let key = if files {
+                "files_api_config"
+            } else {
+                "search_api_config"
+            };
+            work.set_string(key, serde_json::to_string(&value).ok()?);
         }
         _ => return None,
     }
@@ -324,5 +357,81 @@ mod tests {
         assert!(plan(&json!({"op": "nope", "prefs": {}}).to_string()).is_none());
         assert!(plan(&json!({"op": "setSyncBaseUrl", "prefs": {}}).to_string()).is_none());
         assert!(plan("not json").is_none());
+    }
+
+    #[test]
+    fn service_api_validates_count_purpose_and_picks_search_or_files_key() {
+        let mut state = Map::new();
+        let service = json!({
+            "enabled": true, "baseUrl": "", "reuseChatKey": true,
+            "searchPath": "/v1/tools/search", "fetchPath": "/v1/tools/fetch",
+            "filesPath": "/files", "count": 7, "purpose": "user_data",
+            "longTextChars": 16000
+        });
+        let request = |prefs: &Map<String, Value>, files: bool, value: Value| {
+            let mut request =
+                json!({"op": "setServiceApi", "prefs": {}, "files": files, "value": value});
+            request["prefs"] = Value::Object(prefs.clone());
+            request
+        };
+        let raw = plan(&request(&state, true, service.clone()).to_string()).unwrap();
+        let response: Value = serde_json::from_str(&raw).unwrap();
+        for patch in response["patches"].as_array().unwrap() {
+            let key = patch["key"].as_str().unwrap();
+            if patch["value"].is_null() {
+                state.remove(key);
+            } else {
+                state.insert(key.to_string(), patch["value"].clone());
+            }
+        }
+        let stored: Value =
+            serde_json::from_str(state["files_api_config"].as_str().unwrap()).unwrap();
+        assert_eq!(stored["count"], json!(7));
+        assert_eq!(stored["purpose"], json!("user_data"));
+        assert!(!state.contains_key("search_api_config"));
+
+        let raw = plan(&request(&state, false, service.clone()).to_string()).unwrap();
+        let response: Value = serde_json::from_str(&raw).unwrap();
+        for patch in response["patches"].as_array().unwrap() {
+            let key = patch["key"].as_str().unwrap();
+            state.insert(key.to_string(), patch["value"].clone());
+        }
+        assert!(state.contains_key("search_api_config"));
+
+        for bad in [
+            {
+                let mut value = service.clone();
+                value["count"] = json!(0);
+                value
+            },
+            {
+                let mut value = service.clone();
+                value["count"] = json!(51);
+                value
+            },
+            {
+                let mut value = service.clone();
+                value["longTextChars"] = json!(3999);
+                value
+            },
+            {
+                let mut value = service.clone();
+                value["longTextChars"] = json!(1_000_001);
+                value
+            },
+            {
+                let mut value = service.clone();
+                value["purpose"] = json!("bogus");
+                value
+            },
+        ] {
+            let raw = plan(&request(&state, true, bad).to_string()).unwrap();
+            let response: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(response["error"], json!("invalid"));
+        }
+        assert!(
+            plan(&json!({"op": "setServiceApi", "prefs": {}, "value": service}).to_string())
+                .is_none()
+        );
     }
 }

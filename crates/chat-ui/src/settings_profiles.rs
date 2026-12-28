@@ -55,6 +55,24 @@ pub fn plan(input_json: &str) -> Option<String> {
         "ensure" => {
             work.ensure(legacy_name, encrypted)?;
         }
+        "migrateLegacySeed" => {
+            let has_existing_settings = request.prefs.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "api_profiles_v1" | "active_api_profile" | "onboarding_complete"
+                )
+            });
+            let onboarding_complete = request
+                .prefs
+                .get("onboarding_complete")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            work.set_bool(
+                "onboarding_complete",
+                onboarding_complete && has_existing_settings,
+            );
+            work.ensure(legacy_name, encrypted)?;
+        }
         "syncActive" => {
             work.sync_active()?;
         }
