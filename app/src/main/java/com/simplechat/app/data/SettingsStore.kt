@@ -476,6 +476,24 @@ class SettingsStore(
         return true
     }
 
+    private fun applyAppearancePlan(op: String, prefs: MutablePreferences, extras: JsonObject): Boolean {
+        val payload = buildJsonObject {
+            put("op", op)
+            put("prefs", prefs.toRustPrefsJson())
+            extras.forEach { (key, value) -> put(key, value) }
+        }.toString()
+        val raw = NativeCore.settingsAppearancePlan(payload) ?: return false
+        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        plan.patches.forEach { patch -> applyPatch(prefs, patch) }
+        return true
+    }
+
+    private suspend fun setAppearance(op: String, extras: JsonObject = JsonObject(emptyMap())) {
+        preferences.edit { prefs ->
+            check(applyAppearancePlan(op, prefs, extras)) { "Appearance settings update rejected: $op" }
+        }
+    }
+
     private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
         val value = patch.value
         val remove = value == null || value is JsonNull
@@ -611,43 +629,48 @@ class SettingsStore(
     }
 
     suspend fun setThemeMode(modeId: String) {
-        preferences.edit { it[Keys.THEME_MODE] = modeId }
+        setAppearance("setThemeMode", buildJsonObject { put("value", modeId) })
     }
 
     suspend fun setUiStyle(styleId: String) {
-        preferences.edit { it[Keys.UI_STYLE] = styleId }
+        setAppearance("setUiStyle", buildJsonObject { put("value", styleId) })
     }
 
     suspend fun setInputStyle(styleId: String) {
-        preferences.edit { it[Keys.INPUT_STYLE] = styleId }
+        setAppearance("setInputStyle", buildJsonObject { put("value", styleId) })
     }
 
     suspend fun setUseSimpleCatIcon(enabled: Boolean) {
-        preferences.edit { it[Keys.USE_SIMPLE_CAT_ICON] = enabled }
+        setAppearance("setUseSimpleCatIcon", buildJsonObject { put("value", enabled) })
     }
 
     suspend fun setAccentColor(colorId: String) {
-        preferences.edit { it[Keys.ACCENT_COLOR] = colorId }
+        setAppearance("setAccentColor", buildJsonObject { put("value", colorId) })
     }
 
     suspend fun setOnboardingComplete() {
-        preferences.edit { it[Keys.ONBOARDING_COMPLETE] = true }
+        setAppearance("setOnboardingComplete")
     }
 
     suspend fun setFontScale(scale: Float) {
-        preferences.edit { it[Keys.FONT_SCALE] = scale }
+        setAppearance("setFontScale", buildJsonObject { put("value", scale) })
     }
 
     suspend fun setShareImageSettings(settings: ShareImageSettings) {
-        preferences.edit { it[Keys.SHARE_IMAGE] = apiProfileJson.encodeToString(settings) }
+        setAppearance(
+            "setShareImageSettings",
+            buildJsonObject {
+                put("value", apiProfileJson.encodeToJsonElement(ShareImageSettings.serializer(), settings))
+            },
+        )
     }
 
     suspend fun setFavoritesGroupMode(modeId: String) {
-        preferences.edit { it[Keys.FAVORITES_GROUP_MODE] = modeId }
+        setAppearance("setFavoritesGroupMode", buildJsonObject { put("value", modeId) })
     }
 
     suspend fun setFavoritesSort(sortId: String) {
-        preferences.edit { it[Keys.FAVORITES_SORT] = sortId }
+        setAppearance("setFavoritesSort", buildJsonObject { put("value", sortId) })
     }
 
     /**
@@ -667,13 +690,8 @@ class SettingsStore(
     }
 
     suspend fun setFollowSystemFont(follow: Boolean) {
-        preferences.edit { it[Keys.FOLLOW_SYSTEM_FONT] = follow }
+        setAppearance("setFollowSystemFont", buildJsonObject { put("value", follow) })
     }
-
-    private fun readImportedFonts(prefs: Preferences): List<ImportedFont> =
-        prefs[Keys.FONTS]?.let { raw ->
-            runCatching { apiProfileJson.decodeFromString<List<ImportedFont>>(raw) }.getOrNull()
-        }.orEmpty()
 
     private fun readLoadingWords(prefs: Preferences): List<String> =
         prefs[Keys.LOADING_WORDS]?.let { raw ->
@@ -874,39 +892,38 @@ class SettingsStore(
 
     /** 保存导入的字体列表（只存元数据，字节在 filesDir/fonts）。 */
     suspend fun setFonts(fonts: List<ImportedFont>) {
-        preferences.edit { it[Keys.FONTS] = apiProfileJson.encodeToString(fonts.distinctBy(ImportedFont::id)) }
+        setAppearance(
+            "setFonts",
+            buildJsonObject {
+                put(
+                    "value",
+                    JsonArray(fonts.map { apiProfileJson.encodeToJsonElement(ImportedFont.serializer(), it) }),
+                )
+            },
+        )
     }
 
     /** Append an imported font without racing another editor operation. */
     suspend fun addImportedFont(font: ImportedFont) {
-        preferences.edit { prefs ->
-            val fonts = readImportedFonts(prefs).filterNot { it.id == font.id } + font
-            prefs[Keys.FONTS] = apiProfileJson.encodeToString(fonts)
-        }
+        setAppearance(
+            "addImportedFont",
+            buildJsonObject { put("value", apiProfileJson.encodeToJsonElement(ImportedFont.serializer(), font)) },
+        )
     }
 
     /** Remove the registry entry and clear selections that refer to it atomically. */
     suspend fun removeImportedFont(id: String) {
         if (id.isBlank()) return
-        preferences.edit { prefs ->
-            val fonts = readImportedFonts(prefs).filterNot { it.id == id }
-            prefs[Keys.FONTS] = apiProfileJson.encodeToString(fonts)
-            listOf(Keys.UI_FONT, Keys.USER_FONT, Keys.ASSISTANT_FONT).forEach { key ->
-                if (prefs[key] == id) prefs.remove(key)
-            }
-        }
+        setAppearance("removeImportedFont", buildJsonObject { put("id", id) })
     }
 
     /** 设置某一层用哪个字体；`null` 表示回到系统字体。 */
     suspend fun setFontSlot(slot: FontSlot, fontId: String?) {
-        val key = when (slot) {
-            FontSlot.UI -> Keys.UI_FONT
-            FontSlot.USER -> Keys.USER_FONT
-            FontSlot.ASSISTANT -> Keys.ASSISTANT_FONT
+        val extras = buildJsonObject {
+            put("slot", slot.name)
+            fontId?.let { put("fontId", it) }
         }
-        preferences.edit {
-            if (fontId == null) it.remove(key) else it[key] = fontId
-        }
+        setAppearance("setFontSlot", extras)
     }
 
     suspend fun setServiceApi(files: Boolean, config: ServiceApiConfig) {
@@ -994,15 +1011,12 @@ class SettingsStore(
 
     /** 自定义截取位置开关。 */
     suspend fun setWallpaperCustomCrop(enabled: Boolean) {
-        preferences.edit { it[Keys.WALLPAPER_CUSTOM_CROP] = enabled }
+        setAppearance("setWallpaperCustomCrop", buildJsonObject { put("value", enabled) })
     }
 
     /** 拖动预览时更新截取位置（0..1）。 */
     suspend fun setWallpaperOffset(x: Float, y: Float) {
-        preferences.edit {
-            it[Keys.WALLPAPER_OFFSET_X] = x.coerceIn(0f, 1f)
-            it[Keys.WALLPAPER_OFFSET_Y] = y.coerceIn(0f, 1f)
-        }
+        setAppearance("setWallpaperOffset", buildJsonObject { put("x", x); put("y", y) })
     }
 
     /** 朗读音色：名字用来精确选中，标签用来在设置页显示（见 [StoredSettings.ttsVoiceName]）。 */
