@@ -290,6 +290,7 @@ pub mod liquid;
 pub mod loading_words_sheet;
 pub mod message_index;
 pub mod message_tree_query;
+pub mod message_trash;
 pub mod message_list;
 pub mod message_share_tools;
 pub mod motion;

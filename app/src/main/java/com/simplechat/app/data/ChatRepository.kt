@@ -24,6 +24,7 @@ import com.simplechat.app.db.FavoriteMembershipEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.MessageDeletionScope
 import com.simplechat.app.db.MessageTree
+import com.simplechat.app.db.MessageTrashPlanner
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.data.import.DeepSeekHistory
 import com.simplechat.app.data.import.DeepSeekShare
@@ -1027,18 +1028,19 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
         if (messageIds.isEmpty()) return 0
         val trashed = db.withTransaction {
             check(conversations.findById(conversationId)?.let { it.deletedAt == null } == true)
-            val tree = messages.getLightFor(conversationId)
-            val wanted = MessageTree.deletionIds(tree, messageIds, scope)
             // 已进回收站的版本不重复写：再写一次会把它并进新的操作批次，撤销时跟着复活。
-            val ids = tree.filter { it.id in wanted && it.visible }.mapTo(HashSet()) { it.id }
-            if (ids.isEmpty()) return@withTransaction 0
+            val plan = MessageTrashPlanner.planDelete(
+                rows = messages.getLightFor(conversationId),
+                selected = messageIds,
+                scope = scope,
+                compactions = compactionDao.getFor(conversationId).map { it.id to it.throughMessageId },
+            )
+            if (plan.trashIds.isEmpty()) return@withTransaction 0
             val now = System.currentTimeMillis()
             val operation = java.util.UUID.randomUUID().toString()
-            compactionDao.getFor(conversationId).filter { summary ->
-                MessageTree.ancestry(tree, summary.throughMessageId).any { it.id in ids }
-            }.forEach { compactionDao.delete(it.id) }
-            ids.toList().chunked(MessageQueryChunk).forEach { messages.setMessageTrash(it, now, operation) }
-            ids.size
+            plan.compactionIds.forEach { compactionDao.delete(it) }
+            plan.trashIds.chunked(MessageQueryChunk).forEach { messages.setMessageTrash(it, now, operation) }
+            plan.trashIds.size
         }
         deleteCompactionCheckpoint(conversationId)
         return trashed
@@ -1051,29 +1053,28 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                 if (conversations.findById(conversationId)?.let { it.deletedAt == null } != true) return@forEach
                 // 一次删除操作是一个整体：恢复/彻底删除都必须覆盖同 operationId 的全部行。
                 val operationIds = selected.mapTo(HashSet()) { it.operationId }
-                val tree = messages.getLightFor(conversationId)
-                val ids = tree.filter { it.trashedAt != null && it.trashOperationId in operationIds }
-                    .mapTo(HashSet()) { it.id }
-                if (ids.isEmpty()) return@forEach
+                val plan = MessageTrashPlanner.planChange(
+                    rows = messages.getLightFor(conversationId),
+                    operationIds = operationIds,
+                    restore = restore,
+                )
+                if (plan.targetIds.isEmpty()) return@forEach
                 if (restore) {
-                    ids.toList().chunked(MessageQueryChunk).forEach { messages.setMessageTrash(it, null, null) }
+                    plan.targetIds.chunked(MessageQueryChunk).forEach { messages.setMessageTrash(it, null, null) }
                 } else {
-                    ids.toList().chunked(MessageQueryChunk).forEach { messages.scrubMessageNodes(it) }
+                    plan.targetIds.chunked(MessageQueryChunk).forEach { messages.scrubMessageNodes(it) }
                     // 消息被彻底删除：收藏保留正文与图片，只断开指向它的指针（§48.7.1）。
-                    ids.forEach { favorites.detachMessage(it) }
+                    plan.targetIds.forEach { favorites.detachMessage(it) }
                     attachmentRefs.pathsOf(conversationId).forEach { path ->
                         attachmentRefs.removeIfUnused(conversationId, path)
                         released += path
                     }
                 }
-                val updated = tree.map { row ->
-                    if (row.id in ids) row.copy(trashedAt = null, trashOperationId = null, isDeletedNode = !restore) else row
-                }
-                val keep = MessageTree.reachable(updated, includeTrash = true)
-                updated.filter { it.isDeletedNode && it.id !in keep }.map { it.id }
-                    .chunked(MessageQueryChunk).forEach { messages.deleteByIds(it) }
+                plan.deleteIds.chunked(MessageQueryChunk).forEach { messages.deleteByIds(it) }
                 if (!restore) {
-                    repairMessageNavigation(conversationId, updated.filter { !it.isDeletedNode || it.id in keep })
+                    plan.activations.forEach { activation ->
+                        messages.activate(activation.id, conversationId, activation.parentId)
+                    }
                 }
             }
             released
@@ -1088,29 +1089,6 @@ class ChatRepository(private val db: AppDatabase, private val context: Context) 
                     AttachmentFiles.delete(context, path)
                 }
             }
-        }
-    }
-
-    private suspend fun repairMessageNavigation(conversationId: String, tree: List<com.simplechat.app.db.MessageLight>) {
-        val reachable = MessageTree.reachable(tree)
-        for ((parent, children) in tree.groupBy { it.parentId }) {
-            val active = children.filter { it.active }
-            /*
-             * 已被移入回收站的消息**不能继续当活跃路径**。
-             *
-             * 旧检查只问"它在不在 reachable 里"，而 `reachable` 会把"还有可见后代"的
-             * 隐藏祖先也算进来 —— 于是一条刚被删掉、但下面还挂着后续消息的版本会被
-             * 判成"仍然合法"，路径穿过它继续往下走。界面上表现为版本条还在、正文空了，
-             * 看起来就像"这个版本没删掉"。
-             */
-            if (active.size == 1 && active.single().visible && active.single().id in reachable) continue
-            val options = children.filter { it.visible && it.id in reachable }.sortedBy { it.variantIndex }
-            if (options.isEmpty()) continue
-            // 优先接管"被删那条的位置"（同下标或更靠后的一版），避免分支突然跳到第一版。
-            val oldIndex = active.firstOrNull()?.variantIndex
-            val replacement = if (oldIndex == null) options.first()
-                else options.firstOrNull { it.variantIndex >= oldIndex } ?: options.last()
-            messages.activate(replacement.id, conversationId, parent)
         }
     }
 
