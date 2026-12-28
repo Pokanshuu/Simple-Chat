@@ -436,6 +436,21 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_toolPolicyPlan(
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_compactionPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let Some(request_json) = string(&env, &request_json) else {
+        return null_mut();
+    };
+    match chat_ui::compaction_plan::plan(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
 // Bit layout is kept at the FFI boundary; the reusable view uses typed fields.
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerView(

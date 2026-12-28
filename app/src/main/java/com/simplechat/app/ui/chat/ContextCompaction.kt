@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.DefaultAutoCompactThresholdSentinel
 import com.simplechat.app.data.CompactionCheckpoint
@@ -13,6 +14,15 @@ import com.simplechat.app.db.CompactionEntity
 import androidx.annotation.StringRes
 import java.io.IOException
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -69,18 +79,33 @@ internal fun compactionCandidates(
     path: List<UiMessage>,
     compaction: CompactionEntity?,
 ): List<UiMessage> {
-    val covered = compaction
-        ?.takeIf { it.summary.isNotBlank() }
-        ?.let { summary -> path.indexOfFirst { it.id == summary.throughMessageId } }
-        ?: -1
-    return path.asSequence()
-        .drop(covered + 1)
-        .filter { !it.streaming && (it.content.isNotBlank() || it.attachments.isNotEmpty()) }
-        .toList()
+    if (path.isEmpty()) return emptyList()
+    val request = buildJsonObject {
+        put("op", "candidates")
+        put("rows", JsonArray(path.map { message ->
+            buildJsonObject {
+                put("id", message.id)
+                put("streaming", message.streaming)
+                put("contentBlank", message.content.isBlank())
+                put("hasAttachments", message.attachments.isNotEmpty())
+            }
+        }))
+        compaction?.let { put("compaction", compactionRefJson(it)) }
+    }
+    val byId = path.associateBy { it.id }
+    return compactionPlanCall(request).getValue("ids").jsonArray.mapNotNull { element ->
+        byId[element.jsonPrimitive.content]
+    }
 }
 
 internal fun compactedSummaryReduced(previous: String, next: String): Boolean =
-    TokenEstimate.of(next) < TokenEstimate.of(previous)
+    compactionPlanCall(
+        buildJsonObject {
+            put("op", "summaryReduced")
+            put("previous", previous)
+            put("next", next)
+        },
+    ).getValue("reduced").jsonPrimitive.boolean
 
 internal fun hasCompactableHistory(
     path: List<UiMessage>,
@@ -100,19 +125,35 @@ internal fun compactionCutIndex(
     keepRecentMessages: Int = 6,
     forceLatestIntoSummary: Boolean = false,
 ): Int {
-    var cut = (messages.size - keepRecentMessages.coerceAtLeast(1)).coerceAtLeast(0)
-    while (cut > 0 && messages[cut].role != MessageRole.USER) cut--
-    val costs = messages.map { message ->
-        TokenEstimate.of(message.content).toLong() + 8L +
-            attachmentTokenSummary(message.attachments).tokens
+    if (messages.isEmpty()) return 0
+    val request = buildJsonObject {
+        put("op", "cutIndex")
+        put("rows", JsonArray(messages.map { message ->
+            buildJsonObject {
+                put("isUser", message.role == MessageRole.USER)
+                put(
+                    "cost",
+                    TokenEstimate.of(message.content).toLong() + 8L +
+                        attachmentTokenSummary(message.attachments).tokens,
+                )
+            }
+        }))
+        put("recentTokenBudget", recentTokenBudget)
+        put("keepRecentMessages", keepRecentMessages)
+        put("forceLatestIntoSummary", forceLatestIntoSummary)
     }
-    var recentTokens = costs.drop(cut).sum()
-    while (recentTokens > recentTokenBudget) {
-        val next = (cut + 1 until messages.size).firstOrNull { messages[it].role == MessageRole.USER } ?: break
-        for (index in cut until next) recentTokens -= costs[index]
-        cut = next
-    }
-    return if (forceLatestIntoSummary && cut == 0 && messages.isNotEmpty()) messages.size else cut
+    return compactionPlanCall(request).getValue("cut").jsonPrimitive.int
+}
+
+private fun compactionRefJson(compaction: CompactionEntity): JsonObject = buildJsonObject {
+    put("throughMessageId", compaction.throughMessageId)
+    put("summaryBlank", compaction.summary.isBlank())
+}
+
+private fun compactionPlanCall(request: JsonObject): JsonObject {
+    val raw = NativeCore.compactionPlan(request.toString())
+        ?: error("Native compaction plan returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject
 }
 
 internal data class CompactionPrompts(
