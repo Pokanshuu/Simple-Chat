@@ -1,4 +1,8 @@
 //! JNI only transfers values. No Activity, thread, credential or native handle is retained.
+//!
+//! FROZEN (2.0.0-r, W2): legacy hand-written JNI bridge.
+//! 冻结：不再新增 UI/状态/排版/动效模块，不再新增手写 JNI。
+//! 存量导出保持现状、不删不改；新的跨端共享业务 API 只经 UniFFI 绑定暴露。
 use chat_ui::motion;
 use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{

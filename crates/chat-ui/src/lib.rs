@@ -1,5 +1,10 @@
 //! Application UI contracts. Components consume semantic tokens; a style changes
 //! recipes rather than duplicating page code.
+//!
+//! FROZEN (2.0.0-r, W2): legacy UI, state, layout and motion modules.
+//! 冻结：不再新增 UI/状态/排版/动效模块，不再新增手写 JNI。
+//! 存量保持现状、不删不改、不迁移调用点；新的跨端共享业务核心由
+//! `crates/chat-core-ffi` 通过 UniFFI 提供。
 
 #![recursion_limit = "512"]
 
