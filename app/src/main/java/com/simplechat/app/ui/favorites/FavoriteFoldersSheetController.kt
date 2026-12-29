@@ -4,18 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Immutable Favorites folder-sheet local state owned by Rust
- * (`chat_ui::favorite_folders_sheet::FavoriteFoldersSheetState`). Default wire:
+ * Immutable favorites folder-sheet local state. Default wire:
  * `{"checked":[],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":false}`.
  */
 @Serializable
@@ -28,7 +22,7 @@ data class FavoriteFoldersSheetStateDto(
     val closing: Boolean = false,
 )
 
-/** JSON dialect shared with Rust (explicit nulls/defaults + forward-compatible reads). */
+/** JSON dialect for saved snapshots (explicit nulls/defaults + forward-compatible reads). */
 internal val FavoriteFoldersSheetJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -36,56 +30,35 @@ internal val FavoriteFoldersSheetJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around the Rust folder-sheet local UI state
- * (`chat_ui::favorite_folders_sheet`), the 21st independent Rust UI state
- * registry.
+ * Compose-facing holder for the folder-sheet local UI state (formerly Rust
+ * `chat_ui::favorite_folders_sheet`, registry 21).
  *
- * `FavoriteFoldersSheet` used to keep six Compose fields: provisional
- * `checked` folder selection, inline `creating` dialog, `renameTarget`
- * / `deleteTarget` folder ids, `nameError` flag and the `closing` latch that
- * makes `closeThen` run once. The state
- * now lives in Rust: this controller owns one native handle, forwards intents
- * and publishes the returned snapshot.
+ * `FavoriteFoldersSheet` used to keep six Compose fields: provisional `checked`
+ * folder selection, inline `creating` dialog, `renameTarget` / `deleteTarget`
+ * folder ids, `nameError` flag and the `closing` latch that makes `closeThen`
+ * run once. That state now lives in pure Kotlin ([FavoriteFoldersSheetMachine]);
+ * this controller is a thin Compose adapter with no native handle and no
+ * native library dependency.
  *
  * Compose still resolves folder ids against the live `folders` list, owns the
- * Dialog window, runs `onCreate`/`onRename`/
- * `onDelete`/`onApply`/`onDismiss`, and passes the provisional `checked` list
- * to apply. `seeded(selected)` initializes the provisional selection.
+ * Dialog window, runs `onCreate`/`onRename`/`onDelete`/`onApply`/`onDismiss`,
+ * and passes the provisional `checked` list to apply. `seeded(selected)`
+ * initializes the provisional selection (normalized: blanks dropped and
+ * duplicates removed in first-seen order).
  */
 class FavoriteFoldersSheetController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** True once [close] ran; never reset. */
+    private var closedFlag: Boolean = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: FavoriteFoldersSheetStateDto by mutableStateOf(FavoriteFoldersSheetStateDto())
+    /** Latest immutable snapshot. */
+    var state: FavoriteFoldersSheetStateDto by mutableStateOf(FavoriteFoldersSheetMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "FavoriteFoldersSheetController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Folder-sheet state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.favoriteFoldersSheetNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.favoriteFoldersSheetNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.favoriteFoldersSheetSnapshot(created)
-                ?: error("NativeCore.favoriteFoldersSheetSnapshot returned null for a fresh handle")
-            state = FavoriteFoldersSheetJson.decodeFromString(FavoriteFoldersSheetStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.favoriteFoldersSheetFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has been called. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     /** Provisional selection for the apply button (application order preserved). */
     val checked: List<String> get() = state.checked
@@ -97,92 +70,84 @@ class FavoriteFoldersSheetController(restoreJson: String? = null) : Closeable {
     /** Exit latch; set once by [beginClosing] and used by Compose `closeThen`. */
     val closing: Boolean get() = state.closing
 
-    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
+    /**
+     * Applies one JSON event; returns `null` when closed or rejected (state
+     * unchanged). A well-formed event with a blank id is a no-op returning the
+     * unchanged snapshot.
+     */
     fun dispatch(eventJson: String): FavoriteFoldersSheetStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.favoriteFoldersSheetDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = FavoriteFoldersSheetJson.decodeFromString(FavoriteFoldersSheetStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+        if (closedFlag) return null
+        val event = FavoriteFoldersSheetMachine.parseEvent(eventJson) ?: return null
+        val next = FavoriteFoldersSheetMachine.apply(state, event)
+        state = next
+        next
     }
 
-    /** Authoritative Rust snapshot for [saver]; falls back to last state after close. */
+    /** Snapshot for [saver]; encodes the current state (defaults after close). */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.favoriteFoldersSheetSnapshot(current) else null
-        snapshot ?: FavoriteFoldersSheetJson.encodeToString(FavoriteFoldersSheetStateDto.serializer(), state)
+        FavoriteFoldersSheetJson.encodeToString(FavoriteFoldersSheetStateDto.serializer(), state)
     }
 
-    /** Releases the native handle and resets [state]; idempotent. */
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = FavoriteFoldersSheetStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.favoriteFoldersSheetFree(current)
         }
     }
 
-    /** Replace provisional selection; Rust drops blanks and dedups in order. */
-    fun setChecked(ids: List<String>): FavoriteFoldersSheetStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "setChecked")
-            put("ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } })
-        }.toString(),
-    )
+    private fun applySafely(event: FavoriteFoldersSheetEvent): FavoriteFoldersSheetStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = FavoriteFoldersSheetMachine.apply(state, event)
+        state = next
+        next
+    }
 
-    /** Toggle one folder id (ignored by Rust when blank or closing). */
-    fun toggle(id: String): FavoriteFoldersSheetStateDto? = dispatch(
-        buildJsonObject { put("type", "toggle"); put("id", id) }.toString(),
-    )
+    /** Replace provisional selection; blanks are dropped and duplicates removed in order. */
+    fun setChecked(ids: List<String>): FavoriteFoldersSheetStateDto? =
+        applySafely(FavoriteFoldersSheetEvent.SetChecked(ids))
 
-    fun openCreate(): FavoriteFoldersSheetStateDto? = dispatch("""{"type":"openCreate"}""")
+    /** Toggle one folder id (ignored when blank or closing). */
+    fun toggle(id: String): FavoriteFoldersSheetStateDto? =
+        applySafely(FavoriteFoldersSheetEvent.Toggle(id))
 
-    fun closeCreate(): FavoriteFoldersSheetStateDto? = dispatch("""{"type":"closeCreate"}""")
+    fun openCreate(): FavoriteFoldersSheetStateDto? = applySafely(FavoriteFoldersSheetEvent.OpenCreate)
 
-    fun openRename(folderId: String): FavoriteFoldersSheetStateDto? = dispatchFolder("openRename", folderId)
+    fun closeCreate(): FavoriteFoldersSheetStateDto? = applySafely(FavoriteFoldersSheetEvent.CloseCreate)
 
-    fun closeRename(): FavoriteFoldersSheetStateDto? = dispatch("""{"type":"closeRename"}""")
+    fun openRename(folderId: String): FavoriteFoldersSheetStateDto? =
+        applySafely(FavoriteFoldersSheetEvent.OpenRename(folderId))
 
-    fun openDelete(folderId: String): FavoriteFoldersSheetStateDto? = dispatchFolder("openDelete", folderId)
+    fun closeRename(): FavoriteFoldersSheetStateDto? = applySafely(FavoriteFoldersSheetEvent.CloseRename)
 
-    fun closeDelete(): FavoriteFoldersSheetStateDto? = dispatch("""{"type":"closeDelete"}""")
+    fun openDelete(folderId: String): FavoriteFoldersSheetStateDto? =
+        applySafely(FavoriteFoldersSheetEvent.OpenDelete(folderId))
 
-    private fun dispatchFolder(type: String, folderId: String): FavoriteFoldersSheetStateDto? = dispatch(
-        buildJsonObject { put("type", type); put("folderId", folderId) }.toString(),
-    )
+    fun closeDelete(): FavoriteFoldersSheetStateDto? = applySafely(FavoriteFoldersSheetEvent.CloseDelete)
 
     /** Record the latest create/rename result (shows the inline error text). */
     fun setNameError(value: Boolean): FavoriteFoldersSheetStateDto? =
-        dispatch("""{"type":"setNameError","value":$value}""")
+        applySafely(FavoriteFoldersSheetEvent.SetNameError(value))
 
-    /** Latch exit; further opens/toggles are ignored by Rust. */
-    fun beginClosing(): FavoriteFoldersSheetStateDto? = dispatch("""{"type":"beginClosing"}""")
+    /** Latch exit; further opens/toggles are ignored. */
+    fun beginClosing(): FavoriteFoldersSheetStateDto? =
+        applySafely(FavoriteFoldersSheetEvent.BeginClosing)
 
-    /** Forget all sheet-local state while keeping the handle usable. */
-    fun reset(): FavoriteFoldersSheetStateDto? = dispatch("""{"type":"reset"}""")
+    /** Forget all sheet-local state while keeping the controller usable. */
+    fun reset(): FavoriteFoldersSheetStateDto? = applySafely(FavoriteFoldersSheetEvent.Reset)
 
     companion object {
         fun restore(savedJson: String?): FavoriteFoldersSheetController = FavoriteFoldersSheetController(savedJson)
 
         /** New controller seeded with the caller's currently selected folder ids. */
-        fun seeded(selected: List<String>): FavoriteFoldersSheetController = FavoriteFoldersSheetController(
-            FavoriteFoldersSheetJson.encodeToString(
-                FavoriteFoldersSheetStateDto.serializer(),
+        fun seeded(selected: List<String>): FavoriteFoldersSheetController {
+            val normalized = FavoriteFoldersSheetMachine.normalized(
                 FavoriteFoldersSheetStateDto(checked = selected),
-            ),
-        )
+            )
+            return FavoriteFoldersSheetController(
+                FavoriteFoldersSheetJson.encodeToString(FavoriteFoldersSheetStateDto.serializer(), normalized),
+            )
+        }
 
         val saver: Saver<FavoriteFoldersSheetController, String> = Saver(
             save = { it.saveJson() },

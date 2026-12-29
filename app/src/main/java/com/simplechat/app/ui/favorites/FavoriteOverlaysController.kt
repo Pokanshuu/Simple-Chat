@@ -4,13 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
@@ -25,9 +20,8 @@ data class FavoriteSheetDto(
 )
 
 /**
- * Immutable Favorites dialog/sheet state owned by Rust
- * (`chat_ui::favorites_overlays::FavoriteOverlaysState`). All fields are
- * always present on the wire; default:
+ * Immutable favorites dialog/sheet state. All fields are always present on the
+ * wire; default:
  * `{"sheet":null,"filterMenuOpen":false,"creatingFolder":false,"noteTargetId":null,"deleteTargetId":null,"viewerFavoriteId":null,"batchDeleteOpen":false}`.
  */
 @Serializable
@@ -41,7 +35,7 @@ data class FavoriteOverlaysStateDto(
     val batchDeleteOpen: Boolean = false,
 )
 
-/** JSON dialect shared with Rust (explicit nulls/defaults + forward-compatible reads). */
+/** JSON dialect for saved snapshots (explicit nulls/defaults + forward-compatible reads). */
 internal val FavoriteOverlaysJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -49,51 +43,30 @@ internal val FavoriteOverlaysJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust Favorites overlay targets
- * (`chat_ui::favorites_overlays`), the 20th independent Rust UI state registry.
+ * Compose-facing holder for the favorites-page modal/sheet target state
+ * (formerly Rust `chat_ui::favorites_overlays`, the 20th UI state registry).
  *
  * `FavoritesScreen` used to keep seven Compose fields for the folder sheet,
  * filter menu, new-folder/note/delete/batch-delete confirmations and image
- * viewer. The target state now lives in Rust: this controller owns one native
- * handle, forwards open/close intents and publishes the returned snapshot.
- * Compose still resolves favorite entities against the live list, decodes the
- * viewer's image attachments, renders the dialogs and performs every VM side
- * effect. Blank favorite ids are ignored by Rust.
+ * viewer. That state now lives in pure Kotlin ([FavoriteOverlaysMachine]);
+ * this controller is a thin Compose adapter with no native handle and no
+ * native library dependency. Compose still resolves favorite entities against
+ * the live list, decodes the viewer's image attachments, renders the dialogs
+ * and performs every VM side effect. Blank favorite ids are ignored.
  */
 class FavoriteOverlaysController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** True once [close] ran; never reset. */
+    private var closedFlag: Boolean = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: FavoriteOverlaysStateDto by mutableStateOf(FavoriteOverlaysStateDto())
+    /** Latest immutable snapshot. */
+    var state: FavoriteOverlaysStateDto by mutableStateOf(FavoriteOverlaysMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "FavoriteOverlaysController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Favorites overlay state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.favoriteOverlayNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.favoriteOverlayNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.favoriteOverlaySnapshot(created)
-                ?: error("NativeCore.favoriteOverlaySnapshot returned null for a fresh handle")
-            state = FavoriteOverlaysJson.decodeFromString(FavoriteOverlaysStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.favoriteOverlayFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has been called. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val sheet: FavoriteSheetDto? get() = state.sheet
     val filterMenuOpen: Boolean get() = state.filterMenuOpen
@@ -103,95 +76,82 @@ class FavoriteOverlaysController(restoreJson: String? = null) : Closeable {
     val viewerFavoriteId: String? get() = state.viewerFavoriteId
     val batchDeleteOpen: Boolean get() = state.batchDeleteOpen
 
-    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
+    /**
+     * Applies one JSON event; returns `null` when closed or rejected (state
+     * unchanged). A well-formed event whose id is blank is a no-op returning the
+     * unchanged snapshot.
+     */
     fun dispatch(eventJson: String): FavoriteOverlaysStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.favoriteOverlayDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = FavoriteOverlaysJson.decodeFromString(FavoriteOverlaysStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+        if (closedFlag) return null
+        val event = FavoriteOverlaysMachine.parseEvent(eventJson) ?: return null
+        val next = FavoriteOverlaysMachine.apply(state, event)
+        state = next
+        next
     }
 
-    /** Authoritative Rust snapshot for [saver]; falls back to last state after close. */
+    /** Snapshot for [saver]; encodes the current state (defaults after close). */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.favoriteOverlaySnapshot(current) else null
-        snapshot ?: FavoriteOverlaysJson.encodeToString(FavoriteOverlaysStateDto.serializer(), state)
+        FavoriteOverlaysJson.encodeToString(FavoriteOverlaysStateDto.serializer(), state)
     }
 
-    /** Releases the native handle and resets [state]; idempotent. */
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = FavoriteOverlaysStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.favoriteOverlayFree(current)
         }
     }
-
-    private fun openSheet(kind: String, favoriteId: String?): FavoriteOverlaysStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "openSheet")
-            put("kind", kind)
-            put("favoriteId", favoriteId?.let(::JsonPrimitive) ?: JsonNull)
-        }.toString(),
-    )
 
     /** Top-bar folder management (rename / delete / create). */
-    fun openSheetManage(): FavoriteOverlaysStateDto? = openSheet("manage", null)
+    fun openSheetManage(): FavoriteOverlaysStateDto? =
+        applySafely(FavoriteOverlayEvent.OpenSheet(FavoriteSheetKinds.MANAGE, null))
 
     /** Batch add current selection to folders (only adds). */
-    fun openSheetBatch(): FavoriteOverlaysStateDto? = openSheet("batch", null)
+    fun openSheetBatch(): FavoriteOverlaysStateDto? =
+        applySafely(FavoriteOverlayEvent.OpenSheet(FavoriteSheetKinds.BATCH, null))
 
-    /** Choose folders for one favorite; Rust ignores a blank id. */
-    fun openSheetSingle(favoriteId: String): FavoriteOverlaysStateDto? = openSheet("single", favoriteId)
+    /** Choose folders for one favorite; blank ids are ignored. */
+    fun openSheetSingle(favoriteId: String): FavoriteOverlaysStateDto? =
+        applySafely(FavoriteOverlayEvent.OpenSheet(FavoriteSheetKinds.SINGLE, favoriteId))
 
-    fun closeSheet(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeSheet"}""")
+    fun closeSheet(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseSheet)
 
-    fun openFilterMenu(): FavoriteOverlaysStateDto? = dispatch("""{"type":"openFilterMenu"}""")
+    fun openFilterMenu(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.OpenFilterMenu)
 
-    fun closeFilterMenu(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeFilterMenu"}""")
+    fun closeFilterMenu(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseFilterMenu)
 
-    fun openCreateFolder(): FavoriteOverlaysStateDto? = dispatch("""{"type":"openCreateFolder"}""")
+    fun openCreateFolder(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.OpenCreateFolder)
 
-    fun closeCreateFolder(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeCreateFolder"}""")
+    fun closeCreateFolder(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseCreateFolder)
 
-    fun openNote(favoriteId: String): FavoriteOverlaysStateDto? = dispatchId("openNote", favoriteId)
+    fun openNote(favoriteId: String): FavoriteOverlaysStateDto? =
+        applySafely(FavoriteOverlayEvent.OpenNote(favoriteId))
 
-    fun closeNote(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeNote"}""")
+    fun closeNote(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseNote)
 
-    fun openDelete(favoriteId: String): FavoriteOverlaysStateDto? = dispatchId("openDelete", favoriteId)
+    fun openDelete(favoriteId: String): FavoriteOverlaysStateDto? =
+        applySafely(FavoriteOverlayEvent.OpenDelete(favoriteId))
 
-    fun closeDelete(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeDelete"}""")
+    fun closeDelete(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseDelete)
 
-    fun openViewer(favoriteId: String): FavoriteOverlaysStateDto? = dispatchId("openViewer", favoriteId)
+    fun openViewer(favoriteId: String): FavoriteOverlaysStateDto? =
+        applySafely(FavoriteOverlayEvent.OpenViewer(favoriteId))
 
-    fun closeViewer(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeViewer"}""")
+    fun closeViewer(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseViewer)
 
-    fun openBatchDelete(): FavoriteOverlaysStateDto? = dispatch("""{"type":"openBatchDelete"}""")
+    fun openBatchDelete(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.OpenBatchDelete)
 
-    fun closeBatchDelete(): FavoriteOverlaysStateDto? = dispatch("""{"type":"closeBatchDelete"}""")
+    fun closeBatchDelete(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.CloseBatchDelete)
 
-    private fun dispatchId(type: String, favoriteId: String): FavoriteOverlaysStateDto? = dispatch(
-        buildJsonObject {
-            put("type", type)
-            put("favoriteId", favoriteId)
-        }.toString(),
-    )
+    /** Forget every overlay/target while keeping the controller usable. */
+    fun reset(): FavoriteOverlaysStateDto? = applySafely(FavoriteOverlayEvent.Reset)
 
-    /** Forget every overlay/target while keeping the handle usable. */
-    fun reset(): FavoriteOverlaysStateDto? = dispatch("""{"type":"reset"}""")
+    private fun applySafely(event: FavoriteOverlayEvent): FavoriteOverlaysStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = FavoriteOverlaysMachine.apply(state, event)
+        state = next
+        next
+    }
 
     companion object {
         fun restore(savedJson: String?): FavoriteOverlaysController = FavoriteOverlaysController(savedJson)

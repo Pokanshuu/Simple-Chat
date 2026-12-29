@@ -3,27 +3,24 @@ package com.simplechat.app.ui.favorites
 import androidx.compose.runtime.mutableStateOf
 import com.simplechat.app.data.FavoriteGroupMode
 import com.simplechat.app.data.FavoriteSort
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.FavoriteEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for the Rust favorites-page
- * UI state (`chat_ui::favorites_ui::FavoritesUiState`: search/filter/generation,
- * the grouping and sorting preference ids, and the collapsed group keys), and
- * the compatibility commit protocol the `FavoritesViewModel` uses to keep its
- * Kotlin `results` payload.
+ * Pure-JVM contract + controller behaviour for the favorites-page UI state
+ * (`FavoritesUiStateDto`: search/filter/generation, the grouping and sorting
+ * preference ids, and the collapsed group keys), and the compatibility commit
+ * protocol the `FavoritesViewModel` uses to keep its Kotlin `results` payload.
  *
- * The DTO/wire tests run everywhere. The controller and commit-protocol tests
- * exercise the real `android-bridge` JNI library and therefore only run where
- * NativeCore is enabled (the `:android-app` module); a module with
- * `RUST_ENABLED=false` skips them via JUnit assumptions.
+ * Everything runs on the plain JVM: the controller is backed by the pure
+ * [FavoritesUiMachine] and never touches the native library. The lower-level
+ * state-machine cases (every former Rust `favorites_ui` test) live in
+ * `FavoritesUiStateMachineTest`.
  *
  * `FavoritesViewModel` itself needs Android's `Main` dispatcher and a
  * Room-backed `ChatRepository`, neither of which is available in this plain
@@ -38,7 +35,7 @@ import org.junit.Test
  */
 class FavoritesUiControllerTest {
     private companion object {
-        // Byte-for-byte shapes locked in `crates/chat-ui/src/favorites_ui.rs`
+        // Byte-for-byte shapes originally locked in the former Rust `favorites_ui` suite
         // (`default_state_json_is_locked` / `state_json_is_locked_and_camel_case`).
         const val DEFAULT_JSON =
             """{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
@@ -50,12 +47,6 @@ class FavoritesUiControllerTest {
             """{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native favorites-UI tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun favorite(id: String): FavoriteEntity = FavoriteEntity(
         id = id,
@@ -194,7 +185,7 @@ class FavoritesUiControllerTest {
     @Test
     fun favoriteEnumsExposeTheIdsLockedByTheRustStateMachine() {
         // Locked against `GROUP_MODE_IDS` / `SORT_MODE_IDS` and the defaults in
-        // `crates/chat-ui/src/favorites_ui.rs`. Adding an enum entry without the
+        // the former Rust `favorites_ui` suite. Adding an enum entry without the
         // Rust list makes the native cross-check test fail.
         assertEquals(listOf("CONVERSATION", "FOLDER"), FavoriteGroupMode.entries.map { it.id })
         assertEquals(
@@ -224,7 +215,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun freshControllerStartsFromRustDefaultAndNativeSnapshotMatchesDto() {
-        requireNative()
         FavoritesUiController().use { ui ->
             assertEquals(FavoritesUiStateDto(), ui.state)
             assertEquals(FavoritesUiStateDto(), ui.stateFlow.value)
@@ -245,7 +235,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun updateQueryStoresRawValueAndBumpsGenerationEveryTime() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val first = ui.updateQuery("needle")
             assertNotNull(first)
@@ -300,7 +289,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun updateQueryPreservesFolderFilterAndSelectFolderPreservesGeneration() {
-        requireNative()
         FavoritesUiController().use { ui ->
             assertEquals(0L, ui.searchGeneration)
 
@@ -355,7 +343,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun selectFolderNormalizesBlankIdsAndKeepsNonBlankIdsVerbatim() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
 
@@ -398,7 +385,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun folderDeletedClearsMatchingFilterAndBumpsGeneration() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -429,7 +415,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun folderDeletedKeepsOtherFilterAndStillBumpsGeneration() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f2")
@@ -463,7 +448,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun folderDeletedMatchesIdsVerbatimAndPreservesRawQuery() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("  needle  ")
             ui.selectFolder("F1")
@@ -497,7 +481,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun refreshBumpsGenerationAndKeepsQueryAndFilter() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -523,7 +506,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun refreshOnBlankQueryStillBumpsGeneration() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val first = ui.refresh()
             assertEquals("", first?.query)
@@ -555,7 +537,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun generationIsMonotonicAcrossUpdateSelectDeleteAndRefresh() {
-        requireNative()
         FavoritesUiController().use { ui ->
             assertEquals(0L, ui.searchGeneration)
             ui.selectFolder("f1")
@@ -594,9 +575,8 @@ class FavoritesUiControllerTest {
 
     @Test
     fun rawDispatchAcceptsRustWireEventsAndRejectsInvalidOnes() {
-        requireNative()
         FavoritesUiController().use { ui ->
-            // The exact event shapes locked in `favorites_ui.rs`.
+            // The exact event shapes locked by the former `favorites_ui` suite.
             assertNotNull(ui.dispatch("""{"type":"updateQuery","value":"needle"}"""))
             assertEquals(SEARCHING_JSON, ui.saveJson())
             assertNotNull(ui.dispatch("""{"type":"selectFolder","id":"f1"}"""))
@@ -664,7 +644,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun restoreRoundTripsThroughSaveJsonAndConstructor() {
-        requireNative()
         val saved = FavoritesUiController().use { original ->
             original.updateQuery("needle") // 1
             original.selectFolder("f1")
@@ -719,7 +698,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun corruptOrMissingRestoreFallsBackToRustDefaults() {
-        requireNative()
         for (bad in listOf(
             null,
             "",
@@ -766,7 +744,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun inconsistentRestoreIsNormalizedByRust() {
-        requireNative()
         // A blank folder filter becomes "all favorites"; query and generation
         // are kept, and the restored controller keeps advancing from there.
         FavoritesUiController.restore(
@@ -830,7 +807,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun closeIsIdempotentAndRejectsLaterDispatchesWithoutLosingLastState() {
-        requireNative()
         val ui = FavoritesUiController()
         ui.updateQuery("needle")
         ui.selectFolder("f1")
@@ -886,7 +862,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun controllersOwnIndependentNativeHandles() {
-        requireNative()
         FavoritesUiController().use { first ->
             FavoritesUiController().use { second ->
                 first.updateQuery("alpha")
@@ -929,7 +904,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun stateFlowStaysInSyncWithComposeStateAndSurvivesRejectedEvents() {
-        requireNative()
         FavoritesUiController().use { ui ->
             fun assertSynced() {
                 assertEquals(ui.state, ui.stateFlow.value)
@@ -992,7 +966,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun staleAnswerCannotOverwriteANewerQuery() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val results = mutableStateOf<List<FavoriteEntity>?>(null)
             val first = beginFavoritesSearch(ui.updateQuery("first")!!, results)!!
@@ -1031,7 +1004,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun newNonBlankQueryKeepsOldResultsUntilItsOwnAnswerArrives() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val old = listOf(favorite("old"))
             val results = mutableStateOf<List<FavoriteEntity>?>(old)
@@ -1061,7 +1033,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun blankQueryClearsResultsImmediatelyAndLateAnswersCannotRestoreThem() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val shown = listOf(favorite("shown"))
             val results = mutableStateOf<List<FavoriteEntity>?>(shown)
@@ -1108,7 +1079,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun refreshInvalidatesTheEarlierAnswerForTheSameQuery() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val results = mutableStateOf<List<FavoriteEntity>?>(null)
             val first = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
@@ -1136,7 +1106,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun folderDeletedThenRefreshOnlyTheLatestGenerationCommits() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val old = listOf(favorite("old"))
             val results = mutableStateOf<List<FavoriteEntity>?>(old)
@@ -1184,7 +1153,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun selectFolderDoesNotInvalidateAnInFlightSearch() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val results = mutableStateOf<List<FavoriteEntity>?>(null)
             val request = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
@@ -1214,7 +1182,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun sameValueUpdateQueryInvalidatesTheEarlierAnswer() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val results = mutableStateOf<List<FavoriteEntity>?>(null)
             val first = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
@@ -1240,7 +1207,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun lateAnswerAfterCloseIsIgnored() {
-        requireNative()
         val ui = FavoritesUiController()
         val old = listOf(favorite("old"))
         val results = mutableStateOf<List<FavoriteEntity>?>(old)
@@ -1259,7 +1225,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun setGroupModeRoundTripsEveryEnumIdWithoutTouchingSearchState() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -1295,7 +1260,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun setSortModeRoundTripsEveryEnumIdWithoutTouchingSearchState() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -1334,7 +1298,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun groupAndSortModesAreIndependentFields() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.setGroupMode(FavoriteGroupMode.FOLDER)
             ui.setSortMode(FavoriteSort.MESSAGE_OLDEST)
@@ -1359,7 +1322,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun hydratePreferencesAdoptsSettingsAndOverridesOptimisticChoices() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -1405,7 +1367,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun hydratePreferencesFallsBackPerFieldForUnknownBlankAndOmittedIds() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -1480,7 +1441,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun invalidSetModeIdsAreIgnoredWhileMalformedEventsAreRejected() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.setGroupMode(FavoriteGroupMode.FOLDER)
@@ -1536,7 +1496,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun preferenceChangesNeverInvalidateAnInFlightSearch() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val results = mutableStateOf<List<FavoriteEntity>?>(null)
             val request = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
@@ -1576,7 +1535,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun restorePreservesPreferencesAndFillsDefaultsForLegacySnapshots() {
-        requireNative()
         // A legacy snapshot (before groupModeId/sortModeId existed) restores
         // with the defaults and keeps query/filter/generation.
         FavoritesUiController.restore(
@@ -1670,7 +1628,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun saveJsonRoundTripsPreferencesThroughRestore() {
-        requireNative()
         val saved = FavoritesUiController().use { original ->
             original.setGroupMode(FavoriteGroupMode.FOLDER)
             original.setSortMode(FavoriteSort.MESSAGE_NEWEST)
@@ -1703,9 +1660,8 @@ class FavoritesUiControllerTest {
 
     @Test
     fun everyFavoriteGroupModeAndSortIdIsAcceptedByRustWithTheKotlinDefaults() {
-        requireNative()
         // Kotlin enum sizes are locked here so adding an enum entry forces a
-        // review of the Rust id list in `favorites_ui.rs`.
+            // review of the id lists in `FavoritesUiMachine`.
         assertEquals(2, FavoriteGroupMode.entries.size)
         assertEquals(4, FavoriteSort.entries.size)
         FavoritesUiController().use { ui ->
@@ -1749,7 +1705,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun toggleGroupCollapsedAppendsAndRemovesKeysInInsertionOrder() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -1819,7 +1774,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun toggleGroupCollapsedIgnoresBlankKeysAndKeepsPaddedKeysVerbatim() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.toggleGroupCollapsed("FOLDER:f1")
@@ -1867,7 +1821,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun clearCollapsedGroupsOnlyEmptiesCollapsedKeys() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.updateQuery("needle")
             ui.selectFolder("f1")
@@ -1900,7 +1853,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun collapseChangesNeverInvalidateAnInFlightSearchAndSurviveOtherEvents() {
-        requireNative()
         FavoritesUiController().use { ui ->
             val results = mutableStateOf<List<FavoriteEntity>?>(null)
             val request = beginFavoritesSearch(ui.updateQuery("needle")!!, results)!!
@@ -1951,7 +1903,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun restoreDeduplicatesCollapsedKeysDropsBlanksAndFillsLegacyDefaults() {
-        requireNative()
         // Duplicates keep their first occurrence, blanks are dropped, order is
         // first-collapse order; every other field is kept.
         FavoritesUiController.restore(
@@ -2046,7 +1997,6 @@ class FavoritesUiControllerTest {
 
     @Test
     fun malformedCollapseEventsAreRejectedWithoutChangingState() {
-        requireNative()
         FavoritesUiController().use { ui ->
             ui.toggleGroupCollapsed("FOLDER:f1")
             val before = ui.state

@@ -2471,899 +2471,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchSnap
     })
 }
 
-/// Opaque favorites-page UI-state handles for the JNI control surface.
-///
-/// The Kotlin `FavoritesUiController` owns one `jlong` per instance. Handles
-/// are monotonically increasing ids into this process-local registry rather
-/// than raw pointers: `0`, any never-issued value, a freed handle and a double
-/// `favoritesUiFree` are all rejected without dereferencing memory. Each
-/// state is a `Box<Mutex<FavoritesUiState>>`; the registry lock is held while
-/// a state is used, so `favoritesUiFree` can never race a dispatch or snapshot
-/// on the same handle. No Android, Activity or Context object is retained
-/// here.
-///
-/// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection` and `mod history_search`: each starts its own id
-/// sequence at 1, and an id is only ever passed to the JNI family that issued
-/// it. The state machines are separate values and cannot alias each other.
-/// Closing the Kotlin controller releases the handle for good; there is no
-/// `close` event (clearing the search box is `updateQuery` with a blank value,
-/// and `refreshSearch` never clears the query).
-mod favorites_ui {
-    use chat_ui::FavoritesUiState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<FavoritesUiState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<FavoritesUiState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            // A panic elsewhere while holding the registry lock must not turn
-            // every later favorites-page call into a failure; the map is only
-            // touched by short, non-panicking insert/remove/lookup operations.
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// Runs one JNI entry point without letting a panic cross the FFI
-    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
-    /// malformed or incompatible restore JSON all start from `Default`.
-    /// Favorites-page state is a rebuildable UI snapshot, so a corrupt saved
-    /// state must never block startup. Returns `0` only if a handle cannot be
-    /// allocated.
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => FavoritesUiState::restore(json).unwrap_or_default(),
-            None => FavoritesUiState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                // Counter wrapped (never in practice); restart without reusing 0.
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    /// Applies one event JSON and returns the new snapshot JSON. A malformed
-    /// event or a dead handle returns `None` and leaves the state untouched.
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        // Serialize before committing so a (theoretical) encoding failure
-        // cannot advance Rust while reporting null to Kotlin.
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    /// Returns the current state JSON without mutating anything.
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    /// Releases a handle. Returns `false` for 0, unknown and already-freed
-    /// handles; repeated frees are safe.
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use chat_ui::FavoritesUiEvent;
-
-        const DEFAULT_JSON: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-        const SEARCHING_JSON: &str =
-            r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-        const FILTERED_JSON: &str =
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-        const REFRESHED_JSON: &str =
-            r#"{"query":"needle","folderFilter":"f1","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-        const DELETED_JSON: &str = r#"{"query":"needle","folderFilter":null,"searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-        const GROUPS_JSON: &str = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0), "free(0) must always be false");
-            assert_eq!(
-                dispatch(0, r#"{"type":"updateQuery","value":"needle"}"#),
-                None
-            );
-            assert_eq!(snapshot(0), None);
-            // These ids are never issued (ids start at 1 and only increase), so
-            // they cannot belong to another test's live handle. Avoid small
-            // positive guesses: tests share this process-local registry.
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(
-                    dispatch(bad, r#"{"type":"updateQuery","value":"needle"}"#),
-                    None
-                );
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-            // Freeing an unknown handle twice is harmless.
-            assert!(!free(4_000_000_000));
-            assert!(!free(4_000_000_000));
-        }
-
-        #[test]
-        fn lifecycle_create_dispatch_snapshot_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let searching = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
-            assert_eq!(searching.as_deref(), Some(SEARCHING_JSON));
-            assert_eq!(snapshot(handle), searching);
-
-            let filtered = dispatch(handle, r#"{"type":"selectFolder","id":"f1"}"#);
-            assert_eq!(filtered.as_deref(), Some(FILTERED_JSON));
-            assert_eq!(snapshot(handle), filtered);
-
-            let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#);
-            assert_eq!(refreshed.as_deref(), Some(REFRESHED_JSON));
-            assert_eq!(snapshot(handle), refreshed);
-
-            // Deleting the filtered folder clears the filter and bumps the
-            // generation (the ViewModel then dispatches refreshSearch).
-            let deleted = dispatch(handle, r#"{"type":"folderDeleted","id":"f1"}"#);
-            assert_eq!(deleted.as_deref(), Some(DELETED_JSON));
-            assert_eq!(snapshot(handle), deleted);
-
-            // Malformed events: null result, state unchanged.
-            for bad in [
-                "",
-                "not json",
-                "[]",
-                r#"{"type":"explode"}"#,
-                r#"{"type":"updateQuery"}"#,
-                r#"{"type":"updateQuery","value":1}"#,
-                r#"{"type":"selectFolder","id":1}"#,
-                r#"{"type":"folderDeleted"}"#,
-                r#"{"type":"folderDeleted","id":1}"#,
-                r#"{"type":"refresh_search"}"#,
-            ] {
-                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
-            }
-            assert_eq!(snapshot(handle).as_deref(), Some(DELETED_JSON));
-
-            // `id` is optional on selectFolder: omitted and explicit null both
-            // mean "all favorites". A blank id normalizes to the same.
-            let f2 = dispatch(handle, r#"{"type":"selectFolder","id":"f2"}"#).unwrap();
-            assert_eq!(
-                f2,
-                r#"{"query":"needle","folderFilter":"f2","searchGeneration":3,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            let all = dispatch(handle, r#"{"type":"selectFolder"}"#);
-            assert_eq!(all.as_deref(), Some(DELETED_JSON));
-            let all_null = dispatch(handle, r#"{"type":"selectFolder","id":null}"#);
-            assert_eq!(all_null.as_deref(), Some(DELETED_JSON));
-            dispatch(handle, r#"{"type":"selectFolder","id":"f2"}"#).unwrap();
-            let blank = dispatch(handle, r#"{"type":"selectFolder","id":"   "}"#);
-            assert_eq!(blank.as_deref(), Some(DELETED_JSON));
-
-            // Same raw query is not a no-op for favorites: it starts another
-            // search and bumps the generation.
-            let same = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
-            assert_eq!(
-                same.as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":4,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-
-            // Clearing the query is an event, not a close: the handle stays
-            // live and the generation advances once more.
-            let cleared = dispatch(handle, r#"{"type":"updateQuery","value":""}"#);
-            assert_eq!(
-                cleared.as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-            assert_eq!(snapshot(handle), cleared);
-
-            assert!(free(handle));
-            assert_eq!(snapshot(handle), None);
-            assert_eq!(
-                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#),
-                None
-            );
-            assert!(!free(handle), "double free must be safe and report false");
-
-            // Handle ids are not reused immediately, so a stale id stays dead.
-            let fresh = create(None);
-            assert_ne!(fresh, 0);
-            assert_ne!(fresh, handle);
-            assert!(free(fresh));
-        }
-
-        #[test]
-        fn restore_uses_saved_state_and_falls_back_to_default() {
-            let saved = r#"{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-            let handle = create(Some(saved));
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(saved));
-            // A restored handle is a live state machine on its own.
-            let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#).unwrap();
-            assert_eq!(
-                refreshed,
-                r#"{"query":"needle","folderFilter":"f1","searchGeneration":6,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            let deleted = dispatch(handle, r#"{"type":"folderDeleted","id":"f1"}"#).unwrap();
-            assert_eq!(
-                deleted,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert!(free(handle));
-
-            // Blank, malformed and wrong-shape snapshots all start clean.
-            for bad in [
-                "",
-                "   ",
-                "not json",
-                "{",
-                "[]",
-                "null",
-                r#"{"query":1}"#,
-                r#"{"folderFilter":1}"#,
-                r#"{"searchGeneration":"5"}"#,
-                r#"{"searchGeneration":-1}"#,
-                r#"{"searchGeneration":1.5}"#,
-            ] {
-                let handle = create(Some(bad));
-                assert_ne!(
-                    handle, 0,
-                    "restore fallback must still create a handle: {bad}"
-                );
-                assert_eq!(
-                    snapshot(handle).as_deref(),
-                    Some(DEFAULT_JSON),
-                    "restore fallback for {bad}"
-                );
-                assert!(free(handle));
-            }
-
-            // Inconsistent but well-typed JSON is repaired on the way in:
-            // blank filters become "all", raw queries and non-blank filters
-            // are preserved verbatim, and the generation is kept.
-            let blank_filter = create(Some(
-                r#"{"query":"needle","folderFilter":"   ","searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
-            ));
-            assert_eq!(
-                snapshot(blank_filter).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":7,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-            assert!(free(blank_filter));
-
-            let verbatim = create(Some(
-                r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#,
-            ));
-            assert_eq!(
-                snapshot(verbatim).as_deref(),
-                Some(r#"{"query":"   ","folderFilter":" f1 ","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-            assert!(free(verbatim));
-
-            let partial = create(Some(r#"{"query":"needle","futureField":{"nested":true}}"#));
-            assert_eq!(
-                snapshot(partial).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-            assert!(free(partial));
-        }
-
-        #[test]
-        fn handles_are_independent() {
-            let a = create(None);
-            let b = create(None);
-            assert_ne!(a, b);
-
-            let a_next = dispatch(a, r#"{"type":"updateQuery","value":"alpha"}"#).unwrap();
-            assert_eq!(
-                a_next,
-                r#"{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
-
-            // Filtering one controller is local and does not bump its
-            // generation or touch the other controller.
-            let b_filtered = dispatch(b, r#"{"type":"selectFolder","id":"fb"}"#).unwrap();
-            assert_eq!(
-                b_filtered,
-                r#"{"query":"","folderFilter":"fb","searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert_eq!(
-                snapshot(a).as_deref(),
-                Some(r#"{"query":"alpha","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-
-            let b_next = dispatch(b, r#"{"type":"updateQuery","value":"beta"}"#).unwrap();
-            assert_eq!(
-                b_next,
-                r#"{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            let a_refreshed = dispatch(a, r#"{"type":"refreshSearch"}"#).unwrap();
-            assert_eq!(
-                a_refreshed,
-                r#"{"query":"alpha","folderFilter":null,"searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert_eq!(
-                snapshot(b).as_deref(),
-                Some(r#"{"query":"beta","folderFilter":"fb","searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-
-            // Closing one handle never invalidates the other.
-            assert!(free(a));
-            assert_eq!(snapshot(a), None);
-            let b_refreshed = dispatch(b, r#"{"type":"refreshSearch"}"#).unwrap();
-            assert_eq!(
-                b_refreshed,
-                r#"{"query":"beta","folderFilter":"fb","searchGeneration":2,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert!(free(b));
-        }
-
-        #[test]
-        fn favorites_ui_registry_does_not_alias_other_registries() {
-            let favorites = create(None);
-            let history = super::super::history_search::create(None);
-            let selection = super::super::selection::create(None);
-            let share = super::super::share_selection::create(None);
-            let composer = super::super::composer_ui::create(None);
-            assert_ne!(favorites, 0);
-            assert_ne!(history, 0);
-            assert_ne!(selection, 0);
-            assert_ne!(share, 0);
-            assert_ne!(composer, 0);
-
-            // Events through the favorites handle never change another state.
-            let searching =
-                dispatch(favorites, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
-            assert_eq!(searching, SEARCHING_JSON);
-            assert_eq!(
-                super::super::history_search::snapshot(history).as_deref(),
-                Some(
-                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
-                )
-            );
-            assert_eq!(
-                super::super::selection::snapshot(selection).as_deref(),
-                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
-            );
-            assert_eq!(
-                super::super::share_selection::snapshot(share).as_deref(),
-                Some(r#"{"active":false,"selectedIds":[]}"#)
-            );
-            let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
-            assert!(composer_json.contains(r#""panel":"none""#));
-            assert!(!composer_json.contains("needle"));
-
-            // Even though every registry starts numbering at 1, a handle is
-            // only meaningful to the family that issued it: ids never issued
-            // by the favorites registry are rejected.
-            let foreign_id = history + 10_000_000;
-            assert_eq!(snapshot(foreign_id), None);
-            assert!(!free(foreign_id));
-
-            // Events in the other families do not touch the favorites state.
-            super::super::history_search::dispatch(
-                history,
-                r#"{"type":"updateQuery","value":"other"}"#,
-            )
-            .unwrap();
-            super::super::selection::dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
-            super::super::share_selection::dispatch(
-                share,
-                &format!(r#"{{"type":"begin","messageId":"m1","groups":{GROUPS_JSON}}}"#),
-            )
-            .unwrap();
-            super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
-            assert_eq!(snapshot(favorites).as_deref(), Some(SEARCHING_JSON));
-
-            // Freeing the favorites handle does not invalidate the live others.
-            assert!(free(favorites));
-            assert!(super::super::history_search::snapshot(history)
-                .unwrap()
-                .contains(r#""query":"other""#));
-            assert!(super::super::selection::snapshot(selection)
-                .unwrap()
-                .contains(r#""selectedIds":["a"]"#));
-            assert!(super::super::share_selection::snapshot(share)
-                .unwrap()
-                .contains(r#""selectedIds":["g1"]"#));
-            assert!(super::super::composer_ui::snapshot(composer)
-                .unwrap()
-                .contains(r#""composerExpanded":true"#));
-            assert!(super::super::history_search::free(history));
-            assert!(super::super::selection::free(selection));
-            assert!(super::super::share_selection::free(share));
-            assert!(super::super::composer_ui::free(composer));
-        }
-
-        #[test]
-        fn concurrent_dispatch_on_one_handle_is_serialized() {
-            let handle = create(None);
-            // Every worker performs one refresh and one same-value updateQuery:
-            // both always bump the generation, so whatever the interleaving the
-            // final generation is exactly 4 * 25 * 2 = 200, and the last event
-            // any worker sends is updateQuery("needle").
-            let workers: Vec<_> = (0..4)
-                .map(|_| {
-                    std::thread::spawn(move || {
-                        for _ in 0..25 {
-                            let refreshed = dispatch(handle, r#"{"type":"refreshSearch"}"#)
-                                .expect("refreshSearch must succeed");
-                            let parsed: FavoritesUiState =
-                                serde_json::from_str(&refreshed).expect("valid snapshot");
-                            assert!(parsed.invariants_hold());
-                            let next =
-                                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#)
-                                    .expect("updateQuery must succeed");
-                            let parsed: FavoritesUiState =
-                                serde_json::from_str(&next).expect("valid snapshot");
-                            assert_eq!(parsed.query, "needle");
-                            assert!(parsed.invariants_hold());
-                        }
-                    })
-                })
-                .collect();
-            for worker in workers {
-                worker.join().expect("worker must not panic");
-            }
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":null,"searchGeneration":200,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-            assert!(free(handle));
-        }
-
-        #[test]
-        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
-            let handle = create(None);
-
-            // updateQuery("needle") -> selectFolder -> same updateQuery (still
-            // bumps) -> refresh -> folderDeleted -> selectFolder -> blank
-            // selectFolder -> folderDeleted(other) -> blank updateQuery ->
-            // blank refresh -> raw updateQuery -> selectFolder, comparing every
-            // snapshot with the direct Rust transition.
-            let mut expected = FavoritesUiState::default();
-            let steps: Vec<(&str, FavoritesUiEvent)> = vec![
-                (
-                    r#"{"type":"updateQuery","value":"needle"}"#,
-                    FavoritesUiEvent::UpdateQuery {
-                        value: "needle".into(),
-                    },
-                ),
-                (
-                    r#"{"type":"selectFolder","id":"f1"}"#,
-                    FavoritesUiEvent::SelectFolder {
-                        id: Some("f1".into()),
-                    },
-                ),
-                (
-                    r#"{"type":"updateQuery","value":"needle"}"#,
-                    FavoritesUiEvent::UpdateQuery {
-                        value: "needle".into(),
-                    },
-                ),
-                (
-                    r#"{"type":"refreshSearch"}"#,
-                    FavoritesUiEvent::RefreshSearch,
-                ),
-                (
-                    r#"{"type":"folderDeleted","id":"f1"}"#,
-                    FavoritesUiEvent::FolderDeleted { id: "f1".into() },
-                ),
-                (
-                    r#"{"type":"selectFolder","id":"f2"}"#,
-                    FavoritesUiEvent::SelectFolder {
-                        id: Some("f2".into()),
-                    },
-                ),
-                (
-                    r#"{"type":"selectFolder","id":"   "}"#,
-                    FavoritesUiEvent::SelectFolder {
-                        id: Some("   ".into()),
-                    },
-                ),
-                (
-                    r#"{"type":"folderDeleted","id":"f2"}"#,
-                    FavoritesUiEvent::FolderDeleted { id: "f2".into() },
-                ),
-                (
-                    r#"{"type":"updateQuery","value":""}"#,
-                    FavoritesUiEvent::UpdateQuery { value: "".into() },
-                ),
-                (
-                    r#"{"type":"refreshSearch"}"#,
-                    FavoritesUiEvent::RefreshSearch,
-                ),
-                (
-                    r#"{"type":"updateQuery","value":"  raw  "}"#,
-                    FavoritesUiEvent::UpdateQuery {
-                        value: "  raw  ".into(),
-                    },
-                ),
-                (
-                    r#"{"type":"selectFolder","id":"f9"}"#,
-                    FavoritesUiEvent::SelectFolder {
-                        id: Some("f9".into()),
-                    },
-                ),
-            ];
-            for (json, event) in steps {
-                let actual = dispatch(handle, json).expect("well-formed event");
-                expected = expected.apply(&event);
-                assert!(expected.invariants_hold());
-                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
-                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
-            }
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":8,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-
-            // Selecting the same folder is a true no-op on the wire (same
-            // snapshot, same generation); updating with the same raw query
-            // still bumps the generation.
-            let same_folder = dispatch(handle, r#"{"type":"selectFolder","id":"f9"}"#).unwrap();
-            assert_eq!(same_folder, expected.to_json().unwrap());
-            let same_query =
-                dispatch(handle, r#"{"type":"updateQuery","value":"  raw  "}"#).unwrap();
-            assert_eq!(
-                same_query,
-                r#"{"query":"  raw  ","folderFilter":"f9","searchGeneration":9,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert_eq!(snapshot(handle).as_deref(), Some(same_query.as_str()));
-            assert!(free(handle));
-        }
-
-        #[test]
-        fn preferences_cross_the_handle_and_survive_restore() {
-            const DEFAULT: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-            const FOLDER_NEWEST: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-            const FOLDER_MESSAGE_OLDEST: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#;
-
-            let handle = create(None);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT));
-
-            // setGroupMode / setSortMode are the optimistic user choices and
-            // update only their own field; the generation stays 0.
-            let folder = dispatch(handle, r#"{"type":"setGroupMode","id":"FOLDER"}"#).unwrap();
-            assert_eq!(folder, FOLDER_NEWEST);
-            let sorted =
-                dispatch(handle, r#"{"type":"setSortMode","id":"MESSAGE_OLDEST"}"#).unwrap();
-            assert_eq!(sorted, FOLDER_MESSAGE_OLDEST);
-
-            // Invalid ids are ignored: the same snapshot comes back and the
-            // state is unchanged (not an error, not a reset).
-            for bad_id in [
-                "",
-                "folder",
-                " FOLDER",
-                "FOLDER ",
-                "UNKNOWN",
-                "MESSAGE_OLDEST",
-            ] {
-                let event = format!(r#"{{"type":"setGroupMode","id":"{bad_id}"}}"#);
-                assert_eq!(
-                    dispatch(handle, &event).as_deref(),
-                    Some(FOLDER_MESSAGE_OLDEST),
-                    "invalid group id {bad_id:?}"
-                );
-            }
-            for bad_id in ["", "oldest", " NEWEST", "NEWEST ", "MESSAGE_NEW", "FOLDER"] {
-                let event = format!(r#"{{"type":"setSortMode","id":"{bad_id}"}}"#);
-                assert_eq!(
-                    dispatch(handle, &event).as_deref(),
-                    Some(FOLDER_MESSAGE_OLDEST),
-                    "invalid sort id {bad_id:?}"
-                );
-            }
-            assert_eq!(snapshot(handle).as_deref(), Some(FOLDER_MESSAGE_OLDEST));
-
-            // Search events keep the preferences; preference events keep the
-            // generation and the query.
-            let query = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
-            assert_eq!(
-                query,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
-            );
-            let hydrated = dispatch(
-                handle,
-                r#"{"type":"hydratePreferences","groupModeId":"CONVERSATION","sortModeId":"OLDEST"}"#,
-            )
-            .unwrap();
-            assert_eq!(
-                hydrated,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
-            );
-
-            // hydratePreferences: invalid / blank / omitted ids fall back per
-            // field to that field's default.
-            let invalid = dispatch(
-                handle,
-                r#"{"type":"hydratePreferences","groupModeId":"bogus","sortModeId":""}"#,
-            )
-            .unwrap();
-            assert_eq!(
-                invalid,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            let partial =
-                dispatch(handle, r#"{"type":"hydratePreferences","groupModeId":"FOLDER"}"#)
-                    .unwrap();
-            assert_eq!(
-                partial,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            let restored_defaults = dispatch(handle, r#"{"type":"hydratePreferences"}"#).unwrap();
-            assert_eq!(
-                restored_defaults,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(restored_defaults.as_str())
-            );
-
-            // Malformed preference events are rejected (None) and leave both
-            // the handle state and the snapshot untouched.
-            for bad in [
-                r#"{"type":"hydratePreferences","groupModeId":1,"sortModeId":"NEWEST"}"#,
-                r#"{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":null}"#,
-                r#"{"type":"setGroupMode"}"#,
-                r#"{"type":"setGroupMode","id":1}"#,
-                r#"{"type":"setGroupMode","id":null}"#,
-                r#"{"type":"setSortMode"}"#,
-                r#"{"type":"setSortMode","id":[]}"#,
-                r#"{"type":"set_group_mode","id":"FOLDER"}"#,
-            ] {
-                assert_eq!(dispatch(handle, bad), None, "bad preference event: {bad}");
-                assert_eq!(
-                    snapshot(handle).as_deref(),
-                    Some(restored_defaults.as_str()),
-                    "rejected event changed state: {bad}"
-                );
-            }
-
-            // A saved snapshot keeps the preferences through restore; a legacy
-            // snapshot without the two fields restores with the defaults.
-            let with_prefs = dispatch(
-                handle,
-                r#"{"type":"hydratePreferences","groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST"}"#,
-            )
-            .unwrap();
-            assert_eq!(
-                with_prefs,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}"#
-            );
-            assert!(free(handle));
-
-            let restored = create(Some(with_prefs.as_str()));
-            assert_eq!(snapshot(restored).as_deref(), Some(with_prefs.as_str()));
-            let next = dispatch(restored, r#"{"type":"refreshSearch"}"#).unwrap();
-            assert_eq!(
-                next,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"MESSAGE_NEWEST","collapsedGroupKeys":[]}"#
-            );
-            let flipped =
-                dispatch(restored, r#"{"type":"setSortMode","id":"OLDEST"}"#).unwrap();
-            assert_eq!(
-                flipped,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":2,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#
-            );
-            assert!(free(restored));
-
-            let legacy = create(Some(
-                r#"{"query":"needle","folderFilter":"f1","searchGeneration":5}"#,
-            ));
-            assert_eq!(
-                snapshot(legacy).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":5,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
-            assert!(free(legacy));
-        }
-
-        #[test]
-        fn collapsed_groups_cross_the_handle_and_survive_restore() {
-            const DEFAULT: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#;
-            const ONE_KEY: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["CONVERSATION:c1"]}"#;
-            const TWO_KEYS: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["CONVERSATION:c1","FOLDER:f1"]}"#;
-            const REORDERED_KEYS: &str = r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#;
-
-            let handle = create(None);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT));
-
-            // Toggling appends the exact composite key in first-collapse order.
-            let one = dispatch(
-                handle,
-                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
-            )
-            .unwrap();
-            assert_eq!(one, ONE_KEY);
-            let two = dispatch(
-                handle,
-                r#"{"type":"toggleGroupCollapsed","key":"FOLDER:f1"}"#,
-            )
-            .unwrap();
-            assert_eq!(two, TWO_KEYS);
-            assert_eq!(snapshot(handle).as_deref(), Some(TWO_KEYS));
-
-            // Toggling a present key removes it; blank keys are ignored (the
-            // same snapshot comes back, not an error).
-            for blank in ["", " ", "   ", "\\t"] {
-                let event = format!(r#"{{"type":"toggleGroupCollapsed","key":"{blank}"}}"#);
-                assert_eq!(
-                    dispatch(handle, &event).as_deref(),
-                    Some(TWO_KEYS),
-                    "blank key {blank:?}"
-                );
-            }
-            let reopened = dispatch(
-                handle,
-                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
-            )
-            .unwrap();
-            assert_eq!(
-                reopened,
-                r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1"]}"#
-            );
-            // Re-collapsing appends after the key that is still collapsed.
-            let re_collapsed = dispatch(
-                handle,
-                r#"{"type":"toggleGroupCollapsed","key":"CONVERSATION:c1"}"#,
-            )
-            .unwrap();
-            assert_eq!(re_collapsed, REORDERED_KEYS);
-
-            // Malformed collapse events are rejected (None) and leave the state
-            // alone.
-            for bad in [
-                r#"{"type":"toggleGroupCollapsed"}"#,
-                r#"{"type":"toggleGroupCollapsed","key":1}"#,
-                r#"{"type":"toggleGroupCollapsed","key":null}"#,
-                r#"{"type":"toggleGroupCollapsed","key":[]}"#,
-                r#"{"type":"toggleGroupCollapsed","key":{}}"#,
-                r#"{"type":"toggle_group_collapsed","key":"FOLDER:f1"}"#,
-                r#"{"type":"clear_collapsed_groups"}"#,
-            ] {
-                assert_eq!(dispatch(handle, bad), None, "bad collapse event: {bad}");
-                assert_eq!(snapshot(handle).as_deref(), Some(REORDERED_KEYS));
-            }
-
-            // Search and preference events keep the collapsed keys and their
-            // order; collapse events never bump the generation.
-            let searched =
-                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
-            assert_eq!(
-                searched,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#
-            );
-            let pref =
-                dispatch(handle, r#"{"type":"setSortMode","id":"MESSAGE_OLDEST"}"#).unwrap();
-            assert_eq!(
-                pref,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#
-            );
-            assert!(free(handle));
-
-            // A saved snapshot keeps the keys through restore.
-            let restored = create(Some(pref.as_str()));
-            assert_eq!(snapshot(restored).as_deref(), Some(pref.as_str()));
-            let cleared =
-                dispatch(restored, r#"{"type":"clearCollapsedGroups"}"#).unwrap();
-            assert_eq!(
-                cleared,
-                r#"{"query":"needle","folderFilter":null,"searchGeneration":1,"groupModeId":"CONVERSATION","sortModeId":"MESSAGE_OLDEST","collapsedGroupKeys":[]}"#
-            );
-            assert!(free(restored));
-
-            // Restore deduplicates keys and drops blanks, keeping first order.
-            let dirty = create(Some(
-                r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":["FOLDER:f1","FOLDER:f1","","   ","CONVERSATION:c1","FOLDER:f1"]}"#,
-            ));
-            assert_eq!(
-                snapshot(dirty).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":3,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":["FOLDER:f1","CONVERSATION:c1"]}"#)
-            );
-            assert!(free(dirty));
-
-            // A legacy snapshot without collapsedGroupKeys starts fully expanded.
-            let legacy = create(Some(
-                r#"{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"OLDEST"}"#,
-            ));
-            assert_eq!(
-                snapshot(legacy).as_deref(),
-                Some(r#"{"query":"needle","folderFilter":"f1","searchGeneration":4,"groupModeId":"FOLDER","sortModeId":"OLDEST","collapsedGroupKeys":[]}"#)
-            );
-            assert!(free(legacy));
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    favorites_ui::guarded(0, || {
-        // `null`, an unreadable string or an exception all read as "no restore".
-        let restore = string(&env, &restore_json);
-        favorites_ui::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = favorites_ui::guarded(false, || favorites_ui::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    favorites_ui::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = favorites_ui::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    favorites_ui::guarded(null_mut(), || {
-        let Some(snapshot) = favorites_ui::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
 /// Opaque settings-navigation handles for the JNI control surface.
 ///
 /// The Kotlin `SettingsNavController` owns one `jlong` per instance. Handles
@@ -3375,7 +2482,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiSnapsh
 /// same handle. No Android, Activity or Context object is retained here.
 ///
 /// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection`, `mod history_search` and `mod favorites_ui`: each
+/// `mod share_selection` and `mod history_search`: each
 /// starts its own id sequence at 1, and an id is only ever passed to the JNI
 /// family that issued it. The state machines are separate values and cannot
 /// alias each other. Closing the Kotlin controller releases the handle for
@@ -3722,13 +2829,11 @@ mod settings_nav {
         #[test]
         fn settings_nav_registry_does_not_alias_other_registries() {
             let settings = create(None);
-            let favorites = super::super::favorites_ui::create(None);
             let history = super::super::history_search::create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
             let composer = super::super::composer_ui::create(None);
             assert_ne!(settings, 0);
-            assert_ne!(favorites, 0);
             assert_ne!(history, 0);
             assert_ne!(selection, 0);
             assert_ne!(share, 0);
@@ -3737,10 +2842,6 @@ mod settings_nav {
             // Events through the settings handle never change another state.
             let opened = dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#).unwrap();
             assert_eq!(opened, PROFILE_JSON);
-            assert_eq!(
-                super::super::favorites_ui::snapshot(favorites).as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
             assert_eq!(
                 super::super::history_search::snapshot(history).as_deref(),
                 Some(
@@ -3762,16 +2863,11 @@ mod settings_nav {
             // Even though every registry starts numbering at 1, a handle is
             // only meaningful to the family that issued it: ids never issued
             // by the settings-navigation registry are rejected.
-            let foreign_id = favorites + 10_000_000;
+            let foreign_id = history + 10_000_000;
             assert_eq!(snapshot(foreign_id), None);
             assert!(!free(foreign_id));
 
             // Events in the other families do not touch the settings state.
-            super::super::favorites_ui::dispatch(
-                favorites,
-                r#"{"type":"updateQuery","value":"needle"}"#,
-            )
-            .unwrap();
             super::super::history_search::dispatch(
                 history,
                 r#"{"type":"updateQuery","value":"other"}"#,
@@ -3796,9 +2892,6 @@ mod settings_nav {
             // Freeing the settings handle does not invalidate the live others.
             assert!(free(settings));
             assert_eq!(snapshot(settings), None);
-            assert!(super::super::favorites_ui::snapshot(favorites)
-                .unwrap()
-                .contains(r#""query":"needle""#));
             assert!(super::super::history_search::snapshot(history)
                 .unwrap()
                 .contains(r#""query":"other""#));
@@ -3811,7 +2904,6 @@ mod settings_nav {
             assert!(super::super::composer_ui::snapshot(composer)
                 .unwrap()
                 .contains(r#""composerExpanded":true"#));
-            assert!(super::super::favorites_ui::free(favorites));
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
@@ -4053,7 +3145,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavSnapsh
 /// same handle. No Android, Activity or Context object is retained here.
 ///
 /// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection`, `mod history_search`, `mod favorites_ui` and
+/// `mod share_selection`, `mod history_search` and
 /// `mod settings_nav`: each starts its own id sequence at 1, and an id is only
 /// ever passed to the JNI family that issued it. The state machines are
 /// separate values and cannot alias each other. Closing the Kotlin controller
@@ -4586,14 +3678,13 @@ mod onboarding {
         #[test]
         fn onboarding_registry_does_not_alias_other_registries() {
             let onboarding = create(None);
-            let favorites = super::super::favorites_ui::create(None);
             let history = super::super::history_search::create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
             let composer = super::super::composer_ui::create(None);
             let settings = super::super::settings_nav::create(None);
             for handle in [
-                onboarding, favorites, history, selection, share, composer, settings,
+                onboarding, history, selection, share, composer, settings,
             ] {
                 assert_ne!(handle, 0);
             }
@@ -4609,10 +3700,6 @@ mod onboarding {
             let onboarding_current = snapshot(onboarding).unwrap();
             assert_eq!(parsed(onboarding).step, OnboardingStep::Key);
             assert_eq!(parsed(onboarding).selected_theme_id, OnboardingTheme::Green);
-            assert_eq!(
-                super::super::favorites_ui::snapshot(favorites).as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
             assert_eq!(
                 super::super::history_search::snapshot(history).as_deref(),
                 Some(
@@ -4638,17 +3725,12 @@ mod onboarding {
             // Even though every registry starts numbering at 1, a handle is
             // only meaningful to the family that issued it: ids never issued
             // by the onboarding registry are rejected.
-            let foreign_id = favorites + 10_000_000;
+            let foreign_id = history + 10_000_000;
             assert_eq!(snapshot(foreign_id), None);
             assert!(!free(foreign_id));
             assert_eq!(dispatch(foreign_id, r#"{"type":"next"}"#), None);
 
-            // Events in the other six families do not touch onboarding state.
-            super::super::favorites_ui::dispatch(
-                favorites,
-                r#"{"type":"updateQuery","value":"needle"}"#,
-            )
-            .unwrap();
+            // Events in the other families do not touch onboarding state.
             super::super::history_search::dispatch(
                 history,
                 r#"{"type":"updateQuery","value":"other"}"#,
@@ -4681,9 +3763,6 @@ mod onboarding {
             // Freeing the onboarding handle does not invalidate the live others.
             assert!(free(onboarding));
             assert_eq!(snapshot(onboarding), None);
-            assert!(super::super::favorites_ui::snapshot(favorites)
-                .unwrap()
-                .contains(r#""query":"needle""#));
             assert!(super::super::history_search::snapshot(history)
                 .unwrap()
                 .contains(r#""query":"other""#));
@@ -4700,7 +3779,6 @@ mod onboarding {
                 super::super::settings_nav::snapshot(settings).as_deref(),
                 Some(r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":0}"#)
             );
-            assert!(super::super::favorites_ui::free(favorites));
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
@@ -5003,7 +4081,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingSnapsho
 /// retained here.
 ///
 /// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection`, `mod history_search`, `mod favorites_ui`,
+/// `mod share_selection`, `mod history_search`,
 /// `mod settings_nav` and `mod onboarding`: each starts its own id sequence at
 /// 1, and an id is only ever passed to the JNI family that issued it. The state
 /// machines are separate values and cannot alias each other. The `close` event
@@ -5330,11 +4408,10 @@ mod chat_selection {
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
             let history = super::super::history_search::create(None);
-            let favorites = super::super::favorites_ui::create(None);
             let settings = super::super::settings_nav::create(None);
             let onboarding = super::super::onboarding::create(None);
             for handle in [
-                chat, composer, selection, share, history, favorites, settings, onboarding,
+                chat, composer, selection, share, history, settings, onboarding,
             ] {
                 assert_ne!(handle, 0);
             }
@@ -5348,10 +4425,6 @@ mod chat_selection {
             dispatch(chat, r#"{"type":"setDeleteSelectionMode","value":true}"#).unwrap();
             dispatch(chat, r#"{"type":"beginTextSelection","messageId":"m1"}"#).unwrap();
             assert_eq!(snapshot(chat).as_deref(), Some(FULL_JSON));
-            assert_eq!(
-                super::super::favorites_ui::snapshot(favorites).as_deref(),
-                Some(r#"{"query":"","folderFilter":null,"searchGeneration":0,"groupModeId":"CONVERSATION","sortModeId":"NEWEST","collapsedGroupKeys":[]}"#)
-            );
             assert_eq!(
                 super::super::history_search::snapshot(history).as_deref(),
                 Some(
@@ -5387,12 +4460,7 @@ mod chat_selection {
             assert_eq!(dispatch(foreign_id, r#"{"type":"close"}"#), None);
             assert!(!free(foreign_id));
 
-            // Events in the other seven families do not touch chat state.
-            super::super::favorites_ui::dispatch(
-                favorites,
-                r#"{"type":"updateQuery","value":"needle"}"#,
-            )
-            .unwrap();
+            // Events in the other families do not touch chat state.
             super::super::history_search::dispatch(
                 history,
                 r#"{"type":"updateQuery","value":"other"}"#,
@@ -5424,9 +4492,6 @@ mod chat_selection {
             // Freeing the chat handle does not invalidate the live others.
             assert!(free(chat));
             assert_eq!(snapshot(chat), None);
-            assert!(super::super::favorites_ui::snapshot(favorites)
-                .unwrap()
-                .contains(r#""query":"needle""#));
             assert!(super::super::history_search::snapshot(history)
                 .unwrap()
                 .contains(r#""query":"other""#));
@@ -5446,7 +4511,6 @@ mod chat_selection {
             assert!(super::super::onboarding::snapshot(onboarding)
                 .unwrap()
                 .contains(r#""step":"key""#));
-            assert!(super::super::favorites_ui::free(favorites));
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
@@ -5806,157 +4870,14 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionSnap
     })
 }
 
-/// Stateless favorites-page view derivation (`chat-ui::favorites_view`): the
-/// visible favorites set, its sort order and the conversation / folder display
-/// groups used by `FavoritesScreen`.
-///
-/// This module is deliberately **not** a state registry: there is no handle, no
-/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
-/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay exactly eight. Every call parses one
-/// request JSON, runs the pure derivation and returns one response JSON; there
-/// is no shared mutable state, so it is safe from any thread and safe to call
-/// concurrently.
-///
-/// A null Java string, malformed JSON, a missing required field or a wrong
-/// field type returns Java `null`. A panic is caught at the FFI boundary and
-/// also returns `null`, without affecting any other call.
-mod favorites_view {
-    use chat_ui::favorites_view::{favorites_view, FavoritesViewRequest};
-
-    /// Parses one request JSON, derives the view and serializes the response.
-    /// `None` for an invalid request (or a serialization failure, which cannot
-    /// happen for the owned response structs).
-    pub(super) fn derive(request_json: &str) -> Option<String> {
-        let request: FavoritesViewRequest = serde_json::from_str(request_json).ok()?;
-        let response = favorites_view(&request);
-        serde_json::to_string(&response).ok()
-    }
-
-    /// Runs one JNI entry point without letting a panic cross the FFI boundary.
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        const REQUEST: &str = concat!(
-            r#"{"favorites":["#,
-            r#"{"favoriteId":"a","conversationId":"c1","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000},"#,
-            r#"{"favoriteId":"b","conversationId":"c1","conversationTitle":"Alpha","createdAt":200,"messageCreatedAt":2000}"#,
-            r#"],"searchResultIds":null,"folders":[{"id":"f1","name":"Folder 1"}],"#,
-            r#""memberships":[{"favoriteId":"b","folderId":"f1"}],"folderFilter":null,"#,
-            r#""groupModeId":"FOLDER","sortModeId":"NEWEST","unfiledTitle":"未分类"}"#,
-        );
-
-        #[test]
-        fn stateless_derivation_round_trips_through_the_wire_json() {
-            assert_eq!(
-                derive(REQUEST).as_deref(),
-                Some(concat!(
-                    r#"{"groups":[{"key":"f1","title":"Folder 1","folderId":"f1","itemIds":["b"]},"#,
-                    r#"{"key":"__unfiled__","title":"未分类","folderId":null,"itemIds":["a"]}],"#,
-                    r#""visibleIds":["b","a"]}"#,
-                )),
-            );
-        }
-
-        #[test]
-        fn omitted_optional_fields_are_treated_as_no_search_and_no_filter() {
-            let json = concat!(
-                r#"{"favorites":["#,
-                r#"{"favoriteId":"a","conversationId":"c1","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000},"#,
-                r#"{"favoriteId":"b","conversationId":"c1","conversationTitle":"Alpha","createdAt":200,"messageCreatedAt":2000}"#,
-                r#"],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","#,
-                r#""sortModeId":"OLDEST","unfiledTitle":"未分类"}"#,
-            );
-            assert_eq!(
-                derive(json).as_deref(),
-                Some(concat!(
-                    r#"{"groups":[{"key":"c1","title":"Alpha","folderId":null,"itemIds":["a","b"]}],"#,
-                    r#""visibleIds":["a","b"]}"#,
-                )),
-            );
-        }
-
-        #[test]
-        fn invalid_requests_return_none_without_panicking() {
-            for bad in [
-                "",
-                "   ",
-                "not json",
-                "null",
-                "[]",
-                "{}",
-                // missing required fields
-                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}"#,
-                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","unfiledTitle":"U"}"#,
-                r#"{"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U"}"#,
-                // wrong types
-                r#"{"favorites":"nope","folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U"}"#,
-                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U","searchResultIds":[1]}"#,
-                r#"{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST","unfiledTitle":"U","folderFilter":7}"#,
-            ] {
-                assert_eq!(derive(bad), None, "bad request: {bad}");
-            }
-        }
-
-        #[test]
-        fn unknown_mode_and_sort_ids_fall_back_instead_of_failing() {
-            let json = concat!(
-                r#"{"favorites":["#,
-                r#"{"favoriteId":"a","conversationId":"c1","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000},"#,
-                r#"{"favoriteId":"b","conversationId":"c2","conversationTitle":"Bravo","createdAt":200,"messageCreatedAt":2000}"#,
-                r#"],"folders":[{"id":"f1","name":"Folder 1"}],"memberships":[],"#,
-                r#""groupModeId":"garbage","sortModeId":"garbage","unfiledTitle":"未分类"}"#,
-            );
-            // Unknown group → CONVERSATION; unknown sort → NEWEST (b first).
-            assert_eq!(
-                derive(json).as_deref(),
-                Some(concat!(
-                    r#"{"groups":[{"key":"c2","title":"Bravo","folderId":null,"itemIds":["b"]},"#,
-                    r#"{"key":"c1","title":"Alpha","folderId":null,"itemIds":["a"]}],"#,
-                    r#""visibleIds":["b","a"]}"#,
-                )),
-            );
-        }
-
-        #[test]
-        fn guarded_catches_a_panic_at_the_ffi_boundary() {
-            assert_eq!(guarded(7_u32, || panic!("simulated derivation panic")), 7);
-            assert_eq!(guarded(7_u32, || 11), 11);
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesView(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    favorites_view::guarded(null_mut(), || {
-        let Some(request_json) = string(&env, &request_json) else {
-            return null_mut();
-        };
-        match favorites_view::derive(&request_json) {
-            Some(response) => output(&env, &response),
-            None => null_mut(),
-        }
-    })
-}
-
 /// Stateless chat-presentation derivations (`chat-ui::chat_presentation`):
 /// share groups, multi-select delete expansion and the chat message-row list.
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
-/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the
 /// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay exactly eight. Every call parses one
+/// `history_search`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay unchanged. Every call parses one
 /// request JSON, runs one pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -6230,10 +5151,10 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatMessageListEn
 /// long ago each non-pinned conversation was updated.
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
-/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the
 /// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay exactly eight. Every call parses one
+/// `history_search`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay unchanged. Every call parses one
 /// request JSON, runs the pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -6392,10 +5313,10 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyGroups(
 /// name, plain text and Markdown.
 ///
 /// This module is deliberately **not** a state registry: there is no handle,
-/// no `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// no `NEXT_HANDLE`, no map and nothing retained between calls, so the
 /// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay exactly eight. Every call is a pure
+/// `history_search`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay unchanged. Every call is a pure
 /// function of its arguments; there is no shared mutable state, so it is safe
 /// from any thread and safe to call concurrently.
 ///
@@ -6931,10 +5852,10 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksFree(
 /// and preview text in one pure Rust call.
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
-/// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
+/// `NEXT_HANDLE`, no map and nothing retained between calls, so the
 /// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay exactly eight. Every call parses one
+/// `history_search`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay unchanged. Every call parses one
 /// request JSON, runs the pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -10901,406 +9822,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSignalsSnapsh
 ) -> jstring {
     chat_signals::guarded(null_mut(), || {
         let Some(snapshot) = chat_signals::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-mod favorites_overlays {
-    use chat_ui::FavoriteOverlaysState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<FavoriteOverlaysState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<FavoriteOverlaysState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => FavoriteOverlaysState::restore(json).unwrap_or_default(),
-            None => FavoriteOverlaysState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        const DEFAULT_JSON: &str = r#"{"sheet":null,"filterMenuOpen":false,"creatingFolder":false,"noteTargetId":null,"deleteTargetId":null,"viewerFavoriteId":null,"batchDeleteOpen":false}"#;
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0));
-            assert_eq!(dispatch(0, r#"{"type":"reset"}"#), None);
-            assert_eq!(snapshot(0), None);
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(dispatch(bad, r#"{"type":"reset"}"#), None);
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-        }
-
-        #[test]
-        fn lifecycle_overlays_round_trip_and_finally_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let sheet = dispatch(handle, r#"{"type":"openSheet","kind":"single","favoriteId":"f1"}"#).unwrap();
-            assert_eq!(
-                sheet,
-                r#"{"sheet":{"kind":"single","favoriteId":"f1"},"filterMenuOpen":false,"creatingFolder":false,"noteTargetId":null,"deleteTargetId":null,"viewerFavoriteId":null,"batchDeleteOpen":false}"#
-            );
-            let note = dispatch(handle, r#"{"type":"openNote","favoriteId":"f2"}"#).unwrap();
-            assert!(note.contains(r#""noteTargetId":"f2""#));
-            assert!(note.contains(r#""sheet":{"kind":"single","favoriteId":"f1"}"#));
-            let viewer = dispatch(handle, r#"{"type":"openViewer","favoriteId":"f3"}"#).unwrap();
-            assert!(viewer.contains(r#""viewerFavoriteId":"f3""#));
-            let batch = dispatch(handle, r#"{"type":"openBatchDelete"}"#).unwrap();
-            assert!(batch.contains(r#""batchDeleteOpen":true"#));
-
-            // Malformed event rejected, state unchanged.
-            assert_eq!(dispatch(handle, r#"{"type":"openSheet","kind":"nope"}"#), None);
-            assert_eq!(snapshot(handle).as_deref(), Some(batch.as_str()));
-            // Blank id ignored while existing viewer stays.
-            assert_eq!(
-                dispatch(handle, r#"{"type":"openViewer","favoriteId":"  "}"#).as_deref(),
-                Some(batch.as_str())
-            );
-            assert_eq!(
-                dispatch(handle, r#"{"type":"reset"}"#).as_deref(),
-                Some(DEFAULT_JSON)
-            );
-            let _ = dispatch(handle, r#"{"type":"openFilterMenu","future":1}"#);
-            assert_eq!(
-                dispatch(handle, r#"{"type":"close"}"#).as_deref(),
-                Some(DEFAULT_JSON)
-            );
-
-            assert!(free(handle));
-            assert!(!free(handle));
-            assert_eq!(snapshot(handle), None);
-        }
-
-        #[test]
-        fn restore_normalizes_and_bad_restore_falls_back() {
-            let invalid = create(Some("[]"));
-            assert_eq!(snapshot(invalid).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(invalid));
-
-            let handle = create(Some(
-                r#"{"sheet":{"kind":"single","favoriteId":" "},"noteTargetId":"","viewerFavoriteId":"f4","future":1}"#,
-            ));
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"sheet":null,"filterMenuOpen":false,"creatingFolder":false,"noteTargetId":null,"deleteTargetId":null,"viewerFavoriteId":"f4","batchDeleteOpen":false}"#)
-            );
-            let closed = dispatch(handle, r#"{"type":"closeViewer"}"#).unwrap();
-            assert_eq!(closed, DEFAULT_JSON);
-            assert!(free(handle));
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteOverlayNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    favorites_overlays::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        favorites_overlays::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteOverlayFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = favorites_overlays::guarded(false, || favorites_overlays::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteOverlayDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    favorites_overlays::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = favorites_overlays::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteOverlaySnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    favorites_overlays::guarded(null_mut(), || {
-        let Some(snapshot) = favorites_overlays::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-mod favorite_folders_sheet {
-    use chat_ui::FavoriteFoldersSheetState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<FavoriteFoldersSheetState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<FavoriteFoldersSheetState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => FavoriteFoldersSheetState::restore(json).unwrap_or_default(),
-            None => FavoriteFoldersSheetState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        const DEFAULT_JSON: &str = r#"{"checked":[],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":false}"#;
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0));
-            assert_eq!(dispatch(0, r#"{"type":"reset"}"#), None);
-            assert_eq!(snapshot(0), None);
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(dispatch(bad, r#"{"type":"reset"}"#), None);
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-        }
-
-        #[test]
-        fn lifecycle_sheet_flow_round_trip_and_finally_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let seeded = dispatch(handle, r#"{"type":"setChecked","ids":["a","b","a"," "]}"#).unwrap();
-            assert_eq!(
-                seeded,
-                r#"{"checked":["a","b"],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":false}"#
-            );
-            let toggled = dispatch(handle, r#"{"type":"toggle","id":"a"}"#).unwrap();
-            assert!(toggled.contains(r#""checked":["b"]"#));
-            let creating = dispatch(handle, r#"{"type":"openCreate"}"#).unwrap();
-            assert!(creating.contains(r#""creating":true"#));
-            let renaming = dispatch(handle, r#"{"type":"openRename","folderId":"f1"}"#).unwrap();
-            assert!(renaming.contains(r#""renameTargetId":"f1""#));
-            let closing = dispatch(handle, r#"{"type":"beginClosing"}"#).unwrap();
-            assert!(closing.contains(r#""closing":true"#));
-
-            // Closing guards opens; malformed events rejected without mutating.
-            assert_eq!(dispatch(handle, r#"{"type":"openDelete","folderId":"f2"}"#).as_deref(), Some(closing.as_str()));
-            assert_eq!(dispatch(handle, r#"{"type":"unknown"}"#), None);
-            assert_eq!(snapshot(handle).as_deref(), Some(closing.as_str()));
-            // Close events still clear their open target.
-            let closed_rename = dispatch(handle, r#"{"type":"closeRename"}"#).unwrap();
-            assert!(closed_rename.contains(r#""renameTargetId":null"#));
-            assert_eq!(
-                dispatch(handle, r#"{"type":"reset"}"#).as_deref(),
-                Some(DEFAULT_JSON)
-            );
-            let _ = dispatch(handle, r#"{"type":"openCreate"}"#);
-            assert_eq!(
-                dispatch(handle, r#"{"type":"close"}"#).as_deref(),
-                Some(DEFAULT_JSON)
-            );
-
-            assert!(free(handle));
-            assert!(!free(handle));
-            assert_eq!(snapshot(handle), None);
-        }
-
-        #[test]
-        fn seed_and_restore_normalize_and_bad_restore_falls_back() {
-            let invalid = create(Some("[]"));
-            assert_eq!(snapshot(invalid).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(invalid));
-
-            let handle = create(Some(r#"{"checked":["b","a","b"," "],"closing":true,"future":1}"#));
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"checked":["b","a"],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":true}"#)
-            );
-            assert_eq!(
-                dispatch(handle, r#"{"type":"toggle","id":"c"}"#).as_deref(),
-                Some(r#"{"checked":["b","a"],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":true}"#)
-            );
-            assert!(free(handle));
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    favorite_folders_sheet::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        favorite_folders_sheet::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = favorite_folders_sheet::guarded(false, || favorite_folders_sheet::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    favorite_folders_sheet::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = favorite_folders_sheet::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoriteFoldersSheetSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    favorite_folders_sheet::guarded(null_mut(), || {
-        let Some(snapshot) = favorite_folders_sheet::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)

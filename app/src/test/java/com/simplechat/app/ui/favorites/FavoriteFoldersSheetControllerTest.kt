@@ -1,17 +1,17 @@
 package com.simplechat.app.ui.favorites
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for the Rust favorites
- * folder-sheet local state (`chat_ui::favorite_folders_sheet`, registry 21).
+ * Pure-JVM contract + controller behaviour for the favorites folder-sheet
+ * local state (formerly `chat_ui::favorite_folders_sheet`). The exhaustive
+ * former Rust suite is translated one-for-one in
+ * `FavoriteFoldersSheetMachineTest`.
  */
 class FavoriteFoldersSheetControllerTest {
     private companion object {
@@ -19,12 +19,6 @@ class FavoriteFoldersSheetControllerTest {
             """{"checked":[],"creating":false,"renameTargetId":null,"deleteTargetId":null,"nameError":false,"closing":false}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native folder-sheet tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     @Test
     fun defaultAndStateDtoMatchRustWireShape() {
@@ -44,7 +38,6 @@ class FavoriteFoldersSheetControllerTest {
 
     @Test
     fun seededInitializesCheckedAndSetCheckedNormalizes() {
-        requireNative()
         val seeded = FavoriteFoldersSheetController.seeded(listOf("b", "a"))
         try {
             assertEquals(listOf("b", "a"), seeded.checked)
@@ -63,7 +56,6 @@ class FavoriteFoldersSheetControllerTest {
 
     @Test
     fun toggleAddsRemovesAndIgnoresBlankIds() {
-        requireNative()
         val controller = FavoriteFoldersSheetController.seeded(listOf("a"))
         try {
             controller.toggle("b")
@@ -81,7 +73,6 @@ class FavoriteFoldersSheetControllerTest {
 
     @Test
     fun createRenameDeleteTargetsOpenReplaceAndClose() {
-        requireNative()
         val controller = FavoriteFoldersSheetController()
         try {
             controller.openCreate()
@@ -115,7 +106,6 @@ class FavoriteFoldersSheetControllerTest {
 
     @Test
     fun nameErrorAndClosingLatchBehaveLikeTheSheet() {
-        requireNative()
         val controller = FavoriteFoldersSheetController()
         try {
             controller.openCreate()
@@ -148,7 +138,6 @@ class FavoriteFoldersSheetControllerTest {
 
     @Test
     fun resetAndCloseForgetEverythingAndClosedControllerRejectsEvents() {
-        requireNative()
         val controller = FavoriteFoldersSheetController.seeded(listOf("a"))
         try {
             controller.openCreate()
@@ -177,7 +166,6 @@ class FavoriteFoldersSheetControllerTest {
 
     @Test
     fun invalidEventsRestoreSaverAndIndependentControllers() {
-        requireNative()
         val controller = FavoriteFoldersSheetController.seeded(listOf("a"))
         try {
             controller.openRename("f1")

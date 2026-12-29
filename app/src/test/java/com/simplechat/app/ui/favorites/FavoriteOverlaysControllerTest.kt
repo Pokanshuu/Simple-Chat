@@ -1,17 +1,16 @@
 package com.simplechat.app.ui.favorites
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for Rust Favorites overlay
- * targets (`chat_ui::favorites_overlays`, the 20th independent UI registry).
+ * Pure-JVM contract + controller behaviour for the favorites overlay targets
+ * (formerly `chat_ui::favorites_overlays`). The exhaustive former Rust suite
+ * is translated one-for-one in `FavoriteOverlaysMachineTest`.
  */
 class FavoriteOverlaysControllerTest {
     private companion object {
@@ -23,12 +22,6 @@ class FavoriteOverlaysControllerTest {
             """{"sheet":{"kind":"single","favoriteId":"f1"},"filterMenuOpen":false,"creatingFolder":false,"noteTargetId":null,"deleteTargetId":null,"viewerFavoriteId":null,"batchDeleteOpen":false}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native favorites overlay tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     @Test
     fun defaultAndStateDtoMatchRustWireShape() {
@@ -48,7 +41,6 @@ class FavoriteOverlaysControllerTest {
 
     @Test
     fun sheetVariantsReplaceEachOtherAndBlankSingleIsIgnored() {
-        requireNative()
         val controller = FavoriteOverlaysController()
         try {
             controller.openSheetManage()
@@ -80,7 +72,6 @@ class FavoriteOverlaysControllerTest {
 
     @Test
     fun targetIdsOpenReplaceCloseAndIgnoreBlank() {
-        requireNative()
         val controller = FavoriteOverlaysController()
         try {
             controller.openNote("f2")
@@ -116,7 +107,6 @@ class FavoriteOverlaysControllerTest {
 
     @Test
     fun booleansToggleIndependentlyAndIdempotently() {
-        requireNative()
         val controller = FavoriteOverlaysController()
         try {
             controller.openFilterMenu()
@@ -144,7 +134,6 @@ class FavoriteOverlaysControllerTest {
 
     @Test
     fun resetForgetsEverythingAndClosedControllerRejectsEvents() {
-        requireNative()
         val controller = FavoriteOverlaysController()
         try {
             controller.openSheetSingle("f1")
@@ -178,7 +167,6 @@ class FavoriteOverlaysControllerTest {
 
     @Test
     fun invalidEventsRestoreAndSaverBehaveSafely() {
-        requireNative()
         val controller = FavoriteOverlaysController()
         try {
             controller.openNote("f1")

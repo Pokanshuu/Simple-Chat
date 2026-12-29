@@ -68,17 +68,6 @@ internal object NativeCore {
     external fun historySearchDispatch(handle: Long, eventJson: String): String?
     external fun historySearchSnapshot(handle: Long): String?
 
-    // Rust-owned favorites-page UI state (chat-ui::favorites_ui): the raw
-    // search query, the active folder filter and the generation token that
-    // rejects stale searchFavorites answers. Same opaque process-local handle
-    // contract; ids are scoped to the favorites-ui registry and never alias the
-    // other four. The results payload and Room searches stay in
-    // Kotlin.
-    external fun favoritesUiNew(restoreJson: String?): Long
-    external fun favoritesUiFree(handle: Long)
-    external fun favoritesUiDispatch(handle: Long, eventJson: String): String?
-    external fun favoritesUiSnapshot(handle: Long): String?
-
     // Rust-owned settings-page navigation state (chat-ui::settings_nav): the
     // current page, the remembered API-profile editor id and the service-page
     // visit counter that drives a fresh visit. Same opaque process-local handle
@@ -353,24 +342,6 @@ internal object NativeCore {
     external fun chatSignalsDispatch(handle: Long, eventJson: String): String?
     external fun chatSignalsSnapshot(handle: Long): String?
 
-    // Rust-owned Favorites dialog/sheet targets (chat-ui::favorites_overlays):
-    // folder sheet mode, filter menu, new-folder/note/delete/viewer targets and
-    // batch-delete confirmation. Independent 20th handle registry;
-    // `favoriteOverlayFree` releases the handle.
-    external fun favoriteOverlayNew(restoreJson: String?): Long
-    external fun favoriteOverlayFree(handle: Long)
-    external fun favoriteOverlayDispatch(handle: Long, eventJson: String): String?
-    external fun favoriteOverlaySnapshot(handle: Long): String?
-
-    // Rust-owned Favorites folder-sheet local state (chat-ui::favorite_folders_sheet):
-    // provisional checked folder ids, inline create/rename/delete targets, name
-    // error and closing latch. Independent 21st handle registry;
-    // `favoriteFoldersSheetFree` releases the handle.
-    external fun favoriteFoldersSheetNew(restoreJson: String?): Long
-    external fun favoriteFoldersSheetFree(handle: Long)
-    external fun favoriteFoldersSheetDispatch(handle: Long, eventJson: String): String?
-    external fun favoriteFoldersSheetSnapshot(handle: Long): String?
-
     // Rust-owned chat image viewer / pending-attachment crop target
     // (chat-ui::chat_viewer): message image ordinal or pending image index +
     // allowCrop + crop index. Independent 22nd handle registry;
@@ -516,15 +487,6 @@ internal object NativeCore {
     external fun rowMenuStateFree(handle: Long)
     external fun rowMenuStateDispatch(handle: Long, eventJson: String): String?
     external fun rowMenuStateSnapshot(handle: Long): String?
-
-    // Stateless favorites-page view derivation (chat-ui::favorites_view): the
-    // visible favorites set (search results → folder filter → sort) and the
-    // conversation / folder display groups. No handle, no registry and no
-    // retained state — one request JSON in, one response JSON out — so the
-    // nine stateful registries above stay nine. An invalid request returns
-    // null. The favorites rows, folders, memberships and rendering stay in
-    // Kotlin; only ids cross the bridge.
-    external fun favoritesView(requestJson: String): String?
 
     // Stateless chat-presentation derivations (chat-ui::chat_presentation):
     // share groups, multi-select delete expansion and the rendered message-row

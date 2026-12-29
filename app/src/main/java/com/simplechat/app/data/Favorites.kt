@@ -20,9 +20,9 @@ enum class FavoriteGroupMode(val id: String) {
  * 分两组：按**收藏时间**（favorites.createdAt）或按**原消息时间**
  * （favorite.messageCreatedAt，行首显示的日期就是它）。
  *
- * 排序本身（主键 + 另一时间 + id 三级兜底）由 Rust
- * `chat_ui::favorites_view::favorites_view` 经无状态 JNI 完成；这里只保留
- * 设置项/UI 用的枚举与 wire id（`FavoriteSortTest` 经真实 JNI 锁定顺序）。
+ * 排序本身（主键 + 另一时间 + id 三级兜底）由纯 Kotlin
+ * `ui/favorites/FavoritesViewMachine` 完成；这里只保留设置项/UI 用的枚举与
+ * wire id（`ui/favorites/FavoriteSortTest` 在纯 JVM 上锁定顺序）。
  */
 enum class FavoriteSort(val id: String) {
     /** 最新收藏的在前（旧的默认行为）。 */

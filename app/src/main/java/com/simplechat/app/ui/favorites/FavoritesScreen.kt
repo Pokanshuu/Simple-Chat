@@ -139,15 +139,15 @@ fun FavoritesScreen(
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val memberships by vm.memberships.collectAsStateWithLifecycle()
-    // 分组 / 排序由 Rust FavoritesUiState 持有：getter 读取 controller.state
+    // 分组 / 排序由 FavoritesUiController 持有：getter 读取 controller.state
     // （Compose 快照 state），这里直接读即订阅重组，无需再 collect StateFlow。
     val groupMode = vm.groupMode
     val sortMode = vm.sortMode
     val defaultName = stringResource(R.string.favorites_default)
     /*
      * 收藏页弹窗/面板目标（收藏夹面板模式、筛选菜单、新建夹、备注、单删、图片查看器、
-     * 批量删除确认）归 Rust `chat_ui::favorites_overlays` 所有（第 20 个有状态 UI
-     * 注册表）。Compose 只把 controller 快照里的收藏 id 解析为实时列表里的 FavoriteEntity，
+     * 批量删除确认）归纯 Kotlin FavoriteOverlaysController（原 `chat_ui::favorites_overlays`）
+     * 所有。Compose 只把 controller 快照里的收藏 id 解析为实时列表里的 FavoriteEntity，
      * 按附件解码图片查看器内容并执行 VM 副作用。
      */
     val overlays = remember { FavoriteOverlaysController() }
@@ -193,9 +193,9 @@ fun FavoritesScreen(
     val membershipsByFavorite = remember(memberships) { memberships.groupBy { it.favoriteId } }
     /*
      * 可见集合 = 搜索/筛选结果 → 排序；分组 = 按会话 / 按收藏夹 + 未归类兜底。
-     * 这两步都是纯派生，整体由 Rust `chat_ui::favorites_view` 经无状态 JNI
-     * `NativeCore.favoritesView` 计算（不新增 UI 状态注册表）：排序放在分组
-     * 之前，分组内部顺序、以及「按会话分组」时的组顺序都由它决定（docs/47）。
+     * 这两步都是纯派生，整体由纯 Kotlin `FavoritesViewMachine` / `favoritesView`
+     * 计算（不新增 UI 状态注册表）：排序放在分组之前，分组内部顺序、以及
+     * 「按会话分组」时的组顺序都由它决定（docs/47）。
      *
      * `view.visibleIds` 只用于复刻旧的 `visible.isEmpty()` 空态判断：folder
      * 模式下筛选指向不存在的夹时，旧页面 groups 为空但 visible 非空，会渲染
@@ -242,10 +242,10 @@ fun FavoritesScreen(
                 ) {
                     groups.forEach { group ->
                         /*
-                         * 分组折叠状态由 Rust FavoritesUiState.collapsedGroupKeys 持有
+                         * 分组折叠状态由 FavoritesUiController.collapsedGroupKeys 持有
                          * （默认展开，只存已折叠的 key；组 key 与旧 remember map 一致）。
                          * isGroupCollapsed 读的是 controller.state 这个 Compose 快照
-                         * state，折叠/展开会触发本项重组；Rust toggle 不改查询、不改
+                         * state，折叠/展开会触发本项重组；toggle 不改查询、不改
                          * generation，也不会重新查库。
                          */
                         val collapseKey = "${groupMode.id}:${group.key}"

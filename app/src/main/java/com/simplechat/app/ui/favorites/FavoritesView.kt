@@ -1,9 +1,7 @@
 package com.simplechat.app.ui.favorites
 
-import android.util.Log
 import com.simplechat.app.data.FavoriteGroupMode
 import com.simplechat.app.data.FavoriteSort
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.db.FavoriteMembershipEntity
@@ -11,27 +9,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Kotlin boundary of the favorites-page view derivation owned by Rust
- * (`chat_ui::favorites_view`): the visible favorites set (search results →
+ * Favorites-page view derivation: the visible favorites set (search results →
  * folder filter → sort) and the display groups (by conversation, or by folder
  * plus the unfiled fallback).
  *
  * `FavoritesScreen` used to derive both inside two Compose `remember` blocks,
  * with the sort helper in `data/Favorites.kt` and a private `FavoriteGroup`
- * data class. That pure derivation now lives in Rust and is reached through
- * the **stateless** JNI function `NativeCore.favoritesView(requestJson)`: there
- * is no handle, no registry and no retained state (the nine stateful UI
- * registries are unchanged), so the call is safe from any thread and safe to
- * call concurrently. Kotlin still owns the Room data payload
+ * data class. That pure derivation now lives in Kotlin
+ * ([FavoritesViewMachine]) and is called directly by [favoritesView]; there is
+ * no JNI, no handle and no retained state, so the call is safe from any thread
+ * and safe to call concurrently. Kotlin still owns the Room data payload
  * (`List<FavoriteEntity>`, folders, memberships), builds the request and maps
  * the returned ids back to entities for rendering.
  *
  * The page-level state that feeds the derivation (`vm.folderFilter`,
- * `vm.groupMode`, `vm.sortMode`) continues to live in Rust
- * `chat_ui::favorites_ui::FavoritesUiState`; nothing here keeps a second copy
- * of it.
+ * `vm.groupMode`, `vm.sortMode`) lives in [FavoritesUiController]; nothing here
+ * keeps a second copy of it.
  *
- * ### Wire contract
+ * ### Wire contract (kept for saved/imported requests and regression tests)
  *
  * JSON is camelCase, locked on both sides by tests:
  * - request: `favorites[{favoriteId, conversationId, conversationTitle,
@@ -41,8 +36,7 @@ import kotlinx.serialization.json.Json
  *   `folderFilter`, `groupModeId`, `sortModeId`, `unfiledTitle`;
  * - response: `groups[{key, title, folderId, itemIds}]`, `visibleIds`.
  *
- * `folderId` is explicit `null` for conversation and unfiled groups. See
- * `crates/chat-ui/src/favorites_view.rs` for every equivalence rule; in
+ * `folderId` is explicit `null` for conversation and unfiled groups. In
  * particular: folder mode keeps empty folder groups, the `__unfiled__` group
  * only appears when `folderFilter == null`, duplicate memberships never
  * duplicate an item, memberships pointing at missing folders do not file the
@@ -50,22 +44,14 @@ import kotlinx.serialization.json.Json
  *
  * ### Entity mapping
  *
- * Rust returns ids only. Group `itemIds` are mapped through the entity pool
- * the old screen rendered: `vm.results` while a search result payload is
- * present (the old `vm.results ?: favorites`), otherwise `favorites`. Ids with
- * no entity are ignored. `visibleIds` mirrors the old `visible` list and is
- * used only for the page's empty-state decision; in the dangling-folder-filter
- * case `groups` can be empty while `visibleIds` is not, and the old page
- * rendered a blank list rather than its empty-state placeholder.
- *
- * ### Failure policy
- *
- * The app always ships Rust (`BuildConfig.RUST_ENABLED = true`); there is no
- * second Kotlin implementation of the derivation. If the native library is
- * disabled, the call throws, or Rust answers `null` / unreadable JSON, the
- * helper logs (best effort) and returns an empty result so the page shows its
- * empty state instead of crashing. Invalid requests are rejected by Rust with
- * `null`; the request built here is always well-formed.
+ * The derivation returns ids only. Group `itemIds` are mapped through the
+ * entity pool the old screen rendered: `vm.results` while a search result
+ * payload is present (the old `vm.results ?: favorites`), otherwise
+ * `favorites`. Ids with no entity are ignored. `visibleIds` mirrors the old
+ * `visible` list and is used only for the page's empty-state decision; in the
+ * dangling-folder-filter case `groups` can be empty while `visibleIds` is not,
+ * and the old page rendered a blank list rather than its empty-state
+ * placeholder.
  */
 internal val FavoritesViewJson: Json = Json {
     encodeDefaults = true
@@ -73,7 +59,7 @@ internal val FavoritesViewJson: Json = Json {
     ignoreUnknownKeys = true
 }
 
-/** One favorites row reduced to the fields the Rust derivation reads. */
+/** One favorites row reduced to the fields the derivation reads. */
 @Serializable
 internal data class FavoritesViewFavoriteDto(
     val favoriteId: String,
@@ -98,8 +84,8 @@ internal data class FavoritesViewMembershipDto(
 )
 
 /**
- * Request to `NativeCore.favoritesView`. Property order matches the Rust
- * `FavoritesViewRequest` declaration so the encoded JSON is byte-stable and
+ * Request of the view derivation. Property order matches the former Rust
+ * `FavoritesViewRequest` declaration so the encoded JSON stays byte-stable and
  * locked by tests. `searchResultIds` and `folderFilter` are the only optional
  * fields; every other field is always sent.
  */
@@ -115,7 +101,7 @@ internal data class FavoritesViewRequestDto(
     val unfiledTitle: String,
 )
 
-/** One group as returned by Rust; `itemIds` are sorted visible favorite ids. */
+/** One group produced by the derivation; `itemIds` are sorted visible ids. */
 @Serializable
 internal data class FavoritesViewGroupDto(
     val key: String,
@@ -124,7 +110,7 @@ internal data class FavoritesViewGroupDto(
     val itemIds: List<String>,
 )
 
-/** Response of `NativeCore.favoritesView`; order matches the Rust struct. */
+/** Response of the derivation; order matches the former Rust struct. */
 @Serializable
 internal data class FavoritesViewResponseDto(
     val groups: List<FavoritesViewGroupDto>,
@@ -132,7 +118,7 @@ internal data class FavoritesViewResponseDto(
 )
 
 /**
- * One rendered favorites group: Rust's `key` / `title` / `folderId` plus the
+ * One rendered favorites group: the `key` / `title` / `folderId` plus the
  * `FavoriteEntity` rows mapped from `itemIds`. This is the old private
  * `FavoriteGroup` moved out of `FavoritesScreen`; the screen renders it
  * unchanged (sticky header, collapse key `"${groupMode.id}:${key}"`, row list).
@@ -155,14 +141,14 @@ internal data class FavoritesViewResult(
     val visibleIds: List<String>,
 )
 
-/** The fail-safe empty result used when the native derivation is unavailable. */
+/** The fail-safe empty result used when a decoded response is missing/unreadable. */
 private fun emptyFavoritesViewResult(): FavoritesViewResult =
     FavoritesViewResult(groups = emptyList(), visibleIds = emptyList())
 
 /**
- * Builds the Rust request from the exact inputs the old `remember` blocks read:
+ * Builds the view request from the exact inputs the old `remember` blocks read:
  * all favorites, the search-result payload (`null` = no search), folders,
- * memberships, the folder filter and the two mode ids. Pure; no native call.
+ * memberships, the folder filter and the two mode ids. Pure; no side effects.
  */
 internal fun favoritesViewRequest(
     favorites: List<FavoriteEntity>,
@@ -198,26 +184,15 @@ internal fun favoritesViewRequest(
 )
 
 /**
- * Decodes one Rust `FavoritesViewResponse` and maps the returned ids to
- * [entitiesById]; ids without an entity are ignored (group shells stay, an
- * empty mapped group is kept like Rust's empty folder group). A `null` or
- * unreadable response logs (best effort) and yields an empty result rather
- * than throwing: a broken native answer must not crash the favorites page.
+ * Maps a decoded response to [entitiesById]: group `itemIds` become entity
+ * rows (ids without an entity are ignored, group shells stay), and
+ * `visibleIds` drops ids with no entity so the page's empty-state check keeps
+ * its old `visible.isEmpty()` semantics.
  */
-internal fun decodeFavoritesViewResponse(
-    responseJson: String?,
+private fun mapFavoritesViewResponse(
+    response: FavoritesViewResponseDto,
     entitiesById: Map<String, FavoriteEntity>,
 ): FavoritesViewResult {
-    if (responseJson == null) {
-        reportFavoritesViewFailure("Rust favoritesView returned null; showing an empty favorites view")
-        return emptyFavoritesViewResult()
-    }
-    val response = try {
-        FavoritesViewJson.decodeFromString(FavoritesViewResponseDto.serializer(), responseJson)
-    } catch (failure: Throwable) {
-        reportFavoritesViewFailure("Rust favoritesView returned an unreadable response", failure)
-        return emptyFavoritesViewResult()
-    }
     val groups = response.groups.map { group ->
         FavoriteGroup(
             key = group.key,
@@ -226,22 +201,30 @@ internal fun decodeFavoritesViewResponse(
             folderId = group.folderId,
         )
     }
-    // The old empty state tested `visible.isEmpty()` on entities; only ids that
-    // resolve to a renderable entity may keep the page out of that state.
     val visibleIds = response.visibleIds.filter(entitiesById::containsKey)
     return FavoritesViewResult(groups = groups, visibleIds = visibleIds)
 }
 
 /**
- * Derives the favorites-page view through the stateless Rust JNI function
- * `NativeCore.favoritesView`.
+ * Decodes one response JSON and maps the returned ids to [entitiesById]. A
+ * `null` or unreadable response yields an empty result rather than throwing: a
+ * broken persisted response must not crash the favorites page.
+ */
+internal fun decodeFavoritesViewResponse(
+    responseJson: String?,
+    entitiesById: Map<String, FavoriteEntity>,
+): FavoritesViewResult {
+    val response = FavoritesViewMachine.decodeResponse(responseJson) ?: return emptyFavoritesViewResult()
+    return mapFavoritesViewResponse(response, entitiesById)
+}
+
+/**
+ * Derives the favorites-page view in pure Kotlin.
  *
- * The native call is a pure request → response round trip with no handle and
- * no shared state (see [FavoritesViewJson] the wire contract). On any failure
- * — Rust disabled, JNI exception, `null` response or unreadable response — a
- * best-effort log is written and an empty result is returned; there is no
- * Kotlin fallback derivation, because Rust is the single product
- * implementation.
+ * `favoritesView` builds the request from the exact inputs `FavoritesScreen`
+ * passes, runs [FavoritesViewMachine.derive] (sort before grouping) and maps
+ * the resulting ids back to the real `FavoriteEntity` objects from
+ * `searchResults ?: favorites`.
  */
 internal fun favoritesView(
     favorites: List<FavoriteEntity>,
@@ -253,57 +236,19 @@ internal fun favoritesView(
     sortMode: FavoriteSort,
     unfiledTitle: String,
 ): FavoritesViewResult {
-    if (!NativeCore.enabled) {
-        reportFavoritesViewFailure(
-            "NativeCore.enabled=false (RUST_ENABLED=false); the favorites view is derived in Rust only",
-        )
-        return emptyFavoritesViewResult()
-    }
-    // Old rendering pool: `vm.results ?: favorites`. Every id Rust can emit is
-    // present here — search-mode ids come from `searchResults`, and the Rust
-    // side only returns ids that exist in `favorites`.
+    // Old rendering pool: `vm.results ?: favorites`. Every id the derivation
+    // can emit is present here — search-mode ids come from `searchResults`, and
+    // the derivation only emits ids that exist in `favorites`.
+    val request = favoritesViewRequest(
+        favorites = favorites,
+        searchResults = searchResults,
+        folders = folders,
+        memberships = memberships,
+        folderFilter = folderFilter,
+        groupMode = groupMode,
+        sortMode = sortMode,
+        unfiledTitle = unfiledTitle,
+    )
     val entitiesById = (searchResults ?: favorites).associateBy { it.id }
-    val requestJson = try {
-        FavoritesViewJson.encodeToString(
-            FavoritesViewRequestDto.serializer(),
-            favoritesViewRequest(
-                favorites = favorites,
-                searchResults = searchResults,
-                folders = folders,
-                memberships = memberships,
-                folderFilter = folderFilter,
-                groupMode = groupMode,
-                sortMode = sortMode,
-                unfiledTitle = unfiledTitle,
-            ),
-        )
-    } catch (failure: Throwable) {
-        reportFavoritesViewFailure("Could not encode the favorites view request", failure)
-        return emptyFavoritesViewResult()
-    }
-    val responseJson = try {
-        NativeCore.favoritesView(requestJson)
-    } catch (failure: Throwable) {
-        reportFavoritesViewFailure("NativeCore.favoritesView failed", failure)
-        return emptyFavoritesViewResult()
-    }
-    return decodeFavoritesViewResponse(responseJson, entitiesById)
-}
-
-private const val FAVORITES_VIEW_LOG_TAG = "FavoritesView"
-
-/**
- * Best-effort diagnostics. `android.util.Log` is a stubbed Android API under
- * the plain JVM unit tests (calling it throws unless `isReturnDefaultValues`
- * is set), so the log call is wrapped: a diagnostic failure must never turn
- * the fail-safe empty result into a crash.
- */
-private fun reportFavoritesViewFailure(message: String, failure: Throwable? = null) {
-    runCatching {
-        if (failure == null) {
-            Log.e(FAVORITES_VIEW_LOG_TAG, message)
-        } else {
-            Log.e(FAVORITES_VIEW_LOG_TAG, message, failure)
-        }
-    }
+    return mapFavoritesViewResponse(FavoritesViewMachine.derive(request), entitiesById)
 }

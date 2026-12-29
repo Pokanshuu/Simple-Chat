@@ -263,10 +263,6 @@ pub mod composer;
 pub mod composer_edit;
 pub mod composer_ui;
 pub mod conversation_transition;
-pub mod favorite_folders_sheet;
-pub mod favorites_overlays;
-pub mod favorites_ui;
-pub mod favorites_view;
 pub mod history_groups;
 pub mod history_search;
 pub mod input_panel_ui_state;
@@ -336,17 +332,6 @@ pub use conversation_transition::{
     ConversationTransitionEvent, ConversationTransitionState,
 };
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
-pub use favorite_folders_sheet::{
-    FavoriteFoldersSheetEvent, FavoriteFoldersSheetState,
-};
-pub use favorites_overlays::{
-    FavoriteOverlayEvent, FavoriteOverlaysState, FavoriteSheet, FavoriteSheetKind,
-};
-pub use favorites_ui::{FavoritesUiEvent, FavoritesUiState};
-pub use favorites_view::{
-    favorites_view, FavoriteLite, FavoriteViewGroup, FavoritesViewRequest, FavoritesViewResponse,
-    FolderLite, MembershipLite, UNFILED_GROUP_KEY,
-};
 pub use history_search::{HistorySearchEvent, HistorySearchState};
 pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
 pub use loading_words_sheet::{LoadingWordsSheetEvent, LoadingWordsSheetState};

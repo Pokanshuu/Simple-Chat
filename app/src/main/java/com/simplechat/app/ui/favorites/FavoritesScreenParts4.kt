@@ -154,9 +154,10 @@ internal fun FavoriteFoldersSheet(
     )
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
     /*
-     * 面板内部 UI 状态（临时勾选、新建/重命名/删除目标、失败提示、退出锁存）归 Rust
-     * `chat_ui::favorite_folders_sheet` 所有（第 21 个有状态 UI 注册表）。Compose
-     * 仍按实时 `folders` 解析目标并执行 onCreate/onRename/onDelete/onApply。
+     * 面板内部 UI 状态（临时勾选、新建/重命名/删除目标、失败提示、退出锁存）归纯
+     * Kotlin FavoriteFoldersSheetController（原 `chat_ui::favorite_folders_sheet`）
+     * 所有。Compose 仍按实时 `folders` 解析目标并执行
+     * onCreate/onRename/onDelete/onApply。
      */
     val sheetUi = remember(selected) { FavoriteFoldersSheetController.seeded(selected) }
     DisposableEffect(sheetUi) { onDispose { sheetUi.close() } }

@@ -1,18 +1,18 @@
-package com.simplechat.app.data
+package com.simplechat.app.ui.favorites
 
+import com.simplechat.app.data.FavoriteGroupMode
+import com.simplechat.app.data.FavoriteSort
 import com.simplechat.app.db.FavoriteEntity
-import com.simplechat.app.ui.favorites.FavoritesViewResult
-import com.simplechat.app.ui.favorites.favoritesView
 import org.junit.Assert.assertEquals
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * 收藏页排序（docs/47 §排序）。
+ * 收藏页排序（docs/47 §排序）的纯 JVM 精确规格。原
+ * `app/src/test/java/com/simplechat/app/data/FavoriteSortTest.kt` 已删除，
+ * 其 fixture 与断言全部保留在这里；`favoritesView` 是纯 Kotlin 实现，
+ * 不再有原生开关跳过逻辑，因此在任何 JVM 模块都真跑。
  *
- * `sortFavorites` 已迁入 Rust `chat_ui::favorites_view`，经无状态 JNI
- * `NativeCore.favoritesView` 调用。这里保留原测试的全部 fixture 与断言，
- * 并同时锁定两件事：
+ * 测试同时锁定两件事：
  * - `visibleIds`：排序后的可见集合顺序（原 `sortFavorites(...).map { it.id }`）；
  * - 实际渲染顺序：按会话分组后各组条目的顺序（每个 fixture 收藏各自独立会话，
  *   所以组顺序就是可见顺序，组内顺序就是排序结果）。
@@ -40,13 +40,9 @@ class FavoriteSortTest {
     private val b = favorite("b", favoritedAt = 200, messageAt = 2_000)
     private val items = listOf(a, b)
 
-    /** 通过真实 JNI 调用 Rust `favorites_view` 派生（排序 + 按会话分组）。 */
-    private fun derived(items: List<FavoriteEntity>, sort: FavoriteSort): FavoritesViewResult {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; favorites view sort tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-        return favoritesView(
+    /** 纯 Kotlin 派生（排序 + 按会话分组），不再经过任何原生调用。 */
+    private fun derived(items: List<FavoriteEntity>, sort: FavoriteSort): FavoritesViewResult =
+        favoritesView(
             favorites = items,
             searchResults = null,
             folders = emptyList(),
@@ -56,7 +52,6 @@ class FavoriteSortTest {
             sortMode = sort,
             unfiledTitle = "未分类",
         )
-    }
 
     /** 排序后的可见 id 顺序。 */
     private fun sortedIds(items: List<FavoriteEntity>, sort: FavoriteSort): List<String> =

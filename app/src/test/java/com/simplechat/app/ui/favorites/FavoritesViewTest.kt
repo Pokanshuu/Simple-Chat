@@ -2,7 +2,6 @@ package com.simplechat.app.ui.favorites
 
 import com.simplechat.app.data.FavoriteGroupMode
 import com.simplechat.app.data.FavoriteSort
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.db.FavoriteMembershipEntity
@@ -11,32 +10,22 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Contract + equivalence tests for the Rust-owned favorites-page view
- * derivation (`chat_ui::favorites_view::favorites_view`): visible set
+ * Contract + equivalence tests for the pure-Kotlin favorites-page view
+ * derivation ([favoritesView] / [FavoritesViewMachine]): visible set
  * (search results → folder filter → sort), conversation / folder grouping,
  * the unfiled fallback and the entity mapping back to `FavoriteEntity`.
  *
- * The DTO/wire and decode tests run everywhere. Derivation tests exercise the
- * real `android-bridge` JNI function `NativeCore.favoritesView` and therefore
- * require `NativeCore.enabled` (`:android-app` always builds with
- * `RUST_ENABLED=true`); a module without the native library skips them via
- * JUnit assumptions. The Rust side is unit-tested exhaustively in
- * `crates/chat-ui/src/favorites_view.rs`; these tests lock the Kotlin
- * boundary, the camelCase wire shape and a representative matrix of the old
- * `FavoritesScreen` `visible` / `groups` behaviour through real JNI.
+ * Every test runs on the plain JVM — no native library, no assumptions. These
+ * tests lock the Kotlin boundary, the camelCase wire shape and a representative
+ * matrix of the old `FavoritesScreen` `visible` / `groups` behaviour. The
+ * exhaustive former Rust `favorites_view` suite is translated one-for-one in
+ * `FavoritesViewMachineTest`.
  */
 class FavoritesViewTest {
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; favorites view tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun favorite(
         id: String,
@@ -71,7 +60,7 @@ class FavoritesViewTest {
         addedAt = 1,
     )
 
-    /** Runs the real JNI derivation with the same inputs `FavoritesScreen` passes. */
+    /** Runs the pure-Kotlin derivation with the same inputs `FavoritesScreen` passes. */
     private fun derive(
         favorites: List<FavoriteEntity>,
         searchResults: List<FavoriteEntity>? = null,
@@ -82,7 +71,6 @@ class FavoritesViewTest {
         sortMode: FavoriteSort = FavoriteSort.NEWEST,
         unfiledTitle: String = "未分类",
     ): FavoritesViewResult {
-        requireNative()
         return favoritesView(
             favorites = favorites,
             searchResults = searchResults,
@@ -604,8 +592,7 @@ class FavoritesViewTest {
     }
 
     @Test
-    fun rawJniRejectsInvalidRequestsWithNullAndAcceptsOmittedOptionalFields() {
-        requireNative()
+    fun rawRequestJsonIsRejectedWhenMalformedAndAcceptsOmittedOptionalFields() {
         for (bad in listOf(
             "",
             "   ",
@@ -616,12 +603,15 @@ class FavoritesViewTest {
             """{"favorites":[]}""",
             """{"favorites":[],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"NEWEST"}""",
         )) {
-            assertNull("bad request $bad must yield null", NativeCore.favoritesView(bad))
+            assertNull(
+                "bad request $bad must yield null",
+                FavoritesViewMachine.respondToRequestJson(bad),
+            )
         }
 
         // Both Option fields omitted: Rust treats them as no search / no filter.
         val minimal = """{"favorites":[{"favoriteId":"a","conversationId":"c-a","conversationTitle":"Alpha","createdAt":100,"messageCreatedAt":1000}],"folders":[],"memberships":[],"groupModeId":"CONVERSATION","sortModeId":"OLDEST","unfiledTitle":"未分类"}"""
-        val json = NativeCore.favoritesView(minimal)
+        val json = FavoritesViewMachine.respondToRequestJson(minimal)
         assertNotNull(json)
         val dto = FavoritesViewJson.decodeFromString(FavoritesViewResponseDto.serializer(), json!!)
         assertEquals(listOf("c-a"), dto.groups.map { it.key })
