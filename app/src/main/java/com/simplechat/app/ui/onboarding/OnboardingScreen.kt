@@ -90,8 +90,6 @@ import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.FieldThickness
-import com.simplechat.app.ui.common.GlassActionButton
-import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MenuShape
@@ -99,25 +97,15 @@ import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import dev.simpleui.android.dismissKeyboardOnTouch
-import com.simplechat.app.ui.common.neutralPressFeedback
-import com.simplechat.app.ui.common.rememberDialogMotion
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.ThinkingDisplayControls
 import com.simplechat.app.ui.theme.AccentColor
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.primary
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.rememberLiquidControlPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -392,4 +380,3 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
 // ══════════════════════════════════════════════════════════
 //  框架：顶栏、页头、底部按钮
 // ══════════════════════════════════════════════════════════
-

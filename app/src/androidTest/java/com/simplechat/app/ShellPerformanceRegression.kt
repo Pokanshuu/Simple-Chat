@@ -42,8 +42,6 @@ import com.simplechat.app.ui.theme.ApplySystemBarAppearance
 import com.simplechat.app.ui.theme.MenuBackdropHost
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
-import dev.simpleui.android.LiquidSettings
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -91,7 +89,6 @@ internal object ShellPerformanceRegression {
     }
 
     suspend fun run(test: Instrumentation, passed: (String) -> Unit, variant: String) {
-        val liquid = variant.contains("liquid")
         val dark = variant.contains("dark")
         // Diagnostic only: collect every scenario's metrics without letting a
         // single failed gate abort the remaining measurements. Default runs
@@ -106,7 +103,6 @@ internal object ShellPerformanceRegression {
         val store = SettingsStore(context, PreferenceDataStoreFactory.create(scope = scope) {
             File(fixture, "settings.preferences_pb")
         })
-        store.setUiStyle(if (liquid) "LIQUID" else "SIMPLE")
         store.setThemeMode(if (dark) "DARK" else "LIGHT")
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repo = ChatRepository(db, context)
@@ -235,8 +231,8 @@ internal object ShellPerformanceRegression {
             val over33 = total.count { it > 33_000_000L }
             val over50 = total.count { it > 50_000_000L }
             // Measured on API34 software-rendered 540x1200 emulator. These are
-            // regression ceilings, not the 16.7ms frame budget: Simple itself
-            // settles at ~20-45ms p50 there. A Liquid-only regression (the old
+            // regression ceilings, not the 16.7ms frame budget: the shell itself
+            // settles at ~20-45ms p50 there. A severe regression (the old
             // 85-500ms single frames) must fail loudly.
             if (!name.contains("probe")) {
                 val sortedTotal = total.sorted()
@@ -256,7 +252,7 @@ internal object ShellPerformanceRegression {
                     // 167.88ms sample). p50/p90 remain the real guards; p95 only
                     // catches a genuinely broken tail (old regressions were
                     // 250-500ms frames). Single-frame k6 scheduling outliers on
-                    // the emulator are not a Liquid signal.
+                    // the emulator are not a style/layout signal.
                     Triple(55.0, 110.0, 200.0)
                 }
                 if (!relaxedGates) {
@@ -292,10 +288,7 @@ internal object ShellPerformanceRegression {
                     val saved = store.flow.collectAsState(initial = null).value
                     SimpleChatTheme(
                         themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT,
-                        uiStyle = saved?.let { UiStylePreset.fromId(it.uiStyleId) } ?: if (liquid) UiStylePreset.LIQUID else UiStylePreset.SIMPLE,
                         inputStyle = com.simplechat.app.ui.theme.InputStylePreset.fromId(saved?.inputStyleId),
-                        liquidSettings = LiquidSettings.panels(saved?.floatingGlass ?: 0f,
-                            saved?.wallpaperPanelAlpha ?: LiquidSettings.MinPanelOpacity),
                     ) {
                         ApplySystemBarAppearance()
                         MenuBackdropHost {

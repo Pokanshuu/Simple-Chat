@@ -1,13 +1,6 @@
 package com.simplechat.app.ui.history
 
 import dev.simpleui.android.styledIconAction
-import dev.simpleui.android.LiquidGrid
-import dev.simpleui.android.neutralMenuSelectionFill
-import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.ViewportEdge
-import dev.simpleui.android.progressiveGlassEdge
 import dev.simpleui.android.fadeTopContent
 import dev.simpleui.android.restingSurfaceClip
 import dev.simpleui.android.styledClickable
@@ -44,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,14 +81,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
 
 
 
@@ -116,13 +101,6 @@ internal val FooterGap = 8.dp
 
 /** 块内文字的左边界（搜索框占位符、分组标题、会话标题共用，保证一条竖线对齐）。 */
 internal val DrawerTextInset = Space.Screen + Space.Inline
-
-
-/** Gentle start/stop for an edge veil; avoids a derivative jump at 0 and 1. */
-internal fun smoothCoverage(value: Float): Float {
-    val x = value.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
 
 
 /**
@@ -169,25 +147,18 @@ fun HistoryDrawerContent(
     search: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
     // 会话行长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
-    val live = liquid && rememberLiveBlurAvailable()
-    val historyScene = rememberBackdropSource(live)
-    val footerScene = rememberBackdropSource(live)
-    val titleScene = rememberBackdropSource(live)
-    val searchBase = rememberBackdropSource(live && search != null && showingSearch)
     val historyList = rememberLazyListState()
     val density = LocalDensity.current
     var headerHeight by remember { mutableIntStateOf(0) }
     val headerInset = with(density) { headerHeight.toDp() }
     var footerHeight by remember { mutableIntStateOf(0) }
     val measuredFooter = with(density) { footerHeight.toDp() }
-    // Liquid 的底栏尺寸统一取公共网格；Simple 仍用原来的 48 / 8 / 16 / 19 档位。
-    val footerSize = if (liquid) LiquidGrid.footerSurface else FooterActionSize
-    val footerGap = if (liquid) LiquidGrid.footerGap else FooterGap
-    val footerInset = if (liquid) LiquidGrid.footerInset else DrawerInset
+    val footerSize = FooterActionSize
+    val footerGap = FooterGap
+    val footerInset = DrawerInset
     val footerClearance = maxOf(measuredFooter, footerSize + footerGap * 2)
     val searchOverlay = search
     val searchShown = showingSearch && searchOverlay != null
@@ -208,11 +179,11 @@ fun HistoryDrawerContent(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize()
-                    .then(if (liquid) Modifier else Modifier.padding(top = headerInset)
-                        .fadeTopContent(SimpleSearchFadeHeight) { historyList.searchFadeCoverage(density) }),
+                    .padding(top = headerInset)
+                    .fadeTopContent(SimpleSearchFadeHeight) { historyList.searchFadeCoverage(density) },
                 state = historyList,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    top = if (liquid) headerInset + 2.dp else 2.dp,
+                    top = 2.dp,
                     bottom = footerClearance + footerGap,
                 ),
             ) {
@@ -263,8 +234,8 @@ fun HistoryDrawerContent(
 
     Box(modifier.fillMaxSize()) {
         // Capture the whole rendered plate and its rows, never the overlay.
-        Box(Modifier.matchParentSize().recordBackdrop(historyScene)) {
-            Box(Modifier.matchParentSize().recordBackdrop(searchBase), content = backdrop)
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.matchParentSize(), content = backdrop)
             if (searchOverlay == null) {
                 historyBody()
             } else {
@@ -275,9 +246,7 @@ fun HistoryDrawerContent(
                     label = "historySearchContent",
                 ) { searching ->
                     if (searching) {
-                        CompositionLocalProvider(LocalBackdropSource provides (searchBase ?: LocalBackdropSource.current)) {
-                            Box(Modifier.fillMaxSize()) { searchOverlay() }
-                        }
+                        Box(Modifier.fillMaxSize()) { searchOverlay() }
                     } else {
                         historyBody()
                     }
@@ -285,21 +254,6 @@ fun HistoryDrawerContent(
             }
         }
 
-        val topCoverage = {
-            val raw = if (historyList.firstVisibleItemIndex > 0) 1f
-            else (historyList.firstVisibleItemScrollOffset / with(density) { LiquidGrid.dockEdgeRamp.toPx() }).coerceIn(0f, 1f)
-            smoothCoverage(raw)
-        }
-        val topEdge = if (liquid) {
-            Modifier.progressiveGlassEdge(
-                scene = historyScene?.scene,
-                edge = ViewportEdge.TOP,
-                canvas = colors.card.copy(alpha = LiquidGrid.dockEdgeTintAlpha),
-                opticalScene = titleScene?.scene,
-                maxBlur = LiquidGrid.dockEdgeBlur,
-                coverage = topCoverage,
-            )
-        } else Modifier
         AnimatedVisibility(
             visible = !searchShown,
             modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
@@ -307,9 +261,6 @@ fun HistoryDrawerContent(
             exit = fadeOut(tween(MotionDurationMs, easing = MotionEasing)),
         ) {
             Box(Modifier.fillMaxWidth()) {
-                if (liquid && headerHeight > 0) {
-                    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(headerInset + LiquidGrid.headerInset).then(topEdge))
-                }
                 Box(
                     Modifier.align(Alignment.TopCenter).fillMaxWidth()
                         .onSizeChanged { headerHeight = it.height }
@@ -317,19 +268,12 @@ fun HistoryDrawerContent(
                 ) {
                     // The fixed search field samples the recorded list + top
                     // blur composite; it is outside that recorded scene.
-                    CompositionLocalProvider(LocalBackdropSource provides titleScene) {
-                        SearchBox(onClick = onSearchClick)
-                    }
+                    SearchBox(onClick = onSearchClick)
                 }
             }
         }
 
-        val edge = if (liquid) {
-            Modifier.progressiveGlassEdge(historyScene?.scene, ViewportEdge.BOTTOM,
-                colors.card.copy(alpha = LiquidGrid.dockEdgeTintAlpha), footerScene?.scene, maxBlur = LiquidGrid.dockEdgeBlur) { 1f }
-        } else {
-            Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))
-        }
+        val edge = Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))
         AnimatedVisibility(
             visible = !searchShown,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
@@ -340,7 +284,6 @@ fun HistoryDrawerContent(
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(footerClearance + 28.dp).then(edge))
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { footerHeight = it.height }
                     .navigationBarsPadding()) {
-                    val scene = footerScene?.scene ?: LocalBackdropSource.current?.scene
                     if (selectionMode) {
                         SelectionActionBar(
                             actions = listOf(
@@ -370,20 +313,18 @@ fun HistoryDrawerContent(
                             verticalAlignment = Alignment.CenterVertically) {
                             // Mode-owned neutral surface, same as the header actions:
                             // dark card + light icon in dark mode, white card + dark icon in light mode.
-                            val footerTint = if (liquid) colors.card.copy(alpha = LiquidGrid.headerTintAlpha) else colors.card
+                            val footerTint = colors.card
                             Row(Modifier.height(footerSize)
                                 .restingSurfaceClip(PillShape, footerTint)
-                                // ActionGroup 是一块共享背景：两个入口仍是独立点击，不再各自叠第二层玻璃。
-                                .then(if (liquid) Modifier.styledSurface(footerTint, SurfaceRole.ACTION_GROUP, scene) else Modifier.background(footerTint))) {
+                                .background(footerTint)) {
                                 DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
                                 DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
                             }
                             Box(Modifier.size(footerSize)
-                                .styledIconAction(footerTint, scene,
-                                    glassOnPress = !liquid, onClick = onNewConversation),
+                                .styledIconAction(footerTint, glassOnPress = true, onClick = onNewConversation),
                                 contentAlignment = Alignment.Center) {
                                 Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
-                                    Modifier.size(if (liquid) LiquidGrid.footerIcon else 19.dp),
+                                    Modifier.size(19.dp),
                                     tint = MaterialTheme.colorScheme.onSurface)
                             }
                         }
@@ -398,15 +339,9 @@ fun HistoryDrawerContent(
 @Composable
 internal fun DrawerFooterAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
-    val style = LocalUiStyle.current
-    val liquid = style == UiStylePreset.LIQUID
-    val size = if (liquid) LiquidGrid.footerSurface else FooterActionSize
-    val iconSize = if (liquid) LiquidGrid.footerIcon else 19.dp
-    Box(Modifier.size(size).then(if (liquid)
-        Modifier.styledClickable(ink, onClick = onClick)
-        else Modifier.clip(CircleShape).styledClickable(ink, onClick = onClick)),
+    Box(Modifier.size(FooterActionSize).clip(CircleShape).styledClickable(ink, onClick = onClick),
         contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(iconSize), tint = ink)
+        Icon(icon, label, Modifier.size(19.dp), tint = ink)
     }
 }
 
@@ -414,47 +349,27 @@ internal fun DrawerFooterAction(icon: ImageVector, label: String, onClick: () ->
 @Composable
 internal fun SearchBox(onClick: () -> Unit) {
     val colors = LocalChatColors.current
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    val scene = LocalBackdropSource.current?.scene
     @Composable fun Field(modifier: Modifier, surface: Modifier) {
         Row(
             modifier = modifier.then(surface),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (liquid) LiquidGrid.searchTextGap else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(AppIcons.Search, contentDescription = null, tint = colors.placeholder,
-                modifier = Modifier.size(if (liquid) LiquidGrid.headerIcon else 17.dp))
+                modifier = Modifier.size(17.dp))
             Text(
                 text = stringResource(R.string.search_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.placeholder,
-                maxLines = if (liquid) 1 else Int.MAX_VALUE,
+                maxLines = Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
-    if (liquid) {
-        Box(Modifier.fillMaxWidth().height(LiquidGrid.headerHeight).testTag("history-search-row")
-            .padding(horizontal = LiquidGrid.headerInset), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.fillMaxWidth().height(LiquidGrid.headerTarget)
-                    .testTag("history-search-hit")
-                    .styledClickable(colors.placeholder, onClick = onClick),
-                contentAlignment = Alignment.Center,
-            ) {
-                Field(
-                    Modifier.fillMaxWidth().height(LiquidGrid.headerSurface).testTag("history-search-surface"),
-                    Modifier.styledSurface(colors.card.copy(alpha = LiquidGrid.headerTintAlpha), SurfaceRole.SEARCH, scene)
-                        .padding(horizontal = LiquidGrid.searchInset),
-                )
-            }
-        }
-    } else {
-        Field(Modifier.fillMaxWidth().padding(horizontal = DrawerInset, vertical = 8.dp),
-            Modifier.clip(PillShape).background(colors.fieldBackground)
-                .styledClickable(colors.placeholder, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = FieldThickness))
-    }
+    Field(Modifier.fillMaxWidth().padding(horizontal = DrawerInset, vertical = 8.dp),
+        Modifier.clip(PillShape).background(colors.fieldBackground)
+            .styledClickable(colors.placeholder, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = FieldThickness))
 }
 
 

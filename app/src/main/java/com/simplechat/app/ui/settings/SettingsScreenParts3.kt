@@ -142,8 +142,6 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.GlassDialogCard
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -169,53 +167,18 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LensScene
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.liveWindowBackdrop
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
-import dev.simpleui.android.styledSelectable
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsChoiceRow
-import dev.simpleui.android.SimpleSettingsInfoRow
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -239,11 +202,9 @@ internal fun AppearancePage(
     stored: StoredSettings,
     themeMode: ThemeMode,
     accentColor: AccentColor,
-    uiStyle: UiStylePreset,
     inputStyle: InputStylePreset,
     onThemeChange: (ThemeMode) -> Unit,
     onAccentChange: (AccentColor) -> Unit,
-    onUiStyleChange: (UiStylePreset) -> Unit,
     onInputStyleChange: (InputStylePreset) -> Unit,
     onIconChange: (Boolean) -> Unit,
     onOpenCustomTheme: () -> Unit,
@@ -278,15 +239,6 @@ internal fun AppearancePage(
                 )
             }
         }
-        RowDivider(inset = Space.Screen)
-        SettingsDropdownRow(
-            icon = AppIcons.Palette,
-            title = stringResource(R.string.settings_ui_style),
-            options = UiStylePreset.entries,
-            selected = uiStyle,
-            optionLabel = { uiStyleLabel(it) },
-            onSelect = onUiStyleChange,
-        )
         RowDivider(inset = Space.Screen)
         SettingsDropdownRow(
             icon = AppIcons.Edit,
@@ -351,13 +303,6 @@ internal fun <T> SettingsDropdownRow(
             }
         }
     }
-}
-
-
-@Composable
-internal fun uiStyleLabel(style: UiStylePreset): String = when (style) {
-    UiStylePreset.SIMPLE -> stringResource(R.string.ui_style_simple)
-    UiStylePreset.LIQUID -> stringResource(R.string.ui_style_liquid)
 }
 
 

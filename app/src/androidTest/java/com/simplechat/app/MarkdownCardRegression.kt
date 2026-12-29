@@ -23,7 +23,6 @@ import com.simplechat.app.ui.markdown.MarkdownText
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
@@ -36,7 +35,6 @@ internal object MarkdownCardRegression {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val automation = test.uiAutomation
         val mode = mutableStateOf(ThemeMode.DARK)
-        val visual = mutableStateOf(UiStylePreset.SIMPLE)
         val line = "FENCE_CARD_LINE"
         val content = """
             ~~~text
@@ -106,7 +104,7 @@ internal object MarkdownCardRegression {
         }
         try {
             test.runOnMainSync { activity.setContent {
-                SimpleChatTheme(themeMode = mode.value, uiStyle = visual.value) {
+                SimpleChatTheme(themeMode = mode.value) {
                     Column(Modifier.fillMaxSize().background(LocalChatColors.current.pageBackground)
                         .systemBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
                         MarkdownText(content, Modifier.fillMaxWidth())
@@ -119,21 +117,21 @@ internal object MarkdownCardRegression {
             findText(activity.getString(R.string.md_code_label))
             findText("INDENTED_CARD_LINE")
             check(kotlin.math.abs(code.left - header.left) <= 1) { "Header and code lost their shared left grid: $header vs $code" }
-            for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) for (style in UiStylePreset.entries) {
-                test.runOnMainSync { mode.value = theme; visual.value = style }
+            for (theme in ThemeMode.entries.filter { it != ThemeMode.SYSTEM }) {
+                test.runOnMainSync { mode.value = theme }
                 delay(350)
                 val title = bounds(findText("text"))
                 val body = bounds(findText(line))
-                val image = shot("${theme.name.lowercase()}-${style.name.lowercase()}")
+                val image = shot("${theme.name.lowercase()}")
                 try {
                     // Sample outside the text lanes but well inside the card.
                     val x = image.width - (86 * px).roundToInt()
                     val top = image.getPixel(x, title.centerY())
                     val bottom = image.getPixel(x, body.centerY())
-                    check(top == bottom) { "Body repainted its own fill ($theme/$style): $top vs $bottom" }
+                    check(top == bottom) { "Body repainted its own fill ($theme): $top vs $bottom" }
                     check(top != image.getPixel(1, title.centerY())) { "Card fill disappeared" }
                 } finally { image.recycle() }
-                passed("$theme × $style: fenced/indented blocks render with aligned header and a single fill")
+                passed("$theme: fenced/indented blocks render with aligned header and a single fill")
             }
             clickText(activity.getString(R.string.mermaid_show_code))
             withTimeout(8_000) {

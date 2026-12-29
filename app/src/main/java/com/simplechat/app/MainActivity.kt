@@ -41,7 +41,6 @@ import com.simplechat.app.ui.theme.WallpaperState
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.fontFamilyOf
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
 
 class MainActivity : ComponentActivity() {
@@ -98,7 +97,6 @@ class MainActivity : ComponentActivity() {
             val accent = runCatching {
                 AccentColor.valueOf(current?.accentColorId ?: AccentColor.BLUE.name)
             }.getOrDefault(AccentColor.BLUE)
-            val uiStyle = UiStylePreset.fromId(current?.uiStyleId)
             val inputStyle = InputStylePreset.fromId(current?.inputStyleId)
 
             // 跟随系统时交给系统（倍率传 1 即"原样"）；不跟随时用用户值**替换**系统倍率，
@@ -167,11 +165,6 @@ class MainActivity : ComponentActivity() {
             SimpleChatTheme(
                 themeMode = themeMode,
                 accent = accent,
-                uiStyle = uiStyle,
-                liquidSettings = dev.simpleui.android.LiquidSettings.panels(
-                    current?.floatingGlass ?: 0f,
-                    current?.wallpaperPanelAlpha ?: dev.simpleui.android.LiquidSettings.MinPanelOpacity,
-                ),
                 inputStyle = inputStyle,
                 fontScale = fontScale,
                 uiFontFamily = uiFont,

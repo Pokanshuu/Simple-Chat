@@ -1,17 +1,10 @@
 package com.simplechat.app.ui.history
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.graphicsLayer
-import dev.simpleui.android.recordControlScene
-import dev.simpleui.android.progressiveGlassEdge
 import dev.simpleui.android.fadeTopContent
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import com.simplechat.app.ui.common.IconCircleButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import dev.simpleui.android.SimpleDialogTextAction
 import androidx.compose.material3.Icon
@@ -63,15 +54,8 @@ import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
 import com.simplechat.app.ui.common.PillShape
-import com.simplechat.app.ui.common.PageHeaderAction
 import com.simplechat.app.ui.common.RowMenuStateController
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
-import dev.simpleui.android.LiquidGrid
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.styledSurface
-import androidx.compose.ui.platform.testTag
+import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
 
 /**
@@ -100,8 +84,6 @@ fun ConversationSearchPage(
     failed: Boolean = false,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    val scene = LocalBackdropSource.current?.scene
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -111,20 +93,12 @@ fun ConversationSearchPage(
 
     LaunchedEffect(autoFocus) { if (autoFocus) focusRequester.requestFocus() }
 
-    val parent = LocalBackdropSource.current
-    val results = rememberGlassPlate()
-    val filtered = rememberGlassPlate()
-    val fieldPlate = rememberGlassPlate()
     val density = LocalDensity.current
     var headerHeight by remember { mutableIntStateOf(0) }
     val headerInset = with(density) { headerHeight.toDp() }
-    Box(modifier.fillMaxSize().then(if (liquid && scene != null) Modifier else Modifier.background(colors.card))) {
-        // Cache the result list as one render node. The search lens and back
-        // button are siblings of the captured subtree, never consumers inside it.
-        Column(Modifier.fillMaxSize().then(results?.scene?.let {
-            Modifier.recordControlScene(it, scene).graphicsLayer()
-        } ?: Modifier)) {
-            if (!liquid || hits.isEmpty()) Spacer(Modifier.height(headerInset))
+    Box(modifier.fillMaxSize().background(colors.card)) {
+        Column(Modifier.fillMaxSize()) {
+            Spacer(Modifier.height(headerInset))
             // ── 结果 ─────────────────────────────────────────
             if (hits.isEmpty()) {
                 if (query.isNotBlank() && failed) {
@@ -154,7 +128,7 @@ fun ConversationSearchPage(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            modifier = Modifier.padding(horizontal = LiquidGrid.headerInset),
+                            modifier = Modifier.padding(horizontal = Space.Screen),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             text = if (query.isBlank()) {
                                 stringResource(R.string.search_prompt)
@@ -172,10 +146,10 @@ fun ConversationSearchPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .then(if (liquid) Modifier else Modifier.fadeTopContent(SimpleSearchFadeHeight) {
+                        .fadeTopContent(SimpleSearchFadeHeight) {
                             listState.searchFadeCoverage(density)
-                        }),
-                    contentPadding = PaddingValues(top = if (liquid) headerInset + 4.dp else 4.dp, bottom = 12.dp),
+                        },
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
                 ) {
                     items(items = hits, key = { it.searchResultKey }) { hit ->
                         val conversation = hit.conversation
@@ -220,138 +194,88 @@ fun ConversationSearchPage(
             }
             Spacer(Modifier.navigationBarsPadding())
         }
-        if (liquid && headerHeight > 0) {
-            Box(Modifier.fillMaxWidth().height(headerInset + LiquidGrid.headerInset).progressiveGlassEdge(
-                results?.scene, ViewportEdge.TOP, colors.card.copy(alpha = LiquidGrid.dockEdgeTintAlpha), filtered?.scene, maxBlur = LiquidGrid.dockEdgeBlur,
-            ) {
-                if (hits.isEmpty()) 0f else if (listState.firstVisibleItemIndex > 0) 1f
-                else (listState.firstVisibleItemScrollOffset / with(density) { LiquidGrid.dockEdgeRamp.toPx() }).coerceIn(0f, 1f)
-            })
-        }
-        CompositionLocalProvider(LocalBackdropSource provides (filtered ?: parent)) {
-            Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
-                Spacer(Modifier.statusBarsPadding())
+        Column(Modifier.fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
+            Spacer(Modifier.statusBarsPadding())
 
-                // ── 顶栏：返回 + 搜索输入 ─────────────────────────
+            // ── 顶栏：返回 + 搜索输入 ─────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            keyboard?.hide()
+                            onBack()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ChevronLeft,
+                        contentDescription = stringResource(R.string.action_back),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (liquid) Modifier.height(LiquidGrid.headerHeight).testTag("history-search-editor-row")
-                            .padding(start = LiquidGrid.headerTargetInset, end = LiquidGrid.headerInset)
-                            else Modifier.padding(start = 8.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)),
+                        .weight(1f)
+                        .clip(PillShape)
+                        .background(colors.fieldBackground)
+                        .padding(horizontal = 14.dp, vertical = FieldThickness),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (liquid) LiquidGrid.titleGap else 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (liquid) PageHeaderAction(AppIcons.ChevronLeft, stringResource(R.string.action_back), {
-                        keyboard?.hide()
-                        onBack()
-                    }) else Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                keyboard?.hide()
-                                onBack()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.ChevronLeft,
-                            contentDescription = stringResource(R.string.action_back),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    val fieldBody: @Composable RowScope.() -> Unit = {
-                        Icon(
-                            imageVector = AppIcons.Search,
-                            contentDescription = null,
-                            tint = colors.placeholder,
-                            modifier = Modifier.size(if (liquid) LiquidGrid.headerIcon else 17.dp),
-                        )
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.search_hint),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.placeholder,
-                                )
-                            }
-                            BasicTextField(
-                                value = query,
-                                onValueChange = onQueryChange,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(focusRequester),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                singleLine = true,
+                    Icon(
+                        imageVector = AppIcons.Search,
+                        contentDescription = null,
+                        tint = colors.placeholder,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_hint),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.placeholder,
                             )
                         }
-                        if (query.isNotEmpty()) {
-                            if (liquid) IconCircleButton(AppIcons.Close, stringResource(R.string.action_clear),
-                                onClick = { onQueryChange("") }, size = LiquidGrid.searchAccessory,
-                                iconSize = LiquidGrid.searchAccessoryIcon, tint = colors.placeholder)
-                            else Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onQueryChange("") },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = AppIcons.Close,
-                                    contentDescription = stringResource(R.string.action_clear),
-                                    tint = colors.placeholder,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            singleLine = true,
+                        )
                     }
-                    if (liquid) {
+                    if (query.isNotEmpty()) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(LiquidGrid.headerTarget)
-                                .testTag("history-search-editor-hit")
-                                .clickable(interactionSource = null, indication = null) {
-                                    focusRequester.requestFocus()
-                                    keyboard?.show()
-                                },
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .clickable { onQueryChange("") },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(LiquidGrid.headerSurface)
-                                    .testTag("history-search-editor-surface")
-                                    .styledSurface(colors.card.copy(alpha = LiquidGrid.headerTintAlpha), SurfaceRole.SEARCH, filtered?.scene ?: scene, fieldPlate?.scene)
-                                    .padding(horizontal = LiquidGrid.searchInset),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(LiquidGrid.searchTextGap),
-                            ) {
-                                val scope = this
-                                CompositionLocalProvider(LocalBackdropSource provides (fieldPlate ?: filtered ?: parent)) {
-                                    fieldBody(scope)
-                                }
-                            }
+                            Icon(
+                                imageVector = AppIcons.Close,
+                                contentDescription = stringResource(R.string.action_clear),
+                                tint = colors.placeholder,
+                                modifier = Modifier.size(14.dp),
+                            )
                         }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(PillShape)
-                                .background(colors.fieldBackground)
-                                .padding(horizontal = 14.dp, vertical = FieldThickness),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            content = fieldBody,
-                        )
                     }
                 }
             }

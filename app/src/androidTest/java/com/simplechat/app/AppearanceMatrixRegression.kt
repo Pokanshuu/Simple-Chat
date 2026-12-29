@@ -45,7 +45,6 @@ import com.simplechat.app.ui.theme.ApplySystemBarAppearance
 import com.simplechat.app.ui.theme.InputStylePreset
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import dev.simpleui.android.RevealSide
 import dev.simpleui.android.RevealState
 import dev.simpleui.android.rememberRevealState
@@ -96,7 +95,6 @@ internal object AppearanceMatrixRegression {
         test: Instrumentation,
         passed: (String) -> Unit,
         systemPicker: Boolean = false,
-        liveScene: Boolean = false,
         revealMotion: Boolean = false,
         photoPicker: Boolean = false,
         revealPerformance: Boolean = false,
@@ -114,7 +112,6 @@ internal object AppearanceMatrixRegression {
         })
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repo = ChatRepository(db, context)
-        val visual = mutableStateOf(UiStylePreset.SIMPLE)
         val layout = mutableStateOf(InputStylePreset.SIMPLE)
         val mode = mutableStateOf(ThemeMode.LIGHT)
         val wallpaper = mutableStateOf(WallpaperState())
@@ -150,7 +147,7 @@ internal object AppearanceMatrixRegression {
                         finally { image.recycle() }
                     }
                 }
-                throw AssertionError("Missing $description in ${mode.value}/${visual.value}/${layout.value}; " +
+                throw AssertionError("Missing $description in ${mode.value}/${layout.value}; " +
                     "viewport ${activity.resources.configuration.screenWidthDp}×${activity.resources.configuration.screenHeightDp}dp", e)
             }
         }
@@ -239,8 +236,8 @@ internal object AppearanceMatrixRegression {
                     }
                     activate(doc, settleAfter = false)
                 }
-                for (style in UiStylePreset.entries) for (preset in InputStylePreset.entries) {
-                    test.runOnMainSync { visual.value = style; layout.value = preset }
+                for (preset in InputStylePreset.entries) {
+                    test.runOnMainSync { layout.value = preset }
                     settle()
                     replace(prompt)
                     check(editor().performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
@@ -255,18 +252,17 @@ internal object AppearanceMatrixRegression {
                     chooseDocument()
                     checkDraft()
                     node("pending attachment $filename") { match(it, filename) }
-                    shot("${style.name.lowercase()}-${preset.name.lowercase()}-attachment")
+                    shot("${preset.name.lowercase()}-attachment")
 
                     test.runOnMainSync {
-                        visual.value = UiStylePreset.entries.first { it != style }
                         layout.value = InputStylePreset.entries.first { it != preset }
                     }
                     settle()
                     checkDraft()
-                    node("attachment after changing both styles") { match(it, filename) }
+                    node("attachment after changing layout") { match(it, filename) }
                     activate(named(R.string.attach_remove))
                     check(find { match(it, filename) } == null) { "Attachment was not removed" }
-                    passed("$style × $preset: real picker cancel/import, draft and selection retention, pending attachment survives style/layout switch")
+                    passed("$preset: real picker cancel/import, draft and selection retention, pending attachment survives layout switch")
                 }
             } finally {
                 resolver.delete(item, null, null)
@@ -304,8 +300,8 @@ internal object AppearanceMatrixRegression {
                     val field = node("draft after Photos") { it.isEditable && it.text?.toString() == prompt }
                     check(field.textSelectionStart == 1 && field.textSelectionEnd == 4) { "Photos changed the draft selection" }
                 }
-                for (style in UiStylePreset.entries) for (preset in InputStylePreset.entries) {
-                    test.runOnMainSync { visual.value = style; layout.value = preset }
+                for (preset in InputStylePreset.entries) {
+                    test.runOnMainSync { layout.value = preset }
                     settle()
                     replace(prompt)
                     check(editor().performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
@@ -363,9 +359,8 @@ internal object AppearanceMatrixRegression {
                     }
                     check(previews.bottom <= bounds(editor()).top) { "Photo overlaps the editor" }
                     check(surface.contains(bounds(named(R.string.input_send)))) { "Photo pushed Send outside the input card" }
-                    shot("${style.name.lowercase()}-${preset.name.lowercase()}-photo")
+                    shot("${preset.name.lowercase()}-photo")
                     test.runOnMainSync {
-                        visual.value = UiStylePreset.entries.first { it != style }
                         layout.value = InputStylePreset.entries.first { it != preset }
                     }
                     settle()
@@ -375,7 +370,7 @@ internal object AppearanceMatrixRegression {
                     check(find { match(it, label(R.string.attach_remove)) } == null)
                     val shrunk = bounds(node("composer after removing photo") { it.viewIdResourceName == "chat-composer-surface" })
                     check(shrunk.height() < surface.height()) { "Composer did not shrink after photo removal" }
-                    passed("$style × $preset: enclosed Photos picker cancel/import, selection retention and pending photo survive style/layout change")
+                    passed("$preset: enclosed Photos picker cancel/import, selection retention and pending photo survive layout change")
                 }
             } finally { resolver.delete(uri, null, null) }
         }
@@ -400,93 +395,8 @@ internal object AppearanceMatrixRegression {
             shot("$prefix-long")
             replace(prompt)
         }
-        suspend fun verifyLiveScene() {
-            check(Build.VERSION.SDK_INT >= 33)
-            fun wall(name: String, right: Int): File {
-                val bitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)
-                val paint = android.graphics.Paint()
-                val canvas = android.graphics.Canvas(bitmap)
-                canvas.drawColor(0xff554331.toInt())
-                paint.color = right
-                canvas.drawRect(135f, 0f, 240f, 480f, paint)
-                paint.color = 0x28ffffff
-                for (y in 0 until 480 step 21) canvas.drawRect(0f, y.toFloat(), 240f, y + 4f, paint)
-                return File(sandbox, "$name.png").also { output ->
-                    output.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                    bitmap.recycle()
-                }
-            }
-            fun meanChroma(bitmap: Bitmap, area: Rect): Double {
-                var sum = 0L
-                var count = 0
-                for (y in area.top until area.bottom step 2) for (x in area.left until area.right step 2) {
-                    val pixel = bitmap.getPixel(x, y)
-                    sum += android.graphics.Color.blue(pixel) - android.graphics.Color.green(pixel)
-                    count++
-                }
-                return sum.toDouble() / count
-            }
-            fun pixelChanges(a: Bitmap, b: Bitmap, area: Rect): Int {
-                var changes = 0
-                for (y in area.top until area.bottom) for (x in area.left until area.right) {
-                    val p = a.getPixel(x, y)
-                    val q = b.getPixel(x, y)
-                    if (kotlin.math.abs(android.graphics.Color.red(p) - android.graphics.Color.red(q)) +
-                        kotlin.math.abs(android.graphics.Color.green(p) - android.graphics.Color.green(q)) +
-                        kotlin.math.abs(android.graphics.Color.blue(p) - android.graphics.Color.blue(q)) > 12) changes++
-                }
-                return changes
-            }
-            test.runOnMainSync { visual.value = UiStylePreset.LIQUID; layout.value = InputStylePreset.CHATGPT; mode.value = ThemeMode.DARK }
-            settle(1100)
-            val history = bounds(named(R.string.topbar_history))
-            val send = bounds(named(R.string.input_send))
-            val display = Rect().also { activity.window.decorView.getGlobalVisibleRect(it) }
-            val width = display.width()
-            val height = display.height()
-            val top = Rect(history.right + 8, history.top - 12, width - history.right * 3, history.bottom + 28)
-            val bottom = Rect(width / 4, send.top - 18, width * 3 / 4, send.bottom + 10)
-            val baseline = capture("live-scene-at-bottom")
-            try {
-                var topChanged = false
-                var bottomChanged = false
-                repeat(3) { index ->
-                    touch(width * .53f, height * .43f, width * .53f, height * (.59f + .035f * index))
-                    settle(450)
-                    check(bounds(named(R.string.topbar_history)) == history && bounds(named(R.string.input_send)) == send)
-                    val scrolling = capture("live-scene-scroll-${index + 1}")
-                    try {
-                        topChanged = topChanged || pixelChanges(baseline, scrolling, top) > 100
-                        bottomChanged = bottomChanged || pixelChanges(baseline, scrolling, bottom) > 100
-                    } finally { scrolling.recycle() }
-                }
-                check(topChanged && bottomChanged) { "Production optical strips did not react to scroll: top=$topChanged bottom=$bottomChanged" }
-            } finally { baseline.recycle() }
-            passed("Production ChatScreen: fixed header and composer backdrop pixels change as actual messages scroll")
-            val blueWall = wall("blue", 0xff344eae.toInt())
-            val greenWall = wall("green", 0xff35954a.toInt())
-            // Open the production outline and change only the real wallpaper.
-            test.runOnMainSync { wallpaper.value = WallpaperState(file = blueWall, opacity = 1f, fit = "STRETCH") }
-            settle(1700)
-            touch(width * .73f, height * .48f, width * .31f, height * .48f)
-            node("wallpaper outline row") { it.text?.toString()?.startsWith("海岸观测") == true && bounds(it).left >= width * .60f }
-            val first = capture("live-scene-outline-blue")
-            test.runOnMainSync { wallpaper.value = WallpaperState(file = greenWall, opacity = 1f, fit = "STRETCH") }
-            settle(1700)
-            val second = capture("live-scene-outline-green")
-            try {
-                // Past the text end, but safely inside the right panel and off the outer rim.
-                val probe = Rect(width * 94 / 100, height * 34 / 100, width * 98 / 100, height * 75 / 100)
-                val blue = meanChroma(first, probe)
-                val green = meanChroma(second, probe)
-                check(blue > 7 && green < -7) { "Outline did not sample the right wallpaper strip: blue=$blue green=$green" }
-            } finally { first.recycle(); second.recycle() }
-            back()
-            named(R.string.topbar_history)
-            passed("Production right outline samples the right portion of the chat wallpaper and updates it in place")
-        }
         suspend fun verifyRevealMotion() {
-            test.runOnMainSync { visual.value = UiStylePreset.LIQUID; layout.value = InputStylePreset.CHATGPT }
+            test.runOnMainSync { layout.value = InputStylePreset.CHATGPT }
             replace(prompt)
             if (ime()) {
                 automation.executeShellCommand("input keyevent 4").close()
@@ -535,7 +445,7 @@ internal object AppearanceMatrixRegression {
             touch(restored.exactCenterX(), restored.exactCenterY())
             withTimeout(5_000) { while (!ime()) delay(35) }
             shot("reveal-editor-refocus")
-            passed("Liquid sidebars: below-threshold and cancel settle closed, held gestures move continuously, repeated left/right and Back preserve draft and editor accessibility")
+            passed("Sidebars: below-threshold and cancel settle closed, held gestures move continuously, repeated left/right and Back preserve draft and editor accessibility")
         }
 
         /**
@@ -545,7 +455,7 @@ internal object AppearanceMatrixRegression {
          * reported frame durations. The existing revealMotion entry is untouched.
          */
         suspend fun verifyRevealPerformance() {
-            test.runOnMainSync { visual.value = UiStylePreset.LIQUID; layout.value = InputStylePreset.CHATGPT }
+            test.runOnMainSync { layout.value = InputStylePreset.CHATGPT }
             settle(300)
             suspend fun awaitNode(description: String, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
                 return try {
@@ -723,7 +633,7 @@ internal object AppearanceMatrixRegression {
             val over33 = total.count { it > 33_000_000L }
             val over50 = total.count { it > 50_000_000L }
             passed(
-                "Liquid GPT reveal performance: frames=${snapshot.size} dropped=$droppedFrames; " +
+                "GPT reveal performance: frames=${snapshot.size} dropped=$droppedFrames; " +
                     "ms p50/p90/p95 TOTAL=${revealTriplet(total)} DRAW=${revealTriplet(draw)} " +
                     "LAYOUT_MEASURE=${revealTriplet(layout)} INPUT_HANDLING=${revealTriplet(input)} " +
                     "ANIMATION=${revealTriplet(animation)} SYNC=${revealTriplet(sync)}; " +
@@ -736,13 +646,13 @@ internal object AppearanceMatrixRegression {
         val observedRequest = AtomicReference<String?>(null)
         suspend fun verifyMatrix(vm: ChatViewModel, id: String) {
             for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK))
-                for (style in UiStylePreset.entries) for (preset in InputStylePreset.entries) {
-                test.runOnMainSync { visual.value = style; layout.value = preset; mode.value = theme }
+                for (preset in InputStylePreset.entries) {
+                test.runOnMainSync { layout.value = preset; mode.value = theme }
                 settle()
                 replace("")
                 val empty = Rect(bounds(editor().also { it.refresh() }))
                 val emptySend = Rect(bounds(named(R.string.input_send)))
-                val prefix = "${style.name.lowercase()}-${preset.name.lowercase()}-${theme.name.lowercase()}"
+                val prefix = "${preset.name.lowercase()}-${theme.name.lowercase()}"
                 shot("$prefix-empty")
                 val gpt = preset == InputStylePreset.CHATGPT
                 val tools = if (gpt) R.string.input_tools else R.string.input_thinking
@@ -773,9 +683,18 @@ internal object AppearanceMatrixRegression {
                 }))
                 activate(named(tools))
                 if (gpt) {
-                    named(R.string.attach_gallery)
-                    named(R.string.attach_file)
-                    named(R.string.stats_context_usage)
+                    // The GPT panel is a pure Compose grid; every direct action
+                    // and tool tile must remain present with a clickable target.
+                    for (id in listOf(
+                        R.string.attach_camera, R.string.attach_gallery, R.string.attach_file,
+                        R.string.attach_generate_image, R.string.input_thinking,
+                        R.string.input_settings, R.string.stats_context_usage,
+                    )) {
+                        val tile = named(id)
+                        check(generateSequence(tile) { it.parent }.any { it.isClickable }) {
+                            "GPT tool tile '${label(id)}' is visible but has no clickable target"
+                        }
+                    }
                     shot("$prefix-tools")
                     activate(named(R.string.input_settings))
                     named(R.string.action_back)
@@ -794,9 +713,9 @@ internal object AppearanceMatrixRegression {
                 back()
                 val retained = node("retained prompt") { it.isEditable && it.text?.toString() == prompt }
                 check(retained.textSelectionStart == 1 && retained.textSelectionEnd == 4) {
-                    "Tool navigation collapsed the selection in $theme/$style/$preset: ${retained.textSelectionStart}..${retained.textSelectionEnd}"
+                    "Tool navigation collapsed the selection in $theme/$preset: ${retained.textSelectionStart}..${retained.textSelectionEnd}"
                 }
-                val sendMarker = "Composer send ${theme.name} ${style.name} ${preset.name}"
+                val sendMarker = "Composer send ${theme.name} ${preset.name}"
 
                 replace(sendMarker)
                 observedRequest.set(null)
@@ -808,14 +727,13 @@ internal object AppearanceMatrixRegression {
                     withTimeout(8_000) { while (observedRequest.get() == null) delay(60) }
                     check(observedRequest.get()?.contains(sendMarker) == true) { "Composer sent the wrong draft" }
                     val stop = named(R.string.input_stop)
-                    check(stop.isEnabled) { "Stop is visible but not actionable in $style/$preset" }
+                    check(stop.isEnabled) { "Stop is visible but not actionable in $preset" }
                     shot("$prefix-streaming-stop")
                     test.runOnMainSync {
-                        visual.value = UiStylePreset.entries.first { it != style }
                         layout.value = InputStylePreset.entries.first { it != preset }
                     }
                     settle()
-                    check(withContext(Dispatchers.Main) { vm.isStreaming }) { "Changing UI style or layout stopped the request" }
+                    check(withContext(Dispatchers.Main) { vm.isStreaming }) { "Changing composer layout stopped the request" }
                     activate(named(R.string.input_stop), settleAfter = false)
                 } finally {
                     gate.countDown()
@@ -826,11 +744,11 @@ internal object AppearanceMatrixRegression {
                 }
                 node("Send after stop") { match(it, label(R.string.input_send)) }
                 val path = repo.loadActivePath(id)
-                check(path.any { it.content == sendMarker }) { "Sent prompt did not persist for $style/$preset" }
-                test.runOnMainSync { visual.value = style; layout.value = preset }
+                check(path.any { it.content == sendMarker }) { "Sent prompt did not persist for $preset" }
+                test.runOnMainSync { layout.value = preset }
                 settle()
                 shot("$prefix-final-edge")
-                passed("$theme × $style × $preset: layout, IME, tool selection retained; streaming survives both style changes and can stop")
+                passed("$theme × $preset: layout, IME, tool selection retained; streaming survives layout change and can stop")
             }
             // Sidebar gestures are shared across composer layouts.
             replace(prompt)
@@ -893,6 +811,12 @@ internal object AppearanceMatrixRegression {
             }
             val conversations = listOf(checkNotNull(repo.findConversation(id)))
             store.setApiStyle("OPENAI")
+            // The GPT tool grid shows Generate image only when image generation
+            // is configured; the matrix checks every GPT tile's text/click target.
+            store.setImageGenApi(com.simplechat.app.data.ImageGenConfig(
+                enabled = true,
+                modelId = "fixture-image-model",
+            ))
             val client = ChatApi.defaultClient().newBuilder().addInterceptor { chain ->
                 val request = chain.request()
                 check(request.url.host == "matrix.invalid") { "Appearance fixture must not reach a remote service" }
@@ -909,7 +833,7 @@ internal object AppearanceMatrixRegression {
             fixture = vm
             test.runOnMainSync {
                 activity.setContent {
-                    SimpleChatTheme(themeMode = mode.value, uiStyle = visual.value, inputStyle = layout.value) {
+                    SimpleChatTheme(themeMode = mode.value, inputStyle = layout.value) {
                         ApplySystemBarAppearance()
                         val reveal = rememberRevealState()
                         androidx.compose.runtime.SideEffect { revealState.set(reveal) }
@@ -940,10 +864,6 @@ internal object AppearanceMatrixRegression {
             }
             if (revealMotion) {
                 verifyRevealMotion()
-                return
-            }
-            if (liveScene) {
-                verifyLiveScene()
                 return
             }
             if (photoPicker) {

@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.favorites
 
-import dev.simpleui.android.CornerGeometry
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -43,35 +41,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LiquidGrid
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleGlassActionButton
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.liveWindowBackdrop
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,12 +63,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -146,10 +119,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.selection.SelectionController
-import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
@@ -160,7 +130,6 @@ import kotlinx.coroutines.launch
 /** Favorites top bar + search + folder chip row. Extracted from FavoritesScreen to keep files <= 500 lines. */
 @Composable
 internal fun FavoritesHeader(
-    liquid: Boolean,
     onHeaderHeightChange: (Int) -> Unit,
     selectionActive: Boolean,
     onBack: () -> Unit,
@@ -175,8 +144,7 @@ internal fun FavoritesHeader(
     selectedCount: Int,
 ) {
     val colors = LocalChatColors.current
-        Column(Modifier.fillMaxWidth().onSizeChanged { onHeaderHeightChange(it.height) }
-            .then(if (liquid) Modifier.statusBarsPadding() else Modifier)) {
+        Column(Modifier.fillMaxWidth().onSizeChanged { onHeaderHeightChange(it.height) }) {
         /*
          * 顶栏与设置页同一套骨架：返回在左、标题居中、动作在右（docs/47）。
          *
@@ -184,7 +152,7 @@ internal fun FavoritesHeader(
          * - 排序方式 + 分类方式 → 右侧「筛选」菜单；
          * - 新建收藏夹 / 管理收藏夹 → 收藏夹胶囊行右端。
          */
-        Box(Modifier.fillMaxWidth().height(if (liquid) LiquidGrid.headerHeight else 56.dp)) {
+        Box(Modifier.fillMaxWidth().height(56.dp)) {
             val back: () -> Unit = {
                 if (selectionActive) {
                     selection.exit()
@@ -196,7 +164,7 @@ internal fun FavoritesHeader(
                 icon = AppIcons.ChevronLeft,
                 contentDescription = stringResource(R.string.action_back),
                 onClick = back,
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = if (liquid) LiquidGrid.headerTargetInset else 10.dp),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
             )
             Text(
                 text = stringResource(R.string.favorites_title),
@@ -206,7 +174,7 @@ internal fun FavoritesHeader(
             )
             // 多选态下顶栏不放动作：进入多选只能从长按菜单来，退出靠返回 / 底栏「取消」。
             if (!selectionActive) {
-                Box(Modifier.align(Alignment.CenterEnd).padding(end = if (liquid) LiquidGrid.headerTargetInset else 10.dp)) {
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)) {
                     PageHeaderAction(
                         icon = AppIcons.Filter,
                         contentDescription = stringResource(R.string.favorites_filter),
@@ -264,13 +232,6 @@ internal fun FavoritesHeader(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    // Liquid fades only this row's own pixels in an offscreen layer.
-                    // The real page/wallpaper underneath is never touched.
-                    .then(
-                        if (liquid) Modifier.graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                        } else Modifier,
-                    )
                     .drawWithContent {
                         drawContent()
                         // 还能往右滑才画：到底之后不再挡最后一个胶囊。
@@ -278,30 +239,15 @@ internal fun FavoritesHeader(
                             val fadeWidth = 32.dp.toPx()
                             val topLeft = Offset(size.width - fadeWidth, 0f)
                             val fadeSize = Size(fadeWidth, size.height)
-                            if (liquid) {
-                                // DstOut affects only the offscreen row content: it reveals the
-                                // recorded wallpaper/backdrop instead of painting pageBackground.
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black),
-                                        startX = size.width - fadeWidth,
-                                        endX = size.width,
-                                    ),
-                                    topLeft = topLeft,
-                                    size = fadeSize,
-                                    blendMode = BlendMode.DstOut,
-                                )
-                            } else {
-                                drawRect(
-                                    brush = Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, colors.pageBackground),
-                                        startX = size.width - fadeWidth,
-                                        endX = size.width,
-                                    ),
-                                    topLeft = topLeft,
-                                    size = fadeSize,
-                                )
-                            }
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, colors.pageBackground),
+                                    startX = size.width - fadeWidth,
+                                    endX = size.width,
+                                ),
+                                topLeft = topLeft,
+                                size = fadeSize,
+                            )
                         }
                     },
             ) {

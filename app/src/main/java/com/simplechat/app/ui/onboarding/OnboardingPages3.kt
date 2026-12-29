@@ -15,7 +15,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,35 +87,23 @@ import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
+import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.FieldThickness
-import com.simplechat.app.ui.common.GlassActionButton
-import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.dismissKeyboardOnTouch
-import com.simplechat.app.ui.common.neutralPressFeedback
-import com.simplechat.app.ui.common.rememberDialogMotion
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.ThinkingDisplayControls
 import com.simplechat.app.ui.theme.AccentColor
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.primary
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.rememberLiquidControlPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,16 +145,14 @@ internal fun ImportModeDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val motion = rememberDialogMotion()
-    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
-        // Liquid：与 AppConfirmDialog 同一套玻璃底卡 + 进出场；选项行给中性按压 / 选中反馈，
-        // 仍是 selectable + Role.RadioButton；动作走共享 ControlGlass 胶囊。
-        // Simple 仍是原来的实色卡片、裸 selectable 行与文字动作。
-        GlassDialogCard(
-            motion = motion,
-            modifier = Modifier.fillMaxWidth(),
-            contentModifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.Gap),
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ContainerShape)
+                .background(colors.card)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = Space.Gap),
         ) {
             Text(
                 text = stringResource(R.string.import_mode_title),
@@ -185,36 +169,12 @@ internal fun ImportModeDialog(
                     ImportMode.RENAME to R.string.import_mode_rename,
                 ).forEach { (mode, label) ->
                     val isSelected = selected == mode
-                    val interaction = remember { MutableInteractionSource() }
-                    val rowShape = RoundedCornerShape(
-                        CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, Space.Gap),
-                    )
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .then(
-                                if (liquid) {
-                                    Modifier.padding(horizontal = Space.Gap)
-                                        .neutralPressFeedback(interaction, rowShape, selected = isSelected)
-                                } else {
-                                    Modifier
-                                },
-                            )
                             .heightIn(min = ActionHeight)
-                            .then(
-                                if (liquid) {
-                                    Modifier.selectable(
-                                        selected = isSelected,
-                                        role = Role.RadioButton,
-                                        interactionSource = interaction,
-                                        indication = null,
-                                    ) { if (!motion.closing) onSelect(mode) }
-                                        .padding(horizontal = 12.dp, vertical = Space.RowPadY)
-                                } else {
-                                    Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mode) })
-                                        .padding(horizontal = 20.dp, vertical = Space.RowPadY)
-                                },
-                            ),
+                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(mode) })
+                            .padding(horizontal = 20.dp, vertical = Space.RowPadY),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -240,31 +200,9 @@ internal fun ImportModeDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (liquid) {
-                    GlassActionButton(
-                        text = stringResource(R.string.onboarding_cancel),
-                        onClick = { motion.run(onDismiss) },
-                        container = null,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        minHeight = ActionHeight,
-                        horizontalPadding = Space.Card,
-                        verticalPadding = Space.Inline,
-                    )
-                    Spacer(Modifier.width(Space.Gap))
-                    GlassActionButton(
-                        text = stringResource(R.string.onboarding_import_confirm),
-                        onClick = { motion.run(onConfirm) },
-                        container = null,
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        minHeight = ActionHeight,
-                        horizontalPadding = Space.Card,
-                        verticalPadding = Space.Inline,
-                    )
-                } else {
-                    DialogAction(stringResource(R.string.onboarding_cancel), MaterialTheme.colorScheme.onSurfaceVariant, onDismiss)
-                    Spacer(Modifier.width(Space.Gap))
-                    DialogAction(stringResource(R.string.onboarding_import_confirm), MaterialTheme.colorScheme.primary, onConfirm)
-                }
+                DialogAction(stringResource(R.string.onboarding_cancel), MaterialTheme.colorScheme.onSurfaceVariant, onDismiss)
+                Spacer(Modifier.width(Space.Gap))
+                DialogAction(stringResource(R.string.onboarding_import_confirm), MaterialTheme.colorScheme.primary, onConfirm)
             }
         }
     }

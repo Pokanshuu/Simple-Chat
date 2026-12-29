@@ -7,18 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import dev.simpleui.android.SimpleSegmentedSwitch
-import dev.simpleui.android.rememberLiquidControlPress
 
 /**
  * 分段控件（App 侧薄适配）：布局、拖动吸附、受控 pending 保持、指示器动画、
- * 选中语义与 Liquid 瞬态玻璃全部来自共享 Simple UI 的 [SimpleSegmentedSwitch]。
- * App 只注入主题调色板/字体/轨道纸面色、面板投影，以及本页录制的玻璃场景。
+ * 选中语义全部来自共享 Simple UI 的 [SimpleSegmentedSwitch]。
+ * App 只注入主题调色板/字体/轨道纸面色与面板投影。
  *
  * @param options 选项列表
  * @param selected 当前选中项
@@ -44,8 +40,6 @@ fun <T> SegmentedSwitch(
         spot = AppTheme.tokens.shadow.panel.spot.copy(alpha = .05f),
         contactElevation = 0.dp,
     )
-    val glassPress = rememberLiquidControlPress()
-    val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
     SimpleSegmentedSwitch(
         options = options,
         selected = selected,
@@ -57,8 +51,6 @@ fun <T> SegmentedSwitch(
         icon = icon,
         compact = compact,
         trackModifier = Modifier.surfaceShadow(pill, trackShadow),
-        trackScene = glassTrack?.scene,
-        parentScene = LocalBackdropSource.current?.scene,
         labelStyle = MaterialTheme.typography.bodyMedium,
     )
 }

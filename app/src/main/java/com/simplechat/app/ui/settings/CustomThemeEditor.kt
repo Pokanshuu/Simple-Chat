@@ -3,14 +3,10 @@ package com.simplechat.app.ui.settings
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.recordBubbleBackdrop
 import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalDensity
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.ViewportEdge
 import androidx.compose.foundation.layout.height
 import android.graphics.Bitmap
 import android.widget.Toast
@@ -344,10 +340,7 @@ internal fun ThemeChatSample(
     )
     // Keep the editor's live sample isolated from the settings window. The
     // bubble samples wallpaper only; chrome samples wallpaper + sample messages.
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
     val bubbleBackdrop = rememberBubbleBackdrop(liveBlur)
-    val upper = rememberBackdropSource(liquid && liveBlur)
-    val lower = rememberBackdropSource(liquid && liveBlur)
     val scrolling = rememberScrollState()
     var headerHeight by remember { mutableIntStateOf(0) }
     val inset = with(LocalDensity.current) { headerHeight.toDp() }
@@ -359,9 +352,9 @@ internal fun ThemeChatSample(
             Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth()
                     .align(Alignment.TopCenter)
-                    .padding(top = if (liquid) 0.dp else inset)
+                    .padding(top = inset)
                     .verticalScroll(scrolling, enabled = allowScroll)
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp + (if (liquid) inset else 0.dp), bottom = 128.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 128.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 com.simplechat.app.ui.theme.TypographyCategory(FontSlot.USER) {
@@ -383,21 +376,13 @@ internal fun ThemeChatSample(
                 }
             }
         }
-        if (liquid) {
-            Box(Modifier.fillMaxWidth().height(inset + 20.dp).progressiveGlassEdge(
-                backdrop?.scene, ViewportEdge.TOP, colors.pageBackground, upper?.scene,
-            ) { (scrolling.value / coveragePx).coerceIn(0f, 1f) })
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(110.dp).progressiveGlassEdge(
-                backdrop?.scene, ViewportEdge.BOTTOM, colors.pageBackground, lower?.scene,
-            ) { ((scrolling.maxValue - scrolling.value) / coveragePx).coerceIn(0f, 1f) })
-        }
-        CompositionLocalProvider(LocalBackdropSource provides (upper ?: backdrop)) {
+        CompositionLocalProvider(LocalBackdropSource provides backdrop) {
             Box(Modifier.onSizeChanged { headerHeight = it.height }.clearAndSetSemantics {}) {
                 ChatTopBar(stringResource(R.string.conversation_default_title), {}, {}, applyStatusBarInset = false)
                 PreviewTouchShield(Modifier.matchParentSize())
             }
         }
-        CompositionLocalProvider(LocalBackdropSource provides (lower ?: backdrop)) {
+        CompositionLocalProvider(LocalBackdropSource provides backdrop) {
             Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 800.dp).fillMaxWidth().clearAndSetSemantics {}) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                     BackToBottomButton(true, false, {}, Modifier.align(Alignment.End).padding(end = 16.dp, bottom = 8.dp))

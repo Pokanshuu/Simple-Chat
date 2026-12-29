@@ -23,7 +23,6 @@ import androidx.compose.ui.text.TextRange
 import com.simplechat.app.ui.chat.InputBar
 import com.simplechat.app.ui.chat.ContextStats
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.UiStylePreset
 import java.util.concurrent.atomic.AtomicInteger
 import com.simplechat.app.ui.settings.SettingsScreen
 import com.simplechat.app.data.StoredSettings
@@ -37,7 +36,6 @@ internal object Ui20Regression {
         val context = test.targetContext
         val store = (context.applicationContext as App).container.settingsStore
         val initial = store.flow.first()
-        val oldStyle = initial.uiStyleId
         val oldInput = initial.inputStyleId
         var activity = test.startActivitySync(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         val automation = test.uiAutomation
@@ -60,6 +58,12 @@ internal object Ui20Regression {
         suspend fun enterAppearance() {
             click(context.getString(R.string.settings_appearance))
         }
+        fun containsText(node: AccessibilityNodeInfo?, text: String): Boolean {
+            node ?: return false
+            if (node.isVisibleToUser && node.text?.toString() == text) return true
+            repeat(node.childCount) { i -> if (containsText(node.getChild(i), text)) return true }
+            return false
+        }
         suspend fun awaitSettings(predicate: (StoredSettings) -> Boolean, description: String) {
             val found = withTimeoutOrNull(10_000) {
                 var current = store.flow.first()
@@ -76,7 +80,6 @@ internal object Ui20Regression {
                 activity.setContent {
                     val current = store.flow.collectAsState(initial).value
                     SimpleChatTheme(
-                        uiStyle = UiStylePreset.fromId(current.uiStyleId),
                         inputStyle = InputStylePreset.fromId(current.inputStyleId),
                     ) {
                         SettingsScreen(onBack = {}, modifier = Modifier.fillMaxSize())
@@ -84,21 +87,23 @@ internal object Ui20Regression {
                 }
             }
             enterAppearance()
-            for (style in listOf("Liquid", "Simple")) {
-                click(style)
-                awaitSettings(
-                    predicate = { it.uiStyleId == style.uppercase() },
-                    description = "UI style '$style' was clicked but SettingsStore stayed at ${store.flow.first().uiStyleId}",
-                )
-                passed("UI style $style selects and persists")
+            test.waitForIdleSync()
+            delay(400)
+            check(!containsText(automation.rootInActiveWindow, context.getString(R.string.settings_ui_style))) {
+                "Appearance still exposes the removed Interface style row"
             }
+            check(!containsText(automation.rootInActiveWindow, "Liquid")) {
+                "Appearance still exposes a Liquid style option"
+            }
+            passed("Appearance no longer exposes Simple/Liquid style selection")
+            click(context.getString(R.string.settings_input_style))
             click(context.getString(R.string.input_style_chatgpt))
             awaitSettings(
                 predicate = { it.inputStyleId == "CHATGPT" },
                 description = "GPT composer preset was not stored; current=${store.flow.first().inputStyleId}",
             )
-            val persisted = withTimeout(5_000) { store.flow.first { it.uiStyleId == "SIMPLE" && it.inputStyleId == "CHATGPT" } }
-            check(persisted.uiStyleId == "SIMPLE" && persisted.inputStyleId == "CHATGPT")
+            val persisted = withTimeout(5_000) { store.flow.first { it.inputStyleId == "CHATGPT" } }
+            check(persisted.inputStyleId == "CHATGPT")
             test.runOnMainSync { activity.finish() }
             val relaunched = test.startActivitySync(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -106,23 +111,19 @@ internal object Ui20Regression {
             check(relaunched !== activity && !relaunched.isFinishing)
             activity = relaunched
             awaitSettings(
-                predicate = { it.uiStyleId == "SIMPLE" && it.inputStyleId == "CHATGPT" },
+                predicate = { it.inputStyleId == "CHATGPT" },
                 description = "composer preset was not restored after relaunch",
             )
-            passed("UI and composer presets survive Activity relaunch")
+            passed("GPT composer preset survives Activity relaunch")
 
             val draft = "第一行 🐱\nsecond line"
             val selection = TextRange(1, 3)
             val field = TextFieldState(draft, selection)
             val preset = mutableStateOf(InputStylePreset.SIMPLE)
-            val styleChoice = mutableStateOf(UiStylePreset.SIMPLE)
-            val seenStyle = AtomicReference<UiStylePreset>()
             val clicks = AtomicInteger()
             test.runOnMainSync {
                 activity.setContent {
-                    SimpleChatTheme(uiStyle = styleChoice.value, inputStyle = preset.value) {
-                        val activeStyle = dev.simpleui.android.LocalVisualStyle.current
-                        androidx.compose.runtime.SideEffect { seenStyle.set(activeStyle) }
+                    SimpleChatTheme(inputStyle = preset.value) {
                         InputBar(
                             fieldState = field, expanded = false, onToggleExpanded = {},
                             thinkingEnabled = false, thinkingPanelOpen = false,
@@ -134,14 +135,6 @@ internal object Ui20Regression {
                         )
                     }
                 }
-            }
-            for (style in listOf(UiStylePreset.LIQUID, UiStylePreset.SIMPLE)) {
-                test.runOnMainSync { styleChoice.value = style }
-                withTimeout(5_000) { while (seenStyle.get() != style) delay(30) }
-                test.runOnMainSync {
-                    check(field.text.toString() == draft && field.selection == selection) { "Lost draft in $style" }
-                }
-                passed("Simple UI applies $style without losing the composer text or selection")
             }
             for (style in InputStylePreset.entries) {
                 test.runOnMainSync { preset.value = style }
@@ -198,7 +191,6 @@ internal object Ui20Regression {
             check(checked.value && changes.get() == 3) { "Tap must toggle exactly once" }
             passed("Switch commits once per drag or tap, cancellation preserves state")
         } finally {
-            store.setUiStyle(oldStyle)
             store.setInputStyle(oldInput)
             test.runOnMainSync { activity.finish() }
         }

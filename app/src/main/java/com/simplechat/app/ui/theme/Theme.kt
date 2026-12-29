@@ -1,15 +1,5 @@
 package com.simplechat.app.ui.theme
 
-import dev.simpleui.android.LiquidShape
-import dev.simpleui.android.LocalRippleSampler
-import dev.simpleui.android.LiquidSettings
-import dev.simpleui.android.NoInkIndication
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.material3.LocalRippleConfiguration
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SimpleUiStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.material
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -40,10 +30,6 @@ import com.simplechat.app.data.Res
 
 /** 主题模式，对应设置页的「外观」三项。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
-
-
-// Compatibility names for existing app call sites; the style is owned by Simple UI.
-typealias UiStylePreset = VisualStyle
 
 
 typealias InputStylePreset = dev.simpleui.android.ComposerStyle
@@ -243,8 +229,6 @@ val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 val LocalAccentColor = staticCompositionLocalOf { AccentColor.BLUE }
 
-val LocalUiStyle = LocalVisualStyle
-
 val LocalInputStyle = staticCompositionLocalOf { InputStylePreset.SIMPLE }
 
 
@@ -305,17 +289,12 @@ fun bubbleThemeTextColor(accent: Color): Color {
 }
 
 
-// MaterialTheme installs a fresh indication, including inside typography scopes.
-// Override it *inside* both themes. Never move content to a different composition
-// branch when switching style with an active editor or IME session.
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+// Keep content color in sync inside typography scopes. Never move content to a
+// different composition branch while an editor or IME session is active.
 @Composable
 internal fun ThemeContent(ink: Color, content: @Composable () -> Unit) {
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
     CompositionLocalProvider(
         LocalContentColor provides ink,
-        LocalIndication provides if (liquid) NoInkIndication else LocalIndication.current,
-        LocalRippleConfiguration provides if (liquid) null else LocalRippleConfiguration.current,
         content = content,
     )
 }

@@ -142,8 +142,6 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.GlassDialogCard
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -169,53 +167,18 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LensScene
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.liveWindowBackdrop
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
-import dev.simpleui.android.styledSelectable
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsChoiceRow
-import dev.simpleui.android.SimpleSettingsInfoRow
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -246,8 +209,6 @@ internal fun SettingsScreen(
     repository: ChatRepository = (LocalContext.current.applicationContext as App).container.chatRepository,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalVisualStyle.current == UiStylePreset.LIQUID
-    val direction = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Ltr) 1 else -1
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
@@ -533,7 +494,6 @@ internal fun SettingsScreen(
 
     val accentColor = runCatching { AccentColor.valueOf(stored.accentColorId) }
         .getOrDefault(AccentColor.BLUE)
-    val uiStyle = UiStylePreset.fromId(stored.uiStyleId)
     val inputStyle = InputStylePreset.fromId(stored.inputStyleId)
 
     // ── 文件读写：导出 / 导入 ─────────────────────────────
@@ -772,7 +732,7 @@ internal fun SettingsScreen(
                 },
             )
         }
-        if (!liquid) header(page)
+        header(page)
         BackHandler(enabled = archivePercent != null || importPercent != null || backupState.importReading) { }
 
         /*
@@ -789,7 +749,7 @@ internal fun SettingsScreen(
         val navigation = updateTransition(page, label = "settingsNavigation")
         navigation.AnimatedContent(
             transitionSpec = {
-                screenTransform(forward = targetState.depth > initialState.depth, liquid = liquid, direction = direction)
+                screenTransform(forward = targetState.depth > initialState.depth)
             },
             modifier = Modifier
                 .widthIn(max = 640.dp)
@@ -799,55 +759,18 @@ internal fun SettingsScreen(
         ) { target ->
             pageStates.SaveableStateProvider(target) {
                 val scrolling = rememberScrollState()
-                val opticalHeader = liquid
                 val trashPager = if (target == SettingsPage.TRASH) rememberPagerState { 2 } else null
                 val trashScrolls = if (trashPager != null) listOf(rememberScrollState(), rememberScrollState()) else emptyList()
-                val activeScroll = if (trashPager != null) trashScrolls[trashPager.currentPage] else scrolling
-                val hasTopCoverage by remember(activeScroll) {
-                    androidx.compose.runtime.derivedStateOf { activeScroll.value > 0 }
-                }
-                val live = liquid && rememberLiveBlurAvailable()
-                val scene = rememberBackdropSource(live)
-                val wallSource = rememberBackdropSource(live)
-                val wallpaper = LocalWallpaper.current
-                val bitmap = rememberWallpaperBitmap(wallpaper)
-                val titleScene = rememberBackdropSource(live && opticalHeader)
-                /*
-                 * Liquid 的固定顶栏覆盖在滚动内容上方，内容必须从**第一帧**起就预留
-                 * 同一高度。以前用 onSizeChanged 量出 titleHeight 再插 Spacer：首帧
-                 * titleHeight=0 → 内容贴顶，下一帧才整体下跳，顶部玻璃边也要等一帧
-                 * 才出现。现在直接算确定高度，不再做逐帧测量：
-                 *   SettingsTopBar 自己带 statusBarsPadding() + LiquidGrid.headerHeight；
-                 *   回收站再叠加固定高度的 compact 分段标签条（见 TrashTabsHeight）。
-                 * 这里用和 SettingsTopBar 同一个 WindowInsets.statusBars 状态，只加一次
-                 * 状态栏高度，不会双算；insets 到达时占位与顶栏也在同一帧更新。
-                 */
-                val titleInset = if (!opticalHeader) 0.dp else {
-                    val density = LocalDensity.current
-                    val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
-                    statusBarTop + LiquidGrid.headerHeight + if (trashPager != null) TrashTabsHeight else 0.dp
-                }
-                Box(Modifier.fillMaxSize().then(pageUnderlay(liquid,
-                    target.depth < maxOf(navigation.currentState.depth, navigation.targetState.depth)))
-                    .background(colors.settingsBackground)) {
+                Box(Modifier.fillMaxSize().background(colors.settingsBackground)) {
                 Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                CompositionLocalProvider(LocalBackdropSource provides wallSource) {
-                // Record the wallpaper underlay with the page content for the top edge.
-                // Child controls keep sampling wallSource; the edge and header stay outside.
-                Box(Modifier.fillMaxSize().recordBackdrop(scene)) {
-                Box(Modifier.matchParentSize().recordBackdrop(wallSource).drawBehind {
-                    drawRect(colors.settingsBackground)
-                    if (liquid) bitmap?.let { drawWallpaper(it, wallpaper, colors.settingsBackground) }
-                })
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (!liquid) Modifier.background(colors.settingsBackground) else Modifier)
+                        .background(colors.settingsBackground)
                         .then(if (target == SettingsPage.TRASH) Modifier else Modifier.verticalScroll(scrolling))
                         .padding(horizontal = Space.Screen),
                 ) {
-                    if (opticalHeader && trashPager == null) Spacer(Modifier.height(titleInset))
                     when (target) {
                         SettingsPage.ROOT -> RootPage(
                             stored = stored,
@@ -863,11 +786,9 @@ internal fun SettingsScreen(
                             stored = stored,
                             themeMode = themeMode,
                             accentColor = accentColor,
-                            uiStyle = uiStyle,
                             inputStyle = inputStyle,
                             onThemeChange = { scope.launch { store.setThemeMode(it.name) } },
                             onAccentChange = { scope.launch { store.setAccentColor(it.name) } },
-                            onUiStyleChange = { scope.launch { store.setUiStyle(it.name) } },
                             onInputStyleChange = { scope.launch { store.setInputStyle(it.name) } },
                             onIconChange = { enabled ->
                                 scope.launch {
@@ -1157,8 +1078,8 @@ internal fun SettingsScreen(
                         SettingsPage.TRASH -> RecycleBinPages(
                             pager = checkNotNull(trashPager),
                             scrolls = trashScrolls,
-                            topInset = if (liquid) titleInset else 0.dp,
-                            showTabs = !liquid,
+                            topInset = 0.dp,
+                            showTabs = true,
                             repository = repository,
                             onMessagesRestored = onMessagesRestored,
                             loadTrash = { repository.observeTrash() },
@@ -1167,32 +1088,13 @@ internal fun SettingsScreen(
                         )
                     }
 
-                    if (trashPager == null) Spacer(Modifier.height(if (liquid) 24.dp else 32.dp))
-                }
-                }
-                }
-                if (opticalHeader) Box(Modifier.fillMaxWidth().height(titleInset + 16.dp)
-                    .progressiveGlassEdge(
-                        scene?.scene, ViewportEdge.TOP, colors.settingsBackground,
-                        if (hasTopCoverage) titleScene?.scene else null,
-                    ) {
-                        (activeScroll.value / 28f).coerceIn(0f, 1f)
-                    })
-                if (opticalHeader) Box(Modifier.fillMaxWidth()) {
-                    CompositionLocalProvider(
-                        LocalBackdropSource provides (if (hasTopCoverage) titleScene else scene),
-                    ) {
-                        Column {
-                            header(target)
-                            if (trashPager != null) RecycleBinTabs(trashPager, Modifier.padding(horizontal = Space.Screen))
-                        }
-                    }
+                    if (trashPager == null) Spacer(Modifier.height(32.dp))
                 }
                 }
                 }
                 }
-            }
-        }
+                }
+                }
     }
 
     // ── 弹窗 ──────────────────────────────────────────────

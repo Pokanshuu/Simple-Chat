@@ -1,14 +1,5 @@
 package com.simplechat.app.ui.settings
 
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.SimpleCheckbox
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.controlSurface
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
@@ -16,7 +7,6 @@ import com.simplechat.app.ui.theme.LocalBubbleBackdrop
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.needsLiveSurface
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
@@ -99,10 +89,6 @@ import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SegmentedSwitch
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LiquidSettings
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.VisualStyle
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -118,7 +104,6 @@ import com.simplechat.app.ui.theme.MenuBackdropHost
 import com.simplechat.app.ui.theme.drawWallpaper
 import com.simplechat.app.ui.theme.drawWallpaperImage
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext

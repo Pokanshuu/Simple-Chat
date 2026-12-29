@@ -1,17 +1,7 @@
 package com.simplechat.app.ui.history
 
-import dev.simpleui.android.styledIconAction
-import dev.simpleui.android.LiquidGrid
-import dev.simpleui.android.neutralMenuSelectionFill
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.ViewportEdge
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.fadeTopContent
-import dev.simpleui.android.restingSurfaceClip
 import dev.simpleui.android.styledClickable
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -91,12 +81,6 @@ import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import dev.simpleui.android.rememberPressPosition
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
 
 
 
@@ -150,7 +134,7 @@ internal fun ConversationRow(
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     // 高亮跟着主题色（Material 的 primary 就是设置页里选的品牌色）
     val highlightColor = MaterialTheme.colorScheme.primary
-    val currentFill = if (LocalUiStyle.current == UiStylePreset.LIQUID) neutralMenuSelectionFill() else colors.capsuleSelected
+    val currentFill = colors.capsuleSelected
     val menuOpen = rowMenu.isOpen(menuKey)
 
     // 长按落点：菜单跟手从这里弹出，而不是贴到行边缘

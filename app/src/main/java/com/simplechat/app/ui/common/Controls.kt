@@ -1,44 +1,13 @@
 package com.simplechat.app.ui.common
 
-import dev.simpleui.android.CornerGeometry
 
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.LiquidGrid
 import dev.simpleui.android.SimpleGrid
-import dev.simpleui.android.UiGrid
-import dev.simpleui.android.SimpleMenuMotion
-import dev.simpleui.android.simpleRowClick
-import dev.simpleui.android.SimpleCapsuleButton
 import dev.simpleui.android.SimpleControlPalette
 import dev.simpleui.android.SimpleIconCircleButton
 import dev.simpleui.android.SimpleProgressRing
 import dev.simpleui.android.SimpleSwitch
 import dev.simpleui.android.SimpleSlider
 import dev.simpleui.android.SimpleHeaderAction
-import dev.simpleui.android.MenuLayoutResolver
-import dev.simpleui.android.SimpleMenuPositionProvider
-import dev.simpleui.android.SimpleMenuDivider
-import dev.simpleui.android.SimpleMenuCheck
-import dev.simpleui.android.SimpleMenuItem
-import dev.simpleui.android.SimpleMenuItemColors
-import dev.simpleui.android.SimpleMenuHost
-import dev.simpleui.android.SimpleMenuSurfaceAppearance
-import dev.simpleui.android.LiquidMenuMotion
-import dev.simpleui.android.LiquidMenuState
-import dev.simpleui.android.LocalLiquidMenuState
-import dev.simpleui.android.liquidMenuInteraction
-import dev.simpleui.android.liquidMenuItemInteraction
-import dev.simpleui.android.liquidMenuContent
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.styledIconAction
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.whiteControlThumb
-import dev.simpleui.android.recordControlScene
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.animation.core.spring
 import com.simplechat.app.R
 import androidx.compose.ui.res.stringResource
@@ -249,9 +218,9 @@ val BubbleShapeIn
 // ══════════════════════════════════════════════════════════
 /**
  * 自定义滑块（App 侧薄适配）：圆点拇指、点轨道直达、刻度线/对齐刻度文案、
- * 档位触感、磁吸停靠与 Liquid 瞬态玻璃拇指全部来自共享 Simple UI 的
- * [SimpleSlider]；App 只注入主题调色板、卡片色拇指底、labelSmall 字体、
- * 本页录制的场景，以及 Rust `NativeCore.sliderValue` 的档位取值映射。
+ * 档位触感、磁吸停靠全部来自共享 Simple UI 的
+ * [SimpleSlider]；App 只注入主题调色板、卡片色拇指底、labelSmall 字体，
+ * 以及 Rust `NativeCore.sliderValue` 的档位取值映射。
  *
  * @param intervals 档位间隔数；0 表示连续无刻度。每个端点和刻度均可选。
  */
@@ -278,8 +247,6 @@ fun AppSlider(
     tickPositions: List<Float>? = null,
 ) {
     val colors = LocalChatColors.current
-    val glassPress = rememberLiquidControlPress()
-    val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
     SimpleSlider(
         value = value,
         onValueChange = onValueChange,
@@ -304,8 +271,6 @@ fun AppSlider(
                 null
             }
         },
-        trackScene = glassTrack?.scene,
-        parentScene = LocalBackdropSource.current?.scene,
     )
 }
 
@@ -383,10 +348,8 @@ fun AppSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val glassPress = rememberLiquidControlPress()
-    val glassTrack = rememberBackdropSource(glassPress != null && rememberLiveBlurAvailable())
-    // 开关布局、磁吸拖动、触感、读屏 Switch 语义与 Liquid 瞬态玻璃/深色拇指
-    // 全部在共享 SimpleSwitch；App 只提供调色板、当前场景与 Rust 磁吸映射。
+    // 开关布局、磁吸拖动、触感与读屏 Switch 语义全部在共享 SimpleSwitch；
+    // App 只提供调色板与 Rust 磁吸映射。
     SimpleSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -397,8 +360,6 @@ fun AppSwitch(
             if (NativeCore.enabled) NativeCore.switchPosition(origin, distance)
             else (origin + distance).coerceIn(0f, 1f)
         },
-        trackScene = glassTrack?.scene,
-        parentScene = LocalBackdropSource.current?.scene,
     )
 }
 
@@ -409,7 +370,7 @@ fun AppSwitch(
 
 /**
  * Compact visible circle within a 48dp pointer/touch area. Shared by page headers.
- * 布局/触摸区/圆面/玻璃按压全部在共享 SimpleHeaderAction；App 只注入主题色与场景。
+ * 布局/触摸区/圆面全部在共享 SimpleHeaderAction；App 只注入主题色。
  */
 
 @Composable
@@ -425,11 +386,9 @@ fun PageHeaderAction(
         contentDescription = contentDescription,
         onClick = onClick,
         iconTint = MaterialTheme.colorScheme.onSurface,
-        liquidFill = colors.card.copy(alpha = LiquidGrid.headerTintAlpha),
+        liquidFill = colors.fieldBackground,
         simpleFill = colors.fieldBackground,
         modifier = modifier,
-        backdrop = LocalBackdropSource.current?.scene,
-        liquidSurfaceTag = "liquid-header-action-surface",
     )
 }
 
@@ -466,8 +425,8 @@ fun IconCircleButton(
     /** 长按动作的无障碍描述。 */
     onLongClickLabel: String? = null,
 ) {
-    // 按钮布局、长按/按压、Liquid 瞬态玻璃与图标淡入全在共享 Simple UI；
-    // App 只给主题调色板和当前页面的 backdrop scene。
+    // 按钮布局、长按/按压与图标淡入全在共享 Simple UI；
+    // App 只给主题调色板。
     SimpleIconCircleButton(
         icon = icon,
         contentDescription = contentDescription,
@@ -486,6 +445,5 @@ fun IconCircleButton(
         animateIcon = animateIcon,
         onLongClick = onLongClick,
         onLongClickLabel = onLongClickLabel,
-        backdrop = LocalBackdropSource.current?.scene,
     )
 }

@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -32,11 +35,8 @@ import com.simplechat.app.R
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.*
 import com.simplechat.app.data.InterfaceControl
-import dev.simpleui.android.styledIconAction
 import dev.simpleui.android.FusedIconPair
 import dev.simpleui.android.FusedAction
-import dev.simpleui.android.LiquidGrid
-import com.simplechat.app.ui.common.PageHeaderAction
 import androidx.compose.ui.platform.testTag
 
 private val TopBarActionSize = 48.dp
@@ -55,8 +55,7 @@ fun ChatTopBar(
     onToggleAutoReadAloud: () -> Unit = {},
 ) {
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
-    val iconSize = if (liquid) LiquidGrid.headerIcon else 24.dp
+    val iconSize = 24.dp
     Row(
         modifier = modifier
             .pointerInput(Unit) {
@@ -93,10 +92,10 @@ fun ChatTopBar(
             }
             .fillMaxWidth()
             .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
-            .heightIn(min = if (liquid) LiquidGrid.headerHeight else TopBarActionSize)
+            .heightIn(min = TopBarActionSize)
             .testTag("chat-header-row")
-            .padding(horizontal = if (liquid) LiquidGrid.headerTargetInset else Space.Gap),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (liquid) LiquidGrid.titleGap else 2.dp),
+            .padding(horizontal = Space.Gap),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TopBarAction(ImageVector.vectorResource(R.drawable.ic_lucide_menu), stringResource(R.string.topbar_history), onMenu)
@@ -106,7 +105,7 @@ fun ChatTopBar(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier
                 .weight(1f)
-                .padding(start = if (liquid) 0.dp else Space.Gap),
+                .padding(start = Space.Gap),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -117,9 +116,9 @@ fun ChatTopBar(
             val soundTint = if (autoReadAloud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
             val defaultTint = MaterialTheme.colorScheme.onBackground
             FusedIconPair(
-                color = if (liquid) LocalChatColors.current.card.copy(alpha = LiquidGrid.headerTintAlpha) else floatingPanelSurface(InterfaceControl.INPUT_PANEL),
-                scene = LocalBackdropSource.current?.scene,
-                surfaceSize = if (liquid) LiquidGrid.headerSurface else TopBarActionSize,
+                color = floatingPanelSurface(InterfaceControl.INPUT_PANEL),
+                scene = null,
+                surfaceSize = TopBarActionSize,
                 first = FusedAction(onToggleAutoReadAloud, label) {
                     Icon(ImageVector.vectorResource(soundIcon), label, Modifier.size(iconSize), tint = soundTint)
                 },
@@ -143,18 +142,11 @@ private fun TopBarAction(
     tint: Color = MaterialTheme.colorScheme.onBackground,
     state: String? = null,
 ) {
-    if (LocalUiStyle.current == UiStylePreset.LIQUID) {
-        PageHeaderAction(icon, contentDescription, onClick)
-        return
-    }
     Box(
         modifier = Modifier
             .size(TopBarActionSize)
-            .styledIconAction(
-                color = floatingPanelSurface(InterfaceControl.INPUT_PANEL),
-                scene = LocalBackdropSource.current?.scene,
-                onClick = onClick,
-            )
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
             .semantics { if (state != null) stateDescription = state },
         contentAlignment = Alignment.Center,
     ) {

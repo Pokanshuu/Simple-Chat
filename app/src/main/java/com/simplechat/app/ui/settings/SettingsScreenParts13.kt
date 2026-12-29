@@ -142,8 +142,6 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.GlassDialogCard
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -169,53 +167,19 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LensScene
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.liveWindowBackdrop
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
-import dev.simpleui.android.styledSelectable
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsChoiceRow
 import dev.simpleui.android.SimpleSettingsInfoRow
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -296,101 +260,7 @@ internal fun reasoningWireLabel(wire: ReasoningWire): String = when (wire) {
 }
 
 
-/**
- * 设置页 Liquid 弹窗共用的进出场状态（与 Dialogs.kt 的 AppTextInputDialog /
- * AppConfirmDialog 同一节奏）：进场淡入 + 轻收放，退场先播完再执行动作。
- * 回调没有关窗（例如异步校验失败、调用方仍留着窗口）时等两帧确认卡片还在
- * 组合中，再把它淡回来，不能让它停在透明态。
- */
-
-@Stable
-internal class SettingsDialogMotion(
-    val liquid: Boolean,
-    private val scope: CoroutineScope,
-    val progress: Animatable<Float, AnimationVector1D>,
-) {
-    var closing by mutableStateOf(false)
-        private set
-
-    suspend fun enter() {
-        if (!liquid) return
-        // Dialog 窗口上屏也要一两帧；等稳了再起动画，免得进场在不可见时跑掉一截。
-        withFrameNanos { }
-        withFrameNanos { }
-        if (!closing) progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
-    }
-
-    fun run(action: () -> Unit) {
-        if (!liquid) {
-            action()
-            return
-        }
-        if (closing) return
-        closing = true
-        scope.launch {
-            progress.animateTo(0f, tween(FoldAnimMs, easing = MotionEasing))
-            action()
-            withFrameNanos { }
-            withFrameNanos { }
-            progress.animateTo(1f, tween(MotionDurationMs, easing = MotionEasing))
-            closing = false
-        }
-    }
-}
-
-
-@Composable
-internal fun rememberSettingsDialogMotion(): SettingsDialogMotion {
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val scope = rememberCoroutineScope()
-    val motion = remember(liquid) { SettingsDialogMotion(liquid, scope, Animatable(if (liquid) 0f else 1f)) }
-    LaunchedEffect(motion) { motion.enter() }
-    return motion
-}
-
-
-/** Liquid 对话框进场 / 退场：沿用面板时长，只做淡入和轻微收放。 */
-internal fun Modifier.settingsDialogMotion(motion: SettingsDialogMotion): Modifier =
-    if (!motion.liquid) {
-        this
-    } else {
-        graphicsLayer {
-            val phase = motion.progress.value
-            alpha = phase
-            val scale = .94f + .06f * phase
-            scaleX = scale
-            scaleY = scale
-        }
-    }
-
-
-/**
- * 设置页弹窗的卡片底子。
- *
- * Simple：与原来完全一致的实色 `ContainerShape` 卡片（调用方维持既有 padding / 内容）。
- * Liquid：与 AppTextInputDialog 同族的实时玻璃面板 —— `liveWindowBackdrop` +
- * `SurfaceRole.PANEL` + 玻璃板（`plate`）；圆角交给共用角色 token，不再另 clip 一层。
- * 同时 `imePadding()` 让键盘弹起时整张卡片上移（Dialog 已关掉 decorFitsSystemWindows）。
- */
-
-@Composable
-internal fun Modifier.settingsDialogSurface(
-    liquid: Boolean,
-    motion: SettingsDialogMotion,
-    backdrop: LensScene?,
-    plate: LensScene?,
-): Modifier {
-    val colors = LocalChatColors.current
-    if (!liquid) return clip(ContainerShape).background(colors.card)
-    val panelFill = LocalLiquidSettings.current.fillPercent * .01f
-    return imePadding()
-        .settingsDialogMotion(motion)
-        .liveWindowBackdrop(backdrop)
-        .styledSurface(colors.card.copy(alpha = panelFill), SurfaceRole.PANEL, backdrop, plate)
-}
-
-
-/** 选项行内容：标题 + 行尾选中勾（Simple / Liquid 共用同一份角色）。 */
+/** 选项行内容：标题 + 行尾选中勾。 */
 @Composable
 internal fun RowScope.ChoiceOptionContent(label: String, selected: Boolean) {
     Text(

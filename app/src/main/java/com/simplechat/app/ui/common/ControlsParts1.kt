@@ -1,44 +1,15 @@
 package com.simplechat.app.ui.common
 
-import dev.simpleui.android.CornerGeometry
 
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.LiquidGrid
 import dev.simpleui.android.SimpleGrid
-import dev.simpleui.android.UiGrid
-import dev.simpleui.android.SimpleMenuMotion
-import dev.simpleui.android.simpleRowClick
 import dev.simpleui.android.SimpleCapsuleButton
-import dev.simpleui.android.SimpleControlPalette
-import dev.simpleui.android.SimpleIconCircleButton
-import dev.simpleui.android.SimpleProgressRing
-import dev.simpleui.android.SimpleSwitch
-import dev.simpleui.android.SimpleSlider
-import dev.simpleui.android.SimpleHeaderAction
 import dev.simpleui.android.MenuLayoutResolver
-import dev.simpleui.android.SimpleMenuPositionProvider
 import dev.simpleui.android.SimpleMenuDivider
 import dev.simpleui.android.SimpleMenuCheck
 import dev.simpleui.android.SimpleMenuItem
 import dev.simpleui.android.SimpleMenuItemColors
 import dev.simpleui.android.SimpleMenuHost
 import dev.simpleui.android.SimpleMenuSurfaceAppearance
-import dev.simpleui.android.LiquidMenuMotion
-import dev.simpleui.android.LiquidMenuState
-import dev.simpleui.android.LocalLiquidMenuState
-import dev.simpleui.android.liquidMenuInteraction
-import dev.simpleui.android.liquidMenuItemInteraction
-import dev.simpleui.android.liquidMenuContent
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.styledIconAction
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.whiteControlThumb
-import dev.simpleui.android.recordControlScene
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.animation.core.spring
 import com.simplechat.app.R
 import androidx.compose.ui.res.stringResource
@@ -188,8 +159,8 @@ fun CapsuleButton(
     /** true = 描边（默认）；false = 无边框的裸胶囊。 */
     outlined: Boolean = true,
 ) {
-    // 胶囊按钮的静息实心 / 按压瞬态玻璃、边框、图标与单行省略布局在共享
-    // Simple UI（SimpleCapsuleButton）；App 只提供调色板、字体与 backdrop。
+    // 胶囊按钮的边框、图标与单行省略布局在共享 Simple UI
+    // （SimpleCapsuleButton）；App 只提供调色板与字体。
     SimpleCapsuleButton(
         text = text,
         onClick = onClick,
@@ -200,7 +171,6 @@ fun CapsuleButton(
         selected = selected,
         enabled = enabled,
         outlined = outlined,
-        backdrop = LocalBackdropSource.current?.scene,
         textStyle = MaterialTheme.typography.labelMedium,
     )
 }
@@ -263,8 +233,7 @@ internal val rustMenuLayoutResolver = MenuLayoutResolver {
  * `focusable = true` 换来了「点外部关闭」与「返回键关闭」——
  * 这两件事必须自己接回来，否则菜单会关不掉。
  *
- * Liquid 下由菜单表面统一处理按下滑动：选中遮罩按实际条目边界移动，
- * 松手时才提交；Simple 与单独使用的 [AppMenuItem] 保留原有 clickable。
+ * 单独使用的 [AppMenuItem] 保留原有 clickable。
  *
  * ### 为什么需要一个 `mounted`
  *
@@ -285,10 +254,9 @@ fun AppMenu(
     alignEnd: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val liquid = com.simplechat.app.ui.theme.LocalUiStyle.current == com.simplechat.app.ui.theme.UiStylePreset.LIQUID
     // 菜单定位/翻转/支点、进出场弹簧、整组按压跟手、阴影留白、表面裁切/描边与
-    // Liquid 单一拖拽选择手势全部在共享 SimpleMenuHost；App 只注入主题适配：
-    // GlassForeground 对比度、玻璃/亚克力/实时模糊背景、描边色与面板投影 token。
+    // 进出手势全部在共享 SimpleMenuHost；App 只注入主题适配：
+    // GlassForeground 对比度、玻璃/亚克力背景、描边色与面板投影 token。
     SimpleMenuHost(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -296,7 +264,7 @@ fun AppMenu(
         width = width,
         touchPoint = touchPoint,
         alignEnd = alignEnd,
-        liquid = liquid,
+        liquid = false,
         shape = MenuShape,
         shadowBleed = MenuShadowBleed,
         resolver = rustMenuLayoutResolver,
@@ -318,8 +286,7 @@ fun AppMenu(
 /**
  * 菜单项：图标 + 文字，固定 46dp 行高（共享 `SimpleGrid.row`）。
  *
- * Liquid 下由外层 [AppMenu] 统一接管按压拖动选中，条目只画内容；不再给
- * 单行加液态玻璃或形变。脱离 AppMenu 单独使用时仍保留普通点击。
+ * 条目只画内容并保留普通点击。
  */
 
 @Composable
@@ -339,8 +306,8 @@ fun AppMenuItem(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    // 行高/图标/文字权重/选中勾、Liquid 拖拽选择与 Simple 水波纹/单选语义
-    // 全部在共享 SimpleMenuItem；App 只注入图标、颜色、菜单圆角与 bodyMedium。
+    // 行高/图标/文字权重/选中勾与水波纹/单选语义全部在共享 SimpleMenuItem；
+    // App 只注入图标、颜色、菜单圆角与 bodyMedium。
     SimpleMenuItem(
         label = label,
         onClick = onClick,

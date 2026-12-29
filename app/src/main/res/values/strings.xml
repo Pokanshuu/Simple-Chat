@@ -190,12 +190,10 @@
     <string name="settings_theme_mode">显示模式</string>
     <string name="settings_ui_style">界面风格</string>
     <string name="settings_input_style">输入框风格</string>
-    <string name="ui_style_simple">Simple</string>
-    <string name="ui_style_liquid">Liquid</string>
-    <string name="ui_style_fluent">Fluent</string>
-    <string name="ui_style_studio">Studio</string>
     <string name="input_style_simple">Simple</string>
     <string name="input_style_chatgpt">GPT</string>
+    <string name="gpt_panel_add">添加</string>
+    <string name="gpt_panel_tools">工具</string>
     <string name="settings_group_text">文字</string>
     <string name="settings_loading_words">加载词</string>
     <string name="loading_words_default">默认</string>
@@ -259,8 +257,6 @@
     <string name="theme_opacity_column">不透明度</string>
     <string name="theme_message_index">对话大纲</string>
     <string name="theme_scroll_bottom_button">回到底部按钮</string>
-    <string name="theme_liquid_blur">玻璃模糊程度</string>
-    <string name="theme_liquid_radius">%1$.1f px</string>
     <string name="theme_acrylic_strength">亚克力强度</string>
     <string name="theme_wallpaper_overlay">不透明度</string>
     <string name="theme_glass_and_panels">界面</string>

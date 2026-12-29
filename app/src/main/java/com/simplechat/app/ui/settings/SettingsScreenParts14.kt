@@ -142,8 +142,6 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.GlassDialogCard
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -169,53 +167,18 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LensScene
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.liveWindowBackdrop
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
-import dev.simpleui.android.styledSelectable
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsChoiceRow
-import dev.simpleui.android.SimpleSettingsInfoRow
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -248,19 +211,15 @@ internal fun <T> ChoiceDialog(
     extraAction: Pair<String, () -> Unit>? = null,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val motion = rememberSettingsDialogMotion()
-    val backdrop = dialogBackdropScene()
-    val plate = rememberGlassPlate()?.scene
     Dialog(
-        onDismissRequest = { motion.run(onDismiss) },
-        // Liquid 需要自己吃 IME inset（imePadding 才有值）；Simple 保持原窗口策略。
-        properties = if (liquid) DialogProperties(decorFitsSystemWindows = false) else DialogProperties(),
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .settingsDialogSurface(liquid, motion, backdrop, plate)
+                .clip(ContainerShape)
+                .background(colors.card)
                 .padding(vertical = 8.dp),
         ) {
             Text(
@@ -288,38 +247,16 @@ internal fun <T> ChoiceDialog(
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     items(options.size) { index ->
                         val (item, label) = options[index]
-                        if (liquid) {
-                            // 行是胶囊形、裁剪在自身 clip(PillShape) 内；按压只画中性灰
-                            // 遮罩（styledSelectable 的 Liquid 路径），不恢复 ripple；
-                            // 保留 Role.RadioButton + selected 单选语义。
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp)
-                                    .clip(PillShape)
-                                    .styledSelectable(
-                                        MaterialTheme.colorScheme.onSurface,
-                                        selected = item == selected,
-                                        role = Role.RadioButton,
-                                    ) { motion.run { onSelect(item) } }
-                                    .heightIn(min = Space.Row)
-                                    .padding(horizontal = 12.dp, vertical = Space.RowPadY),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ChoiceOptionContent(label, item == selected)
-                            }
-                        } else {
-                            // Simple：保持原来的整行无圆角 clickable + 水波纹。
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelect(item) }
-                                    .heightIn(min = Space.Row)
-                                    .padding(horizontal = 20.dp, vertical = Space.RowPadY),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ChoiceOptionContent(label, item == selected)
-                            }
+                        // 整行无圆角 clickable + 水波纹。
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(item) }
+                                .heightIn(min = Space.Row)
+                                .padding(horizontal = 20.dp, vertical = Space.RowPadY),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ChoiceOptionContent(label, item == selected)
                         }
                     }
                 }
@@ -327,42 +264,19 @@ internal fun <T> ChoiceDialog(
 
             extraAction?.let { (label, onClick) ->
                 if (options.isNotEmpty()) RowDivider(inset = 16.dp)
-                if (liquid) {
-                    // 与选项行同一套胶囊语言：primary 文案 + 单层中性按压遮罩。
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .clip(PillShape)
-                            .styledClickable(
-                                MaterialTheme.colorScheme.primary,
-                                neutralFeedback = true,
-                            ) { motion.run(onClick) }
-                            .heightIn(min = Space.Row)
-                            .padding(horizontal = 12.dp, vertical = Space.RowPadY),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onClick)
-                            .heightIn(min = Space.Row)
-                            .padding(horizontal = 20.dp, vertical = Space.RowPadY),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onClick)
+                        .heightIn(min = Space.Row)
+                        .padding(horizontal = 20.dp, vertical = Space.RowPadY),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }
@@ -427,13 +341,13 @@ internal fun VoiceEntryDialog(
     val colors = LocalChatColors.current
     var id by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    val motion = rememberDialogMotion()
 
-    Dialog(onDismissRequest = { motion.run(onDismiss) }) {
-        GlassDialogCard(
-            motion = motion,
-            modifier = Modifier.fillMaxWidth(),
-            contentModifier = Modifier.padding(20.dp),
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(ContainerShape)
+                .background(colors.card)
+                .padding(20.dp),
         ) {
             Text(
                 text = title,
@@ -463,7 +377,7 @@ internal fun VoiceEntryDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextAction(stringResource(R.string.action_cancel), onClick = { motion.run(onDismiss) })
+                TextAction(stringResource(R.string.action_cancel), onClick = onDismiss)
                 Spacer(Modifier.size(8.dp))
                 TextAction(
                     stringResource(R.string.action_save),

@@ -1,15 +1,8 @@
 package com.simplechat.app.ui.theme
 
-import dev.simpleui.android.LiquidShape
 import dev.simpleui.android.LocalRippleSampler
-import dev.simpleui.android.LiquidSettings
-import dev.simpleui.android.NoInkIndication
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.material3.LocalRippleConfiguration
-import dev.simpleui.android.LocalVisualStyle
 import dev.simpleui.android.SimpleUiStyle
 import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.material
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -93,7 +86,6 @@ internal fun staticScheme(dark: Boolean, accent: AccentColor): ColorScheme {
 fun SimpleChatTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accent: AccentColor = AccentColor.BLUE,
-    uiStyle: UiStylePreset = UiStylePreset.SIMPLE,
     inputStyle: InputStylePreset = InputStylePreset.SIMPLE,
     fontScale: Float = 1f,
     /** 软件 UI 字体层；null = 系统字体。不影响用户发言与模型回复（那两层各自覆盖）。 */
@@ -105,7 +97,6 @@ fun SimpleChatTheme(
      * 最后由 [com.simplechat.app.ui.theme.tokens.ThemeResolver] 做可读性兜底。
      */
     themeSpec: com.simplechat.app.ui.theme.tokens.ThemeSpec? = null,
-    liquidSettings: LiquidSettings = LiquidSettings(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -114,27 +105,13 @@ fun SimpleChatTheme(
         ThemeMode.DARK -> true
     }
 
-    val tokens = androidx.compose.runtime.remember(dark, accent, uiStyle, themeSpec) {
+    val tokens = androidx.compose.runtime.remember(dark, accent, themeSpec) {
         val base = com.simplechat.app.ui.theme.tokens.ThemeTokens(
             dark = dark,
             colors = chatColors(dark, accent),
             scheme = staticScheme(dark, accent),
         )
-        val resolved = com.simplechat.app.ui.theme.tokens.ThemeResolver.resolve(base, themeSpec).tokens
-        when (uiStyle) {
-            UiStylePreset.SIMPLE -> resolved
-            UiStylePreset.LIQUID -> resolved.copy(
-                shapes = resolved.shapes.copy(
-                    soft = LiquidShape.soft, menu = LiquidShape.menu, container = LiquidShape.panel,
-                    bubble = LiquidShape.bubble, bubbleTail = LiquidShape.bubble,
-                ),
-                surface = resolved.surface.copy(
-                    material = uiStyle.material(resolved.surface.material),
-                    drawerFloor = LiquidShape.drawerOpacityFloor,
-                    userBubbleFloor = LiquidShape.userBubbleOpacityFloor,
-                ),
-            )
-        }
+        com.simplechat.app.ui.theme.tokens.ThemeResolver.resolve(base, themeSpec).tokens
     }
     val scheme = tokens.scheme
 
@@ -145,8 +122,8 @@ fun SimpleChatTheme(
     CompositionLocalProvider(
         com.simplechat.app.ui.theme.tokens.LocalThemeTokens provides tokens,
         // Simple UI's shared row/button wheels read the host's native frame
-        // sampler here. Without it Simple would fall back to the platform
-        // indication; Liquid rows are ripple-free either way.
+        // sampler here. Without it controls would fall back to the platform
+        // indication.
         LocalRippleSampler provides com.simplechat.app.ui.common.nativeRippleSampler,
         // 旧入口保留：LocalChatColors 与 MaterialTheme.colorScheme 都来自同一份 tokens，
         // 存量组件不用改就能吃到主题文件（迁移计划见 docs/33 §33.7）。
@@ -165,7 +142,10 @@ fun SimpleChatTheme(
             fontScale = baseDensity.fontScale * fontScale,
         ),
     ) {
-        SimpleUiStyle(uiStyle, dark, tokens.surface.material, liquid = liquidSettings) {
+        // 过渡期仍由 Simple_UI 提供纯 Compose 控件与明暗材质；界面风格已固定为
+        // Simple，不再提供 Simple/Liquid 选择，也不再注入 LiquidSettings。
+        // 后续阶段会用 app 内 Compose 组件替换这些控件并移除依赖。
+        SimpleUiStyle(VisualStyle.SIMPLE, dark, tokens.surface.material) {
             MaterialTheme(
                 colorScheme = scheme,
                 typography = if (uiFontFamily != null) SimpleChatTypography.withFontFamily(uiFontFamily) else SimpleChatTypography,

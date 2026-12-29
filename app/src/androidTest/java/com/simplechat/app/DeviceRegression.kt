@@ -26,22 +26,16 @@ import kotlinx.serialization.json.*
 
 /** Dependency-free device regression runner: adb shell am instrument -w <test-package>/<runner>. */
 class DeviceRegression : Instrumentation() {
-    private var liquidTests = false
     private var ui20Tests = false
     private var appearanceMatrix = false
     private var systemPicker = false
     private var photoPicker = false
-    private var voiceGlass = false
-    private var rimReflection = false
-    private var liveScene = false
     private var revealMotion = false
     private var revealPerformance = false
-    private var liquidShellControls = false
-    private var menuMotion = false
+    private var removedLiquidFlags: List<String> = emptyList()
     private var historyShell: String? = null
     private var shellPerf: String? = null
     private var dataIntegrity = false
-    private var wallpaperRegression = false
     private var rustFlow = false
     private var realArchive: String? = null
     private var uiOnly = false
@@ -71,22 +65,22 @@ class DeviceRegression : Instrumentation() {
     private var pathScrollTests = false
     private var uniffiSmoke = false
     override fun onCreate(arguments: Bundle?) {
-        liquidTests = arguments?.getString("liquid") == "true"
         ui20Tests = arguments?.getString("ui20") == "true"
         appearanceMatrix = arguments?.getString("appearanceMatrix") == "true"
         systemPicker = arguments?.getString("systemPicker") == "true"
         photoPicker = arguments?.getString("photoPicker") == "true"
-        voiceGlass = arguments?.getString("voiceGlass") == "true"
-        rimReflection = arguments?.getString("rimReflection") == "true"
-        liveScene = arguments?.getString("liveScene") == "true"
         revealMotion = arguments?.getString("revealMotion") == "true"
         revealPerformance = arguments?.getString("revealPerformance") == "true"
-        liquidShellControls = arguments?.getString("liquidShellControls") == "true"
-        menuMotion = arguments?.getString("menuMotion") == "true"
+        // Liquid UI and its dedicated suites were removed. Fail loudly when an
+        // old command line still asks for them instead of falling through to
+        // the base regression and reporting a misleading pass.
+        removedLiquidFlags = listOf(
+            "liquid", "voiceGlass", "rimReflection", "liveScene", "wallpaper",
+            "menuMotion", "liquidShellControls",
+        ).filter { arguments?.getString(it) == "true" }
         historyShell = arguments?.getString("historyShell")
         shellPerf = arguments?.getString("shellPerf")
         dataIntegrity = arguments?.getString("dataIntegrity") == "true"
-        wallpaperRegression = arguments?.getString("wallpaper") == "true"
         rustFlow = arguments?.getString("rustFlow") == "true"
         realArchive = arguments?.getString("source")
         uiOnly = arguments?.getString("ui") == "true"
@@ -148,6 +142,10 @@ class DeviceRegression : Instrumentation() {
         }
         try {
             runBlocking {
+                check(removedLiquidFlags.isEmpty()) {
+                    "Liquid-only test arguments were removed: ${removedLiquidFlags.joinToString { "$it=true" }}. " +
+                        "Use appearanceMatrix, historyShell=narrow-simple-settings, shellPerf=narrow-simple or ui20 instead."
+                }
                 // Tests that mount the production RootScreen/chat shell expect
                 // the normal post-onboarding app. Fresh real-device installs
                 // otherwise gate on the onboarding wizard; seed a non-profile
@@ -161,11 +159,6 @@ class DeviceRegression : Instrumentation() {
                 }
                 val source = realArchive
                 if (uniffiSmoke) UniffiBindingRegression.run(::passed)
-                else if (menuMotion) MenuMotionRegression.run(this@DeviceRegression, ::passed)
-                else if (liquidShellControls) LiquidShellControlsRegression.run(this@DeviceRegression, ::passed)
-                else if (rimReflection) LiquidRimRegression.run(this@DeviceRegression, ::passed)
-                else if (voiceGlass) VoiceGlassRegression.run(this@DeviceRegression, ::passed)
-                else if (wallpaperRegression) LiquidRegression.wallpaper(this@DeviceRegression, ::passed)
                 else if (dataIntegrity) {
                     val root = File(targetContext.cacheDir, "data-integrity-${java.util.UUID.randomUUID()}").apply { mkdirs() }
                     val context = object : ContextWrapper(targetContext) {
@@ -184,10 +177,10 @@ class DeviceRegression : Instrumentation() {
                 }
                 else if (shellPerf != null) ShellPerformanceRegression.run(this@DeviceRegression, ::passed, checkNotNull(shellPerf))
                 else if (historyShell != null) HistoryShellRegression.run(this@DeviceRegression, ::passed, checkNotNull(historyShell))
-                else if (liquidTests) LiquidRegression.run(this@DeviceRegression, ::passed)
-                else if (appearanceMatrix || systemPicker || liveScene || revealMotion || revealPerformance || photoPicker) {
+                else if (appearanceMatrix || systemPicker || photoPicker || revealMotion || revealPerformance) {
                     AppearanceMatrixRegression.run(
-                        this@DeviceRegression, ::passed, systemPicker, liveScene, revealMotion, photoPicker, revealPerformance,
+                        this@DeviceRegression, ::passed, systemPicker = systemPicker, photoPicker = photoPicker,
+                        revealMotion = revealMotion, revealPerformance = revealPerformance,
                     )
                 }
                 else if (ui20Tests) Ui20Regression.run(this@DeviceRegression, ::passed)

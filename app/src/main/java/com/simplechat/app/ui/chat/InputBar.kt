@@ -1,18 +1,6 @@
 package com.simplechat.app.ui.chat
 
-import dev.simpleui.android.LiquidShape
-
-import dev.simpleui.android.LiquidGrid
-
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import androidx.compose.runtime.CompositionLocalProvider
 import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledIconAction
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -20,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -189,7 +178,7 @@ internal fun InputBar(
     val gpt = inputStyle == InputStylePreset.CHATGPT
     val metrics = inputStyle.metrics
     val occupied = text.isNotEmpty() || expanded || pendingCount > 0 || attachmentContent != null || editingLabel != null
-    val shape = RoundedCornerShape(if (gpt) LiquidShape.panel else AppTheme.tokens.shapes.container)
+    val shape = RoundedCornerShape(if (gpt) GptComposerRadius else AppTheme.tokens.shapes.container)
     val editorMin = metrics.editorMin.dp
     val editorMax = metrics.editorMax.dp
     val toolbarHeight = metrics.row.dp
@@ -243,13 +232,11 @@ internal fun InputBar(
     val finishVoice by rememberUpdatedState(onVoiceHoldFinish)
     val slideVoice by rememberUpdatedState(onVoiceSlide)
     val composerBase = floatingPanelSurface(InterfaceControl.INPUT)
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
     // 语音态只是换色调，仍监听同一份面板填充（含角色下限与用户的 opacity 开关）。
-    val voiceGlassAlpha = if (liquid) composerBase.alpha else 1f
     val background by animateColorAsState(
         targetValue = when {
-            voiceCancelling && voiceState.holding -> MaterialTheme.colorScheme.error.copy(alpha = voiceGlassAlpha)
-            voiceState.active -> MaterialTheme.colorScheme.primary.copy(alpha = voiceGlassAlpha)
+            voiceCancelling && voiceState.holding -> MaterialTheme.colorScheme.error
+            voiceState.active -> MaterialTheme.colorScheme.primary
             else -> composerBase
         },
         animationSpec = tween(if (voiceState.active) 140 else FoldAnimMs, easing = MotionEasing),
@@ -293,7 +280,6 @@ internal fun InputBar(
     }
 
     val parent = LocalBackdropSource.current
-    val plate = rememberGlassPlate(background.alpha < 1f)
     GlassForeground(InterfaceControl.INPUT, background) {
         val colors = LocalChatColors.current
         Box(
@@ -301,8 +287,7 @@ internal fun InputBar(
                 .fillMaxWidth()
                 .padding(horizontal = inset.dp),
         ) {
-            CompositionLocalProvider(LocalBackdropSource provides (plate ?: parent)) {
-                Column(
+            Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("chat-composer-surface")
@@ -314,16 +299,14 @@ internal fun InputBar(
                             opacity = background.alpha * shadowStrength,
                         )
                         .restingSurfaceClip(shape, background)
-                        // Liquid 语音态使用主题色玻璃，沿用同一个跟手轮廓。
                         .then(
                             when {
-                                voiceState.active && !liquid -> Modifier.background(background)
-                                else -> Modifier.floatingGlassBackground(colors.card, InterfaceControl.INPUT, background, source = parent, plate = plate)
+                                voiceState.active -> Modifier.background(background)
+                                else -> Modifier.floatingGlassBackground(colors.card, InterfaceControl.INPUT, background, source = parent)
                             },
                         )
-                        // Liquid 的输入框轮廓由 liquidSurface 自己绘制；Simple 才保留原来的静态淡描边。
                         .then(
-                            if (liquid || voiceState.active) Modifier
+                            if (voiceState.active) Modifier
                             else Modifier.border(
                                 width = 1.dp,
                                 color = colors.outline.copy(
@@ -425,8 +408,8 @@ internal fun InputBar(
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                         decorator = { inner ->
                                             // 占位居中、编辑器约束与自身行高测量统一走共享 Simple UI
-                                            // 的 PromptComposerEditorDecoration（Simple/Liquid 与
-                                            // GPT 四种组合共用）；App 只给文案、字体与颜色。
+                                            // 的 PromptComposerEditorDecoration（Simple 与 GPT 共用）；
+                                            // App 只给文案、字体与颜色。
                                             val hint = if (text.isEmpty()) {
                                                 stringResource(when {
                                                     imageMode -> R.string.image_prompt_label
@@ -520,7 +503,7 @@ internal fun InputBar(
                                             contentDescription = stringResource(R.string.input_settings),
                                             onClick = onOpenSettingsPanel,
                                             size = RowButtonSize,
-                                            iconSize = LiquidGrid.inlineIcon,
+                                            iconSize = 18.dp,
                                             background = if (settingsPanelOpen) colors.capsuleSelected else null,
                                             tint = if (settingsPanelOpen) {
                                                 MaterialTheme.colorScheme.primary
@@ -566,12 +549,9 @@ internal fun InputBar(
                                                 else -> R.string.input_attach_add
                                             })
                                             Box(
-                                                Modifier.size(if (gpt) 44.dp else RowButtonSize).styledIconAction(
-                                                    Color.Transparent,
-                                                    LocalBackdropSource.current?.scene,
-                                                    glassOnPress = true,
-                                                    onClick = onAttachClick,
-                                                ),
+                                                Modifier.size(if (gpt) 44.dp else RowButtonSize)
+                                                    .clip(CircleShape)
+                                                    .clickable(onClick = onAttachClick),
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 Icon(icon, label, Modifier.size(24.dp).rotate(spin),
@@ -606,7 +586,6 @@ internal fun InputBar(
                             }
                         },
                     )
-                }
             }
         }
     }
@@ -623,7 +602,10 @@ private const val ComposerRevealDelayMs = 40
 private const val ExpandAtVisualLines = 4
 
 /** 输入栏第二行的统一控件高度。 */
-private val RowButtonSize = LiquidGrid.inlineSurface
+private val RowButtonSize = 32.dp
+
+/** GPT 输入框的面板圆角（28dp，与 Simple 的容器圆角区分）。 */
+private val GptComposerRadius = 28.dp
 
 /**
  * 思考档位入口。
@@ -641,31 +623,18 @@ private fun ThinkingToggle(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val glassPress = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
     // 未开启也画**黑**（原来是灰的），与 ⊕ / 发送键统一
     val content = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
 
     Row(
         modifier = Modifier
             .height(RowButtonSize)
-            .controlPress(glassPress)
-            .then(
-                if (glassPress != null) {
-                    // Liquid：静息只画选中 tint；按下才由这一颗 thumb 瞬时变成玻璃，不贴静态描边。
-                    Modifier.controlThumb(if (enabled) colors.capsuleSelected else Color.Transparent, scene, glassPress)
-                } else {
-                    /*
-                     * Simple 保持不变：开启态保留品牌色描边，用「淡底 + 同色描边 + 同色内容」。
-                     */
-                    Modifier.clip(PillShape)
-                        .background(if (enabled) colors.capsuleSelected else Color.Transparent)
-                        .border(
-                            width = 1.dp,
-                            color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
-                            shape = PillShape,
-                        )
-                },
+            .clip(PillShape)
+            .background(if (enabled) colors.capsuleSelected else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
+                shape = PillShape,
             )
             .simpleRowClick(content, onClick)
             .padding(horizontal = 9.dp),
@@ -696,34 +665,24 @@ private fun ThinkingToggle(
  * 与 [ThinkingToggle] 同一套视觉（同高、同圆角、同激活样式），
  * 但**没有箭头**：它是个开关，不是面板入口 —— 点了就开/关，没有下一层。
  *
- * Simple 的开启态用「淡底 + 品牌色描边 + 品牌色图标」，与旁边的思考档位一致；
- * 关闭态用描边 + 黑色图标，与 ⊕ / 发送键一致。Liquid 静息只保留选中 tint，
- * 按下时才由 controlThumb 转成玻璃，不叠固定描边。
+ * 开启态用「淡底 + 品牌色描边 + 品牌色图标」，与旁边的思考档位一致；
+ * 关闭态用描边 + 黑色图标，与 ⊕ / 发送键一致。
  */
 @Composable
 private fun WebSearchToggle(enabled: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
-    val glassPress = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
     val content = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val label = stringResource(R.string.web_search)
 
     Row(
         modifier = Modifier
             .height(RowButtonSize)
-            .controlPress(glassPress)
-            .then(
-                if (glassPress != null) {
-                    Modifier.controlThumb(if (enabled) colors.capsuleSelected else Color.Transparent, scene, glassPress)
-                } else {
-                    Modifier.clip(PillShape)
-                        .background(if (enabled) colors.capsuleSelected else Color.Transparent)
-                        .border(
-                            width = 1.dp,
-                            color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
-                            shape = PillShape,
-                        )
-                },
+            .clip(PillShape)
+            .background(if (enabled) colors.capsuleSelected else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (enabled) MaterialTheme.colorScheme.primary else colors.outline,
+                shape = PillShape,
             )
             .simpleRowClick(content, onClick)
             .semantics {
@@ -762,8 +721,6 @@ private fun ContextMeterPill(
     onClick: () -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val glassPress = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
     val accent = when {
         stats.ratio >= stats.dangerRatio -> colors.danger
         stats.ratio >= stats.warningRatio -> colors.warning
@@ -781,20 +738,12 @@ private fun ContextMeterPill(
     Row(
         modifier = Modifier
             .height(RowButtonSize)
-            .controlPress(glassPress)
-            .then(
-                if (glassPress != null) {
-                    Modifier.controlThumb(if (expanded) colors.capsuleSelected else Color.Transparent, scene, glassPress)
-                } else {
-                    // Simple：展开时描边换成品牌色（与 ⚙ / ✧ 同一套激活样式）。
-                    Modifier.clip(PillShape)
-                        .background(if (expanded) colors.capsuleSelected else Color.Transparent)
-                        .border(
-                            width = 1.dp,
-                            color = if (expanded) MaterialTheme.colorScheme.primary else colors.outline,
-                            shape = PillShape,
-                        )
-                },
+            .clip(PillShape)
+            .background(if (expanded) colors.capsuleSelected else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (expanded) MaterialTheme.colorScheme.primary else colors.outline,
+                shape = PillShape,
             )
             .simpleRowClick(content, onClick)
             .semantics {
@@ -850,9 +799,10 @@ private fun SendButton(
 
     Box(
         modifier = Modifier
-            .size(if (large) LiquidGrid.compactSurface else RowButtonSize)
-            .styledIconAction(background, LocalBackdropSource.current?.scene,
-                enabled = enabled, glassOnPress = true, onClick = onClick),
+            .size(if (large) 36.dp else RowButtonSize)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.favorites
 
-import dev.simpleui.android.CornerGeometry
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -46,31 +44,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LiquidGrid
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleGlassActionButton
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.liveWindowBackdrop
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,9 +123,7 @@ import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import dev.simpleui.android.rememberPressPosition
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.selection.SelectionController
-import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
@@ -171,9 +146,7 @@ internal fun FolderSheetRow(
     onDelete: (() -> Unit)?,
 ) {
     val colors = LocalChatColors.current
-    val rowShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, Space.Gap))
-    } else SoftShape
+    val rowShape = SoftShape
     val menuOpen = rowMenu.isOpen(menuKey)
     val (pressPosition, pressListener) = rememberPressPosition()
     val stateLabel = stringResource(
@@ -184,7 +157,6 @@ internal fun FolderSheetRow(
     val manageable = onRename != null || onDelete != null
     val fill = when {
         manageOnly || !checked -> Color.Transparent
-        LocalVisualStyle.current == VisualStyle.LIQUID -> neutralMenuSelectionFill()
         else -> colors.capsuleSelected
     }
 

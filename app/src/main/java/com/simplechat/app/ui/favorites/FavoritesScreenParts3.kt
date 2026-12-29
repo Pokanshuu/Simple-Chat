@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.favorites
 
-import dev.simpleui.android.CornerGeometry
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -46,31 +44,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LiquidGrid
 import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleGlassActionButton
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.liveWindowBackdrop
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -146,9 +124,7 @@ import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import dev.simpleui.android.rememberPressPosition
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.selection.SelectionController
-import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
@@ -174,9 +150,7 @@ internal fun FavoriteRow(
     onOpenImages: (List<Attachment>, Attachment) -> Unit,
 ) {
     val colors = LocalChatColors.current
-    val previewBadgeShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.soft, 4.dp))
-    } else RoundedCornerShape(6.dp)
+    val previewBadgeShape = RoundedCornerShape(6.dp)
     val density = LocalDensity.current
     val menuOpen = rowMenu.isOpen(menuKey)
     val (pressPosition, pressListener) = rememberPressPosition()
@@ -367,8 +341,5 @@ internal fun FavoriteRow(
  * 勾选态用 `CircleCheck` / `Circle`（不再是 Material 的 48dp `Checkbox`，
  * 它会把文字挤到 48dp 之外，整列对不上）。
  *
- * Liquid 下改走 `SurfaceRole.PANEL` 的实时玻璃：轮廓取 role 的共用圆角 token，
- * 取样源来自面板之外（收藏页显式传完整页面源）；内部圆钮与底部按钮保留
- * ControlGlass 的按压形变 / 指针面光，行保持静态，不做嵌套的整行玻璃。
- * Simple 仍是原来的实色面板、裁切与 Material 按钮反馈。
+ * 面板为实色、裁切与 Material 按钮反馈。
  */

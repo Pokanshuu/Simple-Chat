@@ -1,17 +1,10 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import androidx.compose.runtime.CompositionLocalProvider
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.CornerGeometry
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.runtime.rememberUpdatedState
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.GlassForeground
 import androidx.compose.animation.AnimatedVisibility
@@ -120,36 +113,22 @@ internal val InputPanelContentInset = dev.simpleui.android.UiGrid.spaceLg
 /**
  * 面板内容区里的子卡片 / 行 / 输入框 / 导航行共用的圆角。
  *
- * 嵌套圆角遵循同心公式 `inner = max(outer - inset, 0)`：这些元素距面板外壳
- * 水平方向正好是 [InputPanelContentInset]（16dp），所以 Liquid 下取
- * `LiquidShape.panel(28dp) - 16dp = 12dp`，而不是外层的 18dp 软角或胶囊。
- * 这样 28dp 外角与 12dp 内角圆心重合，选中底色、按压遮罩和输入框边缘不会
- * 在面板四角处显得「比外壳还圆」。
- *
- * Simple 视觉风格保持原有 [SoftShape]（14dp）不变；Simple 下 AttachmentTile
- * 已另有 `container(24dp) - 16dp = 8dp` 的既有实现，也原样保留。
+ * 统一使用 [SoftShape]（14dp）。AttachmentTile 仍保留既有的
+ * `container(24dp) - 16dp = 8dp` 同心内圆角实现。
  */
 
 @Composable
 @ReadOnlyComposable
-internal fun panelItemShape(): Shape =
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, InputPanelContentInset))
-    } else {
-        SoftShape
-    }
+internal fun panelItemShape(): Shape = SoftShape
 
 
-/** 面板里的行/列表项只做平面点击：Liquid 不画 ripple，也不给整行起玻璃。 */
+/** 面板里的行/列表项使用平台 Compose 点击反馈。 */
 @Composable
 internal fun Modifier.flatRowClick(
     ink: Color,
     enabled: Boolean = true,
     onClick: () -> Unit,
-): Modifier =
-
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) simpleRowClick(ink, onClick, enabled)
-    else clickable(enabled = enabled, onClick = onClick)
+): Modifier = clickable(enabled = enabled, onClick = onClick)
 
 
 /** 输入栏下方的面板容器。输入栏会上移，和选图面板一致。 */
@@ -162,8 +141,6 @@ fun InputPanel(
 ) {
     val shape = AppTheme.tokens.shapes.containerShape
     val surface = floatingPanelSurface(InterfaceControl.INPUT_PANEL)
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-
     // 面板自己的投影也做淡入，和输入栏投影的淡出对得上
     val shadowStrength by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -203,8 +180,6 @@ fun InputPanel(
                 fadeOut(tween(FoldAnimMs, easing = MotionEasing)),
         ) {
             GlassForeground(InterfaceControl.INPUT_PANEL) {
-                val parent = LocalBackdropSource.current
-                val plate = rememberGlassPlate(surface.alpha < 1f)
                 val colors = LocalChatColors.current
                 Column(Modifier.fillMaxWidth().padding(top = PanelTopGap)) {
                     Column(
@@ -212,22 +187,17 @@ fun InputPanel(
                             .fillMaxWidth()
                             .restingSurfaceClip(shape, surface)
                             // 悬浮玻璃（docs/32 §32.3.3），与输入栏同一个值、同一套下限
-                            .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface, plate = plate)
-                            // 半透明 Liquid 由玻璃 surface 自己负责轮廓；不能再叠一圈静止的 1dp border。
-                            // 实色回退（关闭透明度）仍保留原来的关键线。
-                            .then(
-                                if (liquid && surface.alpha < 1f) Modifier
-                                else Modifier.border(
-                                    1.dp,
-                                    colors.outline.copy(alpha = colors.outline.alpha * InputSurfaceBorderAlpha),
-                                    shape,
-                                ),
+                            .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface)
+                            .border(
+                                1.dp,
+                                colors.outline.copy(alpha = colors.outline.alpha * InputSurfaceBorderAlpha),
+                                shape,
                             )
                             .heightIn(max = 360.dp)
                             .verticalScroll(androidx.compose.runtime.key(pageKey) { rememberScrollState() })
                             .padding(InputPanelContentInset),
                     ) {
-                        CompositionLocalProvider(LocalBackdropSource provides (plate ?: parent)) { content() }
+                        content()
                     }
                 }
             }
@@ -272,26 +242,6 @@ internal fun ComposerToolPanel(
             }
         }
         content(page)
-        if (gpt && page == InputPanelState.ATTACH) {
-            Spacer(Modifier.height(12.dp))
-            for ((next, label, icon) in listOf(
-                Triple(InputPanelState.THINKING, R.string.input_thinking, ImageVector.vectorResource(R.drawable.ic_lucide_sparkles)),
-                Triple(InputPanelState.SETTINGS, R.string.input_settings, ImageVector.vectorResource(R.drawable.ic_lucide_settings)),
-                Triple(InputPanelState.STATS, R.string.stats_context_usage, AppIcons.Info),
-            )) {
-                val ink = MaterialTheme.colorScheme.onSurface
-                // 这是面板里的导航行，不是按钮：只保留平面点击，不挂 controlPress/controlSurface。
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clip(panelItemShape())
-                    .simpleRowClick(ink, { onNavigate(next) }).padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(icon, null, Modifier.size(20.dp), tint = ink)
-                    Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Icon(AppIcons.ChevronRight, null, Modifier.size(16.dp), tint = ink.copy(alpha = .55f))
-                }
-            }
-        }
     }
 }
 

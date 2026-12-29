@@ -1,14 +1,6 @@
 package com.simplechat.app.ui.settings
 
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import dev.simpleui.android.controlPress
 import dev.simpleui.android.SimpleCheckbox
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.controlSurface
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
@@ -99,10 +91,6 @@ import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SegmentedSwitch
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LiquidSettings
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.VisualStyle
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -118,7 +106,6 @@ import com.simplechat.app.ui.theme.MenuBackdropHost
 import com.simplechat.app.ui.theme.drawWallpaper
 import com.simplechat.app.ui.theme.drawWallpaperImage
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -129,8 +116,7 @@ import kotlin.math.max
 
 @Composable
 internal fun PanelControls(panels: PanelAppearance, liveBlur: Boolean, onChange: (PanelAppearance) -> Unit) {
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val minOpacity = if (liquid) LiquidSettings.MinPanelOpacity else 0f
+    val minOpacity = 0f
     ThemeEffectSlider(
         R.string.theme_base_opacity, panels.opacity.coerceAtLeast(minOpacity), minOpacity..1f,
         detentPercents = listOf(50, 85),
@@ -138,19 +124,11 @@ internal fun PanelControls(panels: PanelAppearance, liveBlur: Boolean, onChange:
     ) {
         onChange(panels.copy(opacity = it))
     }
-    if (liquid) {
-        val radius = LiquidSettings.panels(panels.floatingGlass, panels.opacity).blurDp
-        ThemeEffectSlider(R.string.theme_liquid_blur, panels.floatingGlass, 0f..1f,
-            displayValue = stringResource(R.string.theme_liquid_radius, radius)) {
-            onChange(panels.copy(floatingGlass = it))
-        }
-    } else {
-        SettingsSwitchRow(stringResource(R.string.floating_glass_title) + " " + stringResource(R.string.theme_recommended), panels.acrylicEnabled, { onChange(panels.copy(acrylicEnabled = it)) })
-        ThemeEffectSlider(R.string.theme_acrylic_strength, panels.floatingGlass, 0f..1f, panels.acrylicEnabled, defaultPercent = 25, detentPercents = listOf(25, 75), detentLabels = listOf(stringResource(R.string.theme_acrylic_clear), stringResource(R.string.theme_acrylic_heavy))) {
-            onChange(panels.copy(floatingGlass = it))
-        }
+    SettingsSwitchRow(stringResource(R.string.floating_glass_title) + " " + stringResource(R.string.theme_recommended), panels.acrylicEnabled, { onChange(panels.copy(acrylicEnabled = it)) })
+    ThemeEffectSlider(R.string.theme_acrylic_strength, panels.floatingGlass, 0f..1f, panels.acrylicEnabled, defaultPercent = 25, detentPercents = listOf(25, 75), detentLabels = listOf(stringResource(R.string.theme_acrylic_clear), stringResource(R.string.theme_acrylic_heavy))) {
+        onChange(panels.copy(floatingGlass = it))
     }
-    if ((liquid || panels.acrylicEnabled) && !liveBlur) {
+    if (panels.acrylicEnabled && !liveBlur) {
         Text(
             stringResource(R.string.floating_glass_note_fallback),
             style = MaterialTheme.typography.labelSmall,
@@ -181,8 +159,7 @@ internal fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelApp
     AnimatedVisibility(expanded) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Space.Screen)) {
             val opacity = stringResource(R.string.theme_opacity_column)
-            val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-            val acrylic = stringResource(if (liquid) R.string.theme_liquid_blur else R.string.floating_glass_title)
+            val acrylic = stringResource(R.string.floating_glass_title)
             val accent = stringResource(R.string.theme_accent_column)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1.4f))
@@ -215,7 +192,7 @@ internal fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelApp
                             onCheckedChange = { onChange(panels.copy(controlEffects = effects.withAcrylic(control, it))) },
                             palette = controlPalette(),
                             modifier = Modifier.semantics { contentDescription = "$label · $acrylic" },
-                            enabled = liquid || panels.acrylicEnabled,
+                            enabled = panels.acrylicEnabled,
                         )
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -339,12 +316,7 @@ internal fun CompareButton(onComparing: (Boolean) -> Unit) {
 
 @Composable
 internal fun Modifier.editorAction(fill: Color, tile: Boolean = false, enabled: Boolean = true, onClick: () -> Unit): Modifier {
-    val press = rememberLiquidControlPress()
-        ?: return clip(if (tile) SoftShape else PillShape).background(fill).clickable(enabled, onClick = onClick)
-    val scene = LocalBackdropSource.current?.scene
-    return controlPress(press)
-        .then(if (tile) Modifier.controlSurface(fill, scene, press) else Modifier.controlThumb(fill, scene, press))
-        .styledClickable(MaterialTheme.colorScheme.onSurface, enabled, onClick = onClick)
+    return clip(if (tile) SoftShape else PillShape).background(fill).clickable(enabled, onClick = onClick)
 }
 
 

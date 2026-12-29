@@ -30,7 +30,6 @@ import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.MenuBackdropHost
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.recordBackdrop
@@ -49,7 +48,6 @@ class SimpleUiGalleryActivity : ComponentActivity() {
 @Composable
 private fun GalleryRoot() {
     var chat by remember { mutableStateOf(false) }
-    var liquid by remember { mutableStateOf(true) }
     var dark by remember { mutableStateOf(false) }
     var level by remember { mutableFloatStateOf(.5f) }
     var enabled by remember { mutableStateOf(false) }
@@ -60,9 +58,8 @@ private fun GalleryRoot() {
         ChatComponentsSample()
         return
     }
-    SimpleChatTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT,
-        uiStyle = if (liquid) UiStylePreset.LIQUID else UiStylePreset.SIMPLE) {
-        val wall = rememberBackdropSource(liquid && rememberLiveBlurAvailable())
+    SimpleChatTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+        val wall = rememberBackdropSource(rememberLiveBlurAvailable())
         MenuBackdropHost {
             Box(Modifier.fillMaxSize()) {
                 // The background is a sibling, not a recorder around its lenses.
@@ -76,7 +73,6 @@ private fun GalleryRoot() {
                         verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         Text("Simple UI · Android")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CapsuleButton(if (liquid) "Liquid" else "Simple", onClick = { liquid = !liquid })
                             CapsuleButton(if (dark) "Dark" else "Light", onClick = { dark = !dark })
                         }
                         GallerySection("PageHeaderAction", "Controls.kt", PageHeaderActionUsage) {

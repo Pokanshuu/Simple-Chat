@@ -60,8 +60,6 @@ import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.sidebarBackground
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.rememberBackdropSource
@@ -410,7 +408,6 @@ internal fun ChatRootContent(
     val rightSafeInset = if (safeInsetsApplied) {
         horizontalSafeInsets.getRight(LocalDensity.current, LocalLayoutDirection.current)
     } else 0
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
     val navigationDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val liveBlur = rememberLiveBlurAvailable()
     val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && liveBlur
@@ -472,18 +469,9 @@ internal fun ChatRootContent(
         // texture. Modifier.offset reads progress in placement, so the parent
         // display list simply draws the existing chat content at the trailing
         // position; the overlay stays the only animated GPU layer.
-        if (liquid) {
-            // Liquid route transitions stay at ~11ms p50 with zero >50ms frames
-            // when the sampled chat tree is NOT moved; translating it (either
-            // by placement or graphicsLayer) costs 80-93ms p50 on-device.
-            // Keep the depth cue to the sliding overlay + scrim for Liquid;
-            // Simple keeps the full trailing chat parallax below.
-            Modifier.zIndex(1f).semantics { hideFromAccessibility() }
-        } else {
-            Modifier.zIndex(1f).offset {
-                IntOffset((-parallaxWidthPx * PageParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
-            }.semantics { hideFromAccessibility() }
-        }
+        Modifier.zIndex(1f).offset {
+            IntOffset((-parallaxWidthPx * PageParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
+        }.semantics { hideFromAccessibility() }
     } else {
         Modifier.zIndex(2f)
     }
@@ -532,9 +520,7 @@ internal fun ChatRootContent(
                                     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current)
                                         ?: LocalWallpaper.current
                                     val bitmap = rememberWallpaperBitmap(wallpaper)
-                                    // Liquid keeps a scene source for the permanent SEARCH glass even
-                                    // when the user disables the drawer's own acrylic/opacity effect.
-                                    val source = rememberBackdropSource(if (liquid) liveBlur else sidebarBlur && bitmap != null)
+                                    val source = rememberBackdropSource(sidebarBlur && bitmap != null)
                                     // Draw over the filled sidebar, not as a translucent strip above the window.
                                     Box(Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).drawWithContent {
                                         drawContent()
@@ -566,10 +552,9 @@ internal fun ChatRootContent(
                                         Box(Modifier.fillMaxSize()) {
                                         GlassForeground(InterfaceControl.SIDEBAR) {
                                         if (searchMode) {
-                                            val searchBase = rememberBackdropSource(liquid && liveBlur)
-                                            Box(Modifier.matchParentSize().recordBackdrop(searchBase)
+                                            Box(Modifier.matchParentSize()
                                                 .floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source))
-                                            CompositionLocalProvider(LocalBackdropSource provides (searchBase ?: source)) {
+                                            CompositionLocalProvider(LocalBackdropSource provides source) {
                                                 SearchContent(
                                                     searchPage = searchPage,
                                                     listState = searchListState,
@@ -627,7 +612,7 @@ internal fun ChatRootContent(
                                         }
                                         val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
                                         val bitmap = rememberWallpaperBitmap(wallpaper)
-                                        val source = rememberBackdropSource(if (liquid) liveBlur else sidebarBlur && bitmap != null)
+                                        val source = rememberBackdropSource(sidebarBlur && bitmap != null)
                                         Box(Modifier.fillMaxSize()) {
                                             Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
                                                 drawRect(colors.pageBackground)

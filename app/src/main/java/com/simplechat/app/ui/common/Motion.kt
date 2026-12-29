@@ -1,11 +1,6 @@
 package com.simplechat.app.ui.common
 
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import dev.simpleui.android.layeredPageTransform
-import dev.simpleui.android.layeredPageShade
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Easing
 import dev.simpleui.android.UiMotion
@@ -64,8 +59,7 @@ val MotionEasing: Easing = UiMotion.standardEasing
  * @param forward 目标页比当前页**更深**（往栈里压）时为 true。
  *   同级之间互不跳转，所以只判深度就够。
  */
-fun AnimatedContentTransitionScope<*>.screenTransform(forward: Boolean, liquid: Boolean = false, direction: Int = 1): ContentTransform {
-    if (liquid) return layeredPageTransform(forward, MotionDurationMs, MotionEasing, direction)
+fun AnimatedContentTransitionScope<*>.screenTransform(forward: Boolean): ContentTransform {
     val slide = tween<IntOffset>(MotionDurationMs, easing = MotionEasing)
 
     val enter = slideInHorizontally(slide) { width -> if (forward) width else -width }
@@ -73,7 +67,3 @@ fun AnimatedContentTransitionScope<*>.screenTransform(forward: Boolean, liquid: 
 
     return enter togetherWith exit
 }
-
-@Composable
-internal fun AnimatedVisibilityScope.pageUnderlay(liquid: Boolean, isUnderlay: Boolean): Modifier =
-    if (liquid) layeredPageShade(isUnderlay, MotionDurationMs, MotionEasing) else Modifier

@@ -1,14 +1,5 @@
 package com.simplechat.app.ui.settings
 
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.SimpleCheckbox
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.controlSurface
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
@@ -16,7 +7,6 @@ import com.simplechat.app.ui.theme.LocalBubbleBackdrop
 import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.needsLiveSurface
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
@@ -99,10 +89,6 @@ import com.simplechat.app.ui.common.AppSlider
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SegmentedSwitch
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LiquidSettings
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.VisualStyle
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
@@ -224,10 +210,7 @@ internal fun ThemeEditorLayout(
         onDismissRequest = { if (!saving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        val editorBase = rememberGlassPlate()
         CompositionLocalProvider(
-            LocalBackdropSource provides editorBase,
-            LocalLiquidSettings provides LiquidSettings.panels(panels.floatingGlass, panels.opacity),
             LocalControlEffects provides panels.controlEffects,
             LocalAcrylicEnabled provides panels.acrylicEnabled,
             LocalFloatingGlass provides panels.floatingGlass,
@@ -235,7 +218,7 @@ internal fun ThemeEditorLayout(
             LocalPanelAccentOpacity provides if (panels.accentEnabled) panels.accentOpacity else 0f,
         ) {
             MenuBackdropHost {
-                Box(Modifier.fillMaxSize().recordBackdrop(editorBase).background(colors.settingsBackground))
+                Box(Modifier.fillMaxSize().background(colors.settingsBackground))
                 BoxWithConstraints(
                     Modifier.fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
@@ -436,22 +419,11 @@ internal fun ThemeEditorLayout(
                                         EditTab.EFFECTS -> R.string.theme_glass_and_panels
                                     })
                                 }
-                                if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-                                    SegmentedSwitch(
-                                        options = options,
-                                        selected = tab,
-                                        onSelect = onTabChange,
-                                        label = labels::getValue,
-                                        modifier = Modifier.weight(1f),
-                                        compact = true,
-                                    )
-                                } else {
-                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                        Row(Modifier.horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
-                                            options.forEach { item ->
-                                                EditorPill(labels.getValue(item), selected = item == tab) { onTabChange(item) }
-                                            }
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(Space.Gap)) {
+                                        options.forEach { item ->
+                                            EditorPill(labels.getValue(item), selected = item == tab) { onTabChange(item) }
                                         }
                                     }
                                 }

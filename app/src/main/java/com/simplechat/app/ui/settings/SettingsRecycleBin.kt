@@ -142,8 +142,6 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.GlassDialogCard
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -169,53 +167,18 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LensScene
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.liveWindowBackdrop
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
-import dev.simpleui.android.styledSelectable
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsChoiceRow
-import dev.simpleui.android.SimpleSettingsInfoRow
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -256,22 +219,11 @@ internal fun RecycleBinPages(
     }
 }
 
-/**
- * Liquid 回收站顶部标签条的确定高度。
- *
- * 与 [RecycleBinTabs] 保持同一来源：`SegmentedSwitch(compact = true)` 固定 36dp，
- * 外面再包 `Space.Gap`（上）与 `Space.Inline`（下）的内边距。标题占位和
- * 回收站内容首帧的 topInset 都用它，不再等 onSizeChanged 量完再补。
- */
-internal val TrashTabsHeight: Dp = Space.Gap + 36.dp + Space.Inline
-
 @Composable
 internal fun RecycleBinTabs(pager: PagerState, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val labels = listOf(stringResource(R.string.trash_conversations_tab), stringResource(R.string.trash_messages_tab))
-    val tag = if (LocalVisualStyle.current == UiStylePreset.LIQUID) "liquid-trash-tabs" else "simple-trash-tabs"
-    // Both styles use the shared SimpleSegmentedSwitch wheel; the Liquid tag
-    // keeps its compact-shell assertions and Simple keeps its resource id.
+    val tag = "simple-trash-tabs"
     SegmentedSwitch(
         options = labels.indices.toList(),
         selected = pager.settledPage,

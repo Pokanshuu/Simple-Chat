@@ -187,6 +187,8 @@
     <string name="settings_chat_behavior">Conversation</string>
     <string name="settings_ui_style">Interface style</string>
     <string name="settings_input_style">Composer style</string>
+    <string name="gpt_panel_add">Add</string>
+    <string name="gpt_panel_tools">Tools</string>
     <string name="settings_theme_mode">Display mode</string>
     <string name="settings_group_text">Text</string>
     <string name="settings_loading_words">Loading phrases</string>
@@ -251,8 +253,6 @@
     <string name="theme_opacity_column">Opacity</string>
     <string name="theme_message_index">Conversation outline</string>
     <string name="theme_scroll_bottom_button">Scroll-to-bottom button</string>
-    <string name="theme_liquid_blur">Glass blur</string>
-    <string name="theme_liquid_radius">%1$.1f px</string>
     <string name="theme_acrylic_strength">Acrylic strength</string>
     <string name="theme_wallpaper_overlay">Opacity</string>
     <string name="theme_glass_and_panels">Interface</string>

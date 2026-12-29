@@ -142,8 +142,6 @@ import com.simplechat.app.net.DeepSeekTts
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.AppConfirmDialog
-import com.simplechat.app.ui.common.GlassDialogCard
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
@@ -169,53 +167,18 @@ import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
-import com.simplechat.app.ui.common.pageUnderlay
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LensScene
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.liveWindowBackdrop
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.styledClickable
-import dev.simpleui.android.styledSelectable
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsChoiceRow
-import dev.simpleui.android.SimpleSettingsInfoRow
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.LiquidGrid
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import com.simplechat.app.ui.theme.UiStylePreset
 import com.simplechat.app.ui.theme.InputStylePreset
-import com.simplechat.app.ui.theme.dialogBackdropScene
 import com.simplechat.app.ui.theme.primary
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -247,28 +210,19 @@ internal fun TextInputDialog(
     validate: ((String) -> String?)? = null,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val motion = rememberSettingsDialogMotion()
-    val backdrop = dialogBackdropScene()
-    val plate = rememberGlassPlate()?.scene
     var value by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
-    // Liquid：与 AppTextInputDialog 同族的输入胶囊（面板内缩圆角）；Simple 仍是胶囊。
-    val fieldShape = if (liquid) {
-        RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, 20.dp))
-    } else {
-        PillShape
-    }
+    val fieldShape = PillShape
 
     Dialog(
-        onDismissRequest = { motion.run(onDismiss) },
-        // Liquid 需要自己吃 IME inset（imePadding 才有值）；Simple 保持原窗口策略。
-        properties = if (liquid) DialogProperties(decorFitsSystemWindows = false) else DialogProperties(),
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .settingsDialogSurface(liquid, motion, backdrop, plate)
+                .clip(ContainerShape)
+                .background(colors.card)
                 .padding(20.dp),
         ) {
             Text(
@@ -283,10 +237,7 @@ internal fun TextInputDialog(
                     .fillMaxWidth()
                     .clip(fieldShape)
                     .background(colors.fieldBackground)
-                    .padding(
-                        horizontal = if (liquid) 12.dp else 16.dp,
-                        vertical = if (liquid) 12.dp else 13.dp,
-                    ),
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
             ) {
                 BasicTextField(
                     value = value,
@@ -342,25 +293,20 @@ internal fun TextInputDialog(
             ) {
                 TextAction(
                     text = stringResource(R.string.action_cancel),
-                    onClick = { motion.run(onDismiss) },
-                    enabled = !motion.closing,
-                    backdrop = plate ?: backdrop,
+                    onClick = onDismiss,
                 )
                 Spacer(Modifier.size(8.dp))
                 TextAction(
                     text = stringResource(R.string.action_save),
                     primary = true,
-                    enabled = !motion.closing,
-                    backdrop = plate ?: backdrop,
                     onClick = {
                         val problem = validate?.invoke(value)
                         if (problem != null) {
                             // 校验失败：不播退场、不关窗，就地显示红字。
                             error = problem
                         } else {
-                            // 退场期间仍可打字；提交的是按下保存那一刻的内容。
                             val submitted = value
-                            motion.run { onConfirm(submitted) }
+                            onConfirm(submitted)
                         }
                     },
                 )
@@ -377,8 +323,6 @@ internal fun TextAction(
     primary: Boolean = false,
     destructive: Boolean = false,
     enabled: Boolean = true,
-    /** Liquid 下按压变玻璃时取样的来源；设置弹窗传自己的 plate，其它调用沿用当前页面 backdrop。 */
-    backdrop: LensScene? = null,
 ) {
     val colors = LocalChatColors.current
     val tint = when {
@@ -387,28 +331,7 @@ internal fun TextAction(
         primary -> MaterialTheme.colorScheme.primary
         else -> colors.processText
     }
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        // Liquid：与 Dialogs.kt 的 DialogTextAction 同族 —— 静息无底，按住才浮出
-        // 液态玻璃（controlThumb）；语义仍是按钮，不走 Material Button / ripple。
-        val press = rememberLiquidControlPress()
-        val scene = backdrop ?: LocalBackdropSource.current?.scene
-        Box(
-            modifier = Modifier
-                .controlPress(press)
-                .then(if (press != null) Modifier.controlThumb(Color.Transparent, scene, press) else Modifier)
-                .semantics { role = Role.Button }
-                .simpleRowClick(tint, onClick, enabled)
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleSmall,
-                color = tint,
-            )
-        }
-        return
-    }
-    // Simple：保持原来的实色胶囊 + clickable（水波纹由 LocalIndication 提供）。
+    // 实色胶囊 + clickable（水波纹由 LocalIndication 提供）。
     Box(
         modifier = Modifier
             .clip(PillShape)

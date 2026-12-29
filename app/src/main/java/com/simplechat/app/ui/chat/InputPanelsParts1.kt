@@ -1,19 +1,9 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.ui.theme.rememberGlassPlate
-import androidx.compose.runtime.CompositionLocalProvider
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.CornerGeometry
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.runtime.rememberUpdatedState
-import dev.simpleui.android.simpleRowClick
-import com.simplechat.app.ui.theme.floatingGlassBackground
-import com.simplechat.app.ui.theme.GlassForeground
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState

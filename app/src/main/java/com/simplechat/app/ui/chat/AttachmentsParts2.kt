@@ -48,17 +48,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlSurface
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SimpleDialogTextAction
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.MenuBackdropHost
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue

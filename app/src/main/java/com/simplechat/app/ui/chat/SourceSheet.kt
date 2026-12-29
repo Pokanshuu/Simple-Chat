@@ -1,8 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.CornerGeometry
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,27 +25,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.GlassSheetCard
 import com.simplechat.app.ui.common.IconCircleButton
-import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.blockPointerFallthrough
-import com.simplechat.app.ui.common.neutralPressFeedback
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.theme.LocalChatColors
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
 
 /**
  * 搜索结果面板（自绘底部面板）。
@@ -61,11 +49,7 @@ import dev.simpleui.android.VisualStyle
  *
  * ⚠️ 与项目里其他底部面板一样**不用 `ModalBottomSheet`**（见 `Attachments.kt` 的说明），
  * 用 `Dialog` + 关掉平台默认宽度、让窗口铺到边到边，卡片贴底。
- *
- * Liquid：整块面板是 `SurfaceRole.PANEL` 的实时玻璃（与收藏夹底部面板同一套），
- * 遮罩淡入 + 面板自底部滑入；关闭 / 返回先在组件里播完退场再通知调用方。
- * 取样源用调用页（消息区）已经录好的页面背景，面板自己不入源。行点击给中性按压 /
- * 悬停反馈，不恢复水波纹、也不给整行套 lens。Simple 仍是原来的实色面板与原样点击。
+ * 面板是实色卡片，遮罩与行点击都走原生 Compose 反馈。
  *
  * 点一行交给系统浏览器（`LocalUriHandler`）。刻意**不做内置 WebView**：
  * 那等于把一个浏览器塞进 APK，与本项目「轻量」的第一要义冲突。
@@ -78,41 +62,34 @@ fun SourceSheet(
     val colors = LocalChatColors.current
     val uri = LocalUriHandler.current
     val single = sources.size == 1
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val motion = rememberDialogMotion()
     // 最多占屏高的七成：上方留出对话，用户知道自己还在原处
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
 
     Dialog(
-        onDismissRequest = { motion.run(onDismiss) },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            // 遮罩：Liquid 随面板一起淡入淡出；Simple 仍是原来那层实色 scrim、无动效。
+            // 遮罩：点面板外关闭。
             Box(
                 Modifier
                     .matchParentSize()
-                    .then(if (liquid) Modifier.graphicsLayer { alpha = motion.progress.value } else Modifier)
                     .background(colors.scrim)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { motion.run(onDismiss) },
+                        onClick = onDismiss,
                     ),
             )
-            GlassSheetCard(
-                motion = motion,
+            SimpleSheetCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
-                    .then(
-                        // 吞掉卡片内的点击，避免落到外面的遮罩上。
-                        if (liquid) Modifier.blockPointerFallthrough()
-                        else Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        ),
+                    // 吞掉卡片内的点击，避免落到外面的遮罩上。
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
                     ),
                 contentModifier = Modifier.navigationBarsPadding().padding(top = 14.dp, bottom = 8.dp),
             ) {
@@ -138,12 +115,11 @@ fun SourceSheet(
                     IconCircleButton(
                         icon = AppIcons.Close,
                         contentDescription = stringResource(R.string.action_close),
-                        onClick = { motion.run(onDismiss) },
+                        onClick = onDismiss,
                         size = 30.dp,
                         iconSize = 16.dp,
-                        // Simple 保持原来的浅灰圆底；Liquid 静息透明，按住由 ControlGlass 反馈。
-                        background = if (liquid) null else colors.fieldBackground,
-                        tint = if (liquid) MaterialTheme.colorScheme.onSurface else colors.processText,
+                        background = colors.fieldBackground,
+                        tint = colors.processText,
                     )
                 }
                 Spacer(Modifier.size(8.dp))
@@ -175,29 +151,6 @@ fun SourceSheet(
 
 @Composable
 private fun SourceRow(source: SourceRef, expanded: Boolean, onClick: () -> Unit) {
-    val colors = LocalChatColors.current
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        // Liquid：行内缩 8dp、圆角跟随面板（与收藏夹面板的行同一把尺子），文字仍从
-        // 屏幕边 20dp 起；按下 / 悬停只在行内叠中性灰，不产生水波纹或整行 lens。
-        val interaction = remember { MutableInteractionSource() }
-        val shape = RoundedCornerShape(CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, Space.Gap))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Space.Gap)
-                .neutralPressFeedback(interaction, shape)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-        ) {
-            SourceRowContent(source, expanded)
-        }
-        return
-    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -208,7 +161,7 @@ private fun SourceRow(source: SourceRef, expanded: Boolean, onClick: () -> Unit)
     }
 }
 
-/** 行的内容：Simple / Liquid 共用，保证两种样式看到的是同一份信息与排版。 */
+/** 行的内容。 */
 @Composable
 private fun SourceRowContent(source: SourceRef, expanded: Boolean) {
     val colors = LocalChatColors.current

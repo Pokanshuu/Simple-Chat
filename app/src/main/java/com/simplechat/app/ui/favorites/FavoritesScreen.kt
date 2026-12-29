@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.favorites
 
-import dev.simpleui.android.CornerGeometry
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -42,35 +40,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LiquidGrid
 import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleGlassActionButton
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.liveWindowBackdrop
-import com.simplechat.app.ui.theme.LocalWallpaper
-import com.simplechat.app.ui.theme.rememberWallpaperBitmap
-import com.simplechat.app.ui.theme.drawWallpaper
-import androidx.compose.ui.draw.drawBehind
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -145,10 +118,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.selection.SelectionController
-import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
@@ -246,52 +216,21 @@ fun FavoritesScreen(
         )
     }
     val groups = view.groups
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val live = liquid && rememberLiveBlurAvailable()
-    val sheetBackdrop = rememberBackdropSource(live)
-    val scene = rememberBackdropSource(live)
-    val wallSource = rememberBackdropSource(live)
-    val wallpaper = LocalWallpaper.current
-    val bitmap = rememberWallpaperBitmap(wallpaper)
-    val titleScene = rememberBackdropSource(live)
     val listState = rememberLazyListState()
-    // Before the list has scrolled there is no veil to compose into titleScene:
-    // the header can sample the raw scene directly and the edge can skip its
-    // full-width optical record entirely.
-    val hasTopCoverage by remember(listState) {
-        androidx.compose.runtime.derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-        }
-    }
-    var headerHeight by remember { mutableIntStateOf(0) }
-    val headerInset = with(LocalDensity.current) { headerHeight.toDp() }
     val header: @Composable () -> Unit = {
         FavoritesHeader(
-            liquid = liquid, onHeaderHeightChange = { headerHeight = it },
+            onHeaderHeightChange = {},
             selectionActive = selectionActive, onBack = onBack, selection = selection, overlays = overlays,
             filterMenuOpen = filterMenuOpen, sortMode = sortMode, vm = vm, groupMode = groupMode,
             chipListState = chipListState, folders = folders, selectedCount = selected.size,
         )
     }
-    // Only record the full-page source while a folder sheet is actually open.
-    // Recording a second full-page texture for every idle/drag frame made the
-    // Favorites route twice as expensive to composite as the Settings route.
     Column(modifier.fillMaxSize()
-        .then(if (sheetRequest != null) Modifier.recordBackdrop(sheetBackdrop) else Modifier)
         .background(colors.pageBackground)
-        .then(if (!liquid) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
-        if (!liquid) header()
+        .statusBarsPadding().navigationBarsPadding()) {
+        header()
         Box(Modifier.weight(1f)) {
-            CompositionLocalProvider(LocalBackdropSource provides wallSource) {
-            // Record the wallpaper underlay with the list content for the top edge.
-            // Child controls keep sampling wallSource; the edge, header and selection bar stay outside.
-            Box(Modifier.fillMaxSize().recordBackdrop(scene)) {
-                Box(Modifier.matchParentSize().recordBackdrop(wallSource).drawBehind {
-                    drawRect(colors.pageBackground)
-                    if (liquid) bitmap?.let { drawWallpaper(it, wallpaper, colors.pageBackground) }
-                })
-                Box(Modifier.fillMaxSize()
-                    .then(if (liquid) Modifier else Modifier.background(colors.pageBackground))) {
+            Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
             if (favorites.isEmpty() && vm.query.isBlank()) {
                 FavoritesEmptyState(searching = false)
             } else if (view.visibleIds.isEmpty()) {
@@ -299,7 +238,7 @@ fun FavoritesScreen(
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize(), state = listState,
-                    contentPadding = PaddingValues(top = if (liquid) headerInset else 0.dp, bottom = if (selectionActive) 96.dp else 24.dp),
+                    contentPadding = PaddingValues(top = 0.dp, bottom = if (selectionActive) 96.dp else 24.dp),
                 ) {
                     groups.forEach { group ->
                         /*
@@ -359,18 +298,6 @@ fun FavoritesScreen(
                 }
             }
             }
-            }
-            }
-            if (liquid && headerHeight > 0) Box(Modifier.fillMaxWidth().height(headerInset + LiquidGrid.headerInset)
-                .progressiveGlassEdge(
-                    scene?.scene, ViewportEdge.TOP, colors.pageBackground,
-                    if (hasTopCoverage) titleScene?.scene else null,
-                ) {
-                    if (listState.firstVisibleItemIndex > 0) 1f else (listState.firstVisibleItemScrollOffset / 28f).coerceIn(0f, 1f)
-                })
-            if (liquid) CompositionLocalProvider(
-                LocalBackdropSource provides (if (hasTopCoverage) titleScene else scene),
-            ) { header() }
             if (selectionActive) {
                 Column(Modifier.align(Alignment.BottomCenter)) {
                     SimpleSettingsRowDivider(color = colors.divider, inset = 0.dp)
@@ -428,10 +355,6 @@ fun FavoritesScreen(
             onCreate = { name, done -> vm.createFolder(name, done) },
             onRename = { id, name, done -> vm.renameFolder(id, name, done) },
             onDelete = vm::deleteFolder,
-            // 面板在独立 Dialog 窗口里，不继承内容区的 CompositionLocal。显式传收藏页
-            // 自己的页面背景源（底色 + 壁纸，不透明；那块只含列表文字的透明 scene 层
-            // 不足以做玻璃底），它只录页面背景，不含 Dialog，因此不会自取样。
-            backdrop = sheetBackdrop,
         )
     }
     noteTarget?.let { favorite ->

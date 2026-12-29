@@ -10,7 +10,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
-import dev.simpleui.android.rememberPressWindowPosition
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -109,7 +108,6 @@ import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.CopyIconButton
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SoftShape
-import dev.simpleui.android.rememberPressPosition
 import com.simplechat.app.ui.markdown.MarkdownText
 import com.simplechat.app.ui.markdown.LocalCitationClick
 import com.simplechat.app.ui.markdown.MarkdownWithMath
@@ -219,8 +217,7 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
                 // 按下时的浅色层：垫在正文**下面**，正文颜色不受影响
-                if (pressed && com.simplechat.app.ui.theme.LocalUiStyle.current !=
-                    com.simplechat.app.ui.theme.UiStylePreset.LIQUID) {
+                if (pressed) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()

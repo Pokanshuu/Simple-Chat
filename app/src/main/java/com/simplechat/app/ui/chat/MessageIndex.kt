@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import dev.simpleui.android.CornerGeometry
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -47,9 +45,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.VisualStyle
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
@@ -184,8 +179,8 @@ private fun Modifier.fadeOutlineEdges(): Modifier = graphicsLayer {
 /**
  * 索引的一行。
  *
- * 节奏与会话抽屉的行一致：[com.simplechat.app.ui.common.Space.Row]；Simple 用 [SoftShape]，
- * Liquid 按 INDEX 外圆角减行内缩计算同心圆角。当前条垫
+ * 节奏与会话抽屉的行一致：[com.simplechat.app.ui.common.Space.Row]；圆角用 [SoftShape]。
+ * 当前条垫
  * [com.simplechat.app.ui.theme.ChatColors.fieldBackground]。**只放正文截断**，
  * 不带时间（§34.3）。
  */
@@ -195,9 +190,7 @@ private fun MessageIndexRow(
     current: Boolean,
     onClick: () -> Unit,
 ) {
-    val rowShape = if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        RoundedCornerShape(CornerGeometry.insetRadius(SurfaceRole.INDEX.cornerDp.dp, Space.Gap))
-    } else SoftShape
+    val rowShape = SoftShape
     Box(
         modifier = Modifier
             .padding(horizontal = Space.Gap)

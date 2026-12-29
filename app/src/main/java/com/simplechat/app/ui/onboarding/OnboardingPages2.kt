@@ -90,34 +90,21 @@ import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.FieldThickness
-import com.simplechat.app.ui.common.GlassActionButton
-import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.dismissKeyboardOnTouch
-import com.simplechat.app.ui.common.neutralPressFeedback
-import com.simplechat.app.ui.common.rememberDialogMotion
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.ThinkingDisplayControls
 import com.simplechat.app.ui.theme.AccentColor
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.primary
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.rememberLiquidControlPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,24 +192,10 @@ internal fun KeyPage(
                 )
             }
         }
-        val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-        val press = rememberLiquidControlPress()
-        val scene = LocalBackdropSource.current?.scene
         Row(
             Modifier
                 .clip(PillShape)
-                .then(
-                    if (liquid) {
-                        // Liquid：文字链接不给常驻底；按住时出现 ControlGlass 反馈。
-                        Modifier
-                            .controlPress(press)
-                            .then(if (press != null) Modifier.controlThumb(Color.Transparent, scene, press) else Modifier)
-                            .semantics { role = Role.Button }
-                            .simpleRowClick(MaterialTheme.colorScheme.primary, onGetKey)
-                    } else {
-                        Modifier.clickable(role = Role.Button, onClick = onGetKey)
-                    },
-                )
+                .clickable(role = Role.Button, onClick = onGetKey)
                 .heightIn(min = ActionHeight)
                 .padding(horizontal = Space.Card),
             verticalAlignment = Alignment.CenterVertically,
@@ -268,29 +241,6 @@ internal fun ModelOption(id: String, name: String, description: String, selected
     val colors = LocalChatColors.current
     val border by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else colors.outline, label = "model-border")
     val fill by animateColorAsState(if (selected) colors.capsuleSelected else Color.Transparent, label = "model-fill")
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        // Liquid：选中 / 按压 / 悬停都走同一层中性灰（与 Liquid 其它选中行一致），
-        // 描边与单选语义不变；不再用 Simple 的品牌色胶囊底。整张卡片仍可整块点选。
-        val interaction = remember { MutableInteractionSource() }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .neutralPressFeedback(interaction, MenuShape, selected = selected)
-                .border(1.dp, border, MenuShape)
-                .selectable(
-                    selected = selected,
-                    role = Role.RadioButton,
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onClick,
-                )
-                .padding(Space.Card),
-            verticalAlignment = Alignment.Top,
-        ) {
-            ModelOptionBody(name, id, description, selected)
-        }
-        return
-    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -305,7 +255,7 @@ internal fun ModelOption(id: String, name: String, description: String, selected
     }
 }
 
-/** 模型选项的内容：Simple / Liquid 共用，保证文案、图标与间距一致。 */
+/** 模型选项的内容：文案、图标与间距。 */
 @Composable
 internal fun RowScope.ModelOptionBody(name: String, id: String, description: String, selected: Boolean) {
     val colors = LocalChatColors.current
@@ -339,35 +289,13 @@ internal fun BackupPage(
             description = stringResource(R.string.onboarding_backup_hint),
         )
         val tint = if (busy) colors.placeholder else MaterialTheme.colorScheme.primary
-        val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-        val press = rememberLiquidControlPress()
-        val scene = LocalBackdropSource.current?.scene
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .then(
-                    if (liquid) {
-                        // Liquid：首启页没有壁纸 / backdrop，导入入口用共享 ControlGlass 的
-                        // 实底转玻璃：静息是浅填充胶囊，按住才形变 / 面光（Simple 的描边去掉）。
-                        Modifier
-                            .controlPress(press)
-                            .then(
-                                if (press != null) Modifier.controlThumb(colors.fieldBackground, scene, press)
-                                else Modifier.clip(PillShape).background(colors.fieldBackground),
-                            )
-                            .semantics {
-                                role = Role.Button
-                                if (busy) disabled()
-                            }
-                            .simpleRowClick(if (busy) colors.placeholder else MaterialTheme.colorScheme.onSurface, onPick, !busy)
-                    } else {
-                        Modifier
-                            .clip(MenuShape)
-                            .border(1.dp, colors.outline, MenuShape)
-                            .clickable(enabled = !busy, role = Role.Button, onClick = onPick)
-                    },
-                )
+                .clip(MenuShape)
+                .border(1.dp, colors.outline, MenuShape)
+                .clickable(enabled = !busy, role = Role.Button, onClick = onPick)
                 .padding(horizontal = Space.Card, vertical = Space.Inline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -434,7 +362,6 @@ internal fun BackupPage(
 @Composable
 internal fun ThemePage(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
     val dark = LocalIsDarkTheme.current
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     PageColumn {
         PageHeader(title = stringResource(R.string.onboarding_theme_title))
         FlowRow(
@@ -445,27 +372,11 @@ internal fun ThemePage(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
             AccentColor.entries.forEach { accent ->
                 val isSelected = accent == selected
                 val description = stringResource(R.string.a11y_accent_color, accent.label)
-                val interaction = remember { MutableInteractionSource() }
                 Column(
                     Modifier
                         .width(64.dp)
-                        .then(
-                            if (liquid) {
-                                // Liquid：色块卡片给中性按压 / 选中反馈（不恢复水波纹），
-                                // 单选语义与色环 / 勾不变。
-                                Modifier.neutralPressFeedback(interaction, SoftShape, selected = isSelected)
-                                    .selectable(
-                                        selected = isSelected,
-                                        role = Role.RadioButton,
-                                        interactionSource = interaction,
-                                        indication = null,
-                                        onClick = { onSelect(accent) },
-                                    )
-                            } else {
-                                Modifier.clip(SoftShape)
-                                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(accent) })
-                            },
-                        )
+                        .clip(SoftShape)
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(accent) })
                         .semantics(mergeDescendants = true) { contentDescription = description }
                         .padding(vertical = Space.Gap),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -494,4 +405,3 @@ internal fun ThemePage(selected: AccentColor, onSelect: (AccentColor) -> Unit) {
         }
     }
 }
-

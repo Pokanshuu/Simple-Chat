@@ -48,17 +48,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlSurface
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SimpleDialogTextAction
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.MenuBackdropHost
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -196,16 +185,13 @@ internal fun decodeSampled(bytes: ByteArray, targetPx: Int): ImageBitmap? = runC
 //  待发送区（输入栏上方）
 // ══════════════════════════════════════════════════════════
 
-/** 图片、文件卡片等内容项用平面点击：Liquid 不叠旧 ripple，也不把整块内容卡片做成按压玻璃。 */
+/** 图片、文件卡片等内容项用原生 Compose 点击反馈。 */
 @Composable
 internal fun Modifier.flatContentClick(
     ink: Color,
     enabled: Boolean = true,
     onClick: () -> Unit,
-): Modifier =
-
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) simpleRowClick(ink, onClick, enabled)
-    else clickable(enabled = enabled, onClick = onClick)
+): Modifier = clickable(enabled = enabled, onClick = onClick)
 
 
 /** 待发送附件。图片是缩略图，文本文件是一条小卡片。 */
@@ -254,22 +240,14 @@ fun PendingAttachmentsRow(
 /** 右上角的小 ✕。深色圆底 + 白叉，压在任何底图上都看得清。 */
 @Composable
 internal fun RemoveBadge(onRemove: () -> Unit, modifier: Modifier = Modifier) {
-    val glassPress = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
     val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = 0.66f)
     Box(
         modifier = modifier
             .padding(2.dp)
             .size(18.dp)
-            .controlPress(glassPress)
-            .then(
-                if (glassPress != null) Modifier.controlThumb(scrim, scene, glassPress)
-                else Modifier.clip(CircleShape).background(scrim),
-            )
-            .then(
-                if (glassPress != null) Modifier.simpleRowClick(Color.White, onRemove)
-                else Modifier.clickable(onClick = onRemove),
-            ),
+            .clip(CircleShape)
+            .background(scrim)
+            .clickable(onClick = onRemove),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

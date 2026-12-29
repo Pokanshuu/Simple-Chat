@@ -1,20 +1,12 @@
 package com.simplechat.app.ui.chat
 
-import dev.simpleui.android.CornerGeometry
-import com.simplechat.app.ui.theme.UiStylePreset
-
-import com.simplechat.app.ui.theme.LocalUiStyle
-
-import com.simplechat.app.ui.theme.tokens.AppTheme
 
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -48,36 +39,26 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
-import com.simplechat.app.ui.common.GlassActionButton
-import com.simplechat.app.ui.common.GlassSheetCard
 import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.blockPointerFallthrough
-import com.simplechat.app.ui.common.rememberDialogMotion
 import com.simplechat.app.ui.theme.LocalChatColors
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
 
 /**
  * 编辑 AI 回复。普通「编辑」只进入这一张卡片，底部按钮区分保存和修改并续写。
  * 有思维过程时可编辑；保存会原地更新正文与思维过程，续写会把修改后的思维过程作为
  * 沿用链展示，但该旧链不会回传给模型。用户消息使用输入栏编辑器。
  *
- * 样式对齐官方：吸底卡片、顶部一行小标题 + 圆形 ✕、浅灰填充的多行输入区、
- * 右下角胶囊主按钮。内容较多（尤其带思维过程编辑框）时卡片内部可滚动，按钮不会被键盘顶丢。
- * Liquid 下**整张底卡**是底部玻璃面板（含遮罩淡入 / 上滑进出场），
- * 动作换成共享的 ControlGlass 胶囊（仅保存 = 透明胶囊、保存并发送 = 主色胶囊）；
- * 输入区仍是可编辑的浅底多行框，`imePadding` / `decorFitsSystemWindows = false`
- * 保持原样，键盘弹起时按钮不会被盖住。Simple 完全保留原来的实色卡片与 Material 动作。
+ * 样式对齐官方：吸底实色卡片、顶部一行小标题 + 圆形 ✕、浅灰填充的多行输入区、
+ * 右下角胶囊主按钮。内容较多（尤其带思维过程编辑框）时卡片内部可滚动，按钮不会被键盘顶丢；
+ * `imePadding` / `decorFitsSystemWindows = false` 保证键盘弹起时按钮不会被盖住。
  */
 @Composable
 fun AiEditDialog(
@@ -88,17 +69,15 @@ fun AiEditDialog(
     initialReasoning: String? = null,
 ) {
     val colors = LocalChatColors.current
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     var value by remember { mutableStateOf(initial) }
     var reasoning by remember { mutableStateOf(initialReasoning.orEmpty()) }
     val showReasoningEditor = initialReasoning != null
     val focusRequester = remember { FocusRequester() }
-    val motion = rememberDialogMotion()
 
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     Dialog(
-        onDismissRequest = { motion.run(onDismiss) },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             /*
@@ -116,29 +95,13 @@ fun AiEditDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // Simple：点空白处关闭（原样）。Liquid 的遮罩是下面的兄弟节点，
-                // 需要淡出 + 退场动画，所以不挂在整张根布局上。
-                .then(if (liquid) Modifier else Modifier.clickable(onClick = onDismiss))
+                .clickable(onClick = onDismiss)
                 .imePadding(),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            if (liquid) {
-                // 遮罩：随面板一起淡入淡出；点在卡片外才关闭。
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .graphicsLayer { alpha = motion.progress.value }
-                        .background(colors.scrim)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { motion.run(onDismiss) },
-                        ),
-                )
-            }
             /*
              * 键盘弹出时仍限制卡片的最大高度，别让顶部顶到状态栏或刘海。
-             * 安全区 / 顶部留白包在卡片外层：只约束并下移卡片，不缩小 Liquid 的遮罩。
+             * 安全区 / 顶部留白包在卡片外层：只约束并下移卡片。
              */
             Box(
                 modifier = Modifier
@@ -149,15 +112,10 @@ fun AiEditDialog(
                     .padding(top = Space.Gap),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                GlassSheetCard(
-                    motion = motion,
+                SimpleSheetCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(
-                            // 吸掉卡片内的点击，避免落到遮罩 / 外层关闭层上。
-                            if (liquid) Modifier.blockPointerFallthrough()
-                            else Modifier.clickable(enabled = false) {},
-                        ),
+                        .clickable(enabled = false) {},
                     contentModifier = Modifier
                         .navigationBarsPadding()
                         // 带思维过程编辑框时卡片可能高于键盘上方空间：卡片内部可滚动，按钮不会被顶丢。
@@ -178,13 +136,11 @@ fun AiEditDialog(
                         IconCircleButton(
                             icon = AppIcons.Close,
                             contentDescription = stringResource(R.string.action_cancel),
-                            onClick = { motion.run(onDismiss) },
+                            onClick = onDismiss,
                             size = 30.dp,
                             iconSize = 16.dp,
-                            // Liquid 的圆形按钮自己带 ControlGlass 按压；静息保持透明，
-                            // 不在玻璃面板上再叠一颗常驻圆底。Simple 仍用原来的浅灰圆底。
-                            background = if (liquid) null else colors.fieldBackground,
-                            tint = if (liquid) MaterialTheme.colorScheme.onSurface else colors.processText,
+                            background = colors.fieldBackground,
+                            tint = colors.processText,
                         )
                     }
 
@@ -235,46 +191,17 @@ fun AiEditDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                     ) {
-                        if (liquid) {
-                            // 共用 Liquid 动作：仅保存 = 透明胶囊（次要语义），保存并发送 = 主色胶囊。
-                            // 退场期间仍可打字；提交的是按下那一刻的内容（与 AppTextInputDialog 一致）。
-                            GlassActionButton(
-                                text = stringResource(R.string.msg_edit_save_only),
-                                onClick = {
-                                    val submitted = value
-                                    motion.run { onSave(submitted, if (showReasoningEditor) reasoning else null) }
-                                },
-                                enabled = value.isNotBlank(),
-                                container = null,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                horizontalPadding = 18.dp,
-                                verticalPadding = 11.dp,
-                            )
-                            GlassActionButton(
-                                text = stringResource(R.string.msg_save_and_send),
-                                onClick = {
-                                    val submitted = value
-                                    motion.run { onContinue(submitted, if (showReasoningEditor) reasoning else null) }
-                                },
-                                enabled = value.isNotBlank(),
-                                container = MaterialTheme.colorScheme.primary,
-                                contentColor = Color.White,
-                                horizontalPadding = 18.dp,
-                                verticalPadding = 11.dp,
-                            )
-                        } else {
-                            SheetAction(
-                                text = stringResource(R.string.msg_edit_save_only),
-                                enabled = value.isNotBlank(),
-                                onClick = { onSave(value, if (showReasoningEditor) reasoning else null) },
-                            )
-                            SheetAction(
-                                text = stringResource(R.string.msg_save_and_send),
-                                primary = true,
-                                enabled = value.isNotBlank(),
-                                onClick = { onContinue(value, if (showReasoningEditor) reasoning else null) },
-                            )
-                        }
+                        SheetAction(
+                            text = stringResource(R.string.msg_edit_save_only),
+                            enabled = value.isNotBlank(),
+                            onClick = { onSave(value, if (showReasoningEditor) reasoning else null) },
+                        )
+                        SheetAction(
+                            text = stringResource(R.string.msg_save_and_send),
+                            primary = true,
+                            enabled = value.isNotBlank(),
+                            onClick = { onContinue(value, if (showReasoningEditor) reasoning else null) },
+                        )
                     }
                 }
             }
@@ -293,8 +220,7 @@ private fun SectionLabel(text: String) {
 }
 
 /**
- * 浅灰底的可编辑多行输入框。Simple 沿用 [MenuShape]；Liquid 用面板内缩圆角，
- * 与加号面板子卡的圆角规则一致。
+ * 浅灰底的可编辑多行输入框，圆角沿用 [MenuShape]。
  */
 @Composable
 private fun EditorField(
@@ -308,17 +234,7 @@ private fun EditorField(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(
-                if (LocalUiStyle.current == UiStylePreset.LIQUID) {
-                    RoundedCornerShape(
-                        CornerGeometry.insetRadius(
-                            AppTheme.tokens.shapes.container, 16.dp,
-                        ),
-                    )
-                } else {
-                    MenuShape
-                },
-            )
+            .clip(MenuShape)
             .background(colors.fieldBackground)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
@@ -333,11 +249,10 @@ private fun EditorField(
 }
 
 /**
- * Simple 下吸底卡片里的胶囊按钮（原来的 Material 实现，保持不变）。
+ * 吸底卡片里的胶囊按钮（原生 Material 实现）。
  *
  * `clip` 在 `clickable` **之前** —— 水波纹才会被裁成胶囊；
  * 反过来会得到一个方角的水波纹，和按钮形状对不上。
- * Liquid 的同位置动作走 [GlassActionButton]（ControlGlass 按压）。
  */
 @Composable
 private fun SheetAction(

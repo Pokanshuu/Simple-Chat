@@ -90,34 +90,21 @@ import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.ProviderKind
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.FieldThickness
-import com.simplechat.app.ui.common.GlassActionButton
-import com.simplechat.app.ui.common.GlassDialogCard
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.dismissKeyboardOnTouch
-import com.simplechat.app.ui.common.neutralPressFeedback
-import com.simplechat.app.ui.common.rememberDialogMotion
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow
 import com.simplechat.app.ui.settings.ThinkingDisplayControls
 import com.simplechat.app.ui.theme.AccentColor
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.primary
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.rememberLiquidControlPress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,35 +216,13 @@ internal fun PrimaryAction(
         !enabled && !loading -> colors.placeholder
         else -> MaterialTheme.colorScheme.onPrimary
     }
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
-    val press = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = ActionHeight)
-            .then(
-                if (liquid) {
-                    // 首启页没有页面级 backdrop：共享 ControlGlass 直接用静息实色 / 淡底，
-                    // 按住时由 controlThumb 给形变与面光（无源时仍保留反馈，不会崩）。
-                    Modifier
-                        .controlPress(press)
-                        .then(
-                            if (press != null) Modifier.controlThumb(background, scene, press)
-                            else Modifier.clip(PillShape).background(background),
-                        )
-                        .semantics {
-                            role = Role.Button
-                            if (!enabled) disabled()
-                        }
-                        .simpleRowClick(content, onClick, enabled)
-                } else {
-                    Modifier
-                        .clip(PillShape)
-                        .background(background)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                },
-            )
+            .clip(PillShape)
+            .background(background)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = Space.Section, vertical = Space.Inline),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -282,34 +247,6 @@ internal fun PrimaryAction(
 @Composable
 internal fun SecondaryAction(text: String, enabled: Boolean, onClick: () -> Unit) {
     val colors = LocalChatColors.current
-    if (LocalVisualStyle.current == VisualStyle.LIQUID) {
-        // Liquid：与通用弹层文字动作同一套（透明 + 按住出现玻璃反馈），文字色不变。
-        val ink = if (enabled) MaterialTheme.colorScheme.primary else colors.placeholder
-        val press = rememberLiquidControlPress()
-        val scene = LocalBackdropSource.current?.scene
-        Box(
-            modifier = Modifier
-                .clip(PillShape)
-                .controlPress(press)
-                .then(if (press != null) Modifier.controlThumb(Color.Transparent, scene, press) else Modifier)
-                .semantics {
-                    role = Role.Button
-                    if (!enabled) disabled()
-                }
-                .simpleRowClick(ink, onClick, enabled)
-                .heightIn(min = ActionHeight)
-                .padding(horizontal = Space.Card, vertical = Space.Inline),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = ink,
-                textAlign = TextAlign.Center,
-            )
-        }
-        return
-    }
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
@@ -340,4 +277,3 @@ internal fun StatusArea(content: @Composable ColumnScope.() -> Unit) {
 // ══════════════════════════════════════════════════════════
 //  各页
 // ══════════════════════════════════════════════════════════
-

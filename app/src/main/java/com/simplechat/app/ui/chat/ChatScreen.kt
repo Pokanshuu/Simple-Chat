@@ -5,8 +5,6 @@ import dev.simpleui.android.SimpleBannerBar
 import dev.simpleui.android.SimpleDialogTextAction
 import com.simplechat.app.ui.common.VendorAwarePickMultipleVisualMedia
 import dev.simpleui.android.RevealScaffold
-import dev.simpleui.android.ViewportEdge
-import dev.simpleui.android.progressiveGlassEdge
 import dev.simpleui.android.RevealSide
 import dev.simpleui.android.RevealState
 import dev.simpleui.android.rememberRevealState
@@ -57,7 +55,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,9 +66,6 @@ import com.simplechat.app.ui.theme.recordBubbleBackdrop
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
 import com.simplechat.app.ui.theme.GlassForeground
-import com.simplechat.app.ui.theme.LocalUiStyle
-import com.simplechat.app.ui.theme.UiStylePreset
-import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
@@ -95,11 +89,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -150,7 +140,6 @@ import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.favorites.FavoriteFoldersSheet
 import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MotionEasing
 import dev.simpleui.android.dismissKeyboardOnTouch
@@ -171,8 +160,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.fillMaxHeight
-import kotlin.math.roundToInt
 
 /** 输入栏下方最多同时展开一个面板。 */
 internal enum class InputPanelState { NONE, THINKING, STATS, SETTINGS, ATTACH, IMAGE_MODELS, IMAGE_RATIOS }
@@ -211,17 +198,6 @@ private const val DraftSaveDelayMs = 400L
  * 放到 64dp 才有"化开"的感觉，也才够盖住输入栏圆角外那圈空隙。
  */
 private val BottomFadeHeight = 64.dp
-
-/** Shrink only the visible bottom blur band; the sampling layer still covers the composer. */
-private const val BottomEdgeRangeScale = 0.80f
-private const val BottomEdgeHardCap = 144
-private const val BottomEdgeSoftPad = 22
-
-/** Smooth start/stop for edge coverage so scrolling never jumps at either boundary. */
-private fun smoothEdgeCoverage(value: Float): Float {
-    val x = value.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
 
 /**
  * 淡出带整体下移量：正文多留一点实字，贴着输入栏才淡完（尾段落在输入栏背后）。
@@ -1346,17 +1322,11 @@ fun ChatScreen(
      * 否则输入栏里透出来的壁纸会和屏幕上的错位。
      */
     val liveBlur = com.simplechat.app.ui.theme.rememberLiveBlurAvailable()
-    val liquid = LocalUiStyle.current == UiStylePreset.LIQUID
     val glassSource = com.simplechat.app.ui.theme.rememberBackdropSource(
-        liveBlur && (liquid || needsLiveSurface(InterfaceControl.INPUT, InterfaceControl.INPUT_PANEL, InterfaceControl.SCROLL_BUTTON)),
+        liveBlur && needsLiveSurface(InterfaceControl.INPUT, InterfaceControl.INPUT_PANEL, InterfaceControl.SCROLL_BUTTON),
     )
-    val topGlassSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && glassSource?.scene != null)
-    val bottomGlassSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && glassSource?.scene != null)
     val night = AppTheme.tokens.dark
     val wallpaperLayer = if (wallpaperBitmap != null) rememberGraphicsLayer() else null
-    // Message descendants must not sample the composite that records them.
-    // In-row lenses see only the wallpaper/page layer behind the message list.
-    val messageControlsSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && liveBlur)
     val bubbleBackdrop = rememberBubbleBackdrop(wallpaperLayer != null)
     val wallpaperFade = remember(wallpaper.file) { Animatable(0f) }
     LaunchedEffect(wallpaper.file, wallpaperBitmap) {
@@ -1389,23 +1359,14 @@ fun ChatScreen(
         start = historyUnderlay,
         end = {
             val surface = floatingPanelSurface(InterfaceControl.MESSAGE_INDEX)
-            val indexSource = com.simplechat.app.ui.theme.rememberBackdropSource(liquid && liveBlur && needsLiveSurface(InterfaceControl.MESSAGE_INDEX))
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.matchParentSize().recordBackdrop(indexSource).drawBehind {
+                Box(Modifier.matchParentSize().drawBehind {
                     drawRect(colors.pageBackground)
-                    wallpaperBitmap?.takeIf { liquid }?.let { image ->
-                        val pageWidth = revealWidth.toFloat().coerceAtLeast(size.width)
-                        val frameWidth = if (wallpaperFrameWidthPx > 0) wallpaperFrameWidthPx.toFloat() else pageWidth
-                        val offset = wallpaperFrameLeftPx + if (ltr) pageWidth - size.width else 0f
-                        clipRect { translate(-offset, 0f) {
-                            drawWallpaper(image, wallpaper, colors.pageBackground, area = Size(frameWidth, size.height))
-                        } }
-                    }
                 })
                 // 抽屉底层是全高直边侧栏，不是独立圆角卡片：完全展开时圆角只属于
                 // 前景对话页（RevealScaffold 裁剪）；否则侧栏自己也会切出一个圆角，
                 // 视觉上变成“侧栏带圆角、对话页是直角”。
-                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, indexSource, corner = 0.dp)
+                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, source = null)
                     .statusBarsPadding().navigationBarsPadding()) {
                     GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
                         MessageIndexContent(messageIndexEntries, listState, messageRows) { entry ->
@@ -1427,7 +1388,6 @@ fun ChatScreen(
         Box(
             Modifier
                 .matchParentSize()
-                .recordBackdrop(messageControlsSource)
                 .background(colors.pageBackground)
                 .recordBubbleBackdrop(bubbleBackdrop)
                 .sharedSceneBackground(wallpaperLayer, alpha = { wallpaperFade.value }) {
@@ -1472,7 +1432,7 @@ fun ChatScreen(
                 )
             }
         } else androidx.compose.runtime.CompositionLocalProvider(
-            com.simplechat.app.ui.theme.LocalBackdropSource provides (topGlassSource ?: glassSource),
+            com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
         ) {
         ChatTopBar(
             title = vm.conversationTitle(),
@@ -1512,42 +1472,6 @@ fun ChatScreen(
         )
 
         }
-        }
-        val topEdge: @Composable () -> Unit = {
-            Box(Modifier.progressiveGlassEdge(glassSource?.scene, ViewportEdge.TOP, colors.pageBackground, topGlassSource?.scene) {
-                if (listState.firstVisibleItemIndex > 0) 1f
-                else smoothEdgeCoverage((listState.firstVisibleItemScrollOffset / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f))
-            })
-        }
-        val bottomEdge: @Composable () -> Unit = {
-            val bottomStripCapPx = with(density) {
-                ((BottomEdgeHardCap.dp.roundToPx() + BottomEdgeSoftPad.dp.roundToPx()) * BottomEdgeRangeScale)
-                    .roundToInt()
-            }
-            Box(
-                Modifier.progressiveGlassEdge(
-                    scene = glassSource?.scene,
-                    edge = ViewportEdge.BOTTOM,
-                    canvas = colors.pageBackground,
-                    opticalScene = bottomGlassSource?.scene,
-                    // The optical layer normally reaches 72dp above the strip.
-                    // Extend only over the measured composer when it is taller,
-                    // without changing the visible blur band or allocating screen-sized layers.
-                    opticalReachTop = {
-                        val composer = inputAreaHeight.value
-                        if (composer > bottomStripCapPx) {
-                            with(density) { (composer - bottomStripCapPx).toDp() + 48.dp }
-                        } else {
-                            0.dp
-                        }
-                    },
-                ) {
-                    val raw = if (!shareSelection.active) {
-                        (listState.distanceToBottom() / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f)
-                    } else 0f
-                    smoothEdgeCoverage(raw)
-                },
-            )
         }
         val backdrop: @Composable () -> Unit = {
             Box(
@@ -1820,7 +1744,7 @@ fun ChatScreen(
                  * 输入栏的边，然后被输入栏自己盖住。
                  */
                     // 有壁纸时不铺：渐变终点是实色页面底，会在屏幕最底部压出一条白 / 黑带（docs/32 A5）
-                    if (!liquid && wallpaper.file == null) Box(
+                    if (wallpaper.file == null) Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -2198,36 +2122,47 @@ fun ChatScreen(
                     when (page) {
                         InputPanelState.NONE -> Unit
                         InputPanelState.ATTACH -> {
-                            AttachmentPanelContent(
-                                onCapture = {
-                                    // 先收面板再拉起相机，否则拍完回来它还挂着
-                                    composerUi.closePanel()
-                                    pickCamera()
-                                },
-                                onPickImage = {
-                                    // 先收面板再拉起系统选择器，否则选完回来它还挂着
-                                    composerUi.closePanel()
-                                    imagePicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                onPickFile = {
-                                    composerUi.closePanel()
-                                    pickFile()
-                                },
-                                // 编辑已发送消息时附件面板只负责上传/管理附件；AI 生图会切到独立
-                                // 的 imageMode，和“保存修改 / 修改并发送”的附件提交不是一条路。
-                                onGenerateImage = if (canShowImageGenerationInAttachPanel(
-                                        showImageEntry,
-                                        editingUserMessage = !imageMode && editingMessage != null,
-                                    )) ({
+                            // 先收面板再拉起相机 / 系统选择器，否则回来后它还挂着。
+                            val takePhoto: () -> Unit = {
+                                composerUi.closePanel()
+                                pickCamera()
+                            }
+                            val pickImage: () -> Unit = {
+                                composerUi.closePanel()
+                                imagePicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            }
+                            val pickFile: () -> Unit = {
+                                composerUi.closePanel()
+                                pickFile()
+                            }
+                            // 编辑已发送消息时附件面板只负责上传/管理附件；AI 生图会切到独立
+                            // 的 imageMode，和“保存修改 / 修改并发送”的附件提交不是一条路。
+                            val generateImage: (() -> Unit)? = if (canShowImageGenerationInAttachPanel(
+                                    showImageEntry,
+                                    editingUserMessage = !imageMode && editingMessage != null,
+                                )) ({
                                     composerUi.closePanel()
                                     textSelection.dismiss()
                                     if (imageFieldState.text.isBlank() && editingMessage == null && inputState.text.isNotBlank()) {
                                         imageFieldState.setTextAndPlaceCursorAtEnd(inputState.text.toString())
                                     }
                                     composerUi.setImageMode(true)
-                                }) else null,
+                                }) else null
+                            if (gptTools) {
+                                GptToolPanelContent(
+                                    onCapture = takePhoto,
+                                    onPickImage = pickImage,
+                                    onPickFile = pickFile,
+                                    onGenerateImage = generateImage,
+                                    onNavigate = ::openPanel,
+                                )
+                            } else AttachmentPanelContent(
+                                onCapture = takePhoto,
+                                onPickImage = pickImage,
+                                onPickFile = pickFile,
+                                onGenerateImage = generateImage,
                             )
                         }
                         InputPanelState.IMAGE_MODELS -> {
@@ -2371,7 +2306,7 @@ fun ChatScreen(
             }
         }
         androidx.compose.runtime.CompositionLocalProvider(
-            com.simplechat.app.ui.theme.LocalBackdropSource provides (if (liquid) messageControlsSource else glassSource),
+            com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
             LocalBubbleBackdrop provides bubbleBackdrop,
         ) {
         Layout(
@@ -2402,21 +2337,18 @@ fun ChatScreen(
                 ),
             contents = listOf(backdrop, {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.simplechat.app.ui.theme.LocalBackdropSource provides (bottomGlassSource ?: glassSource),
+                    com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
                 ) { backToBottom() }
             }, {
                 androidx.compose.runtime.CompositionLocalProvider(
-                    com.simplechat.app.ui.theme.LocalBackdropSource provides (bottomGlassSource ?: glassSource),
+                    com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
                 ) { composer() }
-            }, header, topEdge, bottomEdge),
+            }, header),
         ) { slots, constraints ->
-            val (backdrop, backToBottom, composer, header, topEdge) = slots
-            val bottomEdge = slots[5]
+            val (backdrop, backToBottom, composer, header) = slots
             val toolbar = header.single().measure(constraints.copy(minHeight = 0))
-            // Only Liquid draws beneath the toolbar. Simple keeps its original
-            // reserved toolbar region, with identical list/composer geometry.
-            val reserved = if (liquid) 0 else toolbar.height
-            val inset = if (liquid) toolbar.height else 0
+            val reserved = toolbar.height
+            val inset = 0
             if (headerInset.value != inset) headerInset.value = inset
             val body = constraints.copy(minHeight = 0, maxHeight = (constraints.maxHeight - reserved).coerceAtLeast(0))
             val input = composer.single().measure(body)
@@ -2442,19 +2374,8 @@ fun ChatScreen(
             val viewport = androidx.compose.ui.unit.Constraints.fixed(width, bodyHeight)
             val background = backdrop.single().measure(viewport)
             val scrollButton = backToBottom.single().measure(viewport)
-            val topSize = if (liquid) (toolbar.height + 20.dp.roundToPx()).coerceAtMost(bodyHeight) else 0
-            val bottomSize = if (liquid) {
-                ((minOf(height, BottomEdgeHardCap.dp.roundToPx()) + BottomEdgeSoftPad.dp.roundToPx()) *
-                    BottomEdgeRangeScale).roundToInt().coerceAtMost(bodyHeight)
-            } else {
-                0
-            }
-            val top = topEdge.single().measure(androidx.compose.ui.unit.Constraints.fixed(width, topSize))
-            val bottom = bottomEdge.single().measure(androidx.compose.ui.unit.Constraints.fixed(width, bottomSize))
             layout(width, constraints.maxHeight) {
                 background.placeRelative(0, reserved)
-                if (topSize > 0) top.placeRelative(0, 0)
-                if (bottomSize > 0) bottom.placeRelative(0, constraints.maxHeight - bottomSize)
                 toolbar.placeRelative((width - toolbar.width) / 2, 0)
                 scrollButton.placeRelative(0, reserved)
                 input.placeRelative(0, constraints.maxHeight - height)
@@ -2667,7 +2588,6 @@ fun ChatScreen(
             .filter { it.favoriteId == favoriteId }
             .map { it.folderId }
         FavoriteFoldersSheet(
-            backdrop = glassSource,
             folders = favoriteFolders,
             counts = favoriteMemberships.groupingBy { it.folderId }.eachCount(),
             selected = selectedFolders,
@@ -2722,8 +2642,6 @@ internal fun BackToBottomButton(
     GlassForeground(InterfaceControl.SCROLL_BUTTON) {
         val colors = LocalChatColors.current
         val surface = floatingPanelSurface(InterfaceControl.SCROLL_BUTTON)
-        val dynamicGlass = LocalUiStyle.current == UiStylePreset.LIQUID && surface.alpha < 1f
-
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(120)) +
@@ -2740,14 +2658,14 @@ internal fun BackToBottomButton(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .then(if (dynamicGlass) Modifier else Modifier.surfaceShadow(
+                        .surfaceShadow(
                             shape = CircleShape,
                             spec = AppTheme.tokens.shadow.floating,
                             opacity = surface.alpha,
-                        ))
+                        )
                         .restingSurfaceClip(CircleShape, surface)
                         .floatingGlassBackground(colors.card, InterfaceControl.SCROLL_BUTTON, surface)
-                        .then(if (dynamicGlass) Modifier else Modifier.border(1.dp, colors.outline, CircleShape))
+                        .border(1.dp, colors.outline, CircleShape)
                         .clickable(onClick = onClick),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2861,14 +2779,12 @@ internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: ((
         textColor = MaterialTheme.colorScheme.onSurface,
         closeTint = colors.processText,
         textStyle = MaterialTheme.typography.labelMedium,
-        backdrop = com.simplechat.app.ui.theme.LocalBackdropSource.current?.scene,
         action = if (onNeverRemind != null) {
             {
                 SimpleDialogTextAction(
                     text = stringResource(R.string.images_never_remind),
                     ink = MaterialTheme.colorScheme.primary,
                     onClick = onNeverRemind,
-                    backdrop = com.simplechat.app.ui.theme.LocalBackdropSource.current?.scene,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                 )

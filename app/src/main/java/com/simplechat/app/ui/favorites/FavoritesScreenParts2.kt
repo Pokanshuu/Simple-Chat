@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.favorites
 
-import dev.simpleui.android.CornerGeometry
-import com.simplechat.app.ui.theme.rememberGlassPlate
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
@@ -46,31 +44,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.LocalLiquidSettings
-import dev.simpleui.android.LiquidGrid
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleDialogTextAction
-import dev.simpleui.android.SimpleGlassActionButton
-import dev.simpleui.android.neutralMenuSelectionFill
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SurfaceRole
-import dev.simpleui.android.styledSurface
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.liveWindowBackdrop
-import com.simplechat.app.ui.theme.LocalWallpaper
-import com.simplechat.app.ui.theme.rememberWallpaperBitmap
-import com.simplechat.app.ui.theme.drawWallpaper
-import androidx.compose.ui.draw.drawBehind
-import dev.simpleui.android.progressiveGlassEdge
-import dev.simpleui.android.ViewportEdge
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
-import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -145,10 +118,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
-import dev.simpleui.android.simpleRowClick
 import com.simplechat.app.ui.selection.SelectionController
-import com.simplechat.app.ui.theme.BackdropSource
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import java.text.SimpleDateFormat
@@ -226,98 +196,19 @@ internal fun FavoritesEmptyState(searching: Boolean, folderEmpty: Boolean = fals
 /**
  * 收藏页搜索框。
  *
- * Simple 保留 §48.10.3：`PillShape` + `colors.fieldBackground` + 纵向 [FieldThickness]（12dp）
- * + 左右 14dp。Liquid 用 [LiquidGrid] 的 48dp 命中层包住 36dp SEARCH 玻璃，图标和
- * 清除区也取公共尺寸。**不要换回 Material 的 `OutlinedTextField`** ——
+ * 保留 §48.10.3：`PillShape` + `colors.fieldBackground` + 纵向 [FieldThickness]（12dp）
+ * + 左右 14dp。**不要换回 Material 的 `OutlinedTextField`** ——
  * 它自带 56dp 高度和 16dp 图标槽，会让搜索框比胶囊高一截、文字左边界也对不上栅格。
  */
 
 @Composable
 internal fun FavoriteSearchField(query: String, onQueryChange: (String) -> Unit) {
     val colors = LocalChatColors.current
-    val source = LocalBackdropSource.current?.scene
-    val liquid = LocalVisualStyle.current == VisualStyle.LIQUID
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     fun focusInput() {
         focusRequester.requestFocus()
         keyboard?.show()
-    }
-
-    if (liquid) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = LiquidGrid.headerInset,
-                    end = LiquidGrid.headerInset,
-                    top = 2.dp,
-                    bottom = Space.Gap,
-                )
-                .height(LiquidGrid.headerTarget)
-                .testTag("favorites-search-target")
-                // Do not wrap the editable field in a clickable semantics node: taps on
-                // the 48dp padding focus it without replacing the text-field semantics.
-                .pointerInput(focusRequester) {
-                    detectTapGestures { focusInput() }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(LiquidGrid.headerSurface)
-                    .testTag("favorites-search-surface")
-                    .styledSurface(
-                        colors.card.copy(alpha = LiquidGrid.headerTintAlpha),
-                        SurfaceRole.SEARCH,
-                        source,
-                    )
-                    .padding(horizontal = LiquidGrid.searchInset),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(LiquidGrid.searchTextGap),
-            ) {
-                Icon(
-                    AppIcons.Search,
-                    contentDescription = null,
-                    tint = colors.placeholder,
-                    modifier = Modifier.size(LiquidGrid.headerIcon),
-                )
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.favorites_search_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.placeholder,
-                        )
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier.fillMaxWidth().testTag("favorites-search-editor").focusRequester(focusRequester),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        singleLine = true,
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    IconCircleButton(
-                        icon = AppIcons.Close,
-                        contentDescription = stringResource(R.string.action_clear),
-                        onClick = {
-                            onQueryChange("")
-                            focusInput()
-                        },
-                        size = LiquidGrid.searchAccessory,
-                        iconSize = LiquidGrid.searchAccessoryIcon,
-                        tint = colors.placeholder,
-                    )
-                }
-            }
-        }
-        return
     }
 
     Row(

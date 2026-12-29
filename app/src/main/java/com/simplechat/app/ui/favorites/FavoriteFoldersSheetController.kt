@@ -43,12 +43,12 @@ internal val FavoriteFoldersSheetJson: Json = Json {
  * `FavoriteFoldersSheet` used to keep six Compose fields: provisional
  * `checked` folder selection, inline `creating` dialog, `renameTarget`
  * / `deleteTarget` folder ids, `nameError` flag and the `closing` latch that
- * makes `closeThen` run once while Liquid plays its fold animation. The state
+ * makes `closeThen` run once. The state
  * now lives in Rust: this controller owns one native handle, forwards intents
  * and publishes the returned snapshot.
  *
  * Compose still resolves folder ids against the live `folders` list, owns the
- * Liquid fold `Animatable` and Dialog window, runs `onCreate`/`onRename`/
+ * Dialog window, runs `onCreate`/`onRename`/
  * `onDelete`/`onApply`/`onDismiss`, and passes the provisional `checked` list
  * to apply. `seeded(selected)` initializes the provisional selection.
  */

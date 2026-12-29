@@ -48,17 +48,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import dev.simpleui.android.LocalVisualStyle
-import dev.simpleui.android.VisualStyle
-import dev.simpleui.android.rememberLiquidControlPress
-import dev.simpleui.android.controlPress
-import dev.simpleui.android.controlSurface
-import dev.simpleui.android.CornerGeometry
-import dev.simpleui.android.controlThumb
-import dev.simpleui.android.SimpleDialogTextAction
-import com.simplechat.app.ui.theme.LocalBackdropSource
-import com.simplechat.app.ui.theme.MenuBackdropHost
-import dev.simpleui.android.simpleRowClick
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -153,8 +142,8 @@ internal fun ImageOptionRows(
     options.forEach { (id, label) ->
         val current = id == selected
         Row(
-            // 选图模型 / 比例列表位于加号面板内容区（距外壳 16dp）；Liquid 下与
-            // InputPanels 的子卡片、导航行统一用同心内圆角 28 - 16 = 12dp。
+            // 选图模型 / 比例列表位于加号面板内容区（距外壳 16dp），
+            // 圆角走面板内容区共用的 [panelItemShape]。
             Modifier.fillMaxWidth().clip(panelItemShape())
                 .background(if (current) LocalChatColors.current.capsuleSelected else Color.Transparent)
                 .flatContentClick(MaterialTheme.colorScheme.onSurface) { onSelect(id) }
@@ -242,17 +231,15 @@ internal fun GeneratedImageContent(
 
 
 /**
- * 生成图的重试/停止是消息里的动作按钮；两种风格统一委托共享
- * [SimpleDialogTextAction]（Simple 胶囊文字动效 / Liquid 瞬时玻璃），App 只给主题 token。
+ * 生成图的重试/停止是消息里的胶囊文字动作。
  */
 
 @Composable
-internal fun ImageGenerationTextButton(text: String, onClick: () -> Unit) = SimpleDialogTextAction(
+internal fun ImageGenerationTextButton(text: String, onClick: () -> Unit) = SimpleTextAction(
     text = text,
-    ink = MaterialTheme.colorScheme.primary,
+    color = MaterialTheme.colorScheme.primary,
     onClick = onClick,
-    backdrop = LocalBackdropSource.current?.scene,
-    style = MaterialTheme.typography.labelLarge,
+    textStyle = MaterialTheme.typography.labelLarge,
 )
 
 
@@ -291,18 +278,13 @@ internal fun AttachmentTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
-    val press = rememberLiquidControlPress()
-    val scene = LocalBackdropSource.current?.scene
-    // 动作瓦片在面板内容区内缩 16dp：Liquid 为 28 - 16 = 12dp（与
-    // InputPanels.panelItemShape 的一致）；Simple 保持既有的 24 - 16 = 8dp。
-    val corner = CornerGeometry.insetRadius(AppTheme.tokens.shapes.container, InputPanelContentInset)
+    // 动作瓦片在面板内容区内缩 16dp：24 - 16 = 8dp。
+    val corner = (AppTheme.tokens.shapes.container - InputPanelContentInset).coerceAtLeast(0.dp)
     val shape = RoundedCornerShape(corner)
     Column(
         modifier = modifier
-            .controlPress(press)
-            .then(if (press != null) Modifier.controlSurface(colors.fieldBackground, scene, press, corner = corner)
-                else Modifier.clip(shape).background(colors.fieldBackground))
-            .simpleRowClick(MaterialTheme.colorScheme.onSurface, onClick)
+            .clip(shape).background(colors.fieldBackground)
+            .clickable(onClick = onClick)
             .padding(vertical = 12.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
