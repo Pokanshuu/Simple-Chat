@@ -1,8 +1,67 @@
-use super::*;
-use serde_json::{json, Value};
+//! Legacy `{ok, catalog|error}` envelope contract coverage for the migrated
+//! model-catalog tests. The typed `parse_model_listing` API is mapped into the
+//! same envelope shape the frozen Android JNI bridge used to return.
+
+use chat_core_ffi::{parse_model_listing, CatalogError, ModelCatalog};
+use serde_json::{json, Map, Value};
+
+fn catalog_json(catalog: &ModelCatalog) -> Value {
+    let context_windows: Map<String, Value> = catalog
+        .context_windows
+        .iter()
+        .map(|(id, window)| (id.clone(), json!(window)))
+        .collect();
+    let metadata: Map<String, Value> = catalog
+        .metadata
+        .iter()
+        .map(|meta| {
+            let mut fields = Map::new();
+            if let Some(name) = &meta.name {
+                fields.insert("name".to_string(), json!(name));
+            }
+            if let Some(value) = meta.supports_vision {
+                fields.insert("supportsVision".to_string(), json!(value));
+            }
+            if let Some(value) = meta.supports_thinking {
+                fields.insert("supportsThinking".to_string(), json!(value));
+            }
+            if let Some(levels) = &meta.effort_levels {
+                fields.insert("effortLevels".to_string(), json!(levels));
+            }
+            if let Some(wire) = &meta.reasoning_wire {
+                fields.insert("reasoningWire".to_string(), json!(wire));
+            }
+            if let Some(tokens) = meta.max_output_tokens {
+                fields.insert("maxOutputTokens".to_string(), json!(tokens));
+            }
+            (meta.id.clone(), Value::Object(fields))
+        })
+        .collect();
+    json!({
+        "ids": catalog.ids.clone(),
+        "contextWindows": Value::Object(context_windows),
+        "metadata": Value::Object(metadata),
+    })
+}
 
 fn envelope(raw: &str) -> Value {
-    serde_json::from_str(&parse_catalog(raw)).unwrap()
+    match parse_model_listing(raw.to_string()) {
+        Ok(catalog) => json!({"ok": true, "catalog": catalog_json(&catalog)}),
+        Err(error) => {
+            let expected = match error {
+                CatalogError::InvalidListing => "Invalid model listing",
+                CatalogError::MissingCollection => {
+                    "Model listing has no data array or models collection"
+                }
+            };
+            assert_eq!(
+                error.to_string(),
+                expected,
+                "catalog error message contract drifted"
+            );
+            json!({"ok": false, "error": error.to_string()})
+        }
+    }
 }
 
 fn catalog_value(raw: &str) -> Value {

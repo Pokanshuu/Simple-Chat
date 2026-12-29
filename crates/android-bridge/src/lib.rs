@@ -3,153 +3,12 @@
 //! FROZEN (2.0.0-r, W2): legacy hand-written JNI bridge.
 //! 冻结：不再新增 UI/状态/排版/动效模块，不再新增手写 JNI。
 //! 存量导出保持现状、不删不改；新的跨端共享业务 API 只经 UniFFI 绑定暴露。
-use chat_ui::motion;
 use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{
-    jboolean, jbyte, jdouble, jfloat, jfloatArray, jint, jintArray, jlong, jobjectArray, jstring,
+    jboolean, jbyte, jfloat, jint, jintArray, jlong, jobjectArray, jstring,
 };
 use jni::JNIEnv;
 use std::ptr::null_mut;
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_previewRow(
-    _: JNIEnv,
-    _: JObject,
-    unit: jfloat,
-    count: jint,
-) -> jint {
-    chat_ui::preview_target(unit, count.max(0) as usize).map_or(0, |p| p.row as jint)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_switchPosition(
-    _: JNIEnv,
-    _: JObject,
-    origin: jfloat,
-    distance: jfloat,
-) -> jfloat {
-    // Reconstruct the drag from its initial thumb position, never from the
-    // previous frame. Reversing after overshoot keeps the original grip.
-    let mut state = chat_ui::SwitchState::new(chat_ui::SwitchConfig::default(), origin >= 0.5);
-    state.position = origin.clamp(0., 1.);
-    state.begin_drag(0., chat_ui::SliderTrack::new(0., 1.));
-    state.drag_to(distance).position
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_fluentAcrylicRecipe(
-    env: JNIEnv,
-    _: JObject,
-    dark: jboolean,
-    strength: jfloat,
-) -> jfloatArray {
-    let values = chat_ui::liquid::fluent_acrylic(dark != 0, strength);
-    let Ok(out) = env.new_float_array(values.len() as i32) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_float_array_region(&out, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    out.into_raw()
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_sliderValue(
-    _: JNIEnv,
-    _: JObject,
-    min: jfloat,
-    max: jfloat,
-    step: jfloat,
-    position: jfloat,
-    track_start: jfloat,
-    track_end: jfloat,
-) -> jfloat {
-    let config = chat_ui::SliderConfig::stepped(min, max, step);
-    config
-        .value_at(position, chat_ui::SliderTrack::new(track_start, track_end))
-        .value
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_followDecision(
-    _: JNIEnv,
-    _: JObject,
-    remaining: jfloat,
-    frame_ns: jlong,
-    detached: jboolean,
-    can_scroll_forward: jboolean,
-) -> jfloat {
-    match chat_ui::follow_action(chat_ui::FollowState {
-        remaining_px: remaining,
-        frame_ns,
-        user_detached: detached != 0,
-        can_scroll_forward: can_scroll_forward != 0,
-    }) {
-        chat_ui::FollowAction::None => -2.0,
-        chat_ui::FollowAction::JumpToEnd => -1.0,
-        chat_ui::FollowAction::ScrollBy(value) => value,
-    }
-}
-
-/// Shared popup placement and animation pivot. The host keeps its popup
-/// window/bleed mechanics; Rust resolves the card geometry within that window.
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_popupLayout(
-    env: JNIEnv,
-    _: JObject,
-    ax: jfloat,
-    ay: jfloat,
-    aw: jfloat,
-    ah: jfloat,
-    vw: jfloat,
-    vh: jfloat,
-    pw: jfloat,
-    ph: jfloat,
-    side: jint,
-    align: jint,
-    offset: jfloat,
-    margin: jfloat,
-) -> jfloatArray {
-    use chat_ui::{PopupAlign, PopupConfig, PopupPlacement, PopupSide, Rect, Size};
-    let side = match side {
-        1 => PopupSide::Above,
-        2 => PopupSide::Right,
-        3 => PopupSide::Left,
-        _ => PopupSide::Below,
-    };
-    let align = match align {
-        1 => PopupAlign::Center,
-        2 => PopupAlign::End,
-        _ => PopupAlign::Start,
-    };
-    let Some(layout) = (PopupConfig {
-        size: Size {
-            width: pw,
-            height: ph,
-        },
-        placement: PopupPlacement { side, align },
-        offset,
-        viewport_margin: margin,
-    })
-    .layout(Rect::new(ax, ay, aw, ah), Rect::new(0.0, 0.0, vw, vh)) else {
-        return std::ptr::null_mut();
-    };
-    let values = [
-        layout.rect.x,
-        layout.rect.y,
-        layout.animation_pivot.x,
-        layout.animation_pivot.y,
-        layout.flipped as u8 as f32,
-        layout.placement.side as u8 as f32,
-    ];
-    let Ok(out) = env.new_float_array(values.len() as i32) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_float_array_region(&out, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    out.into_raw()
-}
 
 // ART may return a mixture of standard 4-byte UTF-8 and modified UTF-8
 // for supplementary characters next to NUL. Read the original UTF-16 instead.
@@ -242,57 +101,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_renderRanges(
     }
     array.into_raw()
 }
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_preview(
-    env: JNIEnv,
-    _: JObject,
-    input: JString,
-    limit: jint,
-) -> jstring {
-    let Some(s) = string(&env, &input) else {
-        return null_mut();
-    };
-    output(&env, &motion::preview(&s, limit.max(0) as usize))
-}
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_followStep(
-    _: JNIEnv,
-    _: JObject,
-    remaining: jfloat,
-    elapsed: jlong,
-) -> jfloat {
-    motion::follow_step(remaining, elapsed)
-}
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thumbFraction(
-    _: JNIEnv,
-    _: JObject,
-    previous: jfloat,
-    raw: jfloat,
-    scrolling: jboolean,
-    growing: jboolean,
-) -> jfloat {
-    motion::thumb_fraction(previous, raw, scrolling != 0, growing != 0)
-}
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_revealCredit(
-    _: JNIEnv,
-    _: JObject,
-    pending: jint,
-    elapsed: jlong,
-    fraction: jdouble,
-) -> jdouble {
-    motion::reveal_credit(pending, elapsed, fraction)
-}
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_cooldown(
-    _: JNIEnv,
-    _: JObject,
-    cost: jlong,
-) -> jlong {
-    motion::cooldown_ms(cost)
-}
-
 /// Input contains metadata only. Return indices into this exact Room snapshot,
 /// so neither message bodies nor attachment payloads are copied over the bridge.
 #[no_mangle]
@@ -569,39 +377,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerView(
         | ((v.offer_expand as i32) << 2)
         | ((v.offer_record as i32) << 3)
         | ((v.tools_active as i32) << 4)
-}
-
-/// Writes into one reusable per-node draw buffer. 0 = gone, 1 = held, 2 = animate.
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rippleFrame(
-    env: JNIEnv,
-    _: JObject,
-    width: jfloat,
-    height: jfloat,
-    x: jfloat,
-    y: jfloat,
-    age: jfloat,
-    released_at: jfloat,
-    out: jni::objects::JFloatArray,
-) -> jint {
-    use chat_ui::ripple::{Phase, RippleSpec};
-    let phase = if released_at < 0. {
-        Phase::Held
-    } else {
-        Phase::Released { at_ms: released_at }
-    };
-    let Some(frame) = RippleSpec::SIMPLE.sample([width, height], [x, y], age, phase) else {
-        return 0;
-    };
-    let values = [frame.center[0], frame.center[1], frame.radius, frame.alpha];
-    if env.set_float_array_region(&out, 0, &values).is_err() {
-        return 0;
-    }
-    if frame.request_frame {
-        2
-    } else {
-        1
-    }
 }
 
 /// Opaque streaming text-chunk handles. Each `StreamingTextChunks` owns one
@@ -6896,6 +6671,8 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareFileName(
     _: JObject,
     title: JString,
 ) -> jstring {
+    // The UniFFI entry points share this cdylib; anchor them in a retained export.
+    anchor_core_ffi_symbols();
     share_export::guarded(null_mut(), || {
         let Some(title) = units(&env, &title) else {
             return null_mut();
@@ -7106,17 +6883,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageModelListing
 #[inline(never)]
 fn anchor_core_ffi_symbols() {
     let _ = std::hint::black_box(chat_core_ffi::parse_model_listing as *const ());
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelCatalogParse(
-    env: JNIEnv,
-    _: JObject,
-    raw: JString,
-) -> jstring {
-    anchor_core_ffi_symbols();
-    let raw = string(&env, &raw).unwrap_or_default();
-    output(&env, &chat_ui::model_catalog::parse_catalog(&raw))
 }
 
 #[no_mangle]

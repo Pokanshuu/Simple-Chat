@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 /*
  * 本地菜单底座（B1 回迁 Simple_UI SimpleMenuParts.kt / SimpleMenuMotion.kt 的 Simple 路径）。
  *
- * - MenuLayoutResolver / SimpleMenuPositionProvider：保留 Rust NativeCore.popupLayout 的
+ * - MenuLayoutResolver / SimpleMenuPositionProvider：保留本地 popupLayout（[ControlPhysics.kt]）的
  *   resolver 接口与 Compose 内建定位/翻转/支点规则（anchor gap 8dp、shadow bleed 36dp、
  *   长按居中跟手、点击右对齐、越界钳回、下方放不下翻到上方）；
  * - SimpleMenuMotion：140ms FastOutSlowIn 弹簧、scale = .6 + .4 * phase；

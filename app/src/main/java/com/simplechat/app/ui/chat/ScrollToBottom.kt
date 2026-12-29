@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
-
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.scrollBy
@@ -28,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.expm1
 
 /**
  * 聊天流的滚动助手。
@@ -120,17 +119,43 @@ fun LazyListState.distanceToBottom(): Float {
         .toFloat()
 }
 
-/** Use wall time so following feels similar at 60 Hz and 120 Hz. Clamp long frame stalls. */
-internal fun followScrollStep(remaining: Float, frameNanos: Long): Float {
-    if (NativeCore.enabled) {
-        val decision = NativeCore.followDecision(remaining, frameNanos, detached = false, canScrollForward = true)
-        if (decision >= 0f) return decision
-        return if (decision == -1f) remaining else 0f
-    }
-    if (remaining <= 1f) return remaining
-    val elapsedMs = (frameNanos / 1_000_000.0).coerceIn(1.0, 32.0)
-    return (remaining * -kotlin.math.expm1(-elapsedMs / 38.0)).toFloat()
+/** 跟随滚动的决策（chat-ui::message_list 的 `follow_action` 回迁）。 */
+internal sealed interface FollowDecision {
+    /** 用户已脱离跟底，或列表不能再向前滚：本帧不跟随。 */
+    data object None : FollowDecision
+
+    /** 剩余距离未知（非有限）：直接跳到末尾。 */
+    data object JumpToEnd : FollowDecision
+
+    /** 按平滑步长滚动指定像素（始终 >= 0）。 */
+    data class ScrollBy(val pixels: Float) : FollowDecision
 }
+
+/**
+ * 是否跟底 / 本帧滚多少。按墙钟时间推进，60 Hz 与 120 Hz 手感一致；
+ * 单帧耗时夹到 1..32ms，避免卡顿后瞬移。剩余 <= 1px 时直接补齐；
+ * 非有限剩余距离走 [FollowDecision.JumpToEnd]；已脱离或不能前滚走 [FollowDecision.None]。
+ */
+internal fun followDecision(
+    remaining: Float,
+    frameNanos: Long,
+    detached: Boolean,
+    canScrollForward: Boolean,
+): FollowDecision {
+    if (detached || !canScrollForward) return FollowDecision.None
+    if (!remaining.isFinite()) return FollowDecision.JumpToEnd
+    if (remaining <= 1f) return FollowDecision.ScrollBy(if (remaining > 0f) remaining else 0f)
+    val elapsedMs = (frameNanos / 1_000_000.0).coerceIn(1.0, 32.0)
+    return FollowDecision.ScrollBy((remaining * -expm1(-elapsedMs / 38.0)).toFloat())
+}
+
+/** Use wall time so following feels similar at 60 Hz and 120 Hz. Clamp long frame stalls. */
+internal fun followScrollStep(remaining: Float, frameNanos: Long): Float =
+    when (val decision = followDecision(remaining, frameNanos, detached = false, canScrollForward = true)) {
+        FollowDecision.None -> 0f
+        FollowDecision.JumpToEnd -> remaining
+        is FollowDecision.ScrollBy -> decision.pixels
+    }
 
 suspend fun LazyListState.followBottom(frameNanos: Long) {
     val remaining = distanceToBottom()

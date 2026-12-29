@@ -141,7 +141,6 @@ pub struct StyleTokens {
     pub shape: ShapeTokens,
     pub motion: MotionTokens,
     pub material: MaterialTokens,
-    pub ripple: RippleSpec,
 }
 
 impl StyleTokens {
@@ -188,7 +187,6 @@ impl StyleTokens {
                 surface_ms: 180,
             },
             material: MaterialTokens::SIMPLE,
-            ripple: RippleSpec::SIMPLE,
         }
     }
 
@@ -200,8 +198,6 @@ impl StyleTokens {
             StylePreset::Liquid => {
                 tokens.shape.surface_radius = 24.0;
                 tokens.material = MaterialTokens::LIQUID;
-                // Liquid owns press optics; Simple ripple is not part of this recipe.
-                tokens.ripple.alpha = 0.0;
                 tokens.motion.surface_ms = 320;
                 tokens
             }
@@ -209,14 +205,12 @@ impl StyleTokens {
                 tokens.shape.surface_radius = 8.0;
                 tokens.shape.control_radius = 6.0;
                 tokens.material = MaterialTokens::FLUENT;
-                tokens.ripple.alpha = 0.12;
                 tokens
             }
             StylePreset::Studio => {
                 tokens.shape.surface_radius = 10.0;
                 tokens.shape.control_radius = 6.0;
                 tokens.material = MaterialTokens::STUDIO;
-                tokens.ripple.alpha = 0.20;
                 tokens.motion.press_ms = 90;
                 tokens
             }
@@ -240,7 +234,6 @@ pub mod speech_voices;
 pub mod image_response;
 pub mod image_request;
 pub mod image_listing;
-pub mod model_catalog;
 pub mod voice_rules;
 pub mod speech_drain;
 pub mod speech_text;
@@ -268,10 +261,8 @@ pub mod chat_transients;
 pub mod chat_viewer;
 pub mod composer;
 pub mod composer_edit;
-pub mod composer_layout;
 pub mod composer_ui;
 pub mod conversation_transition;
-pub mod controls;
 pub mod favorite_folders_sheet;
 pub mod favorites_overlays;
 pub mod favorites_ui;
@@ -279,7 +270,6 @@ pub mod favorites_view;
 pub mod history_groups;
 pub mod history_search;
 pub mod input_panel_ui_state;
-pub mod liquid;
 pub mod loading_words_sheet;
 pub mod message_index;
 pub mod message_tree_query;
@@ -289,17 +279,13 @@ pub mod cross_chat_memory;
 pub(crate) mod cross_chat_memory_text;
 pub mod compaction_plan;
 pub mod compaction_batch;
-pub mod message_list;
 pub mod message_share_tools;
-pub mod motion;
 pub mod onboarding;
 pub mod onboarding_feedback;
 pub mod outline;
 pub mod path_scroll;
 pub mod scroll_follow;
-pub mod product;
 pub mod text_layout;
-pub mod ripple;
 pub mod row_menu_state;
 pub mod selection;
 pub mod service_form_state;
@@ -345,7 +331,6 @@ pub use chat_favorites_state::{
 pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
-pub use composer_layout::InputStyle;
 pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
 pub use conversation_transition::{
     ConversationTransitionEvent, ConversationTransitionState,
@@ -364,20 +349,11 @@ pub use favorites_view::{
 };
 pub use history_search::{HistorySearchEvent, HistorySearchState};
 pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
-pub use controls::{
-    ButtonActivation, ButtonFrame, ButtonShape, ButtonSpec, ButtonState, ButtonVisualState,
-    MenuConfig, MenuLayout, MenuMove, MenuState, Point, PopupAlign, PopupConfig, PopupLayout,
-    PopupPlacement, PopupSide, Rect, Size, SliderConfig, SliderState, SliderTrack, SliderUpdate,
-    SwitchConfig, SwitchDragUpdate, SwitchFrame, SwitchRelease, SwitchState,
-};
 pub use loading_words_sheet::{LoadingWordsSheetEvent, LoadingWordsSheetState};
 pub use message_index::{
     message_index_entries, IndexAttachment, IndexLabels, IndexMessage, MessageIndexEntriesRequest,
     MessageIndexEntriesResponse, MessageIndexEntry, COUNT_PLACEHOLDER, NAME_PLACEHOLDER,
     PREVIEW_SOURCE_UNITS,
-};
-pub use message_list::{
-    follow_action, preview_target, FollowAction, FollowState, ScrollPreview, VirtualWindow,
 };
 pub use message_share_tools::{
     MessageShareToolsEvent, MessageShareToolsState, ShareImageModeWire,
@@ -389,7 +365,6 @@ pub use onboarding::{
 pub use onboarding_feedback::{OnboardingFeedbackEvent, OnboardingFeedbackState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
-pub use ripple::{RippleFrame, RippleSpec};
 pub use row_menu_state::{RowMenuEvent, RowMenuState};
 pub use selection::{SelectionEvent, SelectionState};
 pub use service_form_state::{ServiceFormEvent, ServiceFormState, TestStatus};

@@ -102,4 +102,27 @@ class ScrollBarPreviewTest {
         )
         assertEquals("（分支已删除）", scrollBarPreview(deleted, labels))
     }
+
+    @Test
+    fun `preview strips markdown then truncates by code points`() {
+        // 对应 Rust preview_uses_code_points：首行清理后按码点取前 2 个（emoji 不切半）。
+        assertEquals("🦀中", preview("\n  ## `🦀中文`\ntext", 2))
+        // RustFlowRegression 的 NUL / 代理对断言迁到 Kotlin。
+        assertEquals("🦀中\u0000A", preview("## 🦀中\u0000A", 4))
+        assertEquals("", preview("## 🦀中", 0))
+        assertEquals("", preview("## 🦀中", -3))
+    }
+
+    @Test
+    fun `preview handles CR CRLF fences headings and blank input`() {
+        assertEquals("quote", preview(" \r\n\t\r  > quote\r\nbody", 10))
+        assertEquals("kotlin", preview("```kotlin\nval x = 1\n```", 20))
+        assertEquals("", preview("```\ncode", 10))
+        assertEquals("Title", preview("### Title", 10))
+        assertEquals("nested", preview(">> nested", 10))
+        assertEquals("item", preview("* item", 10))
+        assertEquals("", preview("   \n\t\r\n", 10))
+        assertEquals("", truncateCodePoints("abc", 0))
+        assertEquals("", truncateCodePoints("", 5))
+    }
 }

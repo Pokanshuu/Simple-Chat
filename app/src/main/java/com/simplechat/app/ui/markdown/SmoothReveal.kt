@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.markdown
 
-import com.simplechat.app.data.NativeCore
-
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,19 +20,29 @@ private const val FrameBudgetMs = 16L
 private const val MaxCooldownMs = 96L
 
 /** Leave some time for touch and scrolling after a slow frame. A stall must not freeze the tail. */
-internal fun adaptiveCooldownMs(frameCostMs: Long): Long =
-    if (NativeCore.enabled) NativeCore.cooldown(frameCostMs) else
-    (frameCostMs.coerceIn(FrameBudgetMs, FrameBudgetMs + MaxCooldownMs / 2) - FrameBudgetMs) * 2
+internal fun cooldownMs(costMs: Long): Long =
+    (costMs.coerceIn(FrameBudgetMs, FrameBudgetMs + MaxCooldownMs / 2) - FrameBudgetMs) * 2
+
+/** Leave some time for touch and scrolling after a slow frame. A stall must not freeze the tail. */
+internal fun adaptiveCooldownMs(frameCostMs: Long): Long = cooldownMs(frameCostMs)
+
+/**
+ * 每帧可揭示的字符额度（chat-ui::motion 的 `reveal_credit` 回迁）。
+ *
+ * 时间夹到 0..100ms；至少按 0.06 字/ms 推进，backlog 大时按 `pending * (1 - e^(-ms/100))`
+ * 追赶，保留小数额度给下一帧（120 Hz 不丢进度）。
+ */
+internal fun revealCredit(pending: Int, elapsedNs: Long, fraction: Double): Double {
+    val ms = (elapsedNs.toDouble() / NanosPerMs).coerceIn(0.0, 100.0)
+    return fraction + maxOf(0.06 * ms, pending.toDouble() * -expm1(-ms / 100.0))
+}
 
 /** Consume a fraction of the backlog per unit of wall time, preserving sub-character credit at 120 Hz. */
 internal class RevealBudget {
     private var fraction = 0.0
 
     fun advance(pending: Int, elapsedNs: Long): Int {
-        val earned = if (NativeCore.enabled) NativeCore.revealCredit(pending, elapsedNs, fraction) else {
-            val ms = (elapsedNs.toDouble() / NanosPerMs).coerceIn(0.0, 100.0)
-            fraction + maxOf(ms * 0.06, pending * -expm1(-ms / 100.0))
-        }
+        val earned = revealCredit(pending, elapsedNs, fraction)
         val whole = earned.toInt()
         fraction = earned - whole
         return whole.coerceAtMost(pending)

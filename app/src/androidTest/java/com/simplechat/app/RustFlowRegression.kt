@@ -27,7 +27,7 @@ internal object RustFlowRegression {
         check(NativeCore.enabled)
         check(NativeCore.tokenWeight("🦀中")==14L)
         check(NativeCore.tokenWeight("🦀中\u0000")==17L)
-        check(NativeCore.preview("## 🦀中\u0000A",4)=="🦀中\u0000A")
+        check(preview("## 🦀中\u0000A",4)=="🦀中\u0000A")
         check(NativeCore.renderRanges("🦀中\u0000\n\nA")!!.contentEquals(intArrayOf(0,4,6,7)))
         check(NativeCore.composerView(false,false,1,true,false,false,false,false,false,0,false,false)==1)
         check(NativeCore.composerView(false,false,0,false,true,false,false,false,false,0,false,false)==2)

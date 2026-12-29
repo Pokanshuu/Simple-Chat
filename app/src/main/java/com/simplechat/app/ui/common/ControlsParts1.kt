@@ -49,7 +49,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.simplechat.app.R
 import com.simplechat.app.data.InterfaceControl
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.floatingPanelSurface
@@ -143,22 +142,19 @@ internal val MenuShadowBleed = 36.dp
 
 
 /**
- * App 提供的 Rust 菜单布局解析器：`NativeCore.enabled` 时由 Rust 返回卡片窗口
- * 矩形与支点；返回 null 或 Rust 关闭时本地定位器使用 Compose 内建规则。
+ * App 的菜单布局解析器：由本地 [popupLayout] 返回卡片窗口矩形与支点
+ * （`[x, y, pivotX, pivotY, flipped, side]`）；几何无效返回 null 时，
+ * 定位器回落到 Compose 内建规则。
  */
 
 internal val rustMenuLayoutResolver = MenuLayoutResolver {
         anchorX, anchorY, anchorWidth, anchorHeight, windowWidth, windowHeight,
         cardWidth, cardHeight, alignment, gapPx, bleedPx,
     ->
-    if (!NativeCore.enabled) {
-        null
-    } else {
-        NativeCore.popupLayout(
-            anchorX, anchorY, anchorWidth, anchorHeight, windowWidth, windowHeight,
-            cardWidth, cardHeight, 0, alignment, gapPx, bleedPx,
-        )
-    }
+    popupLayout(
+        anchorX, anchorY, anchorWidth, anchorHeight, windowWidth, windowHeight,
+        cardWidth, cardHeight, 0, alignment, gapPx, bleedPx,
+    )
 }
 
 
@@ -187,7 +183,7 @@ internal val rustMenuLayoutResolver = MenuLayoutResolver {
  * B1 回迁：定位/翻转/支点/进出场弹簧/阴影留白/裁切描边来自本地
  * [SimpleMenuPositionProvider] 与 [SimpleMenuMotion]（Simple 路径）；
  * App 注入 GlassForeground 对比度、玻璃/亚克力背景、描边色与面板投影 token。
- * Rust `NativeCore.popupLayout` 通过 [rustMenuLayoutResolver] 原样接线。
+ * 本地 [popupLayout] 通过 [rustMenuLayoutResolver] 原样接线。
  */
 
 @Composable

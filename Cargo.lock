@@ -248,6 +248,7 @@ version = "0.1.0"
 dependencies = [
  "chat-core",
  "chat-runtime",
+ "serde_json",
  "thiserror 2.0.21",
  "uniffi",
 ]

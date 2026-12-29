@@ -7,7 +7,6 @@ import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import com.simplechat.app.data.InterfaceControl
-import com.simplechat.app.data.NativeCore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -156,7 +155,7 @@ internal fun Modifier.userBubbleBackground(shape: Shape, surface: Color): Modifi
     }
     val strength = LocalFloatingGlass.current
     val mix = acrylicMixColor(LocalChatColors.current.card, strength)
-    val recipe = fluentAcrylicRecipe(strength)
+    val recipe = rememberFluentAcrylicRecipe(strength)
     val backdrop = LocalBubbleBackdrop.current
     val base = this.clip(shape).then(
         if (backdrop == null) Modifier
@@ -194,7 +193,7 @@ internal fun Modifier.menuGlassBackground(base: Color): Modifier {
     val acrylic = LocalAcrylicEnabled.current
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(InterfaceControl.MENU) || surface.alpha == 1f) return background(surface)
     val mix = acrylicMixColor(base, strength)
-    val recipe = fluentAcrylicRecipe(strength)
+    val recipe = rememberFluentAcrylicRecipe(strength)
     val state = LocalMenuBackdrop.current ?: return acrylicFallback(mix, surface, recipe.noise)
     return this
         .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(recipe.blur, recipe.noise))
@@ -242,7 +241,7 @@ internal fun Modifier.floatingGlassBackground(
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(control) || surface.alpha == 1f) return background(surface)
     val strength = LocalFloatingGlass.current
     val mix = acrylicMixColor(base, strength)
-    val recipe = fluentAcrylicRecipe(strength)
+    val recipe = rememberFluentAcrylicRecipe(strength)
     val state = source?.haze ?: return acrylicFallback(mix, surface, recipe.noise)
     return this
         .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(recipe.blur, recipe.noise))
@@ -251,17 +250,26 @@ internal fun Modifier.floatingGlassBackground(
 
 private data class FluentAcrylicRecipe(val blur: Dp, val opacity: Float, val noise: Float, val saturation: Float)
 
+/**
+ * Fluent Acrylic 4 元组配方（chat-ui::liquid 的 `fluent_acrylic` 回迁）：
+ * `[blurDp, opacity, noise, saturation]`。`intensity` 夹到 0..1，非有限值按 0.6 处理；
+ * 深色 0.72 / 浅色 0.78 不透明度，噪点 0.035 + s * 0.015，饱和度 1.08。
+ */
+internal fun fluentAcrylicRecipe(dark: Boolean, intensity: Float): FloatArray {
+    val s = if (intensity.isFinite()) intensity.coerceIn(0f, 1f) else 0.6f
+    return floatArrayOf(
+        18f,
+        if (dark) 0.72f else 0.78f,
+        0.035f + s * 0.015f,
+        1.08f,
+    )
+}
+
 @Composable
-private fun fluentAcrylicRecipe(strength: Float): FluentAcrylicRecipe {
+private fun rememberFluentAcrylicRecipe(strength: Float): FluentAcrylicRecipe {
     val dark = LocalIsDarkTheme.current
-    val values = remember(dark, strength) {
-        if (NativeCore.enabled) NativeCore.fluentAcrylicRecipe(dark, strength) else null
-    }
-    return if (values != null && values.size >= 4) {
-        FluentAcrylicRecipe(values[0].coerceIn(0f, 24f).dp, values[1], values[2], values[3])
-    } else {
-        FluentAcrylicRecipe(18.dp, if (dark) .72f else .78f, .04f, 1.08f)
-    }
+    val values = remember(dark, strength) { fluentAcrylicRecipe(dark, strength) }
+    return FluentAcrylicRecipe(values[0].coerceIn(0f, 24f).dp, values[1], values[2], values[3])
 }
 
 /** 玻璃的模糊风格：模糊、混色与噪点属于 Fluent Acrylic 配方。 */

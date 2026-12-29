@@ -232,4 +232,34 @@ class ScrollBarTest {
         assertEquals(0, scrollBarRowForUnit(0f, 40))
         assertEquals(0, scrollBarRowForUnit(-0.06f, 40))
     }
+
+    // ── P3-1c：previewRow / thumbFraction 的公式边界 ─────────────────
+
+    @Test fun `preview row rejects non finite units and non positive row counts`() {
+        assertEquals(0, previewRow(Float.NaN, 10))
+        assertEquals(0, previewRow(Float.POSITIVE_INFINITY, 10))
+        assertEquals(0, previewRow(Float.NEGATIVE_INFINITY, 10))
+        assertEquals(0, previewRow(0.5f, 0))
+        assertEquals(0, previewRow(0.5f, -3))
+        assertEquals(0, previewRow(0.5f, 1))
+        assertEquals(4, previewRow(0.5f, 9))
+        assertEquals(9, previewRow(0.99999f, 10))
+    }
+
+    @Test fun `thumb fraction freezes only while scrolling and takes raw at full or invalid previous`() {
+        // 对应 Rust motion.rs 的 dynamics 断言
+        assertEquals(0.4f, thumbFraction(0.4f, 0.6f, scrolling = true, growing = false), 0f)
+        assertEquals(1.0f, thumbFraction(Float.NaN, 1.3f, scrolling = true, growing = true), 0f)
+        // previous 非有限 → 直接用夹取后的 raw
+        assertEquals(0f, thumbFraction(Float.POSITIVE_INFINITY, -0.4f, scrolling = false, growing = false), 0f)
+        // previous >= 0.995（满轨）不冻结
+        assertEquals(0.7f, thumbFraction(0.995f, 0.7f, scrolling = true, growing = false), 0f)
+        assertEquals(0.994f, thumbFraction(0.994f, 0.1f, scrolling = true, growing = false), 0f)
+        // 内容增长或已停手：每帧向真实比例挪 20%
+        assertEquals(0.44f, thumbFraction(0.5f, 0.2f, scrolling = true, growing = true), 0.0001f)
+        assertEquals(0.44f, thumbFraction(0.5f, 0.2f, scrolling = false, growing = false), 0.0001f)
+        // raw 越界先夹到 0..1
+        assertEquals(1f, thumbFraction(Float.NaN, 5f, scrolling = true, growing = true), 0f)
+        assertEquals(0f, thumbFraction(Float.NaN, -5f, scrolling = true, growing = true), 0f)
+    }
 }

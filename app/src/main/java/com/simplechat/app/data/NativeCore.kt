@@ -6,9 +6,6 @@ import com.simplechat.app.BuildConfig
 internal object NativeCore {
     val enabled = BuildConfig.RUST_ENABLED
     init { if (enabled) System.loadLibrary("android_bridge") }
-    external fun rippleFrame(
-        width: Float, height: Float, x: Float, y: Float, ageMs: Float, releasedAt: Float, output: FloatArray,
-    ): Int
     external fun treeIndices(metadata: String, op: Int): IntArray?
     external fun messageTreeQuery(requestJson: String): String?
     external fun messageTrashPlanChange(requestJson: String): String?
@@ -30,17 +27,6 @@ internal object NativeCore {
     external fun tokenWeight(text: String): Long
     external fun decodePayload(data: String): String?
     external fun renderRanges(source: String): IntArray?
-    external fun preview(source: String, limit: Int): String?
-    external fun followStep(remaining: Float, nanos: Long): Float
-    external fun thumbFraction(previous: Float, raw: Float, scrolling: Boolean, growing: Boolean): Float
-    external fun revealCredit(pending: Int, nanos: Long, fraction: Double): Double
-    external fun cooldown(cost: Long): Long
-    external fun previewRow(unit: Float, count: Int): Int
-    external fun switchPosition(origin: Float, distance: Float): Float
-    external fun fluentAcrylicRecipe(dark: Boolean, strength: Float): FloatArray?
-    external fun sliderValue(min: Float, max: Float, step: Float, position: Float, trackStart: Float, trackEnd: Float): Float
-    external fun followDecision(remaining: Float, frameNanos: Long, detached: Boolean, canScrollForward: Boolean): Float
-    external fun popupLayout(anchorX: Float, anchorY: Float, anchorWidth: Float, anchorHeight: Float, viewportWidth: Float, viewportHeight: Float, popupWidth: Float, popupHeight: Float, side: Int, align: Int, offset: Float, margin: Float): FloatArray?
 
     // Rust-owned composer UI state machine (chat-ui::composer_ui): input panel,
     // expanded composer, image mode/aspect/model. Handles are opaque,
@@ -592,7 +578,6 @@ internal object NativeCore {
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?
     external fun imageModelListingPlan(adapter: String, base: String): String?
-    external fun modelCatalogParse(raw: String): String
     external fun textChunksNew(maxChars: Int): Long
     external fun textChunksCall(handle: Long, text: String): String?
     external fun textChunksFree(handle: Long)

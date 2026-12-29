@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 
@@ -134,7 +133,7 @@ val BubbleShapeIn
  * 自定义滑块（App 侧薄适配）：圆点拇指、点轨道直达、刻度线/对齐刻度文案、
  * 档位触感、磁吸停靠全部来自本地 [SimpleSlider]（B1 从 Simple_UI 的 Simple 路径
  * 回迁）；App 只注入主题调色板、卡片色拇指底、labelSmall 字体，
- * 以及 Rust `NativeCore.sliderValue` 的档位取值映射。
+ * 以及本地 [sliderValue] 的档位取值映射。
  *
  * @param intervals 档位间隔数；0 表示连续无刻度。每个端点和刻度均可选。
  */
@@ -178,12 +177,8 @@ fun AppSlider(
         thumbFill = colors.card,
         labelStyle = MaterialTheme.typography.labelSmall,
         stepValue = { x, edge, usable, _, range, count ->
-            if (NativeCore.enabled) {
-                val span = range.endInclusive - range.start
-                NativeCore.sliderValue(range.start, range.endInclusive, span / count, x, edge, edge + usable)
-            } else {
-                null
-            }
+            val span = range.endInclusive - range.start
+            sliderValue(range.start, range.endInclusive, span / count, x, edge, edge + usable)
         },
     )
 }
@@ -261,17 +256,14 @@ fun AppSwitch(
     enabled: Boolean = true,
 ) {
     // 开关布局、磁吸拖动、触感与读屏 Switch 语义都在本地 SimpleSwitch；
-    // App 只提供调色板与 Rust 磁吸映射（NativeCore.switchPosition 必须保留）。
+    // App 只提供调色板与本地 [switchPosition] 的磁吸/反转映射。
     SimpleSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         palette = controlPalette(),
         modifier = modifier,
         enabled = enabled,
-        dragPosition = { origin, distance ->
-            if (NativeCore.enabled) NativeCore.switchPosition(origin, distance)
-            else (origin + distance).coerceIn(0f, 1f)
-        },
+        dragPosition = { origin, distance -> switchPosition(origin, distance) },
     )
 }
 

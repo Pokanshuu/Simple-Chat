@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
-
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -127,13 +125,20 @@ internal fun scrollBarThumbTopForUnit(unit: Float, travel: Float): Float =
 internal fun scrollBarUnitForThumbTop(thumbTop: Float, travel: Float): Float =
     if (travel <= 0f) 0f else (thumbTop / travel).coerceIn(0f, 1f)
 
+/**
+ * 0..1 拖动位置 → 目标行下标（chat-ui::message_list 的 `preview_target` 回迁）。
+ * 行数非正或位置非有限时落到第 0 行；否则按 `round(unit * (totalRows - 1))` 夹到末行。
+ */
+internal fun previewRow(unit: Float, totalRows: Int): Int =
+    if (totalRows <= 0 || !unit.isFinite()) {
+        0
+    } else {
+        (unit.coerceIn(0f, 1f) * (totalRows - 1)).roundToInt().coerceIn(0, totalRows - 1)
+    }
+
 /** 拖动位置 → 目标行下标（行级定位，MVP 不细分行内偏移）。 */
 internal fun scrollBarRowForUnit(unit: Float, totalRows: Int): Int =
-    when {
-        totalRows <= 0 || !unit.isFinite() -> 0
-        NativeCore.enabled -> NativeCore.previewRow(unit, totalRows)
-        else -> (unit.coerceIn(0f, 1f) * (totalRows - 1)).roundToInt().coerceIn(0, totalRows - 1)
-    }
+    previewRow(unit, totalRows)
 
 internal fun scrollBarTrackTap(y: Float, geometry: ScrollBarGeometry): Float =
     scrollBarUnitForThumbTop(y - geometry.thumbHeight / 2f, geometry.travel)
@@ -158,14 +163,25 @@ internal fun scrollBarSteppedFraction(
     rawFraction: Float,
     scrolling: Boolean,
     contentGrowing: Boolean,
+): Float = thumbFraction(previous ?: Float.NaN, rawFraction, scrolling, contentGrowing)
+
+/**
+ * 滑块长度比例的逐帧推进公式（chat-ui::motion 的 `thumb_fraction` 回迁）。
+ *
+ * `previous` 非有限或已到满轨阈值 [ScrollBarFullFraction] 时直接用新比例；
+ * 滚动中且内容未变长时冻结；其余情况每帧向真实比例靠近 [ScrollBarFractionFollow]。
+ */
+internal fun thumbFraction(
+    previous: Float,
+    raw: Float,
+    scrolling: Boolean,
+    growing: Boolean,
 ): Float {
-    if (NativeCore.enabled) return NativeCore.thumbFraction(previous ?: Float.NaN, rawFraction, scrolling, contentGrowing)
-    val raw = rawFraction.coerceIn(0f, 1f)
+    val rawClamped = raw.coerceIn(0f, 1f)
     return when {
-        previous == null || !previous.isFinite() -> raw
-        previous >= ScrollBarFullFraction -> raw
-        scrolling && !contentGrowing -> previous
-        else -> (previous + (raw - previous) * ScrollBarFractionFollow).coerceIn(0f, 1f)
+        !previous.isFinite() || previous >= ScrollBarFullFraction -> rawClamped
+        scrolling && !growing -> previous
+        else -> (previous + (rawClamped - previous) * ScrollBarFractionFollow).coerceIn(0f, 1f)
     }
 }
 

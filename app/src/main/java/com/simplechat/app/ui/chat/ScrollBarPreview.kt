@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
-
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
 
@@ -41,25 +39,30 @@ internal fun scrollBarPreview(
 }
 
 /**
- * 首行清洗 + 按**码点**截断。
+ * 首行清洗 + 按**码点**截断（chat-ui::motion 的 `preview` 回迁）。
  *
  * 从 Markdown 里取一行给人看：去掉行首的标题井号、引用符、列表符号与行内代码反引号，
- * 避免胶囊里出现 `## `、`> `、`- ` 这类标记。
+ * 避免胶囊里出现 `## `、`> `、`- ` 这类标记。取第一条 trim 后非空的行
+ * （`\n` 与 `\r` 都视为换行）；先剥单个行首 ``` 围栏，再剥 `#`/`>`/`-`/`*`，
+ * 去掉所有反引号并 trim，最后按 Unicode 码点截断。
  */
-internal fun firstLinePreview(content: String, maxCodePoints: Int = ScrollPreviewMaxCodePoints): String {
-    val firstLine = content.lineSequence()
+internal fun firstLinePreview(content: String, maxCodePoints: Int = ScrollPreviewMaxCodePoints): String =
+    preview(content, maxCodePoints)
+
+/** 首行清洗 + 按码点截断的完整实现；`limit <= 0` 返回空串。 */
+internal fun preview(content: String, limit: Int): String {
+    val line = content.split('\n', '\r')
         .map { it.trim() }
         .firstOrNull { it.isNotEmpty() }
         .orEmpty()
-    if (NativeCore.enabled) return checkNotNull(NativeCore.preview(firstLine, maxCodePoints))
-    val cleaned = firstLine
+    val cleaned = line
         .removePrefix("```")
         // 标题井号可能不止一个；引用/列表/强调符号统一从行首剥掉。
         .trimStart('#', '>', '-', '*')
         .trim()
         .replace("`", "")
         .trim()
-    return truncateCodePoints(cleaned, maxCodePoints)
+    return truncateCodePoints(cleaned, limit)
 }
 
 /** 按 Unicode 码点截断，避免把 emoji 的代理对切成半个字符。 */
