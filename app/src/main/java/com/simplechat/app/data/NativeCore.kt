@@ -406,6 +406,7 @@ internal object NativeCore {
     external fun titleDerived(firstUserMessage: String, fallback: String): String
     external fun titleCleanGenerated(raw: String): String?
     external fun titleIsAuto(title: String): Boolean
+    external fun titlePlan(requestJson: String): String?
     // Time/location reminder formatting (chat-ui::latest_reminder).
     external fun latestReminderNormalizeRegion(raw: String): String
     external fun latestReminderFormat(date: String, weekday: String, region: String, platform: String, languageLabel: String): String

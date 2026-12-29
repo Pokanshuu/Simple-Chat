@@ -1,6 +1,14 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.R
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /** 标题最多多少字。抽屉一行放得下，也不会挤掉分组标签。 */
 const val TITLE_MAX_CHARS = 20
@@ -24,9 +32,6 @@ val AUTO_TITLES = setOf("新对话", "New chat")
 
 /** 这个标题还只是兜底值吗？是 → AI 生成的结果可以覆盖上去。 */
 fun isAutoTitle(title: String): Boolean = NativeCore.titleIsAuto(title)
-
-/** 送进去当素材的正文长度上限（首条用户消息 / 首条回复各自截断）。 */
-const val TITLE_MATERIAL_CHARS = 600
 
 /** 生成标题的上限 token。标题很短，给多了纯属浪费。 */
 const val TITLE_MAX_TOKENS = 32
@@ -56,3 +61,103 @@ fun derivedTitle(firstUserMessage: String, fallback: String): String =
  * 返回 null 表示"这东西没法当标题"（空、或者只剩符号），调用方应当保留原名字。
  */
 fun cleanGeneratedTitle(raw: String): String? = NativeCore.titleCleanGenerated(raw)
+
+enum class TitlePlanAction { SKIP, MARK, GENERATE }
+
+/** Rust `conversation_title_plan` 的生成计划：跳过、仅记录尝试，或生成并给出素材与兜底值。 */
+data class TitleGenerationPlan(
+    val action: TitlePlanAction,
+    val fallback: String,
+    val material: String,
+)
+
+private fun titlePlanJson(
+    op: String,
+    conversationId: String?,
+    generatedFor: String?,
+    messages: List<Pair<String, String>>,
+    currentTitle: String?,
+    fallbackDefault: String,
+    streaming: Boolean = false,
+    officialDeepSeekEndpoint: Boolean = false,
+    apiStyle: String = "",
+    roleUserLabel: String = "",
+    roleAssistantLabel: String = "",
+): JsonElement {
+    val request = buildJsonObject {
+        put("op", op)
+        conversationId?.let { put("conversationId", it) }
+        generatedFor?.let { put("generatedFor", it) }
+        put("streaming", streaming)
+        put("officialDeepSeekEndpoint", officialDeepSeekEndpoint)
+        put("apiStyle", apiStyle)
+        putJsonArray("messages") {
+            messages.forEach { (role, content) ->
+                addJsonObject {
+                    put("role", role)
+                    put("content", content)
+                }
+            }
+        }
+        currentTitle?.let { put("currentTitle", it) }
+        put("fallbackDefault", fallbackDefault)
+        put("roleUserLabel", roleUserLabel)
+        put("roleAssistantLabel", roleAssistantLabel)
+    }
+    val raw = requireNotNull(NativeCore.titlePlan(request.toString())) {
+        "Native title plan returned null"
+    }
+    return apiProfileJson.parseToJsonElement(raw)
+}
+
+/** 服务端内联标题是否该请求：首轮、标题未改、每会话只试一次（与本地生成同一组护栏）。 */
+fun shouldRequestServerTitle(
+    conversationId: String?,
+    requestedFor: String?,
+    messages: List<Pair<String, String>>,
+    currentTitle: String?,
+    fallbackDefault: String,
+): Boolean = titlePlanJson(
+    op = "request",
+    conversationId = conversationId,
+    generatedFor = requestedFor,
+    messages = messages,
+    currentTitle = currentTitle,
+    fallbackDefault = fallbackDefault,
+).jsonPrimitive.boolean
+
+/**
+ * 本地标题生成计划。Rust 判定服务商/流式/首轮/单用户/标题未改/单次尝试护栏，
+ * 并拼接 600 字以内的 user/assistant 素材与兜底标题；Kotlin 只发起网络请求与落库。
+ */
+fun planTitleGeneration(
+    conversationId: String,
+    generatedFor: String?,
+    streaming: Boolean,
+    officialDeepSeekEndpoint: Boolean,
+    apiStyle: String,
+    messages: List<Pair<String, String>>,
+    currentTitle: String?,
+    fallbackDefault: String,
+    roleUserLabel: String,
+    roleAssistantLabel: String,
+): TitleGenerationPlan {
+    val value = titlePlanJson(
+        op = "generate",
+        conversationId = conversationId,
+        generatedFor = generatedFor,
+        messages = messages,
+        currentTitle = currentTitle,
+        fallbackDefault = fallbackDefault,
+        streaming = streaming,
+        officialDeepSeekEndpoint = officialDeepSeekEndpoint,
+        apiStyle = apiStyle,
+        roleUserLabel = roleUserLabel,
+        roleAssistantLabel = roleAssistantLabel,
+    ).jsonObject
+    return TitleGenerationPlan(
+        action = TitlePlanAction.valueOf(value.getValue("action").jsonPrimitive.content.uppercase()),
+        fallback = value.getValue("fallback").jsonPrimitive.content,
+        material = value.getValue("material").jsonPrimitive.content,
+    )
+}

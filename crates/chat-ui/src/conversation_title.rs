@@ -12,7 +12,7 @@
 
 pub const TITLE_MAX_CHARS: usize = 20;
 
-fn take_utf16_units(text: &str, max_units: usize) -> String {
+pub(crate) fn take_utf16_units(text: &str, max_units: usize) -> String {
     let mut units: Vec<u16> = text.encode_utf16().take(max_units).collect();
     if units.last().is_some_and(|u| (0xD800..=0xDBFF).contains(u)) {
         units.pop();

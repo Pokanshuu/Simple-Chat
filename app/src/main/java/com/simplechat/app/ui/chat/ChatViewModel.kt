@@ -31,13 +31,15 @@ import com.simplechat.app.data.AgentSessionRead
 import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.ThinkingDisplaySettings
-import com.simplechat.app.data.TITLE_MATERIAL_CHARS
 import com.simplechat.app.data.TITLE_MAX_TOKENS
+import com.simplechat.app.data.TitlePlanAction
 import com.simplechat.app.data.isAutoTitle
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.cleanGeneratedTitle
 import com.simplechat.app.data.createLatestReminder
 import com.simplechat.app.data.derivedTitle
+import com.simplechat.app.data.planTitleGeneration
+import com.simplechat.app.data.shouldRequestServerTitle
 import com.simplechat.app.data.titleSystemPrompt
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.CompactionEntity
@@ -3967,15 +3969,13 @@ class ChatViewModel(
      * 三条护栏与 [maybeGenerateTitle] 完全一致：只在首轮、只在标题还是兜底值、
      * 每个会话只试一次。区别只是"谁来起名"（服务端 vs 自己再发一轮请求）。
      */
-    private fun shouldRequestTitle(): Boolean {
-        val id = currentConversationId ?: return false
-        if (serverTitleRequestedFor == id) return false
-        if (messages.count { it.role == MessageRole.USER } != 1) return false
-        val current = currentConversationTitle ?: return true
-        if (current.isBlank() || isAutoTitle(current)) return true
-        val first = messages.firstOrNull { it.role == MessageRole.USER }?.content.orEmpty()
-        return current == derivedTitle(first, Res.get(R.string.conversation_default_title))
-    }
+    private fun shouldRequestTitle(): Boolean = shouldRequestServerTitle(
+        conversationId = currentConversationId,
+        requestedFor = serverTitleRequestedFor,
+        messages = messages.map { it.role.name to it.content },
+        currentTitle = currentConversationTitle,
+        fallbackDefault = Res.get(R.string.conversation_default_title),
+    )
 
 
     // ── 会话标题 ──────────────────────────────────────────
@@ -3998,35 +3998,29 @@ class ChatViewModel(
      * 3. 每个会话只尝试一次。
      */
     private fun maybeGenerateTitle(conversationId: String) {
-        // Official routes already requested an eligible inline title. Keep the local title otherwise.
-        if (isOfficialDeepSeekEndpoint(stored.baseUrl) || apiStyle == ApiStyle.ANTHROPIC) return
-        if (titleGeneratedFor == conversationId) return
-        if (isStreaming) return
-
-        val users = messages.filter { it.role == MessageRole.USER }
-        if (users.size != 1) return
-        val firstUser = users.first()
-        val reply = messages.firstOrNull {
-            it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
-        } ?: return
-
-        val fallback = derivedTitle(firstUser.content, Res.get(R.string.conversation_default_title))
-        val current = currentConversationTitle
-        if (current != null && current != fallback && !isAutoTitle(current)) {
-            // 用户已经改过名（或者这就是上一轮生成的结果）→ 别覆盖
-            titleGeneratedFor = conversationId
-            return
+        val plan = planTitleGeneration(
+            conversationId = conversationId,
+            generatedFor = titleGeneratedFor,
+            streaming = isStreaming,
+            officialDeepSeekEndpoint = isOfficialDeepSeekEndpoint(stored.baseUrl),
+            apiStyle = apiStyle.name,
+            messages = messages.map { it.role.name to it.content },
+            currentTitle = currentConversationTitle,
+            fallbackDefault = Res.get(R.string.conversation_default_title),
+            roleUserLabel = Res.get(R.string.prompt_role_user),
+            roleAssistantLabel = Res.get(R.string.prompt_role_assistant),
+        )
+        when (plan.action) {
+            TitlePlanAction.SKIP -> return
+            TitlePlanAction.MARK -> {
+                // 用户已经改过名（或者这就是上一轮生成的结果）→ 记录尝试，别覆盖
+                titleGeneratedFor = conversationId
+                return
+            }
+            TitlePlanAction.GENERATE -> titleGeneratedFor = conversationId
         }
-
-        titleGeneratedFor = conversationId
-
-        val material = buildString {
-            appendLine(Res.get(R.string.prompt_role_user))
-            appendLine(firstUser.content.take(TITLE_MATERIAL_CHARS))
-            appendLine()
-            appendLine(Res.get(R.string.prompt_role_assistant))
-            append(reply.content.take(TITLE_MATERIAL_CHARS))
-        }
+        val material = plan.material
+        val fallback = plan.fallback
         val model = titleModel()
 
         titleJob = viewModelScope.launch {
@@ -4425,9 +4419,8 @@ class ChatViewModel(
      */
     fun conversationTitle(): String {
         currentConversationTitle?.let { return it }
-        val first = messages.firstOrNull { it.role == MessageRole.USER }?.content?.trim()
-        if (first.isNullOrEmpty()) return Res.get(R.string.conversation_default_title)
-        return first.lineSequence().first().trim().take(20).ifBlank { Res.get(R.string.conversation_default_title) }
+        val first = messages.firstOrNull { it.role == MessageRole.USER }?.content
+        return derivedTitle(first.orEmpty(), Res.get(R.string.conversation_default_title))
     }
 
     companion object {

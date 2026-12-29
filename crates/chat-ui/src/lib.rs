@@ -264,6 +264,7 @@ pub mod attachment_tokens;
 pub mod user_content;
 pub mod generated_image_reference;
 pub mod conversation_title;
+pub mod conversation_title_plan;
 pub mod latest_reminder;
 pub mod time_context;
 pub mod api_key;
