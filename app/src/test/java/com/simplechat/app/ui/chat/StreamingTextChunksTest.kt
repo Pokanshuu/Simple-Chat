@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -61,5 +62,19 @@ class StreamingTextChunksTest {
         assertEquals(text, chunks.joinToString(""))
         val chunker = StreamingTextChunks(maxChars)
         assertEquals(chunks, chunker.chunksOf(text))
+    }
+
+    @Test
+    fun `closing is idempotent and rejects further chunks`() {
+        val chunker = StreamingTextChunks(maxChars)
+        assertEquals(emptyList<String>(), chunker.chunksOf(""))
+        chunker.close()
+        chunker.close()
+        try {
+            chunker.chunksOf("x")
+            fail("closed chunker must reject calls")
+        } catch (expected: IllegalStateException) {
+            assertEquals("StreamingTextChunks is closed", expected.message)
+        }
     }
 }

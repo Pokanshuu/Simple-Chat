@@ -963,6 +963,64 @@ mod shell {
 
 }
 
+/// Opaque streaming text-chunk handles. Each `StreamingTextChunks` owns one
+/// `jlong`; `free` removes the box so it cannot race an in-flight call.
+mod text_chunks {
+    use chat_ui::text_layout::ChunksSession;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChunksSession>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChunksSession>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(max_chars: usize) -> i64 {
+        let Some(session) = ChunksSession::new(max_chars) else {
+            return 0;
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(session)));
+        id
+    }
+
+    pub(super) fn advance(handle: i64, text: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut session = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some(session.advance_json(text))
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
+}
+
 /// Opaque cross-chat-memory session handles. Each Kotlin build owns one `jlong`;
 /// the registry holds `Box<Mutex<MemorySession>>` so `free` cannot race a call.
 mod cross_chat_memory {
@@ -7433,6 +7491,66 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_replyTimelinePlan
             None => null_mut(),
         }
     })
+}
+
+/// Stateless long-text layout operations (`chat-ui::text_layout`):
+/// chunking, message paging and TTS chunking.
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textLayoutPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    share_export::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_ui::text_layout::plan(&request_json) {
+            Some(json) => output(&env, &json),
+            None => null_mut(),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksNew(
+    _: JNIEnv,
+    _: JObject,
+    max_chars: jint,
+) -> jlong {
+    text_chunks::guarded(0, || {
+        if max_chars < 2 {
+            return 0;
+        }
+        text_chunks::create(max_chars as usize)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksCall(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    text: JString,
+) -> jstring {
+    text_chunks::guarded(null_mut(), || {
+        let Some(text) = string(&env, &text) else {
+            return null_mut();
+        };
+        match text_chunks::advance(handle, &text) {
+            Some(json) => output(&env, &json),
+            None => null_mut(),
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = text_chunks::guarded(false, || text_chunks::free(handle));
 }
 
 /// Stateless message-index entry derivation (`chat-ui::message_index`): USER

@@ -115,6 +115,18 @@ class TextChunksTest {
     }
 
     @Test
+    fun `hard split does not tear a surrogate pair`() {
+        val text = "a".repeat(9) + "😀" + "b".repeat(10)
+        val chunks = textChunks(text, maxChars = 10)
+        assertEquals(text, chunks.joinToString(""))
+        for (chunk in chunks) {
+            assertTrue(chunk.isNotEmpty())
+            assertTrue(!chunk.first().isLowSurrogate())
+            assertTrue(!chunk.last().isHighSurrogate())
+        }
+    }
+
+    @Test
     fun `blank lines at a boundary are kept exactly once`() {
         // 边界正好落在 "\n\n" 中间时，绝不能变成两行空白
         val text = buildString {

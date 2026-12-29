@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -46,6 +47,7 @@ internal fun StreamingProcessText(
     modifier: Modifier = Modifier,
 ) {
     val chunker = remember { StreamingTextChunks() }
+    DisposableEffect(chunker) { onDispose { chunker.close() } }
     val chunks = remember(text) { chunker.chunksOf(text) }
     ProcessTextChunks(chunks, modifier)
 }

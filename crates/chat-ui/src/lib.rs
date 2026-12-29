@@ -321,6 +321,7 @@ pub mod reply_accumulator;
 pub mod reply_timeline;
 pub(crate) mod reply_timeline_build;
 pub(crate) mod reply_timeline_text;
+pub mod text_layout;
 pub mod ripple;
 pub mod row_menu_state;
 pub mod selection;

@@ -1,15 +1,21 @@
 package com.simplechat.app.ui.chat
 
-/** System TTS imposes an input limit per utterance. Keep every character and surrogate pair. */
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** System TTS imposes an input limit per utterance. Rust keeps every character and surrogate pair. */
 internal fun speechChunks(text: String, maxChars: Int): List<String> {
-    require(maxChars >= 2)
-    val result = ArrayList<String>()
-    var start = 0
-    while (start < text.length) {
-        var end = minOf(start + maxChars, text.length)
-        if (end < text.length && text[end].isLowSurrogate() && text[end - 1].isHighSurrogate()) end--
-        result += text.substring(start, end)
-        start = end
+    val request = buildJsonObject {
+        put("op", "speechChunks")
+        put("text", text)
+        put("maxChars", maxChars)
     }
-    return result
+    val raw = requireNotNull(NativeCore.textLayoutPlan(request.toString())) {
+        "maxChars must be >= 2"
+    }
+    return apiProfileJson.parseToJsonElement(raw).jsonArray.map { it.jsonPrimitive.content }
 }
