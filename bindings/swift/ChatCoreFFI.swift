@@ -641,6 +641,13 @@ public protocol ConversationRuntimeProtocol: AnyObject, Sendable {
     func appendMessage(conversationId: String, messageId: String, role: MessageRole, content: String, reasoning: String, nowMillis: Int64) throws  -> MessageSnapshot
 
     /**
+     * Merge synthesized blocks (independent web-research evidence gathered
+     * between agent rounds) into the active turn's timeline. Late calls for a
+     * cancelling / finished / unknown turn are ignored.
+     */
+    func appendTurnBlocks(turnId: String, blocksJson: String, nowMillis: Int64) throws
+
+    /**
      * Start an assistant turn (optionally appending the user message first).
      */
     func beginTurn(request: TurnRequest) throws  -> TurnStarted
@@ -706,6 +713,14 @@ public protocol ConversationRuntimeProtocol: AnyObject, Sendable {
      * host time for thinking-block timings.
      */
     func pushStream(turnId: String, seq: Int64, nowMillis: Int64, deltas: [StreamDelta]) throws  -> PushAck
+
+    /**
+     * Rewind the active streaming turn to its `begin_turn` baseline and reset
+     * `next_seq` to 1. Used when an attempt is discarded before any visible
+     * content (search-switch flip, stale-search-answer retry, optional-field
+     * rejection). Emits `MessageCommitted` + `TurnChanged(Streaming)`.
+     */
+    func resetTurn(turnId: String, nowMillis: Int64) throws  -> TurnStarted
 
 }
 /**
@@ -820,6 +835,22 @@ open func appendMessage(conversationId: String, messageId: String, role: Message
         FfiConverterInt64.lower(nowMillis),uniffiCallStatus
     )
 })
+}
+
+    /**
+     * Merge synthesized blocks (independent web-research evidence gathered
+     * between agent rounds) into the active turn's timeline. Late calls for a
+     * cancelling / finished / unknown turn are ignored.
+     */
+open func appendTurnBlocks(turnId: String, blocksJson: String, nowMillis: Int64)throws   {try rustCallWithError(FfiConverterTypeRuntimeException_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_conversationruntime_append_turn_blocks(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(turnId),
+        FfiConverterString.lower(blocksJson),
+        FfiConverterInt64.lower(nowMillis),uniffiCallStatus
+    )
+}
 }
 
     /**
@@ -991,6 +1022,23 @@ open func pushStream(turnId: String, seq: Int64, nowMillis: Int64, deltas: [Stre
 })
 }
 
+    /**
+     * Rewind the active streaming turn to its `begin_turn` baseline and reset
+     * `next_seq` to 1. Used when an attempt is discarded before any visible
+     * content (search-switch flip, stale-search-answer retry, optional-field
+     * rejection). Emits `MessageCommitted` + `TurnChanged(Streaming)`.
+     */
+open func resetTurn(turnId: String, nowMillis: Int64)throws  -> TurnStarted  {
+    return try  FfiConverterTypeTurnStarted_lift(try rustCallWithError(FfiConverterTypeRuntimeException_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_conversationruntime_reset_turn(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(turnId),
+        FfiConverterInt64.lower(nowMillis),uniffiCallStatus
+    )
+})
+}
+
 
 
 }
@@ -1034,228 +1082,6 @@ public func FfiConverterTypeConversationRuntime_lift(_ handle: UInt64) throws ->
 #endif
 @Sendable public func FfiConverterTypeConversationRuntime_lower(_ value: ConversationRuntime) -> UInt64 {
     return FfiConverterTypeConversationRuntime.lower(value)
-}
-
-
-
-
-
-
-/**
- * Response-scoped streaming accumulator exposed to Android and iOS.
- *
- * The state machine itself is pure and lives in `chat_core::reply_accumulator`;
- * this object only adds the `Send + Sync` boundary UniFFI needs for shared
- * handles. Time is always supplied by the caller (`now`), never read here.
- */
-public protocol ReplyAccumulatorCoreProtocol: AnyObject, Sendable {
-
-    /**
-     * Merge one stream event. The whole event is validated before mutation.
-     */
-    func consume(eventJson: String, now: Int64) throws
-
-    /**
-     * Seed an existing reply before a continuation; indices restart at zero.
-     */
-    func seed(blocksJson: String) throws
-
-    /**
-     * Close still-open thinking blocks and clear the response index map.
-     */
-    func settle(now: Int64) throws
-
-    /**
-     * Serialize blocks/title/stop reason/answer/thinking as the existing
-     * `ReplyBlocks` JSON dialect used by Kotlin and Swift adapters.
-     */
-    func snapshotJson() throws  -> String
-
-    /**
-     * Sum thinking durations, closing open blocks at `now`; `None` if none.
-     */
-    func thinkingMillis(now: Int64) throws  -> Int64?
-
-}
-/**
- * Response-scoped streaming accumulator exposed to Android and iOS.
- *
- * The state machine itself is pure and lives in `chat_core::reply_accumulator`;
- * this object only adds the `Send + Sync` boundary UniFFI needs for shared
- * handles. Time is always supplied by the caller (`now`), never read here.
- */
-open class ReplyAccumulatorCore: ReplyAccumulatorCoreProtocol, @unchecked Sendable {
-    fileprivate let handle: UInt64
-
-    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public struct NoHandle {
-        public init() {}
-    }
-
-    // TODO: We'd like this to be `private` but for Swifty reasons,
-    // we can't implement `FfiConverter` without making this `required` and we can't
-    // make it `required` without making it `public`.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    required public init(unsafeFromHandle handle: UInt64) {
-        self.handle = handle
-    }
-
-    // This constructor can be used to instantiate a fake object.
-    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
-    //
-    // - Warning:
-    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public init(noHandle: NoHandle) {
-        self.handle = 0
-    }
-
-#if swift(>=5.8)
-    @_documentation(visibility: private)
-#endif
-    public func uniffiCloneHandle() -> UInt64 {
-        return try! rustCall { uniffi_chat_core_ffi_fn_clone_replyaccumulatorcore(self.handle, $0) }
-    }
-    /**
-     * Invalid restore snapshots start from the empty state, matching the old
-     * JNI bridge contract: stale saved UI state must never block a stream.
-     */
-public convenience init(restoreJson: String?) {
-    let handle =
-        try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_constructor_replyaccumulatorcore_new(
-        FfiConverterOptionString.lower(restoreJson),uniffiCallStatus
-    )
-}
-    self.init(unsafeFromHandle: handle)
-}
-
-    deinit {
-        if handle == 0 {
-            // Mock objects have handle=0 don't try to free them
-            return
-        }
-
-        try! rustCall { uniffi_chat_core_ffi_fn_free_replyaccumulatorcore(handle, $0) }
-    }
-
-
-
-
-    /**
-     * Merge one stream event. The whole event is validated before mutation.
-     */
-open func consume(eventJson: String, now: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_consume(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(eventJson),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-}
-}
-
-    /**
-     * Seed an existing reply before a continuation; indices restart at zero.
-     */
-open func seed(blocksJson: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_seed(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(blocksJson),uniffiCallStatus
-    )
-}
-}
-
-    /**
-     * Close still-open thinking blocks and clear the response index map.
-     */
-open func settle(now: Int64)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_settle(
-            self.uniffiCloneHandle(),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-}
-}
-
-    /**
-     * Serialize blocks/title/stop reason/answer/thinking as the existing
-     * `ReplyBlocks` JSON dialect used by Kotlin and Swift adapters.
-     */
-open func snapshotJson()throws  -> String  {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_snapshot_json(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-
-    /**
-     * Sum thinking durations, closing open blocks at `now`; `None` if none.
-     */
-open func thinkingMillis(now: Int64)throws  -> Int64?  {
-    return try  FfiConverterOptionInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_thinking_millis(
-            self.uniffiCloneHandle(),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-})
-}
-
-
-
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeReplyAccumulatorCore: FfiConverter {
-    typealias FfiType = UInt64
-    typealias SwiftType = ReplyAccumulatorCore
-
-    public static func lift(_ handle: UInt64) throws -> ReplyAccumulatorCore {
-        return ReplyAccumulatorCore(unsafeFromHandle: handle)
-    }
-
-    public static func lower(_ value: ReplyAccumulatorCore) -> UInt64 {
-        return value.uniffiCloneHandle()
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReplyAccumulatorCore {
-        let handle: UInt64 = try readInt(&buf)
-        return try lift(handle)
-    }
-
-    public static func write(_ value: ReplyAccumulatorCore, into buf: inout [UInt8]) {
-        writeInt(&buf, lower(value))
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeReplyAccumulatorCore_lift(_ handle: UInt64) throws -> ReplyAccumulatorCore {
-    return try FfiConverterTypeReplyAccumulatorCore.lift(handle)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeReplyAccumulatorCore_lower(_ value: ReplyAccumulatorCore) -> UInt64 {
-    return FfiConverterTypeReplyAccumulatorCore.lower(value)
 }
 
 
@@ -2950,6 +2776,11 @@ public struct TurnRequest: Equatable, Hashable {
      * Optional user message appended and committed before the placeholder.
      */
     public var userMessage: NewMessage?
+    /**
+     * Continuation seed: reuse the existing assistant message (`message_id`)
+     * instead of adding a placeholder. Mutually exclusive with `user_message`.
+     */
+    public var seed: TurnSeed?
     public var nowMillis: Int64
 
     // Default memberwise initializers are never public by default, so we
@@ -2960,11 +2791,16 @@ public struct TurnRequest: Equatable, Hashable {
          */messageId: String,
         /**
          * Optional user message appended and committed before the placeholder.
-         */userMessage: NewMessage?, nowMillis: Int64) {
+         */userMessage: NewMessage?,
+        /**
+         * Continuation seed: reuse the existing assistant message (`message_id`)
+         * instead of adding a placeholder. Mutually exclusive with `user_message`.
+         */seed: TurnSeed?, nowMillis: Int64) {
         self.turnId = turnId
         self.conversationId = conversationId
         self.messageId = messageId
         self.userMessage = userMessage
+        self.seed = seed
         self.nowMillis = nowMillis
     }
 
@@ -2988,6 +2824,7 @@ public struct FfiConverterTypeTurnRequest: FfiConverterRustBuffer {
                 conversationId: FfiConverterString.read(from: &buf),
                 messageId: FfiConverterString.read(from: &buf),
                 userMessage: FfiConverterOptionTypeNewMessage.read(from: &buf),
+                seed: FfiConverterOptionTypeTurnSeed.read(from: &buf),
                 nowMillis: FfiConverterInt64.read(from: &buf)
         )
     }
@@ -2997,6 +2834,7 @@ public struct FfiConverterTypeTurnRequest: FfiConverterRustBuffer {
         FfiConverterString.write(value.conversationId, into: &buf)
         FfiConverterString.write(value.messageId, into: &buf)
         FfiConverterOptionTypeNewMessage.write(value.userMessage, into: &buf)
+        FfiConverterOptionTypeTurnSeed.write(value.seed, into: &buf)
         FfiConverterInt64.write(value.nowMillis, into: &buf)
     }
 }
@@ -3014,6 +2852,75 @@ public func FfiConverterTypeTurnRequest_lift(_ buf: RustBuffer) throws -> TurnRe
 #endif
 @Sendable public func FfiConverterTypeTurnRequest_lower(_ value: TurnRequest) -> RustBuffer {
     return FfiConverterTypeTurnRequest.lower(value)
+}
+
+
+/**
+ * Existing assistant state a seeded (continuation) turn starts from.
+ */
+public struct TurnSeed: Equatable, Hashable {
+    public var content: String
+    public var reasoning: String
+    /**
+     * Persisted `ReplyBlocks` JSON array; non-empty means block deltas are
+     * accumulated on top of these blocks.
+     */
+    public var timelineJson: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(content: String, reasoning: String,
+        /**
+         * Persisted `ReplyBlocks` JSON array; non-empty means block deltas are
+         * accumulated on top of these blocks.
+         */timelineJson: String?) {
+        self.content = content
+        self.reasoning = reasoning
+        self.timelineJson = timelineJson
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TurnSeed: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTurnSeed: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TurnSeed {
+        return
+            try TurnSeed(
+                content: FfiConverterString.read(from: &buf),
+                reasoning: FfiConverterString.read(from: &buf),
+                timelineJson: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TurnSeed, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.content, into: &buf)
+        FfiConverterString.write(value.reasoning, into: &buf)
+        FfiConverterOptionString.write(value.timelineJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTurnSeed_lift(_ buf: RustBuffer) throws -> TurnSeed {
+    return try FfiConverterTypeTurnSeed.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTurnSeed_lower(_ value: TurnSeed) -> RustBuffer {
+    return FfiConverterTypeTurnSeed.lower(value)
 }
 
 
@@ -3355,93 +3262,6 @@ public func FfiConverterTypeCatalogError_lift(_ buf: RustBuffer) throws -> Catal
 #endif
 @Sendable public func FfiConverterTypeCatalogError_lower(_ value: CatalogError) -> RustBuffer {
     return FfiConverterTypeCatalogError.lower(value)
-}
-
-
-/**
- * Coarse runtime failures shared by stateful core objects.
- *
- * New runtime slices should add variants here only when callers can act on
- * them differently; otherwise a single `InvalidInput` with context is enough.
- */
-public
-enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
-
-
-
-    case InvalidInput(String
-    )
-    case Unavailable
-
-
-
-
-
-
-    public var errorDescription: String? {
-        String(reflecting: self)
-    }
-
-}
-
-#if compiler(>=6)
-extension CoreError: Sendable {}
-#endif
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
-    typealias SwiftType = CoreError
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CoreError {
-        let variant: Int32 = try readInt(&buf)
-        switch variant {
-
-
-
-
-        case 1: return .InvalidInput(
-            try FfiConverterString.read(from: &buf)
-            )
-        case 2: return .Unavailable
-
-         default: throw UniffiInternalError.unexpectedEnumCase
-        }
-    }
-
-    public static func write(_ value: CoreError, into buf: inout [UInt8]) {
-        switch value {
-
-
-
-
-
-        case let .InvalidInput(v1):
-            writeInt(&buf, Int32(1))
-            FfiConverterString.write(v1, into: &buf)
-
-
-        case .Unavailable:
-            writeInt(&buf, Int32(2))
-
-        }
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeCoreError_lift(_ buf: RustBuffer) throws -> CoreError {
-    return try FfiConverterTypeCoreError.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-@Sendable public func FfiConverterTypeCoreError_lower(_ value: CoreError) -> RustBuffer {
-    return FfiConverterTypeCoreError.lower(value)
 }
 
 
@@ -5017,6 +4837,30 @@ fileprivate struct FfiConverterOptionTypeTurnInfo: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeTurnSeed: FfiConverterRustBuffer {
+    typealias SwiftType = TurnSeed?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeTurnSeed.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeTurnSeed.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeTurnUsage: FfiConverterRustBuffer {
     typealias SwiftType = TurnUsage?
 
@@ -6297,25 +6141,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_web_search_state_plan() != 62809) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_consume() != 4917) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_seed() != 42691) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_settle() != 42803) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_snapshot_json() != 25562) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis() != 20289) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() != 38781) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message() != 62135) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_conversationruntime_append_turn_blocks() != 46359) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_begin_turn() != 63620) {
@@ -6354,6 +6186,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_push_stream() != 15333) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn() != 22507) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_method_settingscore_decode() != 61754) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6370,9 +6205,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot() != 42498) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new() != 12270) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new() != 29259) {

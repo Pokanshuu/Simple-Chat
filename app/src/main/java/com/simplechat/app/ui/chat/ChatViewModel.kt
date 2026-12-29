@@ -14,8 +14,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.simplechat.app.R
+import com.simplechat.core.ConversationRuntime
 import com.simplechat.core.SettingsCore
 import com.simplechat.core.SettingsException
+import com.simplechat.core.TurnOutcome
+import com.simplechat.core.TurnRequest
+import com.simplechat.core.TurnSeed
 import com.simplechat.app.data.ApiKey
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.BackgroundGeneration
@@ -121,15 +125,20 @@ import com.simplechat.app.net.mentionsRecentGeneratedImage
  * 对话状态与流式调度。
  *
  * 数据流：
- * - **可见消息列表**由 Rust `chat_messages_state` 持有；Compose 读取只读镜像，
- *   所有写入走 controller intent（流式增量仍只替换目标那一条）。
+ * - **流式回合**的唯一真值是 `ConversationRuntime`（Rust）：SSE 事件映射成 typed
+ *   `StreamDelta` 逐条 `pushStream`；16ms 事件泵只 `pollEvents` 并把 `MessageDelta`
+ *   原位追加进展示缓冲（`ConversationMirror`），`MessageCommitted` 才整条替换。
+ *   非流式的路径变更（打开 / 编辑 / 删除 / 分叉 / 切版本）仍由 Room 驱动，并在下一轮
+ *   `beginTurn` 前用 `load` 把路径投影进 runtime。
  * - **Room** 是持久层，按 §4.4 的策略**节流 checkpoint**：
  *   流中每约 1.5s 落一次盘，流结束/中断时终写一次。
  *   若每个 token 都回写 Room，一次 2000 字回复就是 2000 次磁盘事务。
  *
  * 其他关键点：
- * - **节流合并**：token 先进缓冲区，由独立 flusher 每 [STREAM_THROTTLE_MS] 合并提交一次
- *   （≈ 一帧一次，对齐官方 demo 的 rAF 节拍），避免每个 token 都触发列表重组（§8）。
+ * - **无全量 patch**：流式热路径只传增量（无 `chatMessagesDispatch`、无每 16ms 回传
+ *   整条消息 JSON）；16ms 事件泵按帧合并展示更新，整条提交只发生在 begin / finish。
+ * - **非阻塞取消**：Stop 只 `cancelTurn` + 取消网络协程；收尾 `finishTurn(Cancelled)`
+ *   提交已收到的部分内容。
  * - **不发送 `reasoning_content`**：本期不带 `tools`，官方明确无需回传（§11.1）。
  */
 class ChatViewModel(
@@ -142,16 +151,12 @@ class ChatViewModel(
 
     /** Rust-owned notice state (chat_ui::chat_notices); see ChatNoticesController. */
     private val chatNotices = ChatNoticesController()
-    /** Rust-owned runtime flags (chat_ui::chat_runtime_state); see ChatRuntimeStateController. */
-    private val chatRuntime = ChatRuntimeStateController()
     /** Rust-owned loading-word indicator state (chat_ui::chat_loading_state). */
     private val chatLoading = ChatLoadingStateController()
     /** Rust-owned boolean flags (chat_ui::chat_flags_state). */
     private val chatFlags = ChatFlagsStateController()
     /** Rust-owned active frozen agent-session snapshot (+ former agentSessionInvalid flag). */
     private val chatAgentSession = ChatAgentSessionStateController()
-    /** Rust-owned text/identity fields (chat_ui::chat_text_state). */
-    private val chatText = ChatTextStateController()
     /** Rust-owned transient usage/optimistic-search state (chat_ui::chat_transient_state). */
     private val chatTransient = ChatTransientStateController()
     /** Rust-owned active compaction snapshot (chat_ui::chat_compaction_state). */
@@ -172,8 +177,18 @@ class ChatViewModel(
     private val chatStored = SettingsCore(null)
     /** Compose observation mirror of the Rust-owned settings root, not a second owner. */
     private var chatStoredSnapshot by mutableStateOf(ChatStoredSettingsSnapshotDto())
-    /** Rust-owned visible message list (chat_ui::chat_messages_state). */
-    private val chatMessages = ChatMessagesStateController()
+    /**
+     * Compose display buffer for the active path. During a streaming turn it is
+     * fed by [ConversationRuntime] events (delta append + commit replace); path
+     * edits outside a turn rebuild it from Room exactly like before.
+     */
+    private val chatMessages = ConversationMirror()
+    /** Applies runtime events (MessageDelta / MessageCommitted / Resync) to [chatMessages]. */
+    private val displayProjector = ConversationDisplayProjector(chatMessages)
+    /** Canonical conversation / message / turn state for the active streaming turn. */
+    private val conversationRuntime = ConversationRuntime()
+    /** Turn id of the runtime turn currently being streamed (for non-blocking Stop). */
+    private var activeRuntimeTurnId: String? = null
     /** Read-only Compose view of the Rust-owned settings root. */
     private val stored: StoredSettings get() = chatStoredSnapshot.settings
 
@@ -236,9 +251,7 @@ class ChatViewModel(
         chatLoading.loadingPhrase.takeIf { chatLoading.loadingMessageId == messageId }
 
     /** 当前会话 id；为空表示尚未落库的新对话。 */
-    private var activeConversationId: String?
-        get() = chatText.activeConversationId
-        set(value) { chatText.setActiveConversationId(value) }
+    private var activeConversationId: String? by mutableStateOf(null)
     var currentConversationId: String?
         get() = activeConversationId
         private set(value) {
@@ -252,9 +265,8 @@ class ChatViewModel(
      * 顶栏**必须**用它，而不是从首条用户消息推导 —— 否则用户在抽屉里
      * 重命名之后，顶栏还显示旧标题，两边对不上。
      */
-    var currentConversationTitle: String?
-        get() = chatText.currentConversationTitle
-        private set(value) { chatText.setCurrentConversationTitle(value) }
+    var currentConversationTitle: String? by mutableStateOf(null)
+        private set
 
     /**
      * 「新对话」的**待用标题** —— 用户在发出第一条消息之前就起好的名。
@@ -309,9 +321,8 @@ class ChatViewModel(
      * 前者要跟到底部，后者要停在原处。用 `messages.size` 分辨不出来
      * （换版本时条数常常一样）。
      */
-    var pathRevision: Int
-        get() = chatRuntime.pathRevision
-        private set(value) { chatRuntime.setPathRevision(value) }
+    var pathRevision: Int by mutableStateOf(0)
+        private set
 
     /**
      * 是否正在切换会话（已切走、新会话的内容还在读）。
@@ -319,9 +330,8 @@ class ChatViewModel(
      * 界面用它决定何时做交叉溶解与"落到最新一条" —— 这两件事都必须
      * 等新内容就位再做，否则溶的是旧内容、滚的是旧列表。
      */
-    var switching: Boolean
-        get() = chatRuntime.switching
-        private set(value) { chatRuntime.setSwitching(value) }
+    var switching: Boolean by mutableStateOf(false)
+        private set
 
     // ── 上下文压缩（设计文档 §9.1.1③）────────────────────
     //
@@ -343,12 +353,10 @@ class ChatViewModel(
     val activeCompaction: CompactionEntity?
         get() = validCompaction(messages, compaction)
 
-    var compacting: Boolean
-        get() = chatRuntime.compacting
-        private set(value) { chatRuntime.setCompacting(value) }
-    var compactionStatus: String?
-        get() = chatRuntime.compactionStatus
-        private set(value) { chatRuntime.setCompactionStatus(value) }
+    var compacting: Boolean by mutableStateOf(false)
+        private set
+    var compactionStatus: String? by mutableStateOf(null)
+        private set
 
     private var compactJob: Job? = null
     private var compactGeneration = 0L
@@ -366,9 +374,8 @@ class ChatViewModel(
         get() = chatConversationSettings.settings
         private set(value) { chatConversationSettings.setSettings(value) }
 
-    var isStreaming: Boolean
-        get() = chatRuntime.isStreaming
-        private set(value) { chatRuntime.setStreaming(value) }
+    var isStreaming: Boolean by mutableStateOf(false)
+        private set
 
     var imageSkipNotice: String?
         get() = chatNotices.imageSkipNotice
@@ -663,9 +670,8 @@ class ChatViewModel(
         }
     }
 
-    var refreshingModels: Boolean
-        get() = chatRuntime.refreshingModels
-        private set(value) { chatRuntime.setRefreshingModels(value) }
+    var refreshingModels: Boolean by mutableStateOf(false)
+        private set
 
     var modelHint: String?
         get() = chatNotices.modelHint
@@ -1021,6 +1027,9 @@ class ChatViewModel(
         searchController.request(targetMessageId, query, reasoningMatch)
         imageSkipNotice = null
         retrySkipNotice = null
+        // Capture the outgoing stream job before stop() clears the field: its
+        // NonCancellable finalization may still be committing the partial reply.
+        val finishingStream = streamJob
         stop()
         cancelCompaction()
         switchJob?.cancel()
@@ -1046,24 +1055,35 @@ class ChatViewModel(
 
         switchJob = viewModelScope.launch {
             try {
+            runCatching { finishingStream?.join() }
             val conversation = repository.findConversation(id)
             if (generation != switchGeneration) return@launch
             if (conversation == null) {
                 newConversation()
                 return@launch
             }
-            // 先清扫上次被中断的流式消息，否则它会以 STREAMING 状态卡在界面上
-            repository.resolveDanglingStreams(id)
             if (targetMessageId != null && !repository.revealSearchMessage(id, targetMessageId)) {
                 // 收藏指向的消息已彻底删除 / 不在可导航树里：打开会话即可，不把定位失败当加载失败。
                 searchController.dismiss()
             }
 
-            val loadedRaw = repository.loadActivePath(id)
+            /*
+             * P1-2b：上次进程被杀留下的 STREAMING 行先交给 ConversationRuntime 收尾——
+             * load(turn=Cancelling) → finishTurn(Cancelled) 提交已收到的部分内容并落 Room。
+             * 其它分支上的遗留流式行仍由 resolveDanglingStreams 清理。
+             */
+            val rawLoaded = repository.loadActivePath(id)
+            val recovered = recoverDanglingTurn(id, rawLoaded)
+            repository.resolveDanglingStreams(id)
+            // Any remaining STREAMING row (for example an older abandoned branch)
+            // was just settled by resolveDanglingStreams; reflect that in the display.
+            val settled = recovered.map { message ->
+                if (message.status == MessageStatus.STREAMING) message.copy(status = MessageStatus.STOPPED) else message
+            }
             // The previous conversation is still visible here. Persist the metadata, but do not
             // patch that visible list by message ID before this conversation is published.
             val loaded = backfillAttachmentSizes(
-                loadedRaw,
+                settled,
                 stored,
                 timeoutMillis = 5_000,
                 syncVisible = false,
@@ -2711,6 +2731,9 @@ class ChatViewModel(
         if (!isStreaming) return
         if (compacting) cancelCompaction()
         stoppedByUser = true
+        // 非阻塞取消：只把 runtime turn 置为 Cancelling 并关闭网络协程；
+        // 流协程退出时在收尾里 finishTurn(Cancelled) 提交已收到的部分内容。
+        activeRuntimeTurnId?.let { turnId -> runCatching { conversationRuntime.cancelTurn(turnId) } }
         contextUsageTracker.settle(streamGeneration)
         ++streamGeneration
         isStreaming = false
@@ -2858,20 +2881,18 @@ class ChatViewModel(
         thinkingOverridesController.close()
         searchController.close()
         chatNotices.close()
-        chatRuntime.close()
         chatLoading.close()
         chatFlags.close()
         chatAgentSession.close()
         chatContextStats.close()
         chatFavorites.close()
-        chatText.close()
         chatTransient.close()
         chatCompaction.close()
         chatPresets.close()
         chatModels.close()
         chatConversationSettings.close()
         chatStored.close()
-        chatMessages.close()
+        conversationRuntime.close()
         BackgroundGeneration.sync(false)
         super.onCleared()
     }
@@ -2988,12 +3009,14 @@ class ChatViewModel(
                 "tool=$imageToolEnabled references=${editReferences.size} vision=${visualFollowUp != null}")
         }
         streamJob = viewModelScope.launch {
-            // Declared before the try so the finally below can always close
-            // the Rust handle, but constructed at the original point below.
-            val accumulator = if (extended) ReplyAccumulator() else null
+            var runtimeTurnReady = false
+            var runtimeCursor = 0L
+            var runtimeSeq = 1L
+            var failure: String? = null
+            var cancelled = false
+            var serverTitle: String? = null
             try {
             val startedAt = SystemClock.elapsedRealtime()
-            var lastCheckpointAt = startedAt
             var firstTokenAt: Long? = null
             var contentChars = 0
             var optionalFieldsSent = false
@@ -3017,42 +3040,41 @@ class ChatViewModel(
             var reasoningStartedAt: Long? = null
             var reasoningEndedAt: Long? = null
 
-            var reasoningText = ""
-            var contentText = ""
-            val reasonBuf = StringBuilder()
-            var hasReasoningText = false
-            val contentBuf = StringBuilder()
-
-            /*
-             * 扩展通道的块累加器。
-             *
-             * OpenAI 通道的回复没有"结构"（只有正文 + 思考两股流），所以这里为 null，
-             * 走原来的 StringBuilder 路径。两条通道只在**收事件**时分叉，
-             * 落盘、节流、性能统计全部共用，避免为了一个功能复制一整套流式调度。
-             */
-            // 续写：以已有块开局，新内容往后面接（见 ReplyAccumulator.seed）
-            if (accumulator != null && prefix != null) accumulator.seed(prefix.timeline)
-            var timeline: List<ReplyBlock> = prefix?.timeline.orEmpty()
             var research = com.simplechat.app.net.SearchAugmentation()
             val citations = linkedMapOf<String, com.simplechat.app.net.Citation>()
-            var dirty = false
+            // Image-tool takeover: text produced before the tool call is removed from the
+            // final content/timeline (the runtime snapshot keeps the raw concatenation).
+            var preImageContent = ""
+            var preImageTextBlocks = 0
 
-            fun refreshBuffered() {
-                if (accumulator != null) {
-                    timeline = accumulator.blocks
-                    reasoningText = accumulator.thinking
-                    contentText = accumulator.answer
-                } else {
-                    val liveReasoning = reasonBuf.toString()
-                    val liveContent = contentBuf.toString()
-                    reasoningText = liveReasoning
-                    contentText = liveContent
-                    if (research.blocks.isNotEmpty() || citations.isNotEmpty()) {
-                        timeline = research.replyBlocks(liveReasoning, liveContent, reasoningStartedAt, reasoningEndedAt).map { block ->
-                            if (block is ReplyBlock.Text) block.copy(citations = citations.values.toList()) else block
-                        }
-                    }
-                }
+            /*
+             * P1-2b：流式真值归 `ConversationRuntime`（Rust）。
+             *
+             * - SSE 事件映射为 typed `StreamDelta` 后逐条 `pushStream`（只带本次增量）；
+             * - 独立 16ms 节拍只做 `pollEvents` → 原位追加展示缓冲，不再回传整条消息；
+             * - `MessageCommitted`（begin 占位 / finish 终态）才整条替换运行时字段；
+             * - 1.5s checkpoint 从 runtime 的 `checkpoint()` 读内容，落 Room；
+             * - Stop 只 `cancelTurn` + 取消网络协程，收尾时 `finishTurn(Cancelled)` 提交部分内容。
+             */
+            try {
+                beginRuntimeTurn(conversationId, replyId, turnId, prefix, startedAt)
+                activeRuntimeTurnId = turnId
+                runtimeTurnReady = true
+                displayProjector.resetTurn()
+                runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                failure = error.userMessage()
+            }
+
+            fun pushEvent(event: StreamEvent, now: Long) {
+                if (!runtimeTurnReady) return
+                val delta = event.toStreamDelta() ?: return
+                val ack = runCatching {
+                    conversationRuntime.pushStream(turnId, runtimeSeq, now, listOf(delta))
+                }.getOrNull() ?: return
+                if (ack.ignored) return
+                runtimeSeq = ack.nextSeq
             }
 
             /** 正文（或正文块）一出现 = 思维链已经写完，思考栏当场收口。 */
@@ -3073,30 +3095,65 @@ class ChatViewModel(
                 }
             }
 
-            // 节流提交器：与 collect 同在主线程调度器，天然串行，无需加锁
-            val flusher = launch {
-                var checkpointJob: Job? = null
-                var needsCheckpoint = false
-                while (isActive) {
-                    delay(STREAM_THROTTLE_MS)
-                    if (dirty) {
-                        refreshBuffered()
-                        patch(replyId) { it.copy(reasoning = reasoningText.ifEmpty { null }, content = contentText, timeline = timeline) }
-                        dirty = false
-                        needsCheckpoint = true
+            /**
+             * 首 token 之前把这一轮作废重来：把 runtime 的 turn 回卷到 begin 时的
+             * baseline（续写种子或空），序号回到 1，并同步重置本地计时/引用/展示。
+             */
+            fun discardStaleSearchAnswer() {
+                if (runtimeTurnReady) {
+                    runCatching { conversationRuntime.resetTurn(turnId, SystemClock.elapsedRealtime()) }
+                    runtimeSeq = 1
+                    displayProjector.resetTurn()
+                    runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+                }
+                citations.clear()
+                contentChars = 0
+                firstTokenAt = null
+                reasoningStartedAt = null
+                reasoningEndedAt = null
+                serverTitle = null
+                if (!extended) {
+                    patch(replyId) { message ->
+                        message.copy(timeline = plainTimeline(research, "", "", citations, null, null))
                     }
+                }
+            }
 
-                    val now = SystemClock.elapsedRealtime()
-                    if (needsCheckpoint && checkpointJob?.isCompleted != false && now - lastCheckpointAt >= CHECKPOINT_INTERVAL_MS) {
-                        lastCheckpointAt = now
-                        needsCheckpoint = false
-                        val r = reasoningText
-                        val c = contentText
-                        val t = timeline
-                        checkpointJob = launch {
-                            withContext(NonCancellable + Dispatchers.IO) {
-                                runCatching { repository.checkpoint(replyId, c, r, t) }
-                            }
+            // 事件泵：16ms 一帧只拉 runtime 事件并原位追加展示缓冲（不再有 16ms 全量 patch）。
+            val eventPump = launch {
+                while (isActive) {
+                    delay(EVENT_POLL_INTERVAL_MS)
+                    runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+                }
+            }
+
+            // 1.5s checkpoint：内容取自 runtime.checkpoint()，时间线取展示缓冲（delta 投影）。
+            val checkpointLoop = launch {
+                while (isActive) {
+                    delay(CHECKPOINT_INTERVAL_MS)
+                    if (!runtimeTurnReady || !isStreaming) continue
+                    val checkpoint = runCatching { conversationRuntime.checkpoint(conversationId) }.getOrNull() ?: continue
+                    val message = checkpoint.messages.lastOrNull { it.id == replyId } ?: continue
+                    if (message.status != com.simplechat.core.MessageStatus.STREAMING) continue
+                    // Content/reasoning/timeline come from the display projection so the
+                    // checkpoint is always self-consistent (e.g. image-tool takeover clears
+                    // text that the raw runtime message still contains).
+                    val display = currentDisplay(replyId)
+                    val content = display?.content ?: message.content
+                    val reasoning = display?.reasoning ?: message.reasoning.ifEmpty { null }
+                    val timeline = if (extended) {
+                        display?.timeline ?: decodeReplyBlocks(message.timelineJson)
+                    } else {
+                        plainTimeline(research, reasoning.orEmpty(), content, citations, reasoningStartedAt, reasoningEndedAt)
+                    }
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching {
+                            repository.checkpoint(
+                                id = replyId,
+                                content = content,
+                                reasoning = reasoning,
+                                timeline = timeline,
+                            )
                         }
                     }
                 }
@@ -3112,9 +3169,6 @@ class ChatViewModel(
                 ) canDegrade = true
                 return if (event.code != null) event.message else serverErrorText(event.message)
             }
-            var failure: String? = null
-            var cancelled = false
-            var serverTitle: String? = null
 
             fun turnImageRequest(prompt: String, edit: Boolean): ImageRequest {
                 val config = route.imageGenApi
@@ -3141,20 +3195,9 @@ class ChatViewModel(
                 generatedImageAttached = true
                 patch(replyId) { it.copy(attachments = listOf(attachment), imageGeneration = true) }
                 Diagnostics.log("IMG", "attached")
-                dirty = true
             }
 
             var memorySnapshot: String? = null
-
-            /*
-             * 本轮开始时的输出基线。两件事靠它撤回已经流出去的内容：
-             * 1. "模型声称搜索没开"的恢复重试；
-             * 2. "开关在首 token 前被打开"—— 直接丢掉这一轮请求并用新状态重发。
-             * 放在请求外面而不是每次 attempt 内部：开关翻转发生在请求流之外。
-             */
-            val answerStart = accumulator?.blocks.orEmpty()
-            val plainAnswerStart = contentBuf.length
-            val reasoningStart = reasonBuf.length
 
             /** 本轮请求开始时的搜索开关。 */
             var switchBaseline = liveSearchSwitch(route.activeApiProfileId)
@@ -3174,22 +3217,6 @@ class ChatViewModel(
                     it.kind == com.simplechat.app.net.AgentTranscriptKind.TOOL_CALL
                 } == true,
             )
-
-            fun discardStaleSearchAnswer() {
-                accumulator?.seed(answerStart)
-                contentBuf.setLength(plainAnswerStart)
-                reasonBuf.setLength(reasoningStart)
-                hasReasoningText = reasonBuf.isNotBlank()
-                if (!hasReasoningText && accumulator == null) reasoningText = ""
-                citations.clear()
-                contentChars = 0
-                firstTokenAt = null
-                reasoningStartedAt = null
-                reasoningEndedAt = null
-                refreshBuffered()
-                patch(replyId) { it.copy(content = contentText, reasoning = reasoningText.ifEmpty { null }, timeline = timeline) }
-                dirty = true
-            }
 
             suspend fun streamAttempt(textOnly: Boolean) {
                 /*
@@ -3222,10 +3249,16 @@ class ChatViewModel(
                             blocksImageToolExecution(latestQuestion) -> AgentToolOutcome(AgentToolStatus.BLOCKED, "No image was generated. The request was explicitly non-generative or only asked about capability.")
                             edit && editReferences.isEmpty() -> AgentToolOutcome(AgentToolStatus.INVALID_ARGUMENTS, "No image was generated. Ask the user to attach the original image.")
                             else -> {
-                                accumulator?.seed(accumulator.blocks.filterNot { it is ReplyBlock.Text })
-                                contentBuf.clear()
-                                refreshBuffered()
-                                patch(replyId) { it.copy(content = contentText, timeline = timeline) }
+                                // 图片工具接管：展示上撤掉工具调用前的正文/正文块（运行时快照保留原文，收尾按 pendingImageTool 过滤）。
+                                runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+                                preImageContent += currentDisplay(replyId)?.content.orEmpty()
+                                preImageTextBlocks += currentDisplay(replyId)?.timeline?.count { it is ReplyBlock.Text } ?: 0
+                                patch(replyId) { message ->
+                                    message.copy(
+                                        content = "",
+                                        timeline = if (extended) message.timeline.filterNot { it is ReplyBlock.Text } else research.blocks,
+                                    )
+                                }
                                 try {
                                     generateTurnImage(turnImageRequest(invocation.prompt, edit))
                                     AgentToolOutcome.success("Image generated and attached to this reply by SimpleChat. No image pixels were sent to the chat model.")
@@ -3243,11 +3276,17 @@ class ChatViewModel(
                     WebResearchSession(route.copy(baseUrl = route.baseUrl.ifBlank { routeProvider.defaultBaseUrl }), latestQuestion,
                         recentTurns = messages.filter { it.role == MessageRole.USER && it.id != latestUser?.id }
                             .takeLast(3).map { "user" to it.content.take(700) }) { blocks ->
+                        runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
                         val added = blocks.drop(research.blocks.size)
                         research = research.copy(blocks = blocks)
-                        accumulator?.seed(accumulator.blocks + added)
-                        refreshBuffered()
-                        patch(replyId) { it.copy(timeline = timeline) }
+                        if (extended && runtimeTurnReady && added.isNotEmpty()) {
+                            runCatching { conversationRuntime.appendTurnBlocks(turnId, encodeReplyBlocks(added), SystemClock.elapsedRealtime()) }
+                            patch(replyId) { it.copy(timeline = it.timeline + added) }
+                        } else {
+                            patch(replyId) { message ->
+                                message.copy(timeline = plainTimeline(research, message.reasoning.orEmpty(), message.content, citations, reasoningStartedAt, reasoningEndedAt))
+                            }
+                        }
                     }
                 } else null
                 val nativeQueries = mutableSetOf<String>()
@@ -3256,7 +3295,11 @@ class ChatViewModel(
                     return if (nativeQueries.size >= 3 || !nativeQueries.add(if (fetch) input else input.lowercase())) {
                         AgentToolOutcome(AgentToolStatus.BUDGET_EXCEEDED, "Web request already attempted or budget exhausted.")
                     } else {
-                        val evidence = ReplyAccumulator()
+                        val lookupId = "lookup-${java.util.UUID.randomUUID()}"
+                        val lookupTurn = "$lookupId-turn"
+                        val lookupReply = "$lookupId-reply"
+                        val evidence = ConversationRuntime()
+                        var lookupSeq = 1L
                         try {
                         val baseUrl = route.baseUrl.ifBlank { routeProvider.defaultBaseUrl }
                         val headers = routeProvider.headersFor(openCodeSessionId)
@@ -3270,31 +3313,58 @@ class ChatViewModel(
                         )
                         var lookupFailed = false
                         var lookupStop: String? = null
+                        val lookupStartedAt = SystemClock.elapsedRealtime()
+                        evidence.createConversation(lookupId, "", lookupStartedAt)
+                        evidence.beginTurn(
+                            TurnRequest(
+                                turnId = lookupTurn,
+                                conversationId = lookupId,
+                                messageId = lookupReply,
+                                userMessage = null,
+                                seed = null,
+                                nowMillis = lookupStartedAt,
+                            ),
+                        )
                         val completed = kotlinx.coroutines.withTimeoutOrNull(35_000) {
                             agentLog(activeRound, "bridge wire protocol=ANTHROPIC tools=${lookupRequest.tools.joinToString(",") { it.name }} choice=-")
                             chatApi.streamMessage(baseUrl, route.apiKey, lookupRequest, extraHeaders = headers,
                                 retryBeforeContent = false).collect { event ->
                                 if (event is StreamEvent.Error) lookupFailed = true
                                 if (event is StreamEvent.Stopped) lookupStop = event.reason
-                                evidence.consume(event, SystemClock.elapsedRealtime())
+                                event.toStreamDelta()?.let { delta ->
+                                    val ack = evidence.pushStream(lookupTurn, lookupSeq, SystemClock.elapsedRealtime(), listOf(delta))
+                                    lookupSeq = ack.nextSeq
+                                }
                             }
                             true
                         }
                         agentLog(activeRound, "bridge response stop=${diagnosticToken(lookupStop)} error=$lookupFailed timeout=${completed != true}")
-                        val blocks = evidence.blocks.filter { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult || it is ReplyBlock.FetchResult }
+                        val lookupSummary = evidence.finishTurn(
+                            lookupTurn,
+                            if (lookupFailed) TurnOutcome.Failed("lookup failed") else TurnOutcome.Completed,
+                            SystemClock.elapsedRealtime(),
+                        )
+                        val lookupBlocks = decodeReplyBlocks(lookupSummary.snapshot.timelineJson)
+                        val blocks = lookupBlocks.filter { it is ReplyBlock.ToolUse || it is ReplyBlock.SearchResult || it is ReplyBlock.FetchResult }
                         if (blocks.isNotEmpty()) {
+                            runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
                             research = research.copy(blocks = research.blocks + blocks)
-                            accumulator?.seed(accumulator.blocks + blocks)
-                            refreshBuffered()
-                            patch(replyId) { it.copy(timeline = timeline) }
+                            if (extended && runtimeTurnReady) {
+                                runCatching { conversationRuntime.appendTurnBlocks(turnId, encodeReplyBlocks(blocks), SystemClock.elapsedRealtime()) }
+                                patch(replyId) { it.copy(timeline = it.timeline + blocks) }
+                            } else {
+                                patch(replyId) { message ->
+                                    message.copy(timeline = plainTimeline(research, message.reasoning.orEmpty(), message.content, citations, reasoningStartedAt, reasoningEndedAt))
+                                }
+                            }
                         }
                         if (completed == true && !lookupFailed && fetch &&
-                            blocks.filterIsInstance<ReplyBlock.FetchResult>().any { !it.failed } && evidence.answer.isNotBlank()) {
-                            AgentToolOutcome.success(evidence.answer.take(4000) + "\nSource: $input")
+                            blocks.filterIsInstance<ReplyBlock.FetchResult>().any { !it.failed } && lookupSummary.snapshot.content.isNotBlank()) {
+                            AgentToolOutcome.success(lookupSummary.snapshot.content.take(4000) + "\nSource: $input")
                         } else if (!fetch && completed == true && !lookupFailed && com.simplechat.app.net.hasSuccessfulWebSearch(blocks)) {
                             val sources = blocks.filterIsInstance<ReplyBlock.SearchResult>().flatMap { it.results }
                                 .distinctBy { it.url }.take(12)
-                            AgentToolOutcome.success(evidence.answer.take(4000) + "\nSources:\n" + sources.joinToString("\n") {
+                            AgentToolOutcome.success(lookupSummary.snapshot.content.take(4000) + "\nSources:\n" + sources.joinToString("\n") {
                                 "${it.url} ${it.title.orEmpty().take(160)} ${it.snippet.orEmpty().take(300)}"
                             })
                         } else if (completed != true || lookupFailed || blocks.any {
@@ -3333,7 +3403,7 @@ class ChatViewModel(
                     (prefetched ?: if (agentSession?.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY) != false) crossChatMemoryFor(route, conversationId, latestQuestion) else "").also { memorySnapshot = it }
                 }
                 contextUsageTracker.recordInjectedMemory(generation, conversationId, latestUser?.id, memoryText)
-                if (accumulator != null) {
+                if (extended) {
                     val request = buildAnthropicRequestNow(
                         prefix, headContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
                         today = turnDate,
@@ -3376,6 +3446,7 @@ class ChatViewModel(
                          * 此时没有任何可见正文，重发是免费的；晚一轮生效才是"开关不实时"的来源。
                          */
                         if (!bodyCommitted && searchSwitchFlippedBeforeBody()) throw SearchSwitchFlipped()
+                        val now = SystemClock.elapsedRealtime()
                         when (event) {
                             is StreamEvent.BlockStart -> {
                                 if (event.block is ReplyBlock.Text) {
@@ -3383,8 +3454,7 @@ class ChatViewModel(
                                     noteBody()
                                 }
                                 if (event.block is ReplyBlock.Thinking) noteThinking()
-                                accumulator.consume(event, SystemClock.elapsedRealtime())
-                                dirty = true
+                                pushEvent(event, now)
                             }
 
                             is StreamEvent.TextDelta -> {
@@ -3393,28 +3463,39 @@ class ChatViewModel(
                                     noteBody()
                                     contentChars += event.text.length
                                 }
-                                accumulator.consume(event, SystemClock.elapsedRealtime())
-                                dirty = true
+                                pushEvent(event, now)
                             }
 
                             is StreamEvent.ThinkingDelta -> {
                                 noteThinking()
-                                accumulator.consume(event, SystemClock.elapsedRealtime())
-                                dirty = true
+                                pushEvent(event, now)
                             }
 
-                            is StreamEvent.Title -> serverTitle = event.text
+                            is StreamEvent.Title -> {
+                                serverTitle = event.text
+                                pushEvent(event, now)
+                            }
 
                             is StreamEvent.CitationDelta, is StreamEvent.SignatureDelta,
-                            is StreamEvent.BlockStop, is StreamEvent.Stopped -> {
+                            is StreamEvent.BlockStop -> {
                                 imageTool.consume(event)
-                                accumulator.consume(event, SystemClock.elapsedRealtime())
-                                dirty = true
+                                pushEvent(event, now)
                             }
 
-                            is StreamEvent.Usage -> recordUsage(event)
+                            is StreamEvent.Stopped -> {
+                                imageTool.consume(event)
+                                pushEvent(event, now)
+                            }
 
-                            is StreamEvent.ToolCallDelta -> imageTool.consume(event)
+                            is StreamEvent.Usage -> {
+                                recordUsage(event)
+                                pushEvent(event, now)
+                            }
+
+                            is StreamEvent.ToolCallDelta -> {
+                                imageTool.consume(event)
+                                pushEvent(event, now)
+                            }
 
                             StreamEvent.Done -> Unit
 
@@ -3492,37 +3573,42 @@ class ChatViewModel(
                         extraInputTokens = outgoingAttachmentBudgetTokens(),
                     ) }.collect { event ->
                         if (!bodyCommitted && searchSwitchFlippedBeforeBody()) throw SearchSwitchFlipped()
+                        val now = SystemClock.elapsedRealtime()
                         when (event) {
                             is StreamEvent.Reasoning -> {
                                 // 请求档位控制发送参数，显示以服务端实际返回为准。
                                 // 保留空白分片，等收到可见文字才开始计时和发布思考内容。
-                                reasonBuf.append(event.text)
-                                if (!hasReasoningText && event.text.isNotBlank()) {
-                                    hasReasoningText = true
-                                    noteThinking()
-                                }
-                                if (hasReasoningText) dirty = true
+                                if (reasoningStartedAt == null && reasoningEndedAt == null && event.text.isNotBlank()) noteThinking()
+                                pushEvent(event, now)
                             }
 
                             is StreamEvent.Content -> {
                                 bodyCommitted = true
                                 noteBody()
-                                contentBuf.append(event.text)
                                 contentChars += event.text.length
-                                dirty = true
+                                pushEvent(event, now)
                             }
 
-                            is StreamEvent.Title -> serverTitle = event.text
+                            is StreamEvent.Title -> {
+                                serverTitle = event.text
+                                pushEvent(event, now)
+                            }
                             is StreamEvent.CitationDelta -> {
                                 citations[event.citation.url] = event.citation
-                                dirty = true
+                                pushEvent(event, now)
                             }
 
                             /* 有些网关把用量放在流末尾单独一帧 —— 这里如实收下，
                                缓存命中率就是从这里来的（见 recordUsage）。 */
-                            is StreamEvent.Usage -> recordUsage(event)
+                            is StreamEvent.Usage -> {
+                                recordUsage(event)
+                                pushEvent(event, now)
+                            }
 
-                            is StreamEvent.ToolCallDelta -> imageTool.consume(event)
+                            is StreamEvent.ToolCallDelta -> {
+                                imageTool.consume(event)
+                                pushEvent(event, now)
+                            }
 
                             StreamEvent.Done -> Unit
 
@@ -3537,7 +3623,10 @@ class ChatViewModel(
                                 failure = sendError(event)
                             }
 
-                            is StreamEvent.Stopped -> imageTool.consume(event)
+                            is StreamEvent.Stopped -> {
+                                imageTool.consume(event)
+                                pushEvent(event, now)
+                            }
 
                             // 块级事件只属于 Anthropic 通道；这条路径上忽略
                             else -> Unit
@@ -3579,9 +3668,14 @@ class ChatViewModel(
                 }
             }
 
-            fun canRetryThisTurn(): Boolean = research.blocks.isEmpty() && !pendingImageTool && prefix == null && contentChars == 0 && reasonBuf.isEmpty() &&
-                accumulator?.answer.isNullOrEmpty() && accumulator?.thinking.isNullOrEmpty() &&
-                generation == streamGeneration && !stoppedByUser
+            fun canRetryThisTurn(): Boolean {
+                runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+                val live = currentDisplay(replyId)
+                val liveBlank = live == null || (live.content.isBlank() && live.reasoning.isNullOrBlank() &&
+                    live.timeline.none { it is ReplyBlock.Text || it is ReplyBlock.Thinking })
+                return research.blocks.isEmpty() && !pendingImageTool && prefix == null && liveBlank &&
+                    generation == streamGeneration && !stoppedByUser
+            }
 
             try {
                 sendAttempt(omitAttachmentsAndTools)
@@ -3591,9 +3685,14 @@ class ChatViewModel(
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     failure = null
                     research = com.simplechat.app.net.SearchAugmentation()
-                    timeline = emptyList()
-                    accumulator?.seed(timeline)
-                    dirty = true
+                    if (runtimeTurnReady) {
+                        runCatching { conversationRuntime.resetTurn(turnId, SystemClock.elapsedRealtime()) }
+                        runtimeSeq = 1
+                        displayProjector.resetTurn()
+                        runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+                    }
+                    citations.clear()
+                    patch(replyId) { it.copy(timeline = emptyList(), content = "", reasoning = null) }
                     if (route.showRetrySkipNotice) retrySkipNotice = Res.get(R.string.retry_skipped_notice)
                     Diagnostics.log("AGENT", "turn=$turnId transition reason=optional_fields_rejected")
                     sendAttempt(textOnly)
@@ -3629,7 +3728,8 @@ class ChatViewModel(
                     failure = t.userMessage()
                 }
             } finally {
-                flusher.cancel()
+                eventPump.cancel()
+                checkpointLoop.cancel()
                 contextUsageTracker.clearLiveToolHistory(generation)
             }
 
@@ -3639,9 +3739,10 @@ class ChatViewModel(
                 val results = transcript.events.count { it.kind == com.simplechat.app.net.AgentTranscriptKind.TOOL_RESULT }
                 Diagnostics.log("AGENT", "turn=$turnId attempt=$agentAttempt events=${transcript.events.size} calls=$calls results=$results")
             }
-            accumulator?.settle(finishedAt)
+            // 把流式期间尚未拉取的事件补齐再判断"无内容"。
+            runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
             if (reasoningStartedAt != null && reasoningEndedAt == null) reasoningEndedAt = finishedAt
-            refreshBuffered()
+
             /*
              * 这里**不做任何"审核/撤回"处理**。
              *
@@ -3650,15 +3751,57 @@ class ChatViewModel(
              * "refusal 时丢弃已下发内容"做过一次，结果是一段已经写完的回复在收尾瞬间被吞掉，
              * 用户看到的只有"写完了，然后没了"。那是数据丢失，客户端没有理由替服务端做这件事。
              */
+            val preFinish = currentDisplay(replyId)
             if (failure == null && !cancelled && generation == streamGeneration &&
                 !pendingImageTool && !generatedImageAttached && !imageToolFailed &&
-                localAnswer == null && contentText.isBlank()
+                localAnswer == null && preFinish?.content.isNullOrBlank()
             ) {
-                Diagnostics.log("CHAT", "model stream ended without answer stop=${accumulator?.stopReason}")
+                Diagnostics.log("CHAT", "model stream ended without answer stop=${preFinish?.stopReason}")
                 failure = Res.get(R.string.error_no_content)
             }
+
+            // 收尾：把 runtime turn 提交为完整快照（取消/失败时提交已收到的部分内容）。
+            val outcomeCancelled = cancelled || generation != streamGeneration
+            val runtimeOutcome: TurnOutcome = when {
+                outcomeCancelled -> TurnOutcome.Cancelled
+                failure != null -> TurnOutcome.Failed(failure!!)
+                else -> TurnOutcome.Completed
+            }
+            val summary = if (runtimeTurnReady) {
+                runCatching { conversationRuntime.finishTurn(turnId, runtimeOutcome, finishedAt) }.getOrNull()
+            } else null
+            if (activeRuntimeTurnId == turnId) activeRuntimeTurnId = null
+            runtimeCursor = drainRuntimeEvents(runtimeCursor, conversationId)
+            val committed = summary?.snapshot ?: currentDisplay(replyId)?.toRuntimeSnapshot()
+
+            var contentText = committed?.content ?: ""
+            var reasoningText = committed?.reasoning.orEmpty()
+            var timeline: List<ReplyBlock> = if (extended) {
+                committed?.timelineJson?.let(::decodeReplyBlocks)
+                    ?: plainTimeline(research, reasoningText, contentText, citations, reasoningStartedAt, reasoningEndedAt)
+            } else {
+                plainTimeline(research, reasoningText, contentText, citations, reasoningStartedAt, reasoningEndedAt)
+            }
+            if (pendingImageTool || generatedImageAttached || imageToolFailed) {
+                if (preImageContent.isNotEmpty() && contentText.startsWith(preImageContent)) {
+                    contentText = contentText.removePrefix(preImageContent)
+                }
+                if (preImageTextBlocks > 0) {
+                    var remaining = preImageTextBlocks
+                    timeline = timeline.filter { block ->
+                        if (block is ReplyBlock.Text && remaining > 0) {
+                            remaining--
+                            false
+                        } else {
+                            true
+                        }
+                    }
+                }
+            }
+            val stopReason = committed?.stopReason
+
             val status = when {
-                cancelled || generation != streamGeneration -> MessageStatus.STOPPED
+                outcomeCancelled -> MessageStatus.STOPPED
                 generatedImageAttached -> MessageStatus.DONE
                 imageToolFailed -> MessageStatus.ERROR
                 failure != null -> MessageStatus.ERROR
@@ -3698,10 +3841,9 @@ class ChatViewModel(
              * 续写且这一轮没再思考时，思考时长要**沿用上一轮的值** ——
              * 否则一条「已深度思考 · 8 秒」的回复，点一下继续生成就变成"没思考过"。
              */
-            val liveThinkingMs = if (accumulator != null) accumulator.thinkingMillis(finishedAt) else {
-                reasoningStartedAt?.let { start -> (reasoningEndedAt ?: finishedAt) - start }
-            } ?: prefix?.reasoningSeconds?.times(1000)
-            val thinkingMs = liveThinkingMs
+            val localThinkingMs = reasoningStartedAt?.let { start -> (reasoningEndedAt ?: finishedAt) - start }
+            val liveThinkingMs = if (extended) totalThinkingMillis(timeline) ?: localThinkingMs else localThinkingMs
+            val thinkingMs = liveThinkingMs ?: prefix?.reasoningSeconds?.times(1000)
 
             patch(replyId) {
                 it.copy(
@@ -3713,7 +3855,7 @@ class ChatViewModel(
                     tps = tps,
                     reasoningSeconds = thinkingMs?.let { thinkingSeconds(it) },
                     timeline = timeline,
-                    stopReason = accumulator?.stopReason,
+                    stopReason = stopReason,
                     imageRequest = directImageRequest ?: it.imageRequest,
                 )
             }
@@ -3721,7 +3863,8 @@ class ChatViewModel(
             // 终写一次：即使进程被杀，内容也已落库
             val persisted = withContext(NonCancellable) {
                 // Wait for any in-flight checkpoint so it cannot overwrite the final row.
-                flusher.join()
+                runCatching { eventPump.join() }
+                runCatching { checkpointLoop.cancel(); checkpointLoop.join() }
                 runCatching {
                     withContext(Dispatchers.IO) {
                         repository.finishMessage(
@@ -3734,7 +3877,7 @@ class ChatViewModel(
                             tps = tps,
                             thinkingMs = thinkingMs,
                             timeline = timeline,
-                            stopReason = accumulator?.stopReason,
+                            stopReason = stopReason,
                             tokensIn = lastUsage?.promptTokens?.takeIf { it > 0 },
                             tokensOut = lastUsage?.completionTokens?.takeIf { it > 0 },
                             cacheHitTokens = lastUsage?.cacheHitTokens,
@@ -3770,7 +3913,7 @@ class ChatViewModel(
              * 服务端给了标题就用它 —— 比另发一次请求让模型起名更省、更准，
              * 而且这是官方 Chat Demo 的做法（`title.enabled` 的返回值）。
              */
-            val title = serverTitle?.trim()
+            val title = (serverTitle ?: committed?.title)?.trim()
             if (!title.isNullOrEmpty()) {
                 withContext(NonCancellable) {
                     runCatching { repository.renameConversation(conversationId, title) }
@@ -3808,11 +3951,158 @@ class ChatViewModel(
             if (!pendingImageTool && generation == streamGeneration && conversationId == currentConversationId && status == MessageStatus.DONE && title.isNullOrEmpty()) {
                 maybeGenerateTitle(conversationId)
             }
+            } catch (fatal: Throwable) {
+                if (fatal is kotlinx.coroutines.CancellationException) throw fatal
+                // 收尾阶段的意外错误不能吞掉：记录并尽量让界面离开流式态。
+                android.util.Log.e("SimpleChat/Send", "Stream finalization failed", fatal)
+                Diagnostics.e("CHAT", "stream finalization failed", fatal)
+                if (activeRuntimeTurnId == turnId) {
+                    runCatching { conversationRuntime.finishTurn(turnId, TurnOutcome.Failed(fatal.userMessage()), SystemClock.elapsedRealtime()) }
+                    activeRuntimeTurnId = null
+                }
             } finally {
-                // The Rust reply accumulator owns a native handle: release it
-                // on every exit path (completion, error and cancellation).
-                accumulator?.close()
+                if (activeRuntimeTurnId == turnId) activeRuntimeTurnId = null
             }
+        }
+    }
+
+    // ── ConversationRuntime 接入（P1-2b）────────────────────
+
+    /**
+     * Load the runtime's canonical conversation from the displayed active path
+     * and begin a turn for [replyId].
+     *
+     * - New / retry / regenerate turns: the display placeholder ([replyId]) is
+     *   excluded and `beginTurn` inserts the empty streaming placeholder.
+     * - Continuation ([prefix] != null): the existing assistant row is included
+     *   and `beginTurn(seed=…)` resumes from its content / reply blocks.
+     */
+    private fun beginRuntimeTurn(
+        conversationId: String,
+        replyId: String,
+        turnId: String,
+        prefix: UiMessage?,
+        nowMillis: Long,
+    ) {
+        val includeReply = prefix != null
+        val path = messages.filter { includeReply || it.id != replyId }
+        conversationRuntime.load(runtimeCheckpoint(conversationId, currentConversationTitle.orEmpty(), path))
+        conversationRuntime.beginTurn(
+            TurnRequest(
+                turnId = turnId,
+                conversationId = conversationId,
+                messageId = replyId,
+                userMessage = null,
+                seed = prefix?.let { message ->
+                    TurnSeed(
+                        content = message.content,
+                        reasoning = message.reasoning.orEmpty(),
+                        timelineJson = if (message.timeline.isEmpty()) null else encodeReplyBlocks(message.timeline),
+                    )
+                },
+                nowMillis = nowMillis,
+            ),
+        )
+    }
+
+    /** Pull queued runtime events and apply them to the display buffer. */
+    private fun drainRuntimeEvents(cursor: Long, conversationId: String): Long {
+        var current = cursor
+        while (true) {
+            val batch = conversationRuntime.pollEvents(current, 256)
+            if (batch.events.isEmpty()) {
+                current = batch.nextCursor
+                break
+            }
+            for (event in batch.events) {
+                if (displayProjector.apply(event)) resyncFromRuntime(conversationId)
+            }
+            current = batch.nextCursor
+        }
+        return current
+    }
+
+    /** Re-read the canonical messages window after a `Resync` event. */
+    private fun resyncFromRuntime(conversationId: String) {
+        val window = runCatching { conversationRuntime.messages(conversationId, 0, 100_000) }.getOrNull() ?: return
+        displayProjector.applyWindow(window.messages)
+    }
+
+    private fun currentDisplay(id: String): UiMessage? = messages.lastOrNull { it.id == id }
+
+    /** Plain OpenAI / Responses-channel timeline: research blocks + thinking + answer with citations. */
+    private fun plainTimeline(
+        research: com.simplechat.app.net.SearchAugmentation,
+        reasoning: String,
+        answer: String,
+        citations: Map<String, com.simplechat.app.net.Citation>,
+        reasoningStartedAt: Long?,
+        reasoningEndedAt: Long?,
+    ): List<ReplyBlock> = research.replyBlocks(reasoning, answer, reasoningStartedAt, reasoningEndedAt).map { block ->
+        if (block is ReplyBlock.Text) block.copy(citations = citations.values.toList()) else block
+    }
+
+    /**
+     * Reopen recovery for a dangling `STREAMING` row: restore it through
+     * `ConversationRuntime.load` as `Cancelling`, commit the partial reply via
+     * `finishTurn(Cancelled)`, persist it to Room and return the updated path.
+     * Falls back to the untouched path (then handled by
+     * `resolveDanglingStreams`) if recovery fails for any reason.
+     */
+    private suspend fun recoverDanglingTurn(conversationId: String, path: List<UiMessage>): List<UiMessage> {
+        val index = path.indexOfLast { it.role == MessageRole.ASSISTANT && it.status == MessageStatus.STREAMING }
+        if (index < 0) return path
+        val dangling = path[index]
+        val now = System.currentTimeMillis()
+        val recoveryTurn = dangling.toRecoveryTurnCheckpoint(now)
+        return try {
+            conversationRuntime.load(
+                runtimeCheckpoint(
+                    conversationId = conversationId,
+                    title = currentConversationTitle.orEmpty(),
+                    path = path,
+                    turn = recoveryTurn,
+                ),
+            )
+            val summary = conversationRuntime.finishTurn(recoveryTurn.turnId, TurnOutcome.Cancelled, now)
+            val snapshot = summary.snapshot
+            val timeline = decodeReplyBlocks(snapshot.timelineJson)
+            val reasoning = snapshot.reasoning.ifEmpty { null }
+            withContext(NonCancellable) {
+                runCatching {
+                    repository.finishMessage(
+                        id = dangling.id,
+                        content = snapshot.content,
+                        reasoning = reasoning,
+                        status = MessageStatus.STOPPED,
+                        errorMessage = snapshot.errorMessage,
+                        thinkingMs = totalThinkingMillis(timeline),
+                        timeline = timeline,
+                        stopReason = snapshot.stopReason,
+                        tokensIn = snapshot.usage?.promptTokens?.toInt()?.takeIf { it > 0 },
+                        tokensOut = snapshot.usage?.completionTokens?.toInt()?.takeIf { it > 0 },
+                        cacheHitTokens = snapshot.usage?.cacheHitTokens?.toInt(),
+                    )
+                    repository.touchConversation(conversationId)
+                }.onFailure { error ->
+                    Diagnostics.e("CHAT", "dangling turn persistence failed", error)
+                }
+            }
+            // Drain the recovery commit so the runtime cursor starts clean for the next turn.
+            var cursor = 0L
+            while (true) {
+                val batch = conversationRuntime.pollEvents(cursor, 256)
+                if (batch.events.isEmpty()) break
+                cursor = batch.nextCursor
+            }
+            path.toMutableList().also { list ->
+                list[index] = dangling.mergedWith(snapshot).copy(status = MessageStatus.STOPPED)
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Diagnostics.e("CHAT", "dangling turn recovery failed; falling back to resolveDanglingStreams", error)
+            path
         }
     }
 
@@ -4072,20 +4362,6 @@ class ChatViewModel(
         val catalog = models.ifEmpty { ModelCatalog.knownModels(providerKind) }
         return catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
             ?: settings.model
-    }
-
-    private fun flush(id: String, reason: StringBuilder, content: StringBuilder) {
-        if (reason.isEmpty() && content.isEmpty()) return
-        val reasonDelta = reason.toString()
-        val contentDelta = content.toString()
-        reason.clear()
-        content.clear()
-        patch(id) {
-            it.copy(
-                reasoning = (it.reasoning.orEmpty() + reasonDelta).ifEmpty { null },
-                content = it.content + contentDelta,
-            )
-        }
     }
 
     /** 只替换目标那一条，其余列表项保持引用不变 —— 避免整列表重组。 */
@@ -4432,24 +4708,13 @@ class ChatViewModel(
     companion object {
         internal const val ActiveConversationStateKey = "activeConversationId"
         /**
-         * 流式增量的提交间隔（毫秒）。
+         * 事件泵从 `ConversationRuntime.pollEvents` 拉取增量并追加展示缓冲的间隔。
          *
-         * **16ms ≈ 一帧**，对齐官方 Chat Demo 的 `requestAnimationFrame` 节拍：
-         * 那一层是"**至多一帧一次**"，而不是"每 N 毫秒硬跳一次"。
-         *
-         * 早先这里是 50（20Hz）。问题是**两把尺子**：数据层 50ms 一提交，
-         * 渲染层再按自己的 50ms 采样一次，两个独立时钟互相 beat ——
-         * 相邻两次屏幕更新实际落在 50～100ms 之间抖，看着就是一跳一跳。
-         * 官方只有 rAF 一把尺子，所以是连续流动的。
-         *
-         * 单次提交的**重活由渲染层兜住**：`MarkdownText` 现在按帧耗时自适应
-         * 冷却（`adaptiveCooldownMs`），一帧被拖长就自动少跳几帧。
-         * 也就是说"提频"与"防卡"分别由两层各管一段，而不是靠一个保守的常数两头兼顾。
-         *
-         * ⚠️ 真机上若出现滚动掉帧，先量一次帧时间再回调这个值 ——
-         * 而不是凭感觉改回 50（那会连"连续"一起丢掉）。
+         * 16ms ≈ 一帧，对齐官方 Chat Demo 的 `requestAnimationFrame` 节拍：每个 SSE 事件
+         * 到来时只做一次轻量的 `pushStream`（typed 增量），展示缓冲在帧节拍上合并更新；
+         * 不再有每 16ms 把累计全文回传给 Rust 的整条消息 patch。
          */
-        private const val STREAM_THROTTLE_MS = 16L
+        private const val EVENT_POLL_INTERVAL_MS = 16L
 
         private const val CHECKPOINT_INTERVAL_MS = 1_500L
 

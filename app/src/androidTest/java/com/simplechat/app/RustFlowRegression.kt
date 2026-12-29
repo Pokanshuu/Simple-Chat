@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.simplechat.app.data.*
 import com.simplechat.app.db.AppDatabase
 import com.simplechat.app.net.ChatApi
+import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.SseClient
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.ui.chat.*
@@ -125,6 +126,32 @@ internal object RustFlowRegression {
             check(reopened.activateVariantAt(cid,result.parentId,1)==stopped.id)
             check(reopened.loadActivePath(cid).last().status==MessageStatus.STOPPED)
             passed("regenerate, stop, switch both branches, reopen DB, search, favorite and draft")
+
+            // P1-2b: a row left STREAMING with a checkpoint (process killed mid-stream)
+            // must be recovered through ConversationRuntime as Cancelled and keep its
+            // partial content/timeline instead of being left stuck.
+            val danglingConversation = reopened.createConversation(
+                ConversationMode.CREATIVE, "OPENCODE_GO", "deepseek-flash", title = "Dangling fixture",
+            )
+            val danglingUser = reopened.appendUserMessage(danglingConversation, "dangling question")
+            val danglingReply = reopened.beginAssistantMessage(danglingConversation, danglingUser.id, "deepseek-flash")
+            reopened.checkpoint(danglingReply, "half written", "still thinking", listOf(ReplyBlock.Text("half written")))
+            val recoveryVm = withContext(Dispatchers.Main) { ChatViewModel(api, store, reopened, "rust-test-recovery") }
+            vm = recoveryVm
+            withContext(Dispatchers.Main) { recoveryVm.openConversation(danglingConversation) }
+            until("dangling recovered") {
+                withContext(Dispatchers.Main) { !recoveryVm.switching && recoveryVm.currentConversationId == danglingConversation }
+            }
+            val settledRow = reopened.loadActivePath(danglingConversation).last()
+            check(settledRow.id == danglingReply && settledRow.status == MessageStatus.STOPPED && settledRow.content == "half written") {
+                "Dangling stream not recovered: id=${settledRow.id} status=${settledRow.status} content=${settledRow.content}"
+            }
+            check(settledRow.reasoning == "still thinking") { "Dangling reasoning lost: ${settledRow.reasoning}" }
+            check(settledRow.timeline.any { it is ReplyBlock.Text && it.text == "half written" }) { "Dangling timeline lost" }
+            check(withContext(Dispatchers.Main) {
+                recoveryVm.messages.last().status == MessageStatus.STOPPED && recoveryVm.messages.last().content == "half written"
+            }) { "Recovered display row is not STOPPED/half written" }
+            passed("dangling STREAMING row recovered as Cancelled with partial content and timeline")
         } finally {
             finish.complete(Unit);server.close();responder.cancel()
             withContext(NonCancellable + Dispatchers.Main) { vm?.stop();vm?.viewModelScope?.cancel() }
@@ -132,4 +159,3 @@ internal object RustFlowRegression {
         }
     }
 }
-

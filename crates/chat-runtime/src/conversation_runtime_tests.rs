@@ -32,6 +32,7 @@ fn begin(runtime: &mut ConversationRuntimeState, turn_id: &str, message_id: &str
                 content: "hello".into(),
                 reasoning: String::new(),
             }),
+            seed: None,
             now_millis: now,
         })
         .expect("begin turn")
@@ -573,6 +574,7 @@ fn block_channel_commits_timeline_thinking_and_usage() {
             conversation_id: "c1".into(),
             message_id: "a2".into(),
             user_message: None,
+            seed: None,
             now_millis: 3_000,
         })
         .expect("second turn");
@@ -738,6 +740,7 @@ fn checkpoint_round_trip_restores_committed_and_streaming_state() {
                 content: "again".into(),
                 reasoning: String::new(),
             }),
+            seed: None,
             now_millis: 5_000,
         })
         .expect("begin after load");
@@ -971,6 +974,7 @@ fn conversations_messages_and_windows_are_consistent() {
             conversation_id: "c1".into(),
             message_id: "a2".into(),
             user_message: None,
+            seed: None,
             now_millis: 1_002,
         }),
         Err(RuntimeError::InvalidState(_))
@@ -1007,6 +1011,7 @@ fn rejected_begin_turn_does_not_append_the_user_message() {
                 content: "y".into(),
                 reasoning: String::new(),
             }),
+            seed: None,
             now_millis: 20,
         })
         .expect_err("duplicate assistant placeholder id");
@@ -1029,6 +1034,7 @@ fn rejected_begin_turn_does_not_append_the_user_message() {
                 content: "again".into(),
                 reasoning: String::new(),
             }),
+            seed: None,
             now_millis: 30,
         })
         .expect_err("duplicate user message id");
@@ -1047,9 +1053,308 @@ fn rejected_begin_turn_does_not_append_the_user_message() {
                 content: "y".into(),
                 reasoning: String::new(),
             }),
+            seed: None,
             now_millis: 40,
         })
         .expect("valid begin");
     assert_eq!(started.turn.turn_id, "t3");
     assert_eq!(runtime.messages("c1", 0, 10).expect("window").messages.len(), 3);
+}
+
+#[test]
+fn seeded_continuation_resumes_blocks_and_reset_restores_seed() {
+    let mut runtime = runtime();
+    let mut cursor = 0u64;
+    begin(&mut runtime, "t1", "a1", 1_000);
+    drain(&mut runtime, &mut cursor);
+    runtime
+        .push_stream(
+            "t1",
+            1,
+            1_000,
+            vec![
+                StreamDelta::BlockStart {
+                    index: 0,
+                    block_json: r#"{"type":"thinking","thinking":"","startedAt":1000}"#.into(),
+                },
+                StreamDelta::BlockThinking {
+                    index: 0,
+                    text: "think".into(),
+                },
+                StreamDelta::BlockStop { index: 0 },
+                StreamDelta::BlockStart {
+                    index: 1,
+                    block_json: r#"{"type":"text","text":"","citations":[]}"#.into(),
+                },
+                StreamDelta::BlockText {
+                    index: 1,
+                    text: "first".into(),
+                },
+                StreamDelta::BlockStop { index: 1 },
+            ],
+        )
+        .expect("first turn blocks");
+    let first = runtime
+        .finish_turn("t1", TurnOutcome::Completed, 2_000)
+        .expect("finish first");
+    assert_eq!(first.snapshot.content, "first");
+    assert_eq!(first.snapshot.reasoning, "think");
+    drain(&mut runtime, &mut cursor);
+
+    let seed = TurnSeed {
+        content: first.snapshot.content.clone(),
+        reasoning: first.snapshot.reasoning.clone(),
+        timeline_json: first.snapshot.timeline_json.clone(),
+    };
+    let started = runtime
+        .begin_turn(TurnRequest {
+            turn_id: "t2".into(),
+            conversation_id: "c1".into(),
+            message_id: "a1".into(),
+            user_message: None,
+            seed: Some(seed),
+            now_millis: 3_000,
+        })
+        .expect("seeded begin");
+    assert_eq!(started.turn.next_seq, 1);
+    assert_eq!(started.message.id, "a1");
+    assert_eq!(started.message.content, "first");
+    assert_eq!(started.message.reasoning, "think");
+    assert_eq!(
+        runtime.messages("c1", 0, 10).expect("window").messages.len(),
+        2,
+        "continuation reuses the existing assistant row"
+    );
+    let events = drain(&mut runtime, &mut cursor);
+    assert!(commits(&events).iter().any(|(id, _, snapshot)| {
+        id == "a1" && snapshot.status == MessageStatus::Streaming && snapshot.content == "first"
+    }));
+
+    // New response blocks restart their response-scoped indices at 0 and are
+    // appended after the seeded blocks.
+    runtime
+        .push_stream(
+            "t2",
+            1,
+            3_100,
+            vec![
+                StreamDelta::BlockStart {
+                    index: 0,
+                    block_json: r#"{"type":"thinking","thinking":"","startedAt":3100}"#.into(),
+                },
+                StreamDelta::BlockThinking {
+                    index: 0,
+                    text: "more".into(),
+                },
+                StreamDelta::BlockStop { index: 0 },
+                StreamDelta::BlockStart {
+                    index: 1,
+                    block_json: r#"{"type":"text","text":"","citations":[]}"#.into(),
+                },
+                StreamDelta::BlockText {
+                    index: 1,
+                    text: " continued".into(),
+                },
+                StreamDelta::BlockStop { index: 1 },
+            ],
+        )
+        .expect("continuation blocks");
+    let live = message_of(&runtime, "a1");
+    assert_eq!(live.content, "first continued");
+    assert_eq!(live.reasoning, "thinkmore");
+
+    // Reset rewinds to the seeded baseline; deltas from the discarded attempt
+    // are gone and the sequence restarts at 1.
+    let reset = runtime.reset_turn("t2", 4_000).expect("reset");
+    assert_eq!(reset.turn.next_seq, 1);
+    assert_eq!(reset.message.content, "first");
+    assert_eq!(reset.message.reasoning, "think");
+    assert_eq!(message_of(&runtime, "a1").content, "first");
+    let events = drain(&mut runtime, &mut cursor);
+    assert!(commits(&events)
+        .iter()
+        .any(|(id, _, snapshot)| id == "a1" && snapshot.content == "first"));
+    assert!(matches!(
+        runtime.push_stream("t2", 0, 4_100, vec![text("x")]),
+        Err(RuntimeError::StaleSequence {
+            expected: 1,
+            actual: 0
+        })
+    ));
+    runtime
+        .push_stream(
+            "t2",
+            1,
+            4_100,
+            vec![
+                StreamDelta::BlockStart {
+                    index: 0,
+                    block_json: r#"{"type":"text","text":"","citations":[]}"#.into(),
+                },
+                StreamDelta::BlockText {
+                    index: 0,
+                    text: "!".into(),
+                },
+                StreamDelta::BlockStop { index: 0 },
+            ],
+        )
+        .expect("push after reset");
+    let summary = runtime
+        .finish_turn("t2", TurnOutcome::Completed, 5_000)
+        .expect("finish continuation");
+    assert_eq!(summary.status, MessageStatus::Done);
+    assert_eq!(summary.snapshot.content, "first!");
+    assert_eq!(summary.snapshot.reasoning, "think");
+    let blocks: Vec<Value> =
+        serde_json::from_str(summary.snapshot.timeline_json.as_deref().expect("timeline"))
+            .expect("timeline array");
+    assert_eq!(
+        blocks.len(),
+        3,
+        "reset restores the seeded thinking/text blocks, then the new text block"
+    );
+    assert_eq!(blocks[0]["thinking"], "think");
+    assert_eq!(blocks[1]["text"], "first");
+    assert_eq!(blocks[2]["text"], "!");
+}
+
+#[test]
+fn reset_turn_rewinds_plain_channel_and_restarts_sequence() {
+    let mut runtime = runtime();
+    let mut cursor = 0u64;
+    begin(&mut runtime, "t1", "a1", 1_000);
+    drain(&mut runtime, &mut cursor);
+    runtime
+        .push_stream(
+            "t1",
+            1,
+            1_010,
+            vec![
+                text("draft"),
+                StreamDelta::Reasoning {
+                    text: "old".into(),
+                },
+            ],
+        )
+        .expect("push draft");
+    runtime
+        .push_stream("t1", 3, 1_020, vec![text(" more")])
+        .expect("push more");
+    assert_eq!(message_of(&runtime, "a1").content, "draft more");
+
+    let reset = runtime.reset_turn("t1", 2_000).expect("reset plain turn");
+    assert_eq!(reset.turn.next_seq, 1);
+    let live = message_of(&runtime, "a1");
+    assert_eq!(live.content, "");
+    assert_eq!(live.reasoning, "");
+    assert_eq!(live.status, MessageStatus::Streaming);
+    let events = drain(&mut runtime, &mut cursor);
+    assert!(commits(&events)
+        .iter()
+        .any(|(id, _, snapshot)| id == "a1" && snapshot.content.is_empty()));
+    assert!(matches!(
+        runtime.push_stream("t1", 0, 2_100, vec![text("x")]),
+        Err(RuntimeError::StaleSequence {
+            expected: 1,
+            actual: 0
+        })
+    ));
+    runtime
+        .push_stream("t1", 1, 2_100, vec![text("final")])
+        .expect("push final");
+    let summary = runtime
+        .finish_turn("t1", TurnOutcome::Completed, 3_000)
+        .expect("finish");
+    assert_eq!(summary.snapshot.content, "final");
+    assert!(summary.snapshot.timeline_json.is_none());
+
+    assert!(matches!(
+        runtime.reset_turn("missing", 3_100),
+        Err(RuntimeError::NotFound { .. })
+    ));
+    begin(&mut runtime, "t9", "a9", 4_000);
+    drain(&mut runtime, &mut cursor);
+    runtime.cancel_turn("t9").expect("cancel");
+    assert!(matches!(
+        runtime.reset_turn("t9", 4_100),
+        Err(RuntimeError::InvalidState(_))
+    ));
+}
+
+#[test]
+fn append_turn_blocks_merges_evidence_and_survives_commit() {
+    let mut runtime = runtime();
+    let mut cursor = 0u64;
+    begin(&mut runtime, "t1", "a1", 1_000);
+    drain(&mut runtime, &mut cursor);
+    runtime
+        .push_stream(
+            "t1",
+            1,
+            1_000,
+            vec![
+                StreamDelta::BlockStart {
+                    index: 0,
+                    block_json: r#"{"type":"text","text":"","citations":[]}"#.into(),
+                },
+                StreamDelta::BlockText {
+                    index: 0,
+                    text: "answer".into(),
+                },
+                StreamDelta::BlockStop { index: 0 },
+            ],
+        )
+        .expect("answer block");
+    let evidence = r#"[{"type":"tool_use","id":"search-1","name":"simplechat_independent_search","kind":"independent_web_search","action":"search","queries":["q"]},{"type":"search_result","toolUseId":"search-1","kind":"independent_web_search","results":[{"url":"https://e.example","title":"E"}]}]"#;
+    runtime
+        .append_turn_blocks("t1", evidence, 1_500)
+        .expect("append evidence");
+    assert_eq!(message_of(&runtime, "a1").content, "answer");
+    assert!(matches!(
+        runtime.append_turn_blocks("t1", r#"{"not":"an array"}"#, 1_550),
+        Err(RuntimeError::InvalidInput(_))
+    ));
+    // A later block delta still lands after the appended evidence.
+    runtime
+            .push_stream(
+                "t1",
+                4,
+                1_600,
+            vec![
+                StreamDelta::BlockStart {
+                    index: 3,
+                    block_json: r#"{"type":"text","text":"","citations":[]}"#.into(),
+                },
+                StreamDelta::BlockText {
+                    index: 3,
+                    text: " done".into(),
+                },
+                StreamDelta::BlockStop { index: 3 },
+            ],
+        )
+        .expect("text after evidence");
+    assert_eq!(message_of(&runtime, "a1").content, "answer done");
+    let summary = runtime
+        .finish_turn("t1", TurnOutcome::Completed, 2_000)
+        .expect("finish");
+    let blocks: Vec<Value> =
+        serde_json::from_str(summary.snapshot.timeline_json.as_deref().expect("timeline"))
+            .expect("timeline array");
+    assert_eq!(blocks.len(), 4);
+    assert_eq!(blocks[0]["type"], "text");
+    assert_eq!(blocks[1]["type"], "tool_use");
+    assert_eq!(blocks[2]["type"], "search_result");
+    assert_eq!(blocks[3]["text"], " done");
+    // Late evidence after finish is ignored (no error, no state change).
+    runtime
+        .append_turn_blocks("t1", evidence, 9_000)
+        .expect("late append ignored");
+    assert!(matches!(
+        runtime.append_turn_blocks("t1", "not json", 9_000),
+        Err(RuntimeError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        runtime.append_turn_blocks("missing", "[]", 9_000),
+        Err(RuntimeError::NotFound { .. })
+    ));
 }

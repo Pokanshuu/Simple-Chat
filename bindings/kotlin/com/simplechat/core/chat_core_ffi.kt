@@ -877,19 +877,11 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_web_search_state_plan(
     ): Int
-    external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_consume(
-    ): Int
-    external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_seed(
-    ): Int
-    external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_settle(
-    ): Int
-    external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_snapshot_json(
-    ): Int
-    external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis(
-    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_append_turn_blocks(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_begin_turn(
     ): Int
@@ -915,6 +907,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_push_stream(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_decode(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_plan(
@@ -926,8 +920,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_snapshot(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot(
-    ): Int
-    external fun uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new(
     ): Int
@@ -956,22 +948,6 @@ internal object UniffiLib {
     }
 
     internal fun ensureInitialized() = Unit
-    external fun uniffi_chat_core_ffi_fn_clone_replyaccumulatorcore(`handle`: Long,uniffi_out_err: Pointer,
-    ): Long
-    external fun uniffi_chat_core_ffi_fn_free_replyaccumulatorcore(`handle`: Long,uniffi_out_err: Pointer,
-    ): Unit
-    external fun uniffi_chat_core_ffi_fn_constructor_replyaccumulatorcore_new(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
-    ): Long
-    external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_consume(`ptr`: Long,`eventJson`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer,
-    ): Unit
-    external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_seed(`ptr`: Long,`blocksJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
-    ): Unit
-    external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_settle(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer,
-    ): Unit
-    external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_snapshot_json(`ptr`: Long,uniffi_out_err: Pointer,
-    ): RustBuffer.ByValue
-    external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_thinking_millis(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer,
-    ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_clone_conversationruntime(`handle`: Long,uniffi_out_err: Pointer,
     ): Long
     external fun uniffi_chat_core_ffi_fn_free_conversationruntime(`handle`: Long,uniffi_out_err: Pointer,
@@ -984,6 +960,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_append_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`role`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`reasoning`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_append_turn_blocks(`ptr`: Long,`turnId`: RustBuffer.ByValue,`blocksJson`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): Unit
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_begin_turn(`ptr`: Long,`request`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_cancel_turn(`ptr`: Long,`turnId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
@@ -1007,6 +985,8 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_poll_events(`ptr`: Long,`afterCursor`: Long,`max`: Int,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_push_stream(`ptr`: Long,`turnId`: RustBuffer.ByValue,`seq`: Long,`nowMillis`: Long,`deltas`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_reset_turn(`ptr`: Long,`turnId`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_clone_settingscore(`handle`: Long,uniffi_out_err: Pointer,
     ): Long
@@ -1505,25 +1485,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_func_web_search_state_plan() and 0xFFFF) != 62809) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_consume() and 0xFFFF) != 4917) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_seed() and 0xFFFF) != 42691) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_settle() and 0xFFFF) != 42803) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_snapshot_json() and 0xFFFF) != 25562) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis() and 0xFFFF) != 20289) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() and 0xFFFF) != 38781) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message() and 0xFFFF) != 62135) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_append_turn_blocks() and 0xFFFF) != 46359) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_begin_turn() and 0xFFFF) != 63620) {
@@ -1562,6 +1530,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_push_stream() and 0xFFFF) != 15333) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn() and 0xFFFF) != 22507) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_decode() and 0xFFFF) != 61754) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1578,9 +1549,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot() and 0xFFFF) != 42498) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new() and 0xFFFF) != 12270) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new() and 0xFFFF) != 29259) {
@@ -2037,6 +2005,13 @@ public interface ConversationRuntimeInterface {
     fun `appendMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `role`: MessageRole, `content`: kotlin.String, `reasoning`: kotlin.String, `nowMillis`: kotlin.Long): MessageSnapshot
 
     /**
+     * Merge synthesized blocks (independent web-research evidence gathered
+     * between agent rounds) into the active turn's timeline. Late calls for a
+     * cancelling / finished / unknown turn are ignored.
+     */
+    fun `appendTurnBlocks`(`turnId`: kotlin.String, `blocksJson`: kotlin.String, `nowMillis`: kotlin.Long)
+
+    /**
      * Start an assistant turn (optionally appending the user message first).
      */
     fun `beginTurn`(`request`: TurnRequest): TurnStarted
@@ -2102,6 +2077,14 @@ public interface ConversationRuntimeInterface {
      * host time for thinking-block timings.
      */
     fun `pushStream`(`turnId`: kotlin.String, `seq`: kotlin.Long, `nowMillis`: kotlin.Long, `deltas`: List<StreamDelta>): PushAck
+
+    /**
+     * Rewind the active streaming turn to its `begin_turn` baseline and reset
+     * `next_seq` to 1. Used when an attempt is discarded before any visible
+     * content (search-switch flip, stale-search-answer retry, optional-field
+     * rejection). Emits `MessageCommitted` + `TurnChanged(Streaming)`.
+     */
+    fun `resetTurn`(`turnId`: kotlin.String, `nowMillis`: kotlin.Long): TurnStarted
 
     companion object
 }
@@ -2267,6 +2250,27 @@ open class ConversationRuntime: Disposable, AutoCloseable, ConversationRuntimeIn
     }
     )
     }
+
+
+
+    /**
+     * Merge synthesized blocks (independent web-research evidence gathered
+     * between agent rounds) into the active turn's timeline. Late calls for a
+     * cancelling / finished / unknown turn are ignored.
+     */
+    @Throws(RuntimeException::class)override fun `appendTurnBlocks`(`turnId`: kotlin.String, `blocksJson`: kotlin.String, `nowMillis`: kotlin.Long)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_append_turn_blocks(
+        it,
+
+        FfiConverterString.lower(`turnId`),
+        FfiConverterString.lower(`blocksJson`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    }
+
 
 
 
@@ -2496,6 +2500,28 @@ open class ConversationRuntime: Disposable, AutoCloseable, ConversationRuntimeIn
 
 
 
+    /**
+     * Rewind the active streaming turn to its `begin_turn` baseline and reset
+     * `next_seq` to 1. Used when an attempt is discarded before any visible
+     * content (search-switch flip, stale-search-answer retry, optional-field
+     * rejection). Emits `MessageCommitted` + `TurnChanged(Streaming)`.
+     */
+    @Throws(RuntimeException::class)override fun `resetTurn`(`turnId`: kotlin.String, `nowMillis`: kotlin.Long): TurnStarted {
+            return FfiConverterTypeTurnStarted.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_reset_turn(
+        it,
+
+        FfiConverterString.lower(`turnId`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    }
+    )
+    }
+
+
+
 
 
 
@@ -2543,392 +2569,6 @@ public object FfiConverterTypeConversationRuntime: FfiConverter<ConversationRunt
     override fun allocationSize(value: ConversationRuntime) = 8UL
 
     override fun write(value: ConversationRuntime, buf: ByteBuffer) {
-        buf.putLong(lower(value))
-    }
-}
-
-
-// This template implements a class for working with a Rust struct via a handle
-// to the live Rust struct on the other side of the FFI.
-//
-// There's some subtlety here, because we have to be careful not to operate on a Rust
-// struct after it has been dropped, and because we must expose a public API for freeing
-// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
-//
-//   * Each instance holds an opaque handle to the underlying Rust struct.
-//     Method calls need to read this handle from the object's state and pass it in to
-//     the Rust FFI.
-//
-//   * When an instance is no longer needed, its handle should be passed to a
-//     special destructor function provided by the Rust FFI, which will drop the
-//     underlying Rust struct.
-//
-//   * Given an instance, calling code is expected to call the special
-//     `destroy` method in order to free it after use, either by calling it explicitly
-//     or by using a higher-level helper like the `use` method. Failing to do so risks
-//     leaking the underlying Rust struct.
-//
-//   * We can't assume that calling code will do the right thing, and must be prepared
-//     to handle Kotlin method calls executing concurrently with or even after a call to
-//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
-//
-//   * We must never allow Rust code to operate on the underlying Rust struct after
-//     the destructor has been called, and must never call the destructor more than once.
-//     Doing so may trigger memory unsafety.
-//
-//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
-//     is implemented to call the destructor when the Kotlin object becomes unreachable.
-//     This is done in a background thread. This is not a panacea, and client code should be aware that
-//      1. the thread may starve if some there are objects that have poorly performing
-//     `drop` methods or do significant work in their `drop` methods.
-//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
-//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
-//
-// If we try to implement this with mutual exclusion on access to the handle, there is the
-// possibility of a race between a method call and a concurrent call to `destroy`:
-//
-//    * Thread A starts a method call, reads the value of the handle, but is interrupted
-//      before it can pass the handle over the FFI to Rust.
-//    * Thread B calls `destroy` and frees the underlying Rust struct.
-//    * Thread A resumes, passing the already-read handle value to Rust and triggering
-//      a use-after-free.
-//
-// One possible solution would be to use a `ReadWriteLock`, with each method call taking
-// a read lock (and thus allowed to run concurrently) and the special `destroy` method
-// taking a write lock (and thus blocking on live method calls). However, we aim not to
-// generate methods with any hidden blocking semantics, and a `destroy` method that might
-// block if called incorrectly seems to meet that bar.
-//
-// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
-// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
-// has been called. These are updated according to the following rules:
-//
-//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
-//      The initial value for the flag is false.
-//
-//    * At the start of each method call, we atomically check the counter.
-//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
-//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
-//
-//    * At the end of each method call, we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-//    * When `destroy` is called, we atomically flip the flag from false to true.
-//      If the flag was already true we silently fail.
-//      Otherwise we atomically decrement and check the counter.
-//      If it has reached zero then we destroy the underlying Rust struct.
-//
-// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
-// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
-//
-// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
-// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
-// of the underlying Rust code.
-//
-// This makes a cleaner a better alternative to _not_ calling `destroy()` as
-// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
-// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
-// thread may be starved, and the app will leak memory.
-//
-// In this case, `destroy`ing manually may be a better solution.
-//
-// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
-// with Rust peers are reclaimed:
-//
-// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
-// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
-// 3. The memory is reclaimed when the process terminates.
-//
-// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
-//
-
-
-/**
- * Response-scoped streaming accumulator exposed to Android and iOS.
- *
- * The state machine itself is pure and lives in `chat_core::reply_accumulator`;
- * this object only adds the `Send + Sync` boundary UniFFI needs for shared
- * handles. Time is always supplied by the caller (`now`), never read here.
- */
-public interface ReplyAccumulatorCoreInterface {
-
-    /**
-     * Merge one stream event. The whole event is validated before mutation.
-     */
-    fun `consume`(`eventJson`: kotlin.String, `now`: kotlin.Long)
-
-    /**
-     * Seed an existing reply before a continuation; indices restart at zero.
-     */
-    fun `seed`(`blocksJson`: kotlin.String)
-
-    /**
-     * Close still-open thinking blocks and clear the response index map.
-     */
-    fun `settle`(`now`: kotlin.Long)
-
-    /**
-     * Serialize blocks/title/stop reason/answer/thinking as the existing
-     * `ReplyBlocks` JSON dialect used by Kotlin and Swift adapters.
-     */
-    fun `snapshotJson`(): kotlin.String
-
-    /**
-     * Sum thinking durations, closing open blocks at `now`; `None` if none.
-     */
-    fun `thinkingMillis`(`now`: kotlin.Long): kotlin.Long?
-
-    companion object
-}
-
-/**
- * Response-scoped streaming accumulator exposed to Android and iOS.
- *
- * The state machine itself is pure and lives in `chat_core::reply_accumulator`;
- * this object only adds the `Send + Sync` boundary UniFFI needs for shared
- * handles. Time is always supplied by the caller (`now`), never read here.
- */
-open class ReplyAccumulatorCore: Disposable, AutoCloseable, ReplyAccumulatorCoreInterface
-{
-
-    @Suppress("UNUSED_PARAMETER")
-    /**
-     * @suppress
-     */
-    constructor(withHandle: UniffiWithHandle, handle: Long) {
-        this.handle = handle
-        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
-    }
-
-    /**
-     * @suppress
-     *
-     * This constructor can be used to instantiate a fake object. Only used for tests. Any
-     * attempt to actually use an object constructed this way will fail as there is no
-     * connected Rust object.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    constructor(noHandle: NoHandle) {
-        this.handle = 0
-        this.cleanable = null
-    }
-    /**
-     * Invalid restore snapshots start from the empty state, matching the old
-     * JNI bridge contract: stale saved UI state must never block a stream.
-     */
-    constructor(`restoreJson`: kotlin.String?) :
-        this(UniffiWithHandle,
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_chat_core_ffi_fn_constructor_replyaccumulatorcore_new(
-
-
-        FfiConverterOptionalString.lower(`restoreJson`),_status)
-}
-    )
-
-    protected val handle: Long
-    protected val cleanable: UniffiCleaner.Cleanable?
-
-    private val wasDestroyed = AtomicBoolean(false)
-    private val callCounter = AtomicLong(1)
-
-    /**
-     * Whether the current object has been destroyed and its reference is gone in the Rust side.
-     */
-    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
-
-    override fun destroy() {
-        // Only allow a single call to this method.
-        // TODO: maybe we should log a warning if called more than once?
-        if (this.wasDestroyed.compareAndSet(false, true)) {
-            // This decrement always matches the initial count of 1 given at creation time.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    @Synchronized
-    override fun close() {
-        this.destroy()
-    }
-
-    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
-        // Check and increment the call counter, to keep the object alive.
-        // This needs a compare-and-set retry loop in case of concurrent updates.
-        do {
-            val c = this.callCounter.get()
-            if (c == 0L) {
-                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
-            }
-            if (c == Long.MAX_VALUE) {
-                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
-            }
-        } while (! this.callCounter.compareAndSet(c, c + 1L))
-        // Now we can safely do the method call without the handle being freed concurrently.
-        try {
-            return block(this.uniffiCloneHandle())
-        } finally {
-            // This decrement always matches the increment we performed above.
-            if (this.callCounter.decrementAndGet() == 0L) {
-                cleanable?.clean()
-            }
-        }
-    }
-
-    // Use a static inner class instead of a closure so as not to accidentally
-    // capture `this` as part of the cleanable's action.
-    private class UniffiCleanAction(private val handle: Long) : Runnable {
-        override fun run() {
-            if (handle == 0.toLong()) {
-                // Fake object created with `NoHandle`, don't try to free.
-                return;
-            }
-            uniffiRustCall { status ->
-                UniffiLib.uniffi_chat_core_ffi_fn_free_replyaccumulatorcore(handle, status)
-            }
-        }
-    }
-
-    /**
-     * @suppress
-     */
-    fun uniffiCloneHandle(): Long {
-        if (handle == 0.toLong()) {
-            throw InternalException("uniffiCloneHandle() called on NoHandle object");
-        }
-        return uniffiRustCall() { status ->
-            UniffiLib.uniffi_chat_core_ffi_fn_clone_replyaccumulatorcore(handle, status).also {
-                // Use a reachability fence to ensure this object isn't finalized while `handle` is
-                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
-                // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
-            }
-        }
-    }
-
-
-    /**
-     * Merge one stream event. The whole event is validated before mutation.
-     */
-    @Throws(CoreException::class)override fun `consume`(`eventJson`: kotlin.String, `now`: kotlin.Long)
-        =
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_consume(
-        it,
-
-        FfiConverterString.lower(`eventJson`),
-        FfiConverterLong.lower(`now`),_status)
-}
-    }
-
-
-
-
-    /**
-     * Seed an existing reply before a continuation; indices restart at zero.
-     */
-    @Throws(CoreException::class)override fun `seed`(`blocksJson`: kotlin.String)
-        =
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_seed(
-        it,
-
-        FfiConverterString.lower(`blocksJson`),_status)
-}
-    }
-
-
-
-
-    /**
-     * Close still-open thinking blocks and clear the response index map.
-     */
-    @Throws(CoreException::class)override fun `settle`(`now`: kotlin.Long)
-        =
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_settle(
-        it,
-
-        FfiConverterLong.lower(`now`),_status)
-}
-    }
-
-
-
-
-    /**
-     * Serialize blocks/title/stop reason/answer/thinking as the existing
-     * `ReplyBlocks` JSON dialect used by Kotlin and Swift adapters.
-     */
-    @Throws(CoreException::class)override fun `snapshotJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_snapshot_json(
-        it,
-        _status)
-}
-    }
-    )
-    }
-
-
-
-    /**
-     * Sum thinking durations, closing open blocks at `now`; `None` if none.
-     */
-    @Throws(CoreException::class)override fun `thinkingMillis`(`now`: kotlin.Long): kotlin.Long? {
-            return FfiConverterOptionalLong.lift(
-    callWithHandle {
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_thinking_millis(
-        it,
-
-        FfiConverterLong.lower(`now`),_status)
-}
-    }
-    )
-    }
-
-
-
-
-
-
-
-
-
-    /**
-     * @suppress
-     */
-    companion object
-
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeReplyAccumulatorCore: FfiConverter<ReplyAccumulatorCore, Long> {
-    override fun lower(value: ReplyAccumulatorCore): Long {
-        return value.uniffiCloneHandle()
-    }
-
-    override fun lift(value: Long): ReplyAccumulatorCore {
-        return ReplyAccumulatorCore(UniffiWithHandle, value)
-    }
-
-    override fun read(buf: ByteBuffer): ReplyAccumulatorCore {
-        return lift(buf.getLong())
-    }
-
-    override fun allocationSize(value: ReplyAccumulatorCore) = 8UL
-
-    override fun write(value: ReplyAccumulatorCore, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -4523,6 +4163,12 @@ data class TurnRequest (
      */
     var `userMessage`: NewMessage?
     ,
+    /**
+     * Continuation seed: reuse the existing assistant message (`message_id`)
+     * instead of adding a placeholder. Mutually exclusive with `user_message`.
+     */
+    var `seed`: TurnSeed?
+    ,
     var `nowMillis`: kotlin.Long
 
 ){
@@ -4544,6 +4190,7 @@ public object FfiConverterTypeTurnRequest: FfiConverterRustBuffer<TurnRequest> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeNewMessage.read(buf),
+            FfiConverterOptionalTypeTurnSeed.read(buf),
             FfiConverterLong.read(buf),
         )
     }
@@ -4553,6 +4200,7 @@ public object FfiConverterTypeTurnRequest: FfiConverterRustBuffer<TurnRequest> {
             FfiConverterString.allocationSize(value.`conversationId`) +
             FfiConverterString.allocationSize(value.`messageId`) +
             FfiConverterOptionalTypeNewMessage.allocationSize(value.`userMessage`) +
+            FfiConverterOptionalTypeTurnSeed.allocationSize(value.`seed`) +
             FfiConverterLong.allocationSize(value.`nowMillis`)
     )
 
@@ -4561,7 +4209,58 @@ public object FfiConverterTypeTurnRequest: FfiConverterRustBuffer<TurnRequest> {
             FfiConverterString.write(value.`conversationId`, buf)
             FfiConverterString.write(value.`messageId`, buf)
             FfiConverterOptionalTypeNewMessage.write(value.`userMessage`, buf)
+            FfiConverterOptionalTypeTurnSeed.write(value.`seed`, buf)
             FfiConverterLong.write(value.`nowMillis`, buf)
+    }
+}
+
+
+
+/**
+ * Existing assistant state a seeded (continuation) turn starts from.
+ */
+data class TurnSeed (
+    var `content`: kotlin.String
+    ,
+    var `reasoning`: kotlin.String
+    ,
+    /**
+     * Persisted `ReplyBlocks` JSON array; non-empty means block deltas are
+     * accumulated on top of these blocks.
+     */
+    var `timelineJson`: kotlin.String?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnSeed: FfiConverterRustBuffer<TurnSeed> {
+    override fun read(buf: ByteBuffer): TurnSeed {
+        return TurnSeed(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnSeed) = (
+            FfiConverterString.allocationSize(value.`content`) +
+            FfiConverterString.allocationSize(value.`reasoning`) +
+            FfiConverterOptionalString.allocationSize(value.`timelineJson`)
+    )
+
+    override fun write(value: TurnSeed, buf: ByteBuffer) {
+            FfiConverterString.write(value.`content`, buf)
+            FfiConverterString.write(value.`reasoning`, buf)
+            FfiConverterOptionalString.write(value.`timelineJson`, buf)
     }
 }
 
@@ -4836,89 +4535,6 @@ public object FfiConverterTypeCatalogError : FfiConverterRustBuffer<CatalogExcep
                 Unit
             }
             is CatalogException.MissingCollection -> {
-                buf.putInt(2)
-                Unit
-            }
-        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
-    }
-
-}
-
-
-
-
-
-/**
- * Coarse runtime failures shared by stateful core objects.
- *
- * New runtime slices should add variants here only when callers can act on
- * them differently; otherwise a single `InvalidInput` with context is enough.
- */
-sealed class CoreException: kotlin.Exception() {
-
-    class InvalidInput(
-
-        val v1: kotlin.String
-        ) : CoreException() {
-        override val message
-            get() = "v1=${ v1 }"
-    }
-
-    class Unavailable(
-        ) : CoreException() {
-        override val message
-            get() = ""
-    }
-
-
-
-
-
-    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<CoreException> {
-        override fun lift(error_buf: RustBuffer.ByValue): CoreException = FfiConverterTypeCoreError.lift(error_buf)
-    }
-
-
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> {
-    override fun read(buf: ByteBuffer): CoreException {
-
-
-        return when(buf.getInt()) {
-            1 -> CoreException.InvalidInput(
-                FfiConverterString.read(buf),
-                )
-            2 -> CoreException.Unavailable()
-            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
-        }
-    }
-
-    override fun allocationSize(value: CoreException): ULong {
-        return when(value) {
-            is CoreException.InvalidInput -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-                + FfiConverterString.allocationSize(value.v1)
-            )
-            is CoreException.Unavailable -> (
-                // Add the size for the Int that specifies the variant plus the size needed for all fields
-                4UL
-            )
-        }
-    }
-
-    override fun write(value: CoreException, buf: ByteBuffer) {
-        when(value) {
-            is CoreException.InvalidInput -> {
-                buf.putInt(1)
-                FfiConverterString.write(value.v1, buf)
-                Unit
-            }
-            is CoreException.Unavailable -> {
                 buf.putInt(2)
                 Unit
             }
@@ -7012,6 +6628,38 @@ public object FfiConverterOptionalTypeTurnInfo: FfiConverterRustBuffer<TurnInfo?
         } else {
             buf.put(1)
             FfiConverterTypeTurnInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTurnSeed: FfiConverterRustBuffer<TurnSeed?> {
+    override fun read(buf: ByteBuffer): TurnSeed? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTurnSeed.read(buf)
+    }
+
+    override fun allocationSize(value: TurnSeed?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTurnSeed.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TurnSeed?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTurnSeed.write(value, buf)
         }
     }
 }

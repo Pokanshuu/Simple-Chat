@@ -226,15 +226,12 @@ impl StyleTokens {
 
 pub mod chat_overlays;
 pub mod chat_notices;
-pub mod chat_runtime_state;
 pub mod chat_loading_state;
 pub mod chat_flags_state;
-pub mod chat_text_state;
 pub mod chat_transient_state;
 pub mod chat_compaction_state;
 pub mod chat_presets_state;
 pub mod chat_models_state;
-pub mod chat_messages_state;
 pub mod sync_plan;
 pub mod webdav_rules;
 pub mod chatbox_backup;
@@ -333,18 +330,12 @@ pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use chat_signals::{ChatSignalsEvent, ChatSignalsState};
 pub use chat_status::{ChatStatusEvent, ChatStatusState};
 pub use chat_notices::{ChatNoticeEvent, ChatNoticesState};
-pub use chat_runtime_state::{ChatRuntimeEvent, ChatRuntimeState};
 pub use chat_loading_state::{ChatLoadingEvent, ChatLoadingState};
 pub use chat_flags_state::{ChatFlagsEvent, ChatFlagsState};
-pub use chat_text_state::{ChatTextEvent, ChatTextState};
 pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransientState as ChatUsageState};
 pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
 pub use chat_presets_state::{ChatPresetsEvent, ChatPresetsState};
 pub use chat_models_state::{ChatModelsEvent, ChatModelsState};
-pub use chat_messages_state::{
-    AttachmentData, AttachmentKindData, ChatMessagesAck, ChatMessagesEvent, ChatMessagesState,
-    ImageRequestData, MessageRoleData, MessageStatusData, UiMessageData,
-};
 pub use chat_conversation_settings_state::{
     ChatConversationSettingsEvent, ChatConversationSettingsState, ConversationMode, ReasoningLevel,
 };

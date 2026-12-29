@@ -211,10 +211,6 @@ internal object NativeCore {
     // Rust-owned ChatViewModel runtime flags (chat-ui::chat_runtime_state):
     // path revision, switching/compacting/streaming/refreshing flags and
     // compaction status. Independent handle registry.
-    external fun chatRuntimeNew(restoreJson: String?): Long
-    external fun chatRuntimeFree(handle: Long)
-    external fun chatRuntimeDispatch(handle: Long, eventJson: String): String?
-    external fun chatRuntimeSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel loading indicator state (chat-ui::chat_loading_state):
     // message id + phrase pair. The theme-color preference lives in StoredSettings.
@@ -232,10 +228,6 @@ internal object NativeCore {
 
     // Rust-owned ChatViewModel text fields (chat-ui::chat_text_state): active
     // conversation id/title. TTS voice and third-party route live in StoredSettings.
-    external fun chatTextNew(restoreJson: String?): Long
-    external fun chatTextFree(handle: Long)
-    external fun chatTextDispatch(handle: Long, eventJson: String): String?
-    external fun chatTextSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel transient usage/optimistic-search state
     // (chat-ui::chat_transient_state): last request usage + pending search switch.
@@ -297,10 +289,6 @@ internal object NativeCore {
     external fun chatConversationSettingsDispatch(handle: Long, eventJson: String): String?
     external fun chatConversationSettingsSnapshot(handle: Long): String?
     // Rust-owned visible message list root (chat-ui::chat_messages_state).
-    external fun chatMessagesNew(restoreJson: String?): Long
-    external fun chatMessagesFree(handle: Long)
-    external fun chatMessagesDispatch(handle: Long, eventJson: String): String?
-    external fun chatMessagesSnapshot(handle: Long): String?
     // Built-in preset reconciliation business (chat-ui::preset_reconcile).
     external fun presetReconcileFingerprint(name: String, content: String): String
     external fun presetReconcilePlan(requestJson: String): String?

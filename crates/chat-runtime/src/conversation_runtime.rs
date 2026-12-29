@@ -151,7 +151,22 @@ pub struct TurnRequest {
     pub message_id: String,
     /// Optional user message appended and committed before the placeholder.
     pub user_message: Option<NewMessage>,
+    /// Continuation / seeded turn: reuse the existing assistant message
+    /// (`message_id`) and start from its content / timeline instead of adding
+    /// an empty placeholder. Mutually exclusive with `user_message`.
+    pub seed: Option<TurnSeed>,
     pub now_millis: i64,
+}
+
+/// Existing assistant state a seeded turn starts from (continuation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnSeed {
+    pub content: String,
+    pub reasoning: String,
+    /// Persisted `ReplyBlocks` JSON array; when non-empty the turn accumulates
+    /// block deltas on top of these blocks (and derives content/reasoning from
+    /// the block texts).
+    pub timeline_json: Option<String>,
 }
 
 /// A message appended by `begin_turn` / `append_message`.
@@ -467,6 +482,11 @@ struct ActiveTurn {
     plain_answer: String,
     plain_reasoning: String,
     has_blocks: bool,
+    /// Baseline captured at `begin_turn`; `reset_turn` restores it (search-switch
+    /// retry / optional-field rejection / stale-search-answer retry).
+    seed_blocks_json: Option<String>,
+    seed_plain_answer: String,
+    seed_plain_reasoning: String,
     pending_title: Option<String>,
     stop_reason: Option<String>,
     usage: Option<TurnUsage>,
@@ -812,8 +832,15 @@ impl ConversationRuntimeState {
     // Turn lifecycle
     // ------------------------------------------------------------------
 
-    /// Start an assistant turn: optionally append the user message, add the
-    /// streaming assistant placeholder, and emit the turn's initial events.
+    /// Start an assistant turn.
+    ///
+    /// Without `seed`: optionally append the user message, add the empty
+    /// streaming assistant placeholder (`message_id` must be new), and emit the
+    /// turn's initial events.
+    ///
+    /// With `seed` (continuation): reuse the existing assistant message
+    /// (`message_id` must already exist) and resume from its content / reply
+    /// blocks; no placeholder is added and `user_message` is not allowed.
     pub fn begin_turn(&mut self, request: TurnRequest) -> Result<TurnStarted, RuntimeError> {
         if self.turn.is_some() {
             return Err(RuntimeError::InvalidState(
@@ -836,23 +863,41 @@ impl ConversationRuntimeState {
                 request.turn_id
             )));
         }
+        if request.seed.is_some() && request.user_message.is_some() {
+            return Err(RuntimeError::InvalidInput(
+                "seed and user_message are mutually exclusive".into(),
+            ));
+        }
         if !self.conversations.contains_key(&request.conversation_id) {
             return Err(RuntimeError::NotFound {
                 entity: "conversation".into(),
                 id: request.conversation_id.clone(),
             });
         }
-        // Validate every id up front so a rejected `begin_turn` appends nothing.
-        {
+        // Validate every id and the seed baseline up front so a rejected
+        // `begin_turn` mutates nothing.
+        let seeded = {
             let conversation = self
                 .conversations
                 .get(&request.conversation_id)
                 .expect("conversation checked above");
-            if conversation
+            let existing = conversation
                 .messages
                 .iter()
-                .any(|message| message.id == request.message_id)
-            {
+                .position(|message| message.id == request.message_id);
+            if request.seed.is_some() {
+                let Some(index) = existing else {
+                    return Err(RuntimeError::NotFound {
+                        entity: "message".into(),
+                        id: request.message_id.clone(),
+                    });
+                };
+                if conversation.messages[index].role != MessageRole::Assistant {
+                    return Err(RuntimeError::InvalidInput(
+                        "seeded turn message must be an assistant message".into(),
+                    ));
+                }
+            } else if existing.is_some() {
                 return Err(RuntimeError::InvalidInput(format!(
                     "duplicate message id: {}",
                     request.message_id
@@ -871,7 +916,8 @@ impl ConversationRuntimeState {
                     )));
                 }
             }
-        }
+            request.seed.is_some()
+        };
         if let Some(user) = &request.user_message {
             self.append_message_internal(
                 &request.conversation_id,
@@ -886,53 +932,132 @@ impl ConversationRuntimeState {
             self.active = Some(request.conversation_id.clone());
             self.emit_slice_changed(StateSlice::ActiveConversation);
         }
-        let placeholder = RuntimeMessage {
-            id: request.message_id.clone(),
-            role: MessageRole::Assistant,
-            content: String::new(),
-            reasoning: String::new(),
-            status: MessageStatus::Streaming,
-            revision: 1,
-            created_at: request.now_millis,
-            updated_at: request.now_millis,
-            title: None,
-            stop_reason: None,
-            error_message: None,
-            usage: None,
-            timeline_json: None,
-        };
-        {
-            let conversation = self
-                .conversations
-                .get_mut(&request.conversation_id)
-                .expect("conversation checked above");
-            conversation.messages.push(placeholder.clone());
-            conversation.revision += 1;
+        let now = request.now_millis;
+        let mut accumulator = ReplyAccumulatorState::new();
+        let mut has_blocks = false;
+        let mut plain_answer = String::new();
+        let mut plain_reasoning = String::new();
+        let mut seed_blocks_json: Option<String> = None;
+        let mut seed_plain_answer = String::new();
+        let mut seed_plain_reasoning = String::new();
+        let message: RuntimeMessage;
+        if seeded {
+            let seed = request.seed.clone().expect("seeded flag checked above");
+            if let Some(raw) = seed.timeline_json.as_deref() {
+                let parsed: Value = serde_json::from_str(raw).map_err(|_| {
+                    RuntimeError::InvalidInput("seed timeline_json must be a JSON array".into())
+                })?;
+                let Value::Array(items) = parsed else {
+                    return Err(RuntimeError::InvalidInput(
+                        "seed timeline_json must be a JSON array".into(),
+                    ));
+                };
+                if !items.is_empty() {
+                    let blocks_json = serde_json::to_string(&Value::Array(items)).map_err(|_| {
+                        RuntimeError::InvalidInput("seed timeline_json cannot be encoded".into())
+                    })?;
+                    accumulator.seed(&blocks_json).map_err(|_| {
+                        RuntimeError::InvalidInput(
+                            "seed timeline_json is not a valid ReplyBlocks array".into(),
+                        )
+                    })?;
+                    has_blocks = true;
+                    seed_blocks_json = Some(blocks_json);
+                }
+            }
+            if !has_blocks {
+                plain_answer = seed.content.clone();
+                plain_reasoning = seed.reasoning.clone();
+                seed_plain_answer = plain_answer.clone();
+                seed_plain_reasoning = plain_reasoning.clone();
+            }
+            let (stored, revision) = {
+                let conversation = self
+                    .conversations
+                    .get_mut(&request.conversation_id)
+                    .expect("conversation checked above");
+                let stored = conversation
+                    .messages
+                    .iter_mut()
+                    .find(|message| message.id == request.message_id)
+                    .expect("seeded message checked above");
+                stored.status = MessageStatus::Streaming;
+                stored.title = None;
+                stored.stop_reason = None;
+                stored.error_message = None;
+                stored.updated_at = now;
+                // Expose the seeded baseline timeline so the display buffer can
+                // replace its timeline on the begin/reset commit; the full
+                // timeline is written again on finish.
+                stored.timeline_json = seed_blocks_json.clone();
+                stored.content = if has_blocks {
+                    format!("{}{}", plain_answer, accumulator.answer())
+                } else {
+                    plain_answer.clone()
+                };
+                stored.reasoning = if has_blocks {
+                    format!("{}{}", plain_reasoning, accumulator.thinking())
+                } else {
+                    plain_reasoning.clone()
+                };
+                conversation.revision += 1;
+                (stored.clone(), conversation.revision)
+            };
+            let _ = revision;
+            message = stored;
+        } else {
+            let placeholder = RuntimeMessage {
+                id: request.message_id.clone(),
+                role: MessageRole::Assistant,
+                content: String::new(),
+                reasoning: String::new(),
+                status: MessageStatus::Streaming,
+                revision: 1,
+                created_at: now,
+                updated_at: now,
+                title: None,
+                stop_reason: None,
+                error_message: None,
+                usage: None,
+                timeline_json: None,
+            };
+            {
+                let conversation = self
+                    .conversations
+                    .get_mut(&request.conversation_id)
+                    .expect("conversation checked above");
+                conversation.messages.push(placeholder.clone());
+                conversation.revision += 1;
+            }
+            message = placeholder;
         }
         let turn = TurnInfo {
             turn_id: request.turn_id.clone(),
-            message_id: placeholder.id.clone(),
+            message_id: message.id.clone(),
             phase: TurnPhase::Streaming,
             next_seq: 1,
-            started_at: request.now_millis,
+            started_at: now,
         };
         self.turn = Some(ActiveTurn {
             info: turn.clone(),
             conversation_id: request.conversation_id.clone(),
-            message_id: placeholder.id.clone(),
-            accumulator: ReplyAccumulatorState::new(),
-            plain_answer: String::new(),
-            plain_reasoning: String::new(),
-            has_blocks: false,
+            message_id: message.id.clone(),
+            accumulator,
+            plain_answer,
+            plain_reasoning,
+            has_blocks,
+            seed_blocks_json,
+            seed_plain_answer,
+            seed_plain_reasoning,
             pending_title: None,
             stop_reason: None,
             usage: None,
         });
         self.emit_slice_changed(StateSlice::Messages);
         self.enqueue(RuntimeEvent::MessageCommitted {
-            message_id: placeholder.id.clone(),
-            revision: placeholder.revision,
-            snapshot: Some(placeholder.clone()),
+            message_id: message.id.clone(),
+            revision: message.revision,
+            snapshot: Some(message.clone()),
         });
         self.emit_slice_changed(StateSlice::Turn);
         self.enqueue(RuntimeEvent::TurnChanged {
@@ -941,9 +1066,204 @@ impl ConversationRuntimeState {
         let revision = self.revisions.messages;
         Ok(TurnStarted {
             turn,
-            message: placeholder,
+            message,
             revision,
         })
+    }
+
+    /// Rewind the active streaming turn to the baseline captured at
+    /// `begin_turn` (continuation seed or empty), reset `next_seq` to 1 and
+    /// emit `MessageCommitted` + `TurnChanged(Streaming)`. Used when a request
+    /// attempt is discarded before any visible content (search-switch flip,
+    /// stale-search-answer retry, optional-field rejection).
+    pub fn reset_turn(&mut self, turn_id: &str, now_millis: i64) -> Result<TurnStarted, RuntimeError> {
+        let Some(turn) = self.turn.as_ref() else {
+            return Err(RuntimeError::NotFound {
+                entity: "turn".into(),
+                id: turn_id.to_string(),
+            });
+        };
+        if turn.info.turn_id != turn_id {
+            return Err(RuntimeError::NotFound {
+                entity: "turn".into(),
+                id: turn_id.to_string(),
+            });
+        }
+        if turn.info.phase != TurnPhase::Streaming {
+            return Err(RuntimeError::InvalidState(
+                "cannot reset a cancelling turn".into(),
+            ));
+        }
+        let conversation_id = turn.conversation_id.clone();
+        let message_id = turn.message_id.clone();
+        let seed_blocks_json = turn.seed_blocks_json.clone();
+        let seed_plain_answer = turn.seed_plain_answer.clone();
+        let seed_plain_reasoning = turn.seed_plain_reasoning.clone();
+        let mut accumulator = ReplyAccumulatorState::new();
+        let mut has_blocks = false;
+        if let Some(json) = seed_blocks_json.as_deref() {
+            if accumulator.seed(json).is_ok() {
+                has_blocks = true;
+            }
+        }
+        let plain_answer = if has_blocks {
+            String::new()
+        } else {
+            seed_plain_answer
+        };
+        let plain_reasoning = if has_blocks {
+            String::new()
+        } else {
+            seed_plain_reasoning
+        };
+        let content = if has_blocks {
+            format!("{}{}", plain_answer, accumulator.answer())
+        } else {
+            plain_answer.clone()
+        };
+        let reasoning = if has_blocks {
+            format!("{}{}", plain_reasoning, accumulator.thinking())
+        } else {
+            plain_reasoning.clone()
+        };
+        let snapshot = {
+            let conversation = self
+                .conversations
+                .get_mut(&conversation_id)
+                .ok_or_else(|| RuntimeError::NotFound {
+                    entity: "conversation".into(),
+                    id: conversation_id.clone(),
+                })?;
+            let message = conversation
+                .messages
+                .iter_mut()
+                .find(|message| message.id == message_id)
+                .ok_or_else(|| RuntimeError::NotFound {
+                    entity: "message".into(),
+                    id: message_id.clone(),
+                })?;
+            message.content = content;
+            message.reasoning = reasoning;
+            message.status = MessageStatus::Streaming;
+            message.title = None;
+            message.stop_reason = None;
+            message.error_message = None;
+            message.timeline_json = seed_blocks_json.clone();
+            message.updated_at = now_millis;
+            message.clone()
+        };
+        let turn = self.turn.as_mut().expect("turn checked above");
+        turn.info.phase = TurnPhase::Streaming;
+        turn.info.next_seq = 1;
+        turn.info.started_at = now_millis;
+        turn.accumulator = accumulator;
+        turn.plain_answer = plain_answer;
+        turn.plain_reasoning = plain_reasoning;
+        turn.has_blocks = has_blocks;
+        turn.pending_title = None;
+        turn.stop_reason = None;
+        turn.usage = None;
+        let info = turn.info.clone();
+        self.emit_slice_changed(StateSlice::Messages);
+        self.enqueue(RuntimeEvent::MessageCommitted {
+            message_id: message_id.clone(),
+            revision: snapshot.revision,
+            snapshot: Some(snapshot.clone()),
+        });
+        self.emit_slice_changed(StateSlice::Turn);
+        self.enqueue(RuntimeEvent::TurnChanged {
+            turn: Some(info.clone()),
+        });
+        let revision = self.revisions.messages;
+        Ok(TurnStarted {
+            turn: info,
+            message: snapshot,
+            revision,
+        })
+    }
+
+    /// Append synthesized blocks (for example independent web-research
+    /// evidence gathered between agent rounds) to the active turn's timeline.
+    ///
+    /// The blocks are merged after the current accumulator blocks and re-seeded
+    /// so later deltas, `finish_turn` and `checkpoint` all see them. No
+    /// `MessageCommitted` event is emitted (the host already owns these blocks
+    /// for display); a `SliceChanged(Messages)` marks the slice dirty. Late
+    /// calls for a cancelling/finished/unknown turn are ignored.
+    pub fn append_turn_blocks(
+        &mut self,
+        turn_id: &str,
+        blocks_json: &str,
+        now_millis: i64,
+    ) -> Result<(), RuntimeError> {
+        let parsed: Value = serde_json::from_str(blocks_json).map_err(|_| {
+            RuntimeError::InvalidInput("blocks_json must be a JSON array".into())
+        })?;
+        let Value::Array(items) = parsed else {
+            return Err(RuntimeError::InvalidInput(
+                "blocks_json must be a JSON array".into(),
+            ));
+        };
+        let Some(turn) = self.turn.as_ref() else {
+            if self
+                .finished_turn
+                .as_ref()
+                .is_some_and(|(finished_id, _)| finished_id == turn_id)
+            {
+                return Ok(());
+            }
+            return Err(RuntimeError::NotFound {
+                entity: "turn".into(),
+                id: turn_id.to_string(),
+            });
+        };
+        if turn.info.turn_id != turn_id {
+            if self
+                .finished_turn
+                .as_ref()
+                .is_some_and(|(finished_id, _)| finished_id == turn_id)
+            {
+                return Ok(());
+            }
+            return Err(RuntimeError::NotFound {
+                entity: "turn".into(),
+                id: turn_id.to_string(),
+            });
+        }
+        if turn.info.phase != TurnPhase::Streaming || items.is_empty() {
+            return Ok(());
+        }
+        let mut combined = turn.accumulator.snapshot().blocks;
+        combined.extend(items);
+        let combined_json = serde_json::to_string(&Value::Array(combined))
+            .map_err(|_| RuntimeError::InvalidInput("blocks could not be encoded".into()))?;
+        let conversation_id = turn.conversation_id.clone();
+        let message_id = turn.message_id.clone();
+        let turn = self.turn.as_mut().expect("turn checked above");
+        turn.accumulator.seed(&combined_json).map_err(|error| {
+            RuntimeError::InvalidInput(format!("blocks_json is not a valid ReplyBlocks array: {error}"))
+        })?;
+        turn.has_blocks = true;
+        let conversation = self
+            .conversations
+            .get_mut(&conversation_id)
+            .ok_or_else(|| RuntimeError::NotFound {
+                entity: "conversation".into(),
+                id: conversation_id.clone(),
+            })?;
+        let message = conversation
+            .messages
+            .iter_mut()
+            .find(|message| message.id == message_id)
+            .ok_or_else(|| RuntimeError::NotFound {
+                entity: "message".into(),
+                id: message_id.clone(),
+            })?;
+        turn.compose_content(message);
+        turn.compose_reasoning(message);
+        message.updated_at = now_millis;
+        self.emit_slice_changed(StateSlice::Messages);
+        Ok(())
     }
 
     /// Accept a batch of typed deltas for the active turn.
@@ -1393,6 +1713,22 @@ impl ConversationRuntimeState {
                     .and_then(|json| ReplyAccumulatorState::restore(json).ok())
                     .unwrap_or_default();
                 let has_blocks = !accumulator.snapshot().blocks.is_empty();
+                let restored_blocks = accumulator.snapshot().blocks;
+                let seed_blocks_json = if restored_blocks.is_empty() {
+                    None
+                } else {
+                    serde_json::to_string(&Value::Array(restored_blocks)).ok()
+                };
+                let seed_plain_answer = if has_blocks {
+                    String::new()
+                } else {
+                    turn.plain_answer.clone()
+                };
+                let seed_plain_reasoning = if has_blocks {
+                    String::new()
+                } else {
+                    turn.plain_reasoning.clone()
+                };
                 Some(ActiveTurn {
                     info: TurnInfo {
                         turn_id: turn.turn_id.clone(),
@@ -1407,6 +1743,9 @@ impl ConversationRuntimeState {
                     plain_answer: turn.plain_answer,
                     plain_reasoning: turn.plain_reasoning,
                     has_blocks,
+                    seed_blocks_json,
+                    seed_plain_answer,
+                    seed_plain_reasoning,
                     pending_title: turn.pending_title,
                     stop_reason: turn.stop_reason,
                     usage: turn.usage,

@@ -6,10 +6,8 @@
 //! `setup_scaffolding!`; no UDL or hand-written C header/JNI is used.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 use chat_core::model_catalog as core_catalog;
-use chat_core::reply_accumulator::ReplyAccumulatorState;
 
 pub mod conversation_rules;
 pub mod conversation_runtime;
@@ -88,85 +86,6 @@ pub fn parse_model_listing(raw: String) -> Result<ModelCatalog, CatalogError> {
     core_catalog::parse_model_listing(&raw)
         .map(Into::into)
         .map_err(Into::into)
-}
-
-/// Coarse runtime failures shared by stateful core objects.
-///
-/// New runtime slices should add variants here only when callers can act on
-/// them differently; otherwise a single `InvalidInput` with context is enough.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
-pub enum CoreError {
-    #[error("invalid input: {0}")]
-    InvalidInput(String),
-    #[error("core state is unavailable")]
-    Unavailable,
-}
-
-/// Response-scoped streaming accumulator exposed to Android and iOS.
-///
-/// The state machine itself is pure and lives in `chat_core::reply_accumulator`;
-/// this object only adds the `Send + Sync` boundary UniFFI needs for shared
-/// handles. Time is always supplied by the caller (`now`), never read here.
-#[derive(uniffi::Object)]
-pub struct ReplyAccumulatorCore {
-    inner: Mutex<ReplyAccumulatorState>,
-}
-
-#[uniffi::export]
-impl ReplyAccumulatorCore {
-    /// Invalid restore snapshots start from the empty state, matching the old
-    /// JNI bridge contract: stale saved UI state must never block a stream.
-    #[uniffi::constructor]
-    pub fn new(restore_json: Option<String>) -> Self {
-        let inner = restore_json
-            .and_then(|json| ReplyAccumulatorState::restore(&json).ok())
-            .unwrap_or_default();
-        Self {
-            inner: Mutex::new(inner),
-        }
-    }
-
-    /// Merge one stream event. The whole event is validated before mutation.
-    pub fn consume(&self, event_json: String, now: i64) -> Result<(), CoreError> {
-        let mut state = self.lock()?;
-        state
-            .apply_json(&event_json, now)
-            .map_err(CoreError::InvalidInput)
-    }
-
-    /// Seed an existing reply before a continuation; indices restart at zero.
-    pub fn seed(&self, blocks_json: String) -> Result<(), CoreError> {
-        let mut state = self.lock()?;
-        state
-            .seed(&blocks_json)
-            .map_err(CoreError::InvalidInput)
-    }
-
-    /// Close still-open thinking blocks and clear the response index map.
-    pub fn settle(&self, now: i64) -> Result<(), CoreError> {
-        self.lock()?.settle(now);
-        Ok(())
-    }
-
-    /// Serialize blocks/title/stop reason/answer/thinking as the existing
-    /// `ReplyBlocks` JSON dialect used by Kotlin and Swift adapters.
-    pub fn snapshot_json(&self) -> Result<String, CoreError> {
-        self.lock()?
-            .snapshot_json()
-            .map_err(CoreError::InvalidInput)
-    }
-
-    /// Sum thinking durations, closing open blocks at `now`; `None` if none.
-    pub fn thinking_millis(&self, now: i64) -> Result<Option<i64>, CoreError> {
-        Ok(self.lock()?.thinking_millis(now))
-    }
-
-}
-
-impl ReplyAccumulatorCore {
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, ReplyAccumulatorState>, CoreError> {
-        self.inner.lock().map_err(|_| CoreError::Unavailable)
-    }
 }
 
 uniffi::setup_scaffolding!();
