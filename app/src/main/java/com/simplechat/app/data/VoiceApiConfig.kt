@@ -2,7 +2,6 @@ package com.simplechat.app.data
 
 import com.simplechat.app.R
 import kotlinx.serialization.Serializable
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 第三方声音模型（TTS）接入配置。
@@ -47,34 +46,13 @@ data class VoiceApiConfig(
 
     /** Local readiness only; displaying a voice does not make a network request. */
     internal fun isConfigured(chatBaseUrl: String, chatKey: String): Boolean =
-        enabled && baseUrl.ifBlank { chatBaseUrl }.trim().toHttpUrlOrNull() != null &&
-            (if (reuseChatKey) chatKey.isNotBlank() && ApiKey.isHeaderSafe(chatKey) else apiKeyEncrypted.isNotBlank())
+        NativeCore.voiceIsConfigured(
+            enabled, baseUrl, chatBaseUrl, reuseChatKey, chatKey, apiKeyEncrypted,
+        )
 
     /** 端点到音频合成接口。各协议路径不同，按 [adapter] 分支。 */
     fun speechEndpoint(chatBaseUrl: String): String {
-        val configured = baseUrl.ifBlank { chatBaseUrl }
-        val base = (com.simplechat.app.net.officialChatRoot(configured) ?: configured)
-            .trim()
-            .trimEnd('/')
-            .removeSuffix("/anthropic/v1")
-            .removeSuffix("/anthropic")
-            .removeSuffix("/compatible-mode/v1")
-            .removeSuffix("/v1")
-        return when (adapter) {
-            /*
-             * 千问 MaaS（实测可用）：
-             *   POST {base}/api/v1/services/aigc/multimodal-generation/generation
-             *   {"model":"qwen3-tts-flash","input":{"text":"..."},
-             *    "parameters":{"voice":"Cherry"}}
-             * 返回 {"output":{"audio":{"url":"...wav?签名"}}}
-             *
-             * 注意两个坑（都踩过）：
-             * - 这个平台**没有** /v1/audio/speech（404）；
-             * - input 必须是 `{"text": ...}`，写成 `{"messages": [...]}`
-             *   会报 "Due to invalid text, invalid audio was returned"。
-             */
-            "DASHSCOPE_TTS" -> "$base/api/v1/services/aigc/multimodal-generation/generation"
-            else -> "$base/v1/audio/speech"        }
+        return NativeCore.voiceSpeechEndpoint(adapter, baseUrl, chatBaseUrl)
     }
 
     companion object {

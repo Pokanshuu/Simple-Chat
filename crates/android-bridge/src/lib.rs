@@ -9827,6 +9827,81 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPrepareForS
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceIsConfigured(
+    env: JNIEnv,
+    _: JObject,
+    enabled: jboolean,
+    base_url: JString,
+    chat_base_url: JString,
+    reuse_chat_key: jboolean,
+    chat_key: JString,
+    encrypted_key: JString,
+) -> jboolean {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
+    let chat_key = string(&env, &chat_key).unwrap_or_default();
+    let encrypted_key = string(&env, &encrypted_key).unwrap_or_default();
+    if chat_ui::voice_rules::is_configured(
+        enabled != 0,
+        &base_url,
+        &chat_base_url,
+        reuse_chat_key != 0,
+        &chat_key,
+        &encrypted_key,
+    ) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceSpeechEndpoint(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    base_url: JString,
+    chat_base_url: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::voice_rules::speech_endpoint(&adapter, &base_url, &chat_base_url),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceSpeechPayload(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    text: JString,
+    voice_name: JString,
+    model: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let text = string(&env, &text).unwrap_or_default();
+    let voice_name = string(&env, &voice_name).unwrap_or_default();
+    let model = string(&env, &model).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::voice_rules::speech_payload(&adapter, &text, &voice_name, &model),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceSecureUrl(
+    env: JNIEnv,
+    _: JObject,
+    url: JString,
+) -> jstring {
+    let url = string(&env, &url).unwrap_or_default();
+    output(&env, &chat_ui::voice_rules::secure_url(&url))
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryDraftForStorage(
     env: JNIEnv,
     _: JObject,

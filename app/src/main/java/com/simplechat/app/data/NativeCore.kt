@@ -273,6 +273,18 @@ internal object NativeCore {
     external fun speechPendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Long
     external fun speechDrainBudgetMs(remainingFrames: Long): Long
     external fun speechPrepareForSpeech(markdown: String): String
+    // Voice API readiness / speech endpoint/payload / safe audio URL (chat-ui::voice_rules).
+    external fun voiceIsConfigured(
+        enabled: Boolean,
+        baseUrl: String,
+        chatBaseUrl: String,
+        reuseChatKey: Boolean,
+        chatKey: String,
+        encryptedKey: String,
+    ): Boolean
+    external fun voiceSpeechEndpoint(adapter: String, baseUrl: String, chatBaseUrl: String): String
+    external fun voiceSpeechPayload(adapter: String, text: String, voiceName: String, model: String): String
+    external fun voiceSecureUrl(url: String): String
     // ChatRepository text rules (chat-ui::repository_text_rules).
     external fun repositoryDraftForStorage(text: String, maxChars: Int): String?
     external fun repositoryTitleForStorage(title: String): String?

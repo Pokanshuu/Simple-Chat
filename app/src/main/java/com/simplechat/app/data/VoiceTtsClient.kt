@@ -106,19 +106,7 @@ object VoiceTtsClient {
         text: String,
         voiceName: String,
     ): Result {
-        val payload = buildString {
-            append("{\"model\":")
-            append(quote(config.model.ifBlank { "qwen3-tts-flash" }))
-            append(",\"input\":{\"text\":")
-            append(quote(text))
-            append("},\"parameters\":{")
-            if (voiceName.isNotBlank()) {
-                append("\"voice\":")
-                append(quote(voiceName))
-                append(',')
-            }
-            append("\"format\":\"wav\"}}")
-        }
+        val payload = NativeCore.voiceSpeechPayload(config.adapter, text, voiceName, config.model)
         val request = Request.Builder()
             .url(endpoint)
             .header("Authorization", "Bearer $key")
@@ -153,15 +141,7 @@ object VoiceTtsClient {
         text: String,
         voiceName: String,
     ): Result {
-        val payload = buildString {
-            append("{\"model\":")
-            append(quote(config.model.ifBlank { "tts-1" }))
-            append(",\"input\":")
-            append(quote(text))
-            append(",\"voice\":")
-            append(quote(voiceName.ifBlank { "alloy" }))
-            append('}')
-        }
+        val payload = NativeCore.voiceSpeechPayload(config.adapter, text, voiceName, config.model)
         val request = Request.Builder()
             .url(endpoint)
             .header("Authorization", "Bearer $key")
@@ -189,8 +169,7 @@ object VoiceTtsClient {
      * 表现就是"合成成功、没有任何声音、也看不到明显报错"。
      * OSS 签名只覆盖 path + query、不含 scheme，同一个对象 https 也能下载。
      */
-    private fun secureUrl(url: String): String =
-        if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
+    private fun secureUrl(url: String): String = NativeCore.voiceSecureUrl(url)
 
     private suspend fun download(url: String): ByteArray? = try {
         Request.Builder().url(secureUrl(url)).get().build().readResponse { response ->
@@ -239,19 +218,4 @@ object VoiceTtsClient {
         else -> raw
     }
 
-    /** 手写 JSON 转义：文本是任意用户输入。 */
-    private fun quote(value: String): String = buildString {
-        append('"')
-        for (ch in value) {
-            when (ch) {
-                '"' -> append("\\\"")
-                '\\' -> append("\\\\")
-                '\n' -> append("\\n")
-                '\r' -> append("\\r")
-                '\t' -> append("\\t")
-                else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
-            }
-        }
-        append('"')
-    }
 }
