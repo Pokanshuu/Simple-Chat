@@ -15212,6 +15212,57 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davParseHttpDate(
     chat_ui::webdav_rules::parse_http_date_millis(&raw).unwrap_or(i64::MIN)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatboxIndexResources(
+    env: JNIEnv,
+    _: JObject,
+    manifest_json: JString,
+) -> jstring {
+    let manifest_json = string(&env, &manifest_json).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::chatbox_backup::index_resources(&manifest_json),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatboxImageKeys(
+    env: JNIEnv,
+    _: JObject,
+    session_json: JString,
+) -> jstring {
+    let session_json = string(&env, &session_json).unwrap_or_default();
+    output(&env, &chat_ui::chatbox_backup::image_keys(&session_json))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatboxParseCopilots(
+    env: JNIEnv,
+    _: JObject,
+    manifest_json: JString,
+    now: jlong,
+) -> jstring {
+    let manifest_json = string(&env, &manifest_json).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::chatbox_backup::parse_copilots(&manifest_json, now),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatboxParseSession(
+    env: JNIEnv,
+    _: JObject,
+    session_json: JString,
+    now: jlong,
+) -> jstring {
+    let session_json = string(&env, &session_json).unwrap_or_default();
+    match chat_ui::chatbox_backup::parse_session(&session_json, now) {
+        Some(plan) => output(&env, &plan),
+        None => null_mut(),
+    }
+}
+
 mod settings_overlays {
     use chat_ui::SettingsOverlaysState;
     use std::collections::HashMap;

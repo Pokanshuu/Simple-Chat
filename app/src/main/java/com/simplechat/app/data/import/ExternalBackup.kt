@@ -155,7 +155,7 @@ object ExternalBackup {
         if (format == CHATBOX_FORMAT) {
             // 单文件形态：没有 ZIP 条目可用，图片只能放弃
             return buildParsed(
-                sessions = root["sessions"].asObjectList(),
+                sessions = root["sessions"].asObjectList().map { it.toString() },
                 manifest = root,
                 imageOf = { null },
                 naming = naming,
@@ -276,16 +276,14 @@ object ExternalBackup {
                     throw AppTextException(R.string.err_not_chatbox, format ?: "null")
                 }
 
-                // 真实路径是 sessions/<id>/session.json（带一层子目录）
+                // 真实路径是 sessions/<id>/session.json（带一层子目录）。保留原始文本，
+                // 由 Rust 解析字段；坏 JSON 在 buildParsed 里按无效条目跳过。
                 val sessions = zip.entries().asSequence()
                     .filter {
                         !it.isDirectory && it.name.startsWith("sessions/") && it.name.endsWith(".json")
                     }
                     .mapNotNull { entry ->
-                        runCatching {
-                            json.parseToJsonElement(zip.getInputStream(entry).readBytes().decodeToString())
-                                .jsonObject
-                        }.getOrNull()
+                        runCatching { zip.getInputStream(entry).readBytes().decodeToString() }.getOrNull()
                     }
                     .toList()
 

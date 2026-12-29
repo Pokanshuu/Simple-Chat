@@ -577,6 +577,10 @@ internal object NativeCore {
     external fun davJoinPath(segmentsJson: String): String
     external fun davNormalizeEtag(raw: String): String?
     external fun davParseHttpDate(raw: String): Long
+    external fun chatboxIndexResources(manifestJson: String): String
+    external fun chatboxImageKeys(sessionJson: String): String
+    external fun chatboxParseCopilots(manifestJson: String, now: Long): String
+    external fun chatboxParseSession(sessionJson: String, now: Long): String?
 
     // Rust-owned settings overlay targets (chat-ui::settings_overlays):
     // custom theme editor / icon-restart confirmation. Independent 27th registry.
