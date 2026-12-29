@@ -9915,6 +9915,35 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceSecureUrl(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceFailureReason(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    status_code: jint,
+    body: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let body = string(&env, &body).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::voice_rules::voice_failure_reason(&adapter, status_code as i64, &body),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceDashScopeAudioUrl(
+    env: JNIEnv,
+    _: JObject,
+    body: JString,
+) -> jstring {
+    let body = string(&env, &body).unwrap_or_default();
+    match chat_ui::voice_rules::dashscope_audio_url(&body) {
+        Some(url) => output(&env, &url),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryDraftForStorage(
     env: JNIEnv,
     _: JObject,

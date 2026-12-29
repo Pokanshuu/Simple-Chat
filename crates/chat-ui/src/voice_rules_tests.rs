@@ -111,3 +111,66 @@ fn secure_url_only_upgrades_leading_http_scheme() {
     );
     assert_eq!(secure_url(""), "");
 }
+
+#[test]
+fn failure_reasons_humanize_dashscope_and_openai_bodies() {
+    assert_eq!(
+        voice_failure_reason(
+            "DASHSCOPE_TTS",
+            400,
+            r#"{"code":"InvalidParameter","message":"Due to invalid text, invalid audio was returned"}"#
+        ),
+        "合成失败：请求结构不被接受（input 应为 {\"text\": ...}）"
+    );
+    assert_eq!(
+        voice_failure_reason(
+            "DASHSCOPE_TTS",
+            403,
+            r#"{"message":"voice is not licensed for this key"}"#
+        ),
+        "该音色不在当前 Key 的授权范围内"
+    );
+    assert_eq!(
+        voice_failure_reason(
+            "DASHSCOPE_TTS",
+            400,
+            r#"{"code":"MissingVoice","message":"voice property is required"}"#
+        ),
+        "缺少音色参数"
+    );
+    assert_eq!(
+        voice_failure_reason("DASHSCOPE_TTS", 502, "<html>bad gateway</html>"),
+        "请求失败（http 502）"
+    );
+    assert_eq!(
+        voice_failure_reason("DASHSCOPE_TTS", 500, r#"{"message":"raw failure"}"#),
+        "raw failure"
+    );
+    assert_eq!(
+        voice_failure_reason("OPENAI_TTS", 401, "  invalid key  "),
+        "  invalid key  "
+    );
+    assert_eq!(
+        voice_failure_reason("OPENAI_TTS", 503, "   "),
+        "请求失败（http 503）"
+    );
+    let long = "😀".repeat(150);
+    let reason = voice_failure_reason("OPENAI_TTS", 500, &long);
+    assert_eq!(reason.chars().count(), 100);
+    assert_eq!(reason, "😀".repeat(100));
+}
+
+#[test]
+fn dashscope_audio_url_extracts_only_a_successful_audio_url() {
+    assert_eq!(
+        dashscope_audio_url(r#"{"output":{"audio":{"url":"http://oss.example/a.wav?sign=1"}}}"#)
+            .as_deref(),
+        Some("http://oss.example/a.wav?sign=1")
+    );
+    assert_eq!(dashscope_audio_url(r#"{"output":{"audio":{}}}"#), None);
+    assert_eq!(
+        dashscope_audio_url(r#"{"output":{"audio":{"url":7}}}"#),
+        None
+    );
+    assert_eq!(dashscope_audio_url("not json"), None);
+}

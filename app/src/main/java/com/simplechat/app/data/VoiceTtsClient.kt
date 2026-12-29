@@ -8,8 +8,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Call
@@ -49,21 +47,6 @@ object VoiceTtsClient {
             .readTimeout(120, TimeUnit.SECONDS)
             .build()
     }
-
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-
-    @Serializable
-    private data class DashScopeResponse(
-        val output: DashScopeOutput? = null,
-        val code: String? = null,
-        val message: String? = null,
-    )
-
-    @Serializable
-    private data class DashScopeOutput(val audio: AudioRef? = null)
-
-    @Serializable
-    private data class AudioRef(val url: String? = null)
 
     /**
      * 合成一段文本。
@@ -116,17 +99,15 @@ object VoiceTtsClient {
         val audioUrl = request.readResponse { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
-                val parsed = runCatching { json.decodeFromString<DashScopeResponse>(body) }.getOrNull()
-                val reason = humanize(parsed?.message ?: parsed?.code ?: "http ${response.code}")
+                val reason = NativeCore.voiceFailureReason(config.adapter, response.code, body)
                 Diagnostics.log("TTS", "dashscope failed http=${response.code} reason=$reason")
                 throw IOException(reason)
             }
-            val parsed = runCatching { json.decodeFromString<DashScopeResponse>(body) }.getOrNull()
             /*
              * 服务端给的音频地址是 **http**（阿里云 OSS）；Android 9+ 默认禁明文，
              * 直接下载会抛 UnknownServiceException 而不是"没声音"。见 [secureUrl]。
              */
-            parsed?.output?.audio?.url ?: throw IOException("响应里没有音频地址")
+            NativeCore.voiceDashScopeAudioUrl(body) ?: throw IOException("响应里没有音频地址")
         }
         val bytes = download(audioUrl) ?: return Result.Failed("音频下载失败")
         Diagnostics.log("TTS", "dashscope ok bytes=${bytes.size} model=${config.model}")
@@ -150,8 +131,10 @@ object VoiceTtsClient {
             .build()
         return request.readResponse { response ->
             if (!response.isSuccessful) {
-                val text = response.body.string().take(200)
-                return@readResponse Result.Failed(humanize(text.ifBlank { "http ${response.code}" }))
+                val reason = NativeCore.voiceFailureReason(
+                    config.adapter, response.code, response.body.string(),
+                )
+                return@readResponse Result.Failed(reason)
             }
             val bytes = response.body.bytes()
             if (bytes.isEmpty()) return@readResponse Result.Failed("服务端返回了空音频")
@@ -201,21 +184,5 @@ object VoiceTtsClient {
                 }
             })
         }
-
-    /**
-     * 服务端错误里有两句特别难懂，转成人话：
-     * - `Due to invalid text, invalid audio was returned` → 实际是 `input` 结构不对；
-     * - `Invalid voice specified ... not licensed` → 音色不在这个 key 的授权里。
-     */
-    private fun humanize(raw: String): String = when {
-        raw.contains("invalid audio was returned", ignoreCase = true) ->
-            "合成失败：请求结构不被接受（input 应为 {\"text\": ...}）"
-        raw.contains("not licensed", ignoreCase = true) ->
-            "该音色不在当前 Key 的授权范围内"
-        raw.contains("voice property is required", ignoreCase = true) ->
-            "缺少音色参数"
-        raw.startsWith("http ") -> "请求失败（$raw）"
-        else -> raw
-    }
 
 }

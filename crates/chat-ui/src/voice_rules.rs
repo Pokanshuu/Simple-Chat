@@ -2,6 +2,7 @@
 
 use crate::api_key::is_header_safe;
 use crate::endpoint_rules::{official_chat_root, parse_http_url};
+use serde_json::Value;
 
 pub fn is_configured(
     enabled: bool,
@@ -120,6 +121,71 @@ pub fn secure_url(url: &str) -> String {
     } else {
         url.to_string()
     }
+}
+
+fn take_utf16(text: &str, max_units: usize) -> String {
+    let mut units: Vec<u16> = text.encode_utf16().take(max_units).collect();
+    if units
+        .last()
+        .is_some_and(|unit| (0xD800..=0xDBFF).contains(unit))
+    {
+        units.pop();
+    }
+    String::from_utf16_lossy(&units)
+}
+
+fn humanize(raw: &str) -> String {
+    let lower = raw.to_lowercase();
+    if lower.contains("invalid audio was returned") {
+        "合成失败：请求结构不被接受（input 应为 {\"text\": ...}）".to_string()
+    } else if lower.contains("not licensed") {
+        "该音色不在当前 Key 的授权范围内".to_string()
+    } else if lower.contains("voice property is required") {
+        "缺少音色参数".to_string()
+    } else if raw.starts_with("http ") {
+        format!("请求失败（{raw}）")
+    } else {
+        raw.to_string()
+    }
+}
+
+/// Human-readable failure for a non-2xx TTS response. DashScope tries its JSON
+/// message/code first; OpenAI-compatible adapters use the first 200 UTF-16 units.
+pub fn voice_failure_reason(adapter: &str, status_code: i64, body: &str) -> String {
+    if adapter == "DASHSCOPE_TTS" {
+        let parsed = serde_json::from_str::<Value>(body).ok();
+        let message = parsed
+            .as_ref()
+            .and_then(|value| value.get("message"))
+            .and_then(Value::as_str);
+        let code = parsed
+            .as_ref()
+            .and_then(|value| value.get("code"))
+            .and_then(Value::as_str);
+        let raw = message
+            .or(code)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("http {status_code}"));
+        return humanize(&raw);
+    }
+    let text = take_utf16(body, 200);
+    let raw = if text.trim().is_empty() {
+        format!("http {status_code}")
+    } else {
+        text
+    };
+    humanize(&raw)
+}
+
+/// Extract `output.audio.url` from a successful DashScope synthesis response.
+pub fn dashscope_audio_url(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    value
+        .get("output")?
+        .get("audio")?
+        .get("url")?
+        .as_str()
+        .map(str::to_string)
 }
 
 #[cfg(test)]

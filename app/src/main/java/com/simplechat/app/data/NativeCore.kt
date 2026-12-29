@@ -285,6 +285,8 @@ internal object NativeCore {
     external fun voiceSpeechEndpoint(adapter: String, baseUrl: String, chatBaseUrl: String): String
     external fun voiceSpeechPayload(adapter: String, text: String, voiceName: String, model: String): String
     external fun voiceSecureUrl(url: String): String
+    external fun voiceFailureReason(adapter: String, statusCode: Int, body: String): String
+    external fun voiceDashScopeAudioUrl(body: String): String?
     // ChatRepository text rules (chat-ui::repository_text_rules).
     external fun repositoryDraftForStorage(text: String, maxChars: Int): String?
     external fun repositoryTitleForStorage(title: String): String?
