@@ -217,3 +217,78 @@ tasks.withType<Test>().configureEach {
     // to java.library.path; both point at the single host bridge artifact.
     systemProperty("jna.library.path", nativeHostDir.absolutePath)
 }
+
+// W7 reproducible UniFFI tooling. These are standalone tasks; the existing
+// rustBuild* / hostBridge task layout stays untouched.
+val windowsHost = System.getProperty("os.name").startsWith("Windows")
+val uniffiStaticLib = rootProject.file(
+    if (windowsHost) "target/release/chat_core_ffi.lib" else "target/release/libchat_core_ffi.a",
+)
+
+val buildCoreFfi by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "Build the release static library for the UniFFI shared core"
+    workingDir(rootProject.projectDir)
+    inputs.files(
+        rootProject.fileTree(rootProject.file("crates/chat-core-ffi")) {
+            include("**/*.rs", "Cargo.toml", "uniffi.toml")
+        },
+        rootProject.files("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"),
+    )
+    outputs.file(uniffiStaticLib)
+    commandLine("cargo", "build", "--locked", "--release", "-p", "chat-core-ffi")
+}
+
+fun registerUniffiGenerate(
+    taskName: String,
+    language: String,
+    outputFile: String,
+) = tasks.register<Exec>(taskName) {
+    group = "rust"
+    description = "Regenerate UniFFI $language bindings from the release static library"
+    dependsOn(buildCoreFfi)
+    workingDir(rootProject.projectDir)
+    inputs.file(uniffiStaticLib)
+    outputs.file(rootProject.file(outputFile))
+    commandLine(
+        "cargo", "run", "--quiet", "--locked", "-p", "uniffi-bindgen", "--",
+        "generate", "--library", rootProject.relativePath(uniffiStaticLib),
+        "--language", language,
+        "--out-dir", if (language == "kotlin") "bindings/kotlin" else "bindings/swift",
+        "--no-format",
+    )
+}
+
+val generateUniffiKotlin = registerUniffiGenerate(
+    "generateUniffiKotlin",
+    "kotlin",
+    "bindings/kotlin/com/simplechat/core/chat_core_ffi.kt",
+)
+val generateUniffiSwift = registerUniffiGenerate(
+    "generateUniffiSwift",
+    "swift",
+    "bindings/swift/ChatCoreFFI.swift",
+)
+val normalizeUniffiBindings by tasks.registering(Exec::class) {
+    group = "rust"
+    description = "Normalize generated UniFFI bindings for clean diffs"
+    dependsOn(generateUniffiKotlin, generateUniffiSwift)
+    workingDir(rootProject.projectDir)
+    val python = if (windowsHost) "python" else "python3"
+    commandLine(
+        python, "scripts/clean_generated_bindings.py",
+        "bindings/kotlin", "bindings/swift",
+    )
+}
+tasks.register("generateUniffiBindings") {
+    group = "rust"
+    description = "Regenerate the checked-in UniFFI Kotlin and Swift bindings"
+    dependsOn(normalizeUniffiBindings)
+}
+tasks.register<Exec>("checkCoreBoundaries") {
+    group = "verification"
+    description = "Verify the chat-core-ffi staticlib, dependency graph and pure-core boundaries"
+    workingDir(rootProject.projectDir)
+    val python = if (windowsHost) "python" else "python3"
+    commandLine(python, "scripts/check_core_boundaries.py")
+}
