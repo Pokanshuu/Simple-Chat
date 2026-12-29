@@ -13,7 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
-import dev.simpleui.android.SimpleDialogTextAction
+import com.simplechat.app.ui.common.SimpleDialogTextAction
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import com.simplechat.app.R

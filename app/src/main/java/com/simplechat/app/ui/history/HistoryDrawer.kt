@@ -1,9 +1,7 @@
 package com.simplechat.app.ui.history
 
-import dev.simpleui.android.styledIconAction
-import dev.simpleui.android.fadeTopContent
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.styledClickable
+import com.simplechat.app.ui.common.fadeTopContent
+import com.simplechat.app.ui.common.styledClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -315,13 +313,15 @@ fun HistoryDrawerContent(
                             // dark card + light icon in dark mode, white card + dark icon in light mode.
                             val footerTint = colors.card
                             Row(Modifier.height(footerSize)
-                                .restingSurfaceClip(PillShape, footerTint)
+                                .clip(PillShape)
                                 .background(footerTint)) {
                                 DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
                                 DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
                             }
                             Box(Modifier.size(footerSize)
-                                .styledIconAction(footerTint, glassOnPress = true, onClick = onNewConversation),
+                                .clip(CircleShape)
+                                .background(footerTint)
+                                .styledClickable(footerTint, onClick = onNewConversation),
                                 contentAlignment = Alignment.Center) {
                                 Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
                                     Modifier.size(19.dp),

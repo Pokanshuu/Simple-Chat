@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.simplechat.app.ui.theme.CodeTextStyle
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.styledClickable
+import com.simplechat.app.ui.common.styledClickable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.simplechat.app.R

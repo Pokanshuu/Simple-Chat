@@ -44,7 +44,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.SimpleSettingsRowDivider
+import com.simplechat.app.ui.common.SimpleSettingsRowDivider
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper
@@ -123,7 +123,8 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
+import com.simplechat.app.ui.common.rememberPressPosition
+import com.simplechat.app.ui.common.styledIndication
 import com.simplechat.app.ui.selection.SelectionController
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
@@ -198,7 +199,7 @@ internal fun FavoriteRow(
                 .background(if (selected) colors.fieldBackground else Color.Transparent)
                 .combinedClickable(
                     interactionSource = null,
-                    indication = dev.simpleui.android.styledIndication(MaterialTheme.colorScheme.onSurface),
+                    indication = styledIndication(MaterialTheme.colorScheme.onSurface),
                     onClickLabel = stringResource(R.string.favorites_open_original),
                     onClick = onClick,
                     onLongClick = {

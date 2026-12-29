@@ -96,7 +96,7 @@ import com.simplechat.app.ui.common.MenuShape
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.dismissKeyboardOnTouch
+import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.settings.SettingsCard
 import com.simplechat.app.ui.settings.SettingsSectionLabel
 import com.simplechat.app.ui.settings.SettingsSwitchRow

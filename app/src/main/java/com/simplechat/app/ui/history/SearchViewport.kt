@@ -2,7 +2,7 @@ package com.simplechat.app.ui.history
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.unit.Density
-import dev.simpleui.android.UiGrid
+import com.simplechat.app.ui.common.UiGrid
 
 internal val SimpleSearchFadeHeight = UiGrid.spaceLg
 

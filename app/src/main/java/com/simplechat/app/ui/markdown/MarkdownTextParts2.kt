@@ -88,7 +88,7 @@ import com.simplechat.app.ui.theme.MarkdownHeadingStyles
 import com.simplechat.app.ui.theme.MarkdownInlineCodeStyle
 import com.simplechat.app.ui.theme.MarkdownTableStyle
 import com.simplechat.app.ui.theme.tokens.AppTheme
-import dev.simpleui.android.styledClickable
+import com.simplechat.app.ui.common.styledClickable
 import com.simplechat.app.ui.theme.SimpleChatTypography
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive

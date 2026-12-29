@@ -122,7 +122,8 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
+import com.simplechat.app.ui.common.rememberPressPosition
+import com.simplechat.app.ui.common.styledIndication
 import com.simplechat.app.ui.selection.SelectionController
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
@@ -167,7 +168,7 @@ internal fun FolderSheetRow(
                 .clip(rowShape).background(fill)
                 .combinedClickable(
                     interactionSource = null,
-                    indication = dev.simpleui.android.styledIndication(MaterialTheme.colorScheme.onSurface),
+                    indication = styledIndication(MaterialTheme.colorScheme.onSurface),
                     enabled = enabled,
                     role = if (manageOnly) null else Role.Checkbox,
                     onClickLabel = if (manageOnly) {

@@ -44,8 +44,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleDialogTextAction
+import com.simplechat.app.ui.common.SimpleSettingsRowDivider
+import com.simplechat.app.ui.common.SimpleDialogTextAction
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.drawWallpaper

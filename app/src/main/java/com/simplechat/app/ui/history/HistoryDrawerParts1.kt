@@ -1,7 +1,7 @@
 package com.simplechat.app.ui.history
 
 import androidx.compose.ui.platform.testTag
-import dev.simpleui.android.styledClickable
+import com.simplechat.app.ui.common.styledClickable
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -79,7 +79,7 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.rememberPressPosition
+import com.simplechat.app.ui.common.rememberPressPosition
 import com.simplechat.app.ui.theme.LocalChatColors
 
 
