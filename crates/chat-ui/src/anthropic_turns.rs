@@ -13,9 +13,9 @@ const ROLE_ASSISTANT: &str = "assistant";
 const ROLE_REMINDER: &str = "latest_reminder";
 
 #[derive(Debug, Deserialize)]
-struct TurnMessage {
-    role: String,
-    content: Value,
+pub(crate) struct TurnMessage {
+    pub(crate) role: String,
+    pub(crate) content: Value,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -85,7 +85,7 @@ fn merge_content(first: &Value, second: &Value) -> Value {
     Value::Array(blocks)
 }
 
-fn sanitize_turns(messages: Vec<TurnMessage>) -> Vec<TurnMessage> {
+pub(crate) fn sanitize_turns(messages: Vec<TurnMessage>) -> Vec<TurnMessage> {
     let mut out: Vec<TurnMessage> = Vec::with_capacity(messages.len());
     for message in messages {
         if message.role == ROLE_REMINDER {

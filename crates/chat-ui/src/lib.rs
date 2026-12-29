@@ -302,6 +302,7 @@ pub mod compaction_plan;
 pub mod anthropic_turns;
 pub mod anthropic_content;
 pub mod anthropic_sampling;
+pub mod anthropic_request;
 pub mod message_list;
 pub mod message_share_tools;
 pub mod motion;

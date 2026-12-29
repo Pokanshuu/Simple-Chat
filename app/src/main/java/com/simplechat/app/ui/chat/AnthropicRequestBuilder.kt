@@ -1,30 +1,16 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
-import com.simplechat.app.net.ClaudeAdaptiveModel
-import com.simplechat.app.net.DEEPSEEK_FLASH
+import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.net.claudeAdaptiveModel
 import com.simplechat.app.net.imageToolDefinition
 import com.simplechat.app.net.imageToolInstruction
 import com.simplechat.app.net.serverSearchInstruction
-import com.simplechat.app.net.withTrailingTurnNote
-import com.simplechat.app.net.anthropic.AnthropicMessageParam
-import com.simplechat.app.net.anthropic.AnthropicOutputConfig
 import com.simplechat.app.net.anthropic.AnthropicRequest
-import com.simplechat.app.net.anthropic.AnthropicThinking
-import com.simplechat.app.net.anthropic.AnthropicTitle
-import com.simplechat.app.net.anthropic.AnthropicTool
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -39,6 +25,10 @@ import kotlinx.serialization.json.put
  *
  * 纯函数，有单测（`AnthropicRequestBuilderTest`）。这一层错了只表现为
  * "模型答非所问 / 搜索不触发 / 400"，从界面上完全看不出是哪一环。
+ *
+ * 装配规则归 Rust `anthropic_request`：消息/附件块、turn 整理、工具与标题判定、
+ * 提醒角色/尾部注记、缓存断点、sampling 预算一次性返回完整请求。这里只做
+ * `UiMessage` 输入编码与 `AnthropicRequest` DTO 解码。
  *
  * ### 回传规则（逐条对齐官方协议）
  *
@@ -92,189 +82,59 @@ internal fun buildAnthropicRequest(
     /**
      * 本轮时间上下文注记（docs/43 §53.4.2）。
      *
-     * Anthropic 的 messages 不接受 system 角色，因此追加到**最新一条 user 消息**
-     * 的文本尾部；调用点必须在 [withCacheBreakpoint] 之后追加，否则这段每轮变化的
-     * 文本会被写进缓存断点里。空串时不追加，保证关闭态请求逐字节不变。
+     * Anthropic 的 messages 不接受 system 角色，因此追加到**最新一条 user 消息**的文本尾部；
+     * Rust 装配保证它追加在缓存断点之后，空串时不追加，关闭态请求逐字节不变。
      */
     turnContextNote: String = "",
 ): AnthropicRequest {
-    val flashExtensions = deepSeekExtensions && allowServerTools && model == DEEPSEEK_FLASH
-    val messages = mutableListOf<AnthropicMessageParam>()
-
-    path.forEach { message ->
-        if (message.role == MessageRole.USER) {
-            messages += userParam(message, includeAttachments)
-        } else {
-            val content = assistantContent(
-                message,
-                keepThinking = deepSeekExtensions && thinkingEnabled,
-                deepSeekBlocks = flashExtensions && (message.model == null || message.model == model),
-            )
-            // 一条既没正文也没工具痕迹的 assistant 发出去就是空块，服务端会 400
-            if (isSendable(content)) {
-                messages += AnthropicMessageParam(
-                    role = AnthropicMessageParam.RoleAssistant,
-                    content = JsonArray(content),
-                )
-            }
-        }
-    }
-
-    prefix?.let { tail ->
-        val content = assistantContent(
-            tail,
-            keepThinking = deepSeekExtensions && thinkingEnabled,
-            deepSeekBlocks = flashExtensions && (tail.model == null || tail.model == model),
-        )
-        if (isSendable(content)) {
-            messages += AnthropicMessageParam(
-                role = AnthropicMessageParam.RoleAssistant,
-                content = JsonArray(content),
-            )
-        }
-    }
-
-    val claudeAdaptive = if (deepSeekExtensions) null else claudeAdaptiveModel(model)
-
-    /*
-     * ★ **历史对话的跨端点兼容**（换服务商 / 换端口后继续聊）。
-     *
-     * 同一条历史可能先在 DeepSeek 官方聊出来，之后用户换到 Claude 兼容网关继续。
-     * 原版 Anthropic 对消息序列有两条硬性要求，不满足直接 400：
-     *
-     * 1. 第一条必须是 `user`（导入的历史、删过消息的历史都可能以 assistant 开头）；
-     * 2. `user` / `assistant` 必须**交替**（`roles must alternate between …`）。
-     *    本地把两条用户消息叠在一起（删掉中间的回复）是很常见的，DeepSeek 官方
-     *    端点宽松、网关就未必。
-     *
-     * 所以发之前按严格规则整理一遍：同角色合并（正文用空行连接）、丢掉开头的
-     * assistant、丢掉空消息。**只改发给服务端的这一份，本地消息一条不动。**
-     */
-    val outgoingMessages = sanitizeTurns(messages).toMutableList()
-    // Add metadata after merging consecutive user turns. Otherwise a reminder would
-    // split them when the previous send failed, preventing the merge.
-    val reminder = latestReminder?.takeIf { deepSeekExtensions && it.isNotBlank() }
-    val reminderAnchor = if (reminder == null) -1 else outgoingMessages.indexOfLast {
-        it.role == AnthropicMessageParam.RoleUser
-    }
-    // A compacted history may start with the current question. Keep its first role standard.
-    val reminderAsMessage = flashExtensions && reminderAnchor > 0 && reminder != null
-    if (reminder != null && reminderAsMessage) {
-        outgoingMessages.add(reminderAnchor, AnthropicMessageParam(
-            role = AnthropicMessageParam.RoleReminder,
-            content = JsonPrimitive(reminder),
-        ))
-    }
-    /*
-     * 日期/星期**不进 system**。
-     *
-     * 提醒里带的日期每天都会变，而前缀缓存从第一个 token 开始匹配：写进 system
-     * 就等于每天零点让所有会话的历史前缀整体失效（用户反馈的"过了零点所有缓存
-     * 都要重新命中"）。不能用 `latest_reminder` 角色时（只有一轮问答、续写、
-     * 非 flash 模型），这段元数据改走尾部注记，与时间上下文一起贴在最新 user 上。
-     */
-    val reminderNote = reminder?.takeIf { !reminderAsMessage }
-        ?.let { "Current chat metadata (date, weekday, location, platform, language): $it" }
-    val effectiveSystem = buildString {
-        val configured = systemPrompt.trim()
-        append(if (deepSeekExtensions && configured.isBlank()) DefaultSystemPrompt else configured)
-    }
-
-    val tools = buildList {
-        if (flashExtensions) {
-            // Flash rejects mixing the URL reader with client tools. Search may coexist in thinking mode.
-            val latestUser = path.lastOrNull { it.role == MessageRole.USER }
-            if (!generateImageTool && latestUser != null && HttpLink.containsMatchIn(latestUser.content)) add(AnthropicTool.ReadUrl)
-            if (searchEnabled && (!generateImageTool || thinkingEnabled)) add(AnthropicTool.WebSearch)
-        }
-        if (generateImageTool) add(AnthropicTool(name = imageToolDefinition.name,
-            description = imageToolDefinition.description, inputSchema = imageToolDefinition.parameters))
-    }
-    val title = if (flashExtensions && requestTitle && titleFitsInline(effectiveSystem, outgoingMessages)) AnthropicTitle() else null
-    val serverSampling = tools.any { it.type != null } || title != null
-    val effectiveToolSystem = buildList {
-        if (tools.any { it.name == "deepseek_web_search" }) add(serverSearchInstruction)
-        if (generateImageTool) add(imageToolInstruction)
-    }.joinToString("\n\n").let { toolInstructions ->
-        listOf(effectiveSystem, toolInstructions).filter { it.isNotBlank() }.joinToString("\n\n")
-    }
-    if (promptCaching && outgoingMessages.isNotEmpty()) {
-        val last = outgoingMessages.lastIndex
-        outgoingMessages[last] = outgoingMessages[last].copy(
-            content = withCacheBreakpoint(outgoingMessages[last].content),
-        )
-    }
-    // 时间注记必须在 cache 断点之后追加：每轮变化的文本不能进缓存前缀。
-    val tailNote = listOfNotNull(reminderNote, turnContextNote.takeIf { it.isNotBlank() })
-        .joinToString("\n\n")
-    val messagesWithTime = withTrailingTurnNote(outgoingMessages, tailNote)
-    val sampling = samplingPlan(
-        model = model,
-        thinkingEnabled = thinkingEnabled,
-        maxTokens = maxTokens,
-        outputLimit = outputLimit,
-        deepSeekExtensions = deepSeekExtensions,
-        serverSampling = serverSampling,
-        reasoningEffort = reasoningEffort,
-        temperature = temperature,
-        topP = topP,
-        adaptive = claudeAdaptive,
-    )
-    return AnthropicRequest(
-        model = model,
-        system = effectiveToolSystem,
-        messages = messagesWithTime,
-        thinking = sampling.thinking,
-        tools = tools,
-        title = title,
-        maxTokens = sampling.maxTokens,
-        temperature = sampling.temperature,
-        topP = sampling.topP,
-        outputConfig = sampling.outputConfig,
-    )
-}
-
-@Serializable
-private data class SamplingPlan(
-    val maxTokens: Int? = null,
-    val thinking: AnthropicThinking? = null,
-    val temperature: Double? = null,
-    val topP: Double? = null,
-    val outputConfig: AnthropicOutputConfig? = null,
-)
-
-private fun samplingPlan(
-    model: String,
-    thinkingEnabled: Boolean,
-    maxTokens: Int?,
-    outputLimit: Int?,
-    deepSeekExtensions: Boolean,
-    serverSampling: Boolean,
-    reasoningEffort: String?,
-    temperature: Double?,
-    topP: Double?,
-    adaptive: ClaudeAdaptiveModel?,
-): SamplingPlan {
+    val adaptive = if (deepSeekExtensions) null else claudeAdaptiveModel(model)
     val request = buildJsonObject {
         put("model", model)
+        put("systemPrompt", systemPrompt)
+        put("searchEnabled", searchEnabled)
         put("thinkingEnabled", thinkingEnabled)
+        put("requestTitle", requestTitle)
+        latestReminder?.let { put("latestReminder", it) }
         maxTokens?.let { put("maxTokens", it) }
-        outputLimit?.let { put("outputLimit", it) }
+        prefix?.let { put("prefix", encodeAnthropicRequestMessage(it)) }
         put("deepSeekExtensions", deepSeekExtensions)
-        put("serverSampling", serverSampling)
-        reasoningEffort?.let { put("reasoningEffort", it) }
+        put("allowServerTools", allowServerTools)
+        put("includeAttachments", includeAttachments)
         temperature?.let { put("temperature", it) }
         topP?.let { put("topP", it) }
+        reasoningEffort?.let { put("reasoningEffort", it) }
+        outputLimit?.let { put("outputLimit", it) }
+        put("generateImageTool", generateImageTool)
+        put("promptCaching", promptCaching)
+        put("turnContextNote", turnContextNote)
         put("adaptivePresent", adaptive != null)
         adaptive?.let {
             put("adaptiveAcceptsTemperature", it.acceptsTemperature)
             put("adaptiveExplicitDisplay", it.explicitDisplay)
             put("adaptiveCanDisableThinking", it.canDisableThinking)
         }
+        put("path", JsonArray(path.map { encodeAnthropicRequestMessage(it) }))
+        put("defaultSystemPrompt", DefaultSystemPrompt)
+        put("serverSearchInstruction", serverSearchInstruction)
+        put("imageToolInstruction", imageToolInstruction)
+        put("imageToolName", imageToolDefinition.name)
+        put("imageToolDescription", imageToolDefinition.description)
+        put("imageToolSchema", imageToolDefinition.parameters)
     }
-    val raw = NativeCore.anthropicSamplingPlan(request.toString())
-        ?: error("Native anthropic sampling returned null")
+    val raw = NativeCore.anthropicRequestPlan(request.toString())
+        ?: error("Native anthropic request returned null")
     return apiProfileJson.decodeFromString(raw)
+}
+
+private fun encodeAnthropicRequestMessage(message: UiMessage): JsonObject = buildJsonObject {
+    put("role", if (message.role == MessageRole.USER) "user" else "assistant")
+    put("content", message.content)
+    message.model?.let { put("model", it) }
+    put("attachments", JsonArray(message.attachments.map {
+        apiProfileJson.encodeToJsonElement(Attachment.serializer(), it)
+    }))
+    put("timeline", ReplyBlocks.encode(message.timeline)
+        ?.let { apiProfileJson.parseToJsonElement(it) } ?: JsonArray(emptyList()))
 }
 
 

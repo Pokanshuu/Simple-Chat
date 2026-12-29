@@ -8,12 +8,12 @@
 use crate::api_image;
 use chat_core::estimate_tokens;
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::HashSet;
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct AttachmentInput {
+pub(crate) struct AttachmentInput {
     kind: String,
     name: String,
     mime: String,
@@ -24,25 +24,25 @@ struct AttachmentInput {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct ContentRequest {
-    op: String,
-    include_attachments: bool,
-    content: String,
-    attachments: Vec<AttachmentInput>,
-    text: String,
-    system: String,
-    contents: Vec<Value>,
-    value: Option<Value>,
-    keep_thinking: bool,
-    deep_seek_blocks: bool,
-    timeline: Vec<Value>,
-    allowed_model: Option<String>,
-    history: Vec<HistoryMessage>,
+pub(crate) struct ContentRequest {
+    pub(crate) op: String,
+    pub(crate) include_attachments: bool,
+    pub(crate) content: String,
+    pub(crate) attachments: Vec<AttachmentInput>,
+    pub(crate) text: String,
+    pub(crate) system: String,
+    pub(crate) contents: Vec<Value>,
+    pub(crate) value: Option<Value>,
+    pub(crate) keep_thinking: bool,
+    pub(crate) deep_seek_blocks: bool,
+    pub(crate) timeline: Vec<Value>,
+    pub(crate) allowed_model: Option<String>,
+    pub(crate) history: Vec<HistoryMessage>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct HistoryMessage {
+pub(crate) struct HistoryMessage {
     model: Option<String>,
     timeline_json: String,
 }
@@ -76,7 +76,7 @@ fn body_text(content: &str, attachments: &[AttachmentInput]) -> String {
     out.trim().to_string()
 }
 
-fn user_param(request: &ContentRequest) -> Option<Value> {
+pub(crate) fn user_param(request: &ContentRequest) -> Option<Value> {
     if !request.include_attachments {
         return Some(json!({
             "role": "user",
@@ -148,7 +148,7 @@ fn text_block(text: &str) -> Value {
     }
 }
 
-fn with_cache_breakpoint(content: &Value) -> Value {
+pub(crate) fn with_cache_breakpoint(content: &Value) -> Value {
     let cache_control = json!({"type": "ephemeral"});
     match content {
         Value::Array(blocks) => {
@@ -184,7 +184,7 @@ fn with_cache_breakpoint(content: &Value) -> Value {
     }
 }
 
-fn title_fits_inline(system: &str, contents: &[Value]) -> bool {
+pub(crate) fn title_fits_inline(system: &str, contents: &[Value]) -> bool {
     let mut remaining = 8_000i64 - system.encode_utf16().count() as i64;
     for content in contents {
         let len = match content {
@@ -235,7 +235,7 @@ fn flush_text(buffer: &mut String, out: &mut Vec<Value>) {
     }
 }
 
-fn assistant_content(request: &ContentRequest) -> Value {
+pub(crate) fn assistant_content(request: &ContentRequest) -> Value {
     if request.timeline.is_empty() || !request.deep_seek_blocks {
         let block = text_block(&request.content);
         return if block.is_null() {

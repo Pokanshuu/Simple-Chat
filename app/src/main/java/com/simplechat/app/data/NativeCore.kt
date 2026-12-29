@@ -20,6 +20,7 @@ internal object NativeCore {
     external fun anthropicTurnsPlan(requestJson: String): String?
     external fun anthropicContentPlan(requestJson: String): String?
     external fun anthropicSamplingPlan(requestJson: String): String?
+    external fun anthropicRequestPlan(requestJson: String): String?
     external fun composerView(
         hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
         recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,
