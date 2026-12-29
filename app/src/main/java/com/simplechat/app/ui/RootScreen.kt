@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -229,12 +228,11 @@ internal fun ChatRootContent(
     val searchListState = rememberLazyListState()
 
     /*
-     * 历史抽屉的弹窗目标（重命名 / 单删确认 / 批量删除确认）归 Rust
-     * `chat_ui::history_overlays` 所有（第 15 个有状态 UI 注册表）。Compose
-     * 只把 controller 快照里的会话 id 解析成当前列表里的 ConversationEntity。
+     * 历史抽屉的弹窗目标（重命名 / 单删确认 / 批量删除确认）由 Kotlin
+     * `HistoryOverlayController` 持有（状态机在 `HistoryOverlayController.kt`）。
+     * Compose 只把 controller 快照里的会话 id 解析成当前列表里的 ConversationEntity。
      */
-    val historyOverlay = remember { HistoryOverlayController() }
-    DisposableEffect(historyOverlay) { onDispose { historyOverlay.close() } }
+    val historyOverlay = rememberSaveable(saver = HistoryOverlayController.saver) { HistoryOverlayController() }
     val renameTarget = historyOverlay.renameConversationId?.let { id -> conversations.firstOrNull { it.id == id } }
     val deleteTarget = historyOverlay.deleteConversationId?.let { id -> conversations.firstOrNull { it.id == id } }
     val confirmBatchDelete = historyOverlay.confirmBatchDelete
@@ -421,13 +419,14 @@ internal fun ChatRootContent(
      */
     val overlayProgress = remember { Animatable(if (route != Route.CHAT) 1f else 0f) }
     /*
-     * 顶层页面层的显示/挂载生命周期归 Rust `chat_ui::page_layers` 所有（第 25 个
-     * 有状态 UI 注册表）：overlayShowing / overlayIsFavorites / settingsMounted /
+     * 顶层页面层的显示/挂载生命周期由 Kotlin `RootPageLayersController` 持有（状态机在
+     * `RootPageLayersController.kt`）：overlayShowing / overlayIsFavorites / settingsMounted /
      * favoritesMounted。Compose 只保留覆盖层动画、层级/位移、页面状态保存与延迟预热。
      * derivedStateOf 让长寿命预热 effect 读取实时值。
      */
-    val pageLayers = remember { RootPageLayersController(shellState.route) }
-    DisposableEffect(pageLayers) { onDispose { pageLayers.close() } }
+    val pageLayers = rememberSaveable(saver = RootPageLayersController.saver) {
+        RootPageLayersController(shellState.route)
+    }
     val overlayShowing by remember(pageLayers) { derivedStateOf { pageLayers.overlayShowing } }
     val overlayIsFavorites by remember(pageLayers) { derivedStateOf { pageLayers.overlayIsFavorites } }
     val settingsMounted by remember(pageLayers) { derivedStateOf { pageLayers.settingsMounted } }

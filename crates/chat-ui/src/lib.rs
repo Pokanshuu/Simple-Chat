@@ -277,7 +277,6 @@ pub mod favorites_overlays;
 pub mod favorites_ui;
 pub mod favorites_view;
 pub mod history_groups;
-pub mod history_overlays;
 pub mod history_search;
 pub mod input_panel_ui_state;
 pub mod liquid;
@@ -296,7 +295,6 @@ pub mod motion;
 pub mod onboarding;
 pub mod onboarding_feedback;
 pub mod outline;
-pub mod page_layers;
 pub mod path_scroll;
 pub mod scroll_follow;
 pub mod product;
@@ -365,7 +363,6 @@ pub use favorites_view::{
     FolderLite, MembershipLite, UNFILED_GROUP_KEY,
 };
 pub use history_search::{HistorySearchEvent, HistorySearchState};
-pub use history_overlays::{HistoryOverlay, HistoryOverlayEvent, HistoryOverlayState};
 pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
 pub use controls::{
     ButtonActivation, ButtonFrame, ButtonShape, ButtonSpec, ButtonState, ButtonVisualState,
@@ -390,7 +387,6 @@ pub use onboarding::{
     OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
 };
 pub use onboarding_feedback::{OnboardingFeedbackEvent, OnboardingFeedbackState};
-pub use page_layers::{PageLayersEvent, PageLayersState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use ripple::{RippleFrame, RippleSpec};
@@ -421,27 +417,3 @@ pub use share_export::{
 };
 pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};
 pub use sync_settings::{SyncField, SyncSettingsEvent, SyncSettingsState};
-
-/// Transitional route vocabulary shared with `page_layers` (P3-1b).
-///
-/// The shell state machine now lives in Kotlin (`ui/shell/ShellStateMachine.kt`
-/// + `ShellController`), so the former Rust `shell` module, its state,
-/// events, invariants and tests were deleted in P3-1a. Only `ShellRoute` stays
-/// here, as a private module, because `page_layers` still accepts a typed route
-/// until P3-1b ports `page_layers` to Kotlin. This is not part of the public
-/// `chat_ui` API: delete it together with `page_layers` in P3-1b.
-mod shell {
-    use serde::{Deserialize, Serialize};
-
-    /// Top-level destination. Wire names are snake_case strings.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
-    #[serde(rename_all = "snake_case")]
-    pub enum ShellRoute {
-        #[default]
-        Chat,
-        Favorites,
-        Settings,
-        ImageSettings,
-        ApiSettings,
-    }
-}

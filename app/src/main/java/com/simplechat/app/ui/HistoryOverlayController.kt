@@ -4,16 +4,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import java.io.Closeable
 
 /**
- * Wire DTO for the single active history-drawer dialog
- * (`chat_ui::history_overlays::HistoryOverlay`):
+ * Snapshot of the single active history-drawer dialog
+ * (formerly `chat_ui::history_overlays::HistoryOverlay`):
  * - `kind = "rename"` / `"delete"` with a non-blank [conversationId];
  * - `kind = "confirmBatchDelete"` with no target id.
  */
@@ -23,151 +19,211 @@ data class HistoryOverlayDto(
     val conversationId: String? = null,
 )
 
-/** Immutable snapshot owned by Rust. Default wire shape: `{"active":null}`. */
+/** Immutable snapshot of the history-drawer modal target state (at most one active dialog). */
 @Serializable
 data class HistoryOverlayStateDto(
     val active: HistoryOverlayDto? = null,
 )
 
-/** JSON dialect shared with Rust (omit absent ids, forward-compatible reads). */
+/**
+ * JSON dialect of saved snapshots. Absent ids are omitted (`explicitNulls =
+ * false`), so encoding the empty DTO directly yields `{}` and a batch
+ * confirmation yields `{"active":{"kind":"confirmBatchDelete"}}`; both `{}`
+ * and the former Rust default `{"active":null}` decode to the default
+ * snapshot. ([HistoryOverlayController.saveJson] emits the canonical
+ * `{"active":null}` for the empty state.) `ignoreUnknownKeys` keeps old/new
+ * snapshots readable.
+ */
 internal val HistoryOverlayJson: Json = Json {
     encodeDefaults = true
     explicitNulls = false
     ignoreUnknownKeys = true
 }
 
+private const val KIND_RENAME = "rename"
+private const val KIND_DELETE = "delete"
+private const val KIND_CONFIRM_BATCH_DELETE = "confirmBatchDelete"
+
 /**
- * Compose-facing wrapper around the Rust history-drawer modal target state
- * (`chat_ui::history_overlays`), the 15th independent Rust UI state registry.
+ * Canonical default saved snapshot, byte-identical to the former Rust
+ * `HistoryOverlayState::to_json` (`{"active":null}`). [HistoryOverlayJson]
+ * omits nulls, so [HistoryOverlayController.saveJson] emits this literal for
+ * the empty state while still accepting `{}` on restore.
+ */
+private const val DEFAULT_SAVED_JSON = """{"active":null}"""
+
+/** One history-overlay intent (formerly `chat_ui::history_overlays::HistoryOverlayEvent`). */
+internal sealed interface HistoryOverlayEvent {
+    /** Open rename for [conversationId] (blank id ignored). */
+    data class Rename(val conversationId: String = "") : HistoryOverlayEvent
+
+    /** Open single delete confirmation for [conversationId] (blank id ignored). */
+    data class Delete(val conversationId: String = "") : HistoryOverlayEvent
+
+    /** Open the batch-delete confirmation, replacing any active dialog. */
+    data object ConfirmBatchDelete : HistoryOverlayEvent
+
+    /** Close the active dialog. */
+    data object Dismiss : HistoryOverlayEvent
+
+    /** Reset to defaults (the former `close` event). */
+    data object Close : HistoryOverlayEvent
+}
+
+/**
+ * Pure transition, ported one-for-one from the former Rust
+ * `HistoryOverlayState::apply`: the current snapshot is normalized first, the
+ * event is applied, and the result is normalized again. Blank ids are ignored
+ * without dismissing or replacing an already-open dialog; non-blank ids are
+ * kept verbatim (not trimmed).
+ */
+internal fun HistoryOverlayStateDto.apply(event: HistoryOverlayEvent): HistoryOverlayStateDto {
+    val next = normalized()
+    val result = when (event) {
+        is HistoryOverlayEvent.Rename -> if (event.conversationId.isNotBlank()) {
+            next.copy(active = HistoryOverlayDto(kind = KIND_RENAME, conversationId = event.conversationId))
+        } else {
+            next
+        }
+        is HistoryOverlayEvent.Delete -> if (event.conversationId.isNotBlank()) {
+            next.copy(active = HistoryOverlayDto(kind = KIND_DELETE, conversationId = event.conversationId))
+        } else {
+            next
+        }
+        HistoryOverlayEvent.ConfirmBatchDelete ->
+            next.copy(active = HistoryOverlayDto(kind = KIND_CONFIRM_BATCH_DELETE))
+        HistoryOverlayEvent.Dismiss -> next.copy(active = null)
+        HistoryOverlayEvent.Close -> HistoryOverlayStateDto()
+    }
+    return result.normalized()
+}
+
+/**
+ * Canonicalizes the snapshot: unknown kinds and rename/delete targets with a
+ * missing or blank id are dropped (the dialog cannot resolve to a row), and a
+ * batch confirmation carries no conversation id.
+ */
+internal fun HistoryOverlayStateDto.normalized(): HistoryOverlayStateDto {
+    val current = active ?: return this
+    val canonical = when (current.kind) {
+        KIND_RENAME, KIND_DELETE -> current.takeIf { it.isValid() }
+        KIND_CONFIRM_BATCH_DELETE -> HistoryOverlayDto(kind = KIND_CONFIRM_BATCH_DELETE, conversationId = null)
+        else -> null
+    }
+    return copy(active = canonical)
+}
+
+/** Whether this overlay is a well-formed target (non-blank id for rename/delete). */
+internal fun HistoryOverlayDto.isValid(): Boolean = when (kind) {
+    KIND_RENAME, KIND_DELETE -> !conversationId.isNullOrBlank()
+    KIND_CONFIRM_BATCH_DELETE -> true
+    else -> false
+}
+
+/** Invariants: a single active overlay, with non-blank ids for rename/delete. */
+internal fun HistoryOverlayStateDto.invariantsHold(): Boolean = active?.isValid() ?: true
+
+/**
+ * Decodes a saved snapshot. `null`, blank input, malformed/non-object JSON and
+ * wrong field types fall back to the defaults (the former bridge swallowed
+ * restore errors the same way); a valid snapshot is normalized so blank ids,
+ * unknown kinds and stray ids on a batch confirmation are dropped.
+ */
+private fun restoreHistoryOverlayState(savedJson: String?): HistoryOverlayStateDto {
+    if (savedJson == null || savedJson.trim().isEmpty()) return HistoryOverlayStateDto()
+    return try {
+        HistoryOverlayJson.decodeFromString(HistoryOverlayStateDto.serializer(), savedJson).normalized()
+    } catch (_: Exception) {
+        HistoryOverlayStateDto()
+    }
+}
+
+/**
+ * Compose-facing holder for the history-drawer modal target state.
  *
- * `RootScreen` used to keep three independent Compose fields
- * (`renameTarget`, `deleteTarget`, `confirmBatchDelete`) that together encoded
- * one mutually exclusive dialog intent. The state machine now lives in Rust:
- * this controller owns one native handle, forwards intents as JSON events and
- * publishes the returned snapshot. It keeps no second Kotlin state machine.
+ * `RootScreen` used to keep three independent Compose fields (`renameTarget`,
+ * `deleteTarget`, `confirmBatchDelete`) that together encoded one mutually
+ * exclusive dialog intent. That state machine now lives in Kotlin
+ * ([HistoryOverlayEvent], [apply], [normalized]) and this controller is a plain
+ * state holder: one immutable [HistoryOverlayStateDto] in a Compose
+ * `mutableStateOf`, each semantic call applies the pure transition and
+ * publishes the result. It keeps no native handle and is no longer
+ * [java.io.Closeable]; there is nothing to release.
  *
- * Events (see `chat_ui::history_overlays::HistoryOverlayEvent`):
+ * Events:
  * - [openRename] / [openDelete] — open the dialog for a conversation id,
- *   replacing any currently active dialog; a blank id is ignored by Rust.
- * - [openBatchDelete] — open the batch-delete confirmation.
+ *   replacing any currently active dialog; a blank id is ignored.
+ * - [openBatchDelete] — open the batch-delete confirmation, replacing any
+ *   active dialog.
  * - [dismiss] — close the active dialog.
- * - [reset] — return to defaults while keeping the handle usable.
+ * - [reset] — return to defaults.
  *
  * Compose still resolves the conversation id against the current conversation
- * list, renders the dialog and performs the rename/delete side effects.
+ * list, renders the dialog and performs the rename/delete side effects; when
+ * the target conversation disappears from the list, RootScreen calls [dismiss].
+ *
+ * ### Lifecycle
+ * Create with `rememberSaveable(saver = HistoryOverlayController.saver)` (or
+ * `remember` for a non-saved lifetime). Corrupt or incompatible restore JSON is
+ * not an error: the controller starts from the defaults.
  */
-class HistoryOverlayController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
-
-    /** Latest snapshot produced by Rust. */
-    var state: HistoryOverlayStateDto by mutableStateOf(HistoryOverlayStateDto())
+class HistoryOverlayController(restoreJson: String? = null) {
+    /** Latest immutable snapshot. */
+    var state: HistoryOverlayStateDto by mutableStateOf(restoreHistoryOverlayState(restoreJson))
         private set
-
-    init {
-        check(NativeCore.enabled) {
-            "HistoryOverlayController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). The history overlay state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.historyOverlayNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.historyOverlayNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.historyOverlaySnapshot(created)
-                ?: error("NativeCore.historyOverlaySnapshot returned null for a fresh handle")
-            state = HistoryOverlayJson.decodeFromString(HistoryOverlayStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.historyOverlayFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
 
     /** The active dialog, or `null` when no history dialog is open. */
     val active: HistoryOverlayDto? get() = state.active
 
     /** Conversation id whose rename dialog is open, or `null`. */
     val renameConversationId: String?
-        get() = active?.takeIf { it.kind == "rename" }?.conversationId
+        get() = active?.takeIf { it.kind == KIND_RENAME }?.conversationId
 
     /** Conversation id whose delete confirmation is open, or `null`. */
     val deleteConversationId: String?
-        get() = active?.takeIf { it.kind == "delete" }?.conversationId
+        get() = active?.takeIf { it.kind == KIND_DELETE }?.conversationId
 
     /** Whether the batch-delete confirmation is open. */
-    val confirmBatchDelete: Boolean get() = active?.kind == "confirmBatchDelete"
+    val confirmBatchDelete: Boolean get() = active?.kind == KIND_CONFIRM_BATCH_DELETE
 
-    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
-    fun dispatch(eventJson: String): HistoryOverlayStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.historyOverlayDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = HistoryOverlayJson.decodeFromString(HistoryOverlayStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /** Applies one typed event and publishes the resulting snapshot. */
+    internal fun dispatch(event: HistoryOverlayEvent): HistoryOverlayStateDto {
+        val next = state.apply(event)
+        state = next
+        return next
     }
 
-    /** Authoritative Rust snapshot for [saver]; falls back to last state after close. */
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.historyOverlaySnapshot(current) else null
-        snapshot ?: HistoryOverlayJson.encodeToString(HistoryOverlayStateDto.serializer(), state)
-    }
+    /** Open the rename dialog for [conversationId]; blank ids are ignored. */
+    fun openRename(conversationId: String): HistoryOverlayStateDto =
+        dispatch(HistoryOverlayEvent.Rename(conversationId))
 
-    /** Releases the native handle and resets [state]; idempotent. */
-    override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = HistoryOverlayStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.historyOverlayFree(current)
-        }
-    }
-
-    /** Open the rename dialog for [conversationId]; Rust ignores blank ids. */
-    fun openRename(conversationId: String): HistoryOverlayStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "rename")
-            put("conversationId", conversationId)
-        }.toString(),
-    )
-
-    /** Open the single-conversation delete confirmation; Rust ignores blank ids. */
-    fun openDelete(conversationId: String): HistoryOverlayStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "delete")
-            put("conversationId", conversationId)
-        }.toString(),
-    )
+    /** Open the single-conversation delete confirmation; blank ids are ignored. */
+    fun openDelete(conversationId: String): HistoryOverlayStateDto =
+        dispatch(HistoryOverlayEvent.Delete(conversationId))
 
     /** Open the batch-delete confirmation (replaces any active dialog). */
-    fun openBatchDelete(): HistoryOverlayStateDto? = dispatch("""{"type":"confirmBatchDelete"}""")
+    fun openBatchDelete(): HistoryOverlayStateDto = dispatch(HistoryOverlayEvent.ConfirmBatchDelete)
 
     /** Close whichever history dialog is active. */
-    fun dismiss(): HistoryOverlayStateDto? = dispatch("""{"type":"dismiss"}""")
+    fun dismiss(): HistoryOverlayStateDto = dispatch(HistoryOverlayEvent.Dismiss)
 
-    /** Return to defaults while keeping the handle usable. */
-    fun reset(): HistoryOverlayStateDto? = dispatch("""{"type":"close"}""")
+    /** Return to defaults. */
+    fun reset(): HistoryOverlayStateDto = dispatch(HistoryOverlayEvent.Close)
+
+    /**
+     * Snapshot to persist (for example in `rememberSaveable`). Round-trips
+     * through [restore]: the empty state encodes as the canonical
+     * `{"active":null}`, any active target with the JSON dialect documented in
+     * [HistoryOverlayJson].
+     */
+    fun saveJson(): String = if (state.active == null) {
+        DEFAULT_SAVED_JSON
+    } else {
+        HistoryOverlayJson.encodeToString(HistoryOverlayStateDto.serializer(), state)
+    }
 
     companion object {
+        /** Restores a controller from [saveJson] output; null, blank or corrupt JSON starts from defaults. */
         fun restore(savedJson: String?): HistoryOverlayController = HistoryOverlayController(savedJson)
 
         val saver: Saver<HistoryOverlayController, String> = Saver(

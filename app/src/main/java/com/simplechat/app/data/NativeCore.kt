@@ -168,15 +168,6 @@ internal object NativeCore {
     external fun pathScrollDispatch(handle: Long, eventJson: String): String?
     external fun pathScrollSnapshot(handle: Long): String?
 
-    // Rust-owned history-drawer modal target (chat-ui::history_overlays):
-    // at most one active rename / single-delete / batch-delete confirmation,
-    // carrying only the target conversation id. Independent 15th handle
-    // registry; `historyOverlayFree` releases the handle.
-    external fun historyOverlayNew(restoreJson: String?): Long
-    external fun historyOverlayFree(handle: Long)
-    external fun historyOverlayDispatch(handle: Long, eventJson: String): String?
-    external fun historyOverlaySnapshot(handle: Long): String?
-
     // Rust-owned chat dialog targets (chat-ui::chat_overlays): single-message
     // delete / AI edit / favorite-folder sheet target ids plus the batch-delete
     // confirmation flag. Independent 16th handle registry; `chatOverlayFree`
@@ -419,14 +410,6 @@ internal object NativeCore {
     external fun settingsDialogsFree(handle: Long)
     external fun settingsDialogsDispatch(handle: Long, eventJson: String): String?
     external fun settingsDialogsSnapshot(handle: Long): String?
-
-    // Rust-owned root page-layer mount lifecycle (chat-ui::page_layers):
-    // overlayShowing/overlayIsFavorites/settingsMounted/favoritesMounted.
-    // Independent 25th handle registry; animations and Composition stay in Compose.
-    external fun pageLayersNew(restoreJson: String?): Long
-    external fun pageLayersFree(handle: Long)
-    external fun pageLayersDispatch(handle: Long, eventJson: String): String?
-    external fun pageLayersSnapshot(handle: Long): String?
 
     // Rust-owned WebDAV sync page sheet targets (chat-ui::sync_settings):
     // editing field (server/username/password/root) and clear-account confirm.
