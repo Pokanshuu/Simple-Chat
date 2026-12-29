@@ -161,6 +161,7 @@ import com.simplechat.app.ui.common.AppSwitch
 import com.simplechat.app.ui.common.CloudSyncEnabled
 import com.simplechat.app.ui.common.ContainerShape
 import com.simplechat.app.ui.common.IconCircleButton
+import com.simplechat.app.ui.common.OperationGate
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.FoldAnimMs
 import com.simplechat.app.ui.common.MotionDurationMs
@@ -211,21 +212,11 @@ internal fun AboutPage(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var showProjectLicense by rememberSaveable { mutableStateOf(false) }
-    var checking by remember { mutableStateOf(false) }
-    /*
-     * 更新流程的状态机（都是"没有就 null"的三个变量，不值得为它建 sealed class）：
-     * - updateRelease 非空 = 「发现新版本」对话框开着；
-     * - downloadProgress 非空 = 正在下载（0..1；负数 = 总量未知，走不确定进度条）；
-     * - updateMessage = 一行结果提示（已是最新 / 检查失败 / 下载失败 / 需要授权）。
-     */
-    var updateRelease by remember { mutableStateOf<UpdateChecker.ReleaseInfo?>(null) }
-    /*
-     * 「检查更新」面板：点检查先开它，再在面板里出结果（检查中 / 已是最新 / 失败）。
-     * 有新版本时切到 [UpdateAvailableDialog]（下载源 / 更新说明都在那边）。
-     */
-    var updateCheck by remember { mutableStateOf<UpdateCheckState?>(null) }
-    var downloadProgress by remember { mutableStateOf<Float?>(null) }
-    var updateMessage by remember { mutableStateOf<String?>(null) }
+    val updateGate = remember { OperationGate() }
+    var updateState by remember { mutableStateOf<UpdateFlowState>(UpdateFlowState.Idle) }
+    /** 一行展示提示（检查/下载说明、清理结果）；不参与判断当前处在哪个阶段。 */
+    var updateNotice by remember { mutableStateOf<String?>(null) }
+    /** 仅作为取消句柄；阶段由 [updateState] 表达，必须带 requestId 才能提交结果。 */
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     /*
      * 已下载安装包的大小：决定更新面板里的「清理」入口是否出现。
@@ -240,30 +231,40 @@ internal fun AboutPage(
     fun clearCachedPackage() {
         val freed = UpdateDownloader.clear(context)
         cachedBytes = 0L
-        updateMessage = context.getString(R.string.update_cache_cleared, formatSize(freed))
+        updateNotice = context.getString(R.string.update_cache_cleared, formatSize(freed))
     }
 
     /** 发起一次检查：面板先亮"检查中"，再按结果切换形态。 */
     fun beginUpdateCheck() {
         if (BuildConfig.RUST_ENABLED) {
-            updateMessage = context.getString(R.string.rust_update_channel_unavailable)
+            updateNotice = context.getString(R.string.rust_update_channel_unavailable)
             return
         }
-        if (checking) return
-        checking = true
-        updateMessage = null
-        updateCheck = UpdateCheckState.Checking
+        val requestId = updateGate.tryBegin() ?: return
+        updateNotice = null
+        updateState = UpdateFlowState.Checking(requestId)
         scope.launch {
-            when (val result = UpdateChecker.check(BuildConfig.VERSION_NAME)) {
-                is UpdateChecker.Result.Newer -> {
-                    updateCheck = null
-                    updateRelease = result.release
+            try {
+                val result = UpdateChecker.check(BuildConfig.VERSION_NAME)
+                if (!updateGate.isActive(requestId)) return@launch
+                updateState = when (result) {
+                    is UpdateChecker.Result.Newer -> UpdateFlowState.Available(requestId, result.release)
+                    UpdateChecker.Result.UpToDate -> UpdateFlowState.CheckResult(requestId, UpdateCheckState.UpToDate)
+                    is UpdateChecker.Result.Failed ->
+                        UpdateFlowState.CheckResult(requestId, UpdateCheckState.Failed(result.reason))
                 }
-                UpdateChecker.Result.UpToDate -> updateCheck = UpdateCheckState.UpToDate
-                is UpdateChecker.Result.Failed ->
-                    updateCheck = UpdateCheckState.Failed(result.reason)
+            } catch (cancel: CancellationException) {
+                if (updateGate.isActive(requestId)) updateState = UpdateFlowState.Idle
+                throw cancel
+            } catch (error: Throwable) {
+                if (updateGate.isActive(requestId)) {
+                    updateState = UpdateFlowState.CheckResult(
+                        requestId, UpdateCheckState.Failed(error.message.orEmpty()),
+                    )
+                }
+            } finally {
+                updateGate.finish(requestId)
             }
-            checking = false
         }
     }
 
@@ -274,33 +275,47 @@ internal fun AboutPage(
      * 装完不主动删包 —— 系统安装器要读它；下次下载同名文件会复用/覆盖。
      */
     fun startDownload(mirror: UpdateChecker.Mirror) {
-        val asset = updateRelease?.asset ?: return
-        updateRelease = null
-        downloadProgress = -1f
+        val release = (updateState as? UpdateFlowState.Available)?.release ?: return
+        val asset = release.asset ?: return
+        val requestId = updateGate.tryBegin() ?: return
+        updateNotice = null
+        updateState = UpdateFlowState.Downloading(requestId, -1f)
         downloadJob = scope.launch {
             try {
                 val file = UpdateDownloader.download(context, asset, mirror) { progress ->
                     // 总量未知时保持 -1（不确定进度条），别让用户盯着 0%。
-                    downloadProgress = if (progress.total > 0L) progress.fraction else -1f
-                }
-                downloadProgress = null
-                cachedBytes = UpdateDownloader.downloadedBytes(context)
-                if (!UpdateInstaller.install(context, file)) {
-                    updateMessage = if (UpdateInstaller.canInstall(context)) {
-                        installFailedText
-                    } else {
-                        installPermissionText
+                    if (updateGate.isActive(requestId)) {
+                        updateState = UpdateFlowState.Downloading(
+                            requestId, if (progress.total > 0L) progress.fraction else -1f,
+                        )
                     }
                 }
+                if (!updateGate.isActive(requestId)) return@launch
+                cachedBytes = UpdateDownloader.downloadedBytes(context)
+                updateState = UpdateFlowState.Installing(requestId)
+                if (!UpdateInstaller.install(context, file)) {
+                    if (updateGate.isActive(requestId)) {
+                        val text = if (UpdateInstaller.canInstall(context)) installFailedText else installPermissionText
+                        updateState = UpdateFlowState.Idle
+                        updateNotice = text
+                    }
+                } else if (updateGate.isActive(requestId)) {
+                    updateState = UpdateFlowState.Idle
+                }
             } catch (cancel: CancellationException) {
-                downloadProgress = null
+                if (updateGate.isActive(requestId)) updateState = UpdateFlowState.Idle
                 throw cancel
             } catch (error: Throwable) {
-                downloadProgress = null
-                updateMessage = context.getString(
-                    R.string.update_download_failed,
-                    error.message.orEmpty(),
-                )
+                if (updateGate.isActive(requestId)) {
+                    updateState = UpdateFlowState.Idle
+                    updateNotice = context.getString(
+                        R.string.update_download_failed,
+                        error.message.orEmpty(),
+                    )
+                }
+            } finally {
+                updateGate.finish(requestId)
+                if (downloadJob === kotlin.coroutines.coroutineContext[Job]) downloadJob = null
             }
         }
     }
@@ -316,7 +331,7 @@ internal fun AboutPage(
             label = stringResource(R.string.about_check_update),
             hint = stringResource(R.string.about_current_version, BuildConfig.VERSION_NAME),
             onClick = { beginUpdateCheck() },
-            enabled = !checking,
+            enabled = !updateState.isBusy,
         )
     }
 
@@ -324,7 +339,7 @@ internal fun AboutPage(
      * 检查结果就地显示一行：不弹 toast 也不弹对话框 —— 点完立刻能在同一张卡片下面
      * 看到答案，比"弹窗要点掉"少一步。
      */
-    updateMessage?.let { message ->
+    updateNotice?.let { message ->
         Text(
             text = message,
             style = MaterialTheme.typography.labelSmall,
@@ -392,14 +407,15 @@ internal fun AboutPage(
         modifier = Modifier.padding(horizontal = 4.dp),
     )
 
-    updateRelease?.let { release ->
+    (updateState as? UpdateFlowState.Available)?.let { flow ->
+        val release = flow.release
         UpdateAvailableDialog(
             release = release,
             currentVersion = BuildConfig.VERSION_NAME,
-            onDismiss = { updateRelease = null },
+            onDismiss = { if (updateState == flow) updateState = UpdateFlowState.Idle },
             onDownload = { mirror -> startDownload(mirror) },
             onOpenPage = {
-                updateRelease = null
+                if (updateState == flow) updateState = UpdateFlowState.Idle
                 openInBrowser(context, release.pageUrl)
             },
             cachedBytes = cachedBytes,
@@ -407,24 +423,44 @@ internal fun AboutPage(
         )
     }
 
-    updateCheck?.let { state ->
+    /*
+     * 检查中 / 检查结果共用同一个 [UpdateCheckDialog] 调用点（与重构前一致）：
+     * Checking 阶段也显示“检查中”面板，结果回来后在原地切换形态。
+     * （main e49c4a2 只渲染 CheckResult；R 这里保留原有检查中面板，RUST_ENABLED 分支不受影响。）
+     */
+    val checkDialogState: UpdateCheckState? = when (val flow = updateState) {
+        is UpdateFlowState.Checking -> UpdateCheckState.Checking
+        is UpdateFlowState.CheckResult -> flow.state
+        else -> null
+    }
+    checkDialogState?.let { state ->
         UpdateCheckDialog(
             state = state,
             currentVersion = BuildConfig.VERSION_NAME,
             cachedBytes = cachedBytes,
             onClearCache = { clearCachedPackage() },
             onRetry = { beginUpdateCheck() },
-            onDismiss = { if (state != UpdateCheckState.Checking) updateCheck = null },
+            onDismiss = {
+                val flow = updateState
+                if (flow is UpdateFlowState.CheckResult && flow.state == state &&
+                    state != UpdateCheckState.Checking
+                ) {
+                    updateState = UpdateFlowState.Idle
+                }
+            },
         )
     }
 
-    downloadProgress?.let { progress ->
+    (updateState as? UpdateFlowState.Downloading)?.let { flow ->
         UpdateDownloadingDialog(
-            progress = progress,
+            progress = flow.progress,
             onCancel = {
-                downloadJob?.cancel()
+                if (updateState == flow) {
+                    updateGate.finish(flow.requestId)
+                    updateState = UpdateFlowState.Idle
+                    downloadJob?.cancel()
+                }
                 downloadJob = null
-                downloadProgress = null
             },
         )
     }

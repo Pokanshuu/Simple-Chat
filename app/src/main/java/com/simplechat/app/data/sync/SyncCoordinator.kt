@@ -201,158 +201,169 @@ class SyncCoordinator(
         val totalActions = plan.actions.size.coerceAtLeast(1)
         val localById = localShards.associateBy { it.conversationId }
 
-        plan.actions.forEachIndexed { actionIndex, action ->
-            _status.value = Status.Running(0.45f + 0.5f * actionIndex / totalActions)
-            val now = System.currentTimeMillis()
-            try {
-                when (action) {
-                    is SyncAction.Push -> {
-                        val shard = localById[action.conversationId] ?: return@forEachIndexed
-                        val etag = client.put(
-                            path = "$conversationsDir/${action.remoteFile}",
-                            file = shard.file,
-                            ifMatch = action.ifMatch,
-                            ifNoneMatch = action.ifNoneMatch,
-                        )
-                        baselines[action.conversationId] = SyncBaseline(
-                            localHash = shard.hash,
-                            remoteEtag = etag,
-                            remoteFile = action.remoteFile,
-                            syncedAtMillis = now,
-                        )
-                        pushed++
-                    }
-
-                    is SyncAction.Pull -> {
-                        val etag = pullAndApply(
-                            client = client,
-                            path = "$conversationsDir/${action.remoteFile}",
-                            conversationId = action.conversationId,
-                            mode = ImportMode.SYNC_APPLY,
-                            shardDir = shardDir,
-                            expectedEtag = action.etag,
-                        )
-                        val baselineEtag = etag ?: baselines[action.conversationId]?.remoteEtag
-                        if (baselineEtag != null) {
+        /*
+         * 每个动作的 finally 里都会比较动作前后的基线/待上传墓碑，变了就立刻 checkpoint 落盘
+         * （不再只在整轮末尾写一次）：进程被杀或协程取消后，下一轮从最近成功动作继续，
+         * 不会把已拉取/已推送的内容重新判成双改。冲突/失败处理与末尾整轮写入语义保持不变。
+         */
+        runSyncActionsWithCheckpoints(
+            actions = plan.actions,
+            onActionStart = { actionIndex ->
+                _status.value = Status.Running(0.45f + 0.5f * actionIndex / totalActions)
+            },
+            snapshot = { SyncCheckpointSnapshot(baselines.toMap(), pending.toList()) },
+            persist = { checkpoint -> store.write(checkpoint) },
+            execute = execute@{ action, now ->
+                try {
+                    when (action) {
+                        is SyncAction.Push -> {
+                            val shard = localById[action.conversationId] ?: return@execute
+                            val etag = client.put(
+                                path = "$conversationsDir/${action.remoteFile}",
+                                file = shard.file,
+                                ifMatch = action.ifMatch,
+                                ifNoneMatch = action.ifNoneMatch,
+                            )
                             baselines[action.conversationId] = SyncBaseline(
-                                localHash = hashOfReexported(action.conversationId, shardDir),
-                                remoteEtag = baselineEtag,
+                                localHash = shard.hash,
+                                remoteEtag = etag,
                                 remoteFile = action.remoteFile,
                                 syncedAtMillis = now,
                             )
-                            pulled++
+                            pushed++
                         }
-                    }
 
-                    is SyncAction.PullCompare -> {
-                        val local = localById[action.conversationId]
-                        val remoteHash = downloadAndHash(
-                            client, "$conversationsDir/${action.remoteFile}", shardDir, action.remoteFile,
-                        )
-                        val localHash = local?.hash
-                        if (localHash != null && localHash == remoteHash) {
-                            // 内容其实一样（两端独立导出了同一份数据）：只更新基线。
-                            baselines[action.conversationId] = SyncBaseline(
-                                localHash = localHash,
-                                remoteEtag = action.etag,
-                                remoteFile = action.remoteFile,
-                                syncedAtMillis = now,
-                            )
-                            skipped++
-                        } else {
-                            // 双改：远端另存成本地副本（RENAME 保证不覆盖），本机内容回传。
-                            pullAndApply(
+                        is SyncAction.Pull -> {
+                            val etag = pullAndApply(
                                 client = client,
                                 path = "$conversationsDir/${action.remoteFile}",
                                 conversationId = action.conversationId,
-                                mode = ImportMode.RENAME,
+                                mode = ImportMode.SYNC_APPLY,
                                 shardDir = shardDir,
                                 expectedEtag = action.etag,
                             )
-                            pulled++
-                            if (local != null) {
-                                val etag = client.put(
-                                    path = "$conversationsDir/${action.remoteFile}",
-                                    file = local.file,
-                                    ifMatch = baselines[action.conversationId]?.remoteEtag,
-                                    ifNoneMatch = baselines[action.conversationId] == null,
-                                )
+                            val baselineEtag = etag ?: baselines[action.conversationId]?.remoteEtag
+                            if (baselineEtag != null) {
                                 baselines[action.conversationId] = SyncBaseline(
-                                    localHash = local.hash,
-                                    remoteEtag = etag,
+                                    localHash = hashOfReexported(action.conversationId, shardDir),
+                                    remoteEtag = baselineEtag,
                                     remoteFile = action.remoteFile,
                                     syncedAtMillis = now,
                                 )
-                                pushed++
+                                pulled++
                             }
-                            conflictIds += action.conversationId
-                            conflicts = maxOf(conflicts, conflictIds.size)
+                        }
+
+                        is SyncAction.PullCompare -> {
+                            val local = localById[action.conversationId]
+                            val remoteHash = downloadAndHash(
+                                client, "$conversationsDir/${action.remoteFile}", shardDir, action.remoteFile,
+                            )
+                            val localHash = local?.hash
+                            if (localHash != null && localHash == remoteHash) {
+                                // 内容其实一样（两端独立导出了同一份数据）：只更新基线。
+                                baselines[action.conversationId] = SyncBaseline(
+                                    localHash = localHash,
+                                    remoteEtag = action.etag,
+                                    remoteFile = action.remoteFile,
+                                    syncedAtMillis = now,
+                                )
+                                skipped++
+                            } else {
+                                // 双改：远端另存成本地副本（RENAME 保证不覆盖），本机内容回传。
+                                pullAndApply(
+                                    client = client,
+                                    path = "$conversationsDir/${action.remoteFile}",
+                                    conversationId = action.conversationId,
+                                    mode = ImportMode.RENAME,
+                                    shardDir = shardDir,
+                                    expectedEtag = action.etag,
+                                )
+                                pulled++
+                                if (local != null) {
+                                    val etag = client.put(
+                                        path = "$conversationsDir/${action.remoteFile}",
+                                        file = local.file,
+                                        ifMatch = baselines[action.conversationId]?.remoteEtag,
+                                        ifNoneMatch = baselines[action.conversationId] == null,
+                                    )
+                                    baselines[action.conversationId] = SyncBaseline(
+                                        localHash = local.hash,
+                                        remoteEtag = etag,
+                                        remoteFile = action.remoteFile,
+                                        syncedAtMillis = now,
+                                    )
+                                    pushed++
+                                }
+                                conflictIds += action.conversationId
+                                conflicts = maxOf(conflicts, conflictIds.size)
+                            }
+                        }
+
+                        is SyncAction.PullUnknown -> {
+                            val temporary = File(shardDir, "unknown-${action.remoteFile}")
+                            client.get("$conversationsDir/${action.remoteFile}", temporary)
+                            val id = conversationIdOf(temporary, json)
+                            if (id == null) {
+                                failed++
+                                skipped++
+                            } else {
+                                pullAndApply(
+                                    client = client,
+                                    path = "$conversationsDir/${action.remoteFile}",
+                                    conversationId = id,
+                                    mode = ImportMode.MERGE,
+                                    shardDir = shardDir,
+                                    expectedEtag = action.etag,
+                                )
+                                baselines[id] = SyncBaseline(
+                                    localHash = hashOfReexported(id, shardDir),
+                                    remoteEtag = action.etag,
+                                    remoteFile = action.remoteFile,
+                                    syncedAtMillis = now,
+                                )
+                                pulled++
+                            }
+                        }
+
+                        is SyncAction.DeleteLocal -> {
+                            repository.deleteConversations(listOf(action.conversationId))
+                            baselines.remove(action.conversationId)
+                            deleted++
+                        }
+
+                        is SyncAction.PushTombstone -> {
+                            val file = File(shardDir, "tomb-${action.remoteFile}")
+                            file.writeText(
+                                """{"conversationId":"${action.conversationId}","deletedAt":$now,"deviceId":"$deviceId"}""",
+                                Charsets.UTF_8,
+                            )
+                            client.put("$tombstonesDir/${action.remoteFile}", file, ifNoneMatch = true)
+                            pending.removeAll { it.conversationId == action.conversationId }
+                            baselines.remove(action.conversationId)
+                        }
+
+                        is SyncAction.DeleteRemote -> {
+                            client.delete("$conversationsDir/${action.remoteFile}")
+                            deleted++
                         }
                     }
-
-                    is SyncAction.PullUnknown -> {
-                        val temporary = File(shardDir, "unknown-${action.remoteFile}")
-                        client.get("$conversationsDir/${action.remoteFile}", temporary)
-                        val id = conversationIdOf(temporary, json)
-                        if (id == null) {
-                            failed++
-                            skipped++
-                        } else {
-                            pullAndApply(
-                                client = client,
-                                path = "$conversationsDir/${action.remoteFile}",
-                                conversationId = id,
-                                mode = ImportMode.MERGE,
-                                shardDir = shardDir,
-                                expectedEtag = action.etag,
-                            )
-                            baselines[id] = SyncBaseline(
-                                localHash = hashOfReexported(id, shardDir),
-                                remoteEtag = action.etag,
-                                remoteFile = action.remoteFile,
-                                syncedAtMillis = now,
-                            )
-                            pulled++
-                        }
-                    }
-
-                    is SyncAction.DeleteLocal -> {
-                        repository.deleteConversations(listOf(action.conversationId))
-                        baselines.remove(action.conversationId)
-                        deleted++
-                    }
-
-                    is SyncAction.PushTombstone -> {
-                        val file = File(shardDir, "tomb-${action.remoteFile}")
-                        file.writeText(
-                            """{"conversationId":"${action.conversationId}","deletedAt":$now,"deviceId":"$deviceId"}""",
-                            Charsets.UTF_8,
-                        )
-                        client.put("$tombstonesDir/${action.remoteFile}", file, ifNoneMatch = true)
-                        pending.removeAll { it.conversationId == action.conversationId }
-                        baselines.remove(action.conversationId)
-                    }
-
-                    is SyncAction.DeleteRemote -> {
-                        client.delete("$conversationsDir/${action.remoteFile}")
-                        deleted++
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    if (error is WebDavException && error.failure == WebDavFailure.CONFLICT) {
+                        // 412：别的设备刚改过；保留本机内容，下一轮再比。
+                        conflictIds += (action as? SyncAction.Push)?.conversationId
+                            ?: (action as? SyncAction.Pull)?.conversationId
+                            ?: ""
+                        conflicts = conflictIds.size
+                    } else {
+                        failed++
+                        if (firstFailure == null) firstFailure = error.toAppText()
                     }
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                if (error is WebDavException && error.failure == WebDavFailure.CONFLICT) {
-                    // 412：别的设备刚改过；保留本机内容，下一轮再比。
-                    conflictIds += (action as? SyncAction.Push)?.conversationId
-                        ?: (action as? SyncAction.Pull)?.conversationId
-                        ?: ""
-                    conflicts = conflictIds.size
-                } else {
-                    failed++
-                    if (firstFailure == null) firstFailure = error.toAppText()
-                }
-            }
-        }
+            },
+        )
 
         // ④ 设备文件与最后同步时间（失败不影响主结果）。
         runCatching {
