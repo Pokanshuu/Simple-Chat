@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/chat-core", "crates/chat-core-ffi", "crates/uniffi-bindgen", "crates/chat-net", "crates/chat-storage", "crates/chat-markdown", "crates/chat-ui", "crates/android-bridge"]
+members = ["crates/chat-core", "crates/chat-runtime", "crates/chat-core-ffi", "crates/uniffi-bindgen", "crates/chat-net", "crates/chat-storage", "crates/chat-markdown", "crates/chat-ui", "crates/android-bridge"]
 
 [workspace.package]
 edition = "2021"

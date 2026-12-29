@@ -735,6 +735,86 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_chat_core_ffi_checksum_func_parse_model_listing(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_agent_session_encode(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_agent_session_parse(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_agent_session_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_anthropic_messages_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_key_first_illegal_code(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_key_is_header_safe(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_key_normalize(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_style_resolve(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_completions_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_claude_version_for(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_effective_model_id(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_connection_base(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_preview_aspect_ratio(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_is_official_deepseek_endpoint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_is_official_openai_endpoint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_model_listing_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_models_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_native_image_adapter(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_normalized_gemini_model(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_normalized_open_ai_model(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_official_chat_root(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_official_flash(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_open_ai_versioned_base(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_resolve_thinking_expanded(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_responses_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_search_api_configured(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_service_api_endpoint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_settings_model_ids_decode(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_settings_model_ids_encode(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_should_animate_thinking_expand(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_supports_anthropic_prompt_caching(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_supports_open_ai_search_tool(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_thinking_effective_after(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_thinking_effective_during(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_thinking_expanded_by_default(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_thinking_from_legacy_auto_collapse(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_uses_automatic_open_ai_search(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_uses_gemini_interactions(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_web_search_state_plan(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_consume(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_seed(
@@ -745,7 +825,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_settingscore_decode(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_settingscore_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_settingscore_publish_stored_settings(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_settingscore_reset_stored_settings(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_settingscore_snapshot(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_settingscore_new(
     ): Int
     external fun ffi_chat_core_ffi_uniffi_contract_version(
     ): Int
@@ -784,7 +878,105 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_thinking_millis(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_clone_settingscore(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_settingscore(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_settingscore_new(`restoreStoredJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_settingscore_decode(`ptr`: Long,`payloadJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_settingscore_plan(`ptr`: Long,`command`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_settingscore_publish_stored_settings(`ptr`: Long,`settingsJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_settingscore_reset_stored_settings(`ptr`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_settingscore_snapshot(`ptr`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_settingscore_stored_snapshot(`ptr`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_parse_model_listing(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_agent_search_route_resolve(`baseUrl`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,`style`: RustBuffer.ByValue,`imageTool`: Byte,`independent`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_agent_session_encode(`snapshotJson`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_agent_session_parse(`raw`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_agent_session_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_anthropic_messages_url(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_api_key_first_illegal_code(`key`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_api_key_is_header_safe(`key`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_api_key_normalize(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_api_style_resolve(`providerKind`: RustBuffer.ByValue,`configuredId`: RustBuffer.ByValue,`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_completions_url(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_claude_version_for(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_effective_model_id(`baseUrl`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_connection_base(`chatBaseUrl`: RustBuffer.ByValue,`configuredBaseUrl`: RustBuffer.ByValue,`reuseChatKey`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_preview_aspect_ratio(`adapter`: RustBuffer.ByValue,`size`: RustBuffer.ByValue,`aspectRatio`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_is_official_deepseek_endpoint(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_is_official_openai_endpoint(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_model_listing_plan(`baseUrl`: RustBuffer.ByValue,`apiKey`: RustBuffer.ByValue,`apiStyle`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_models_url(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_native_image_adapter(`nativeResponsesEnabled`: Byte,`imageGenerationEnabled`: Byte,`model`: RustBuffer.ByValue,`resolvedApiStyle`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_normalized_gemini_model(`model`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_normalized_open_ai_model(`model`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_official_chat_root(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_official_flash(`baseUrl`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_open_ai_versioned_base(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_resolve_thinking_expanded(`overrideValue`: RustBuffer.ByValue,`reasoningStreaming`: Byte,`expand`: Byte,`during`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_responses_url(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_search_api_configured(`enabled`: Byte,`reuseChatKey`: Byte,`chatKeyPresent`: Byte,`encryptedKeyPresent`: Byte,`chatBaseUrl`: RustBuffer.ByValue,`configuredBaseUrl`: RustBuffer.ByValue,`searchPath`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_service_api_endpoint(`chatBaseUrl`: RustBuffer.ByValue,`configuredBaseUrl`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_settings_model_ids_decode(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_settings_model_ids_encode(`ids`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_should_animate_thinking_expand(`charCount`: Int,`contentHeightPx`: Int,`viewportHeightPx`: Int,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_supports_anthropic_prompt_caching(`baseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_supports_open_ai_search_tool(`baseUrl`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,`style`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_thinking_effective_after(`expand`: Byte,`after`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_thinking_effective_during(`expand`: Byte,`during`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_thinking_expanded_by_default(`reasoningStreaming`: Byte,`expand`: Byte,`during`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_thinking_from_legacy_auto_collapse(`autoCollapse`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_uses_automatic_open_ai_search(`model`: RustBuffer.ByValue,`style`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_uses_gemini_interactions(`model`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_web_search_state_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun ffi_chat_core_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -908,6 +1100,126 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_func_parse_model_listing() and 0xFFFF) != 47919) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve() and 0xFFFF) != 48643) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_agent_session_encode() and 0xFFFF) != 26128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_agent_session_parse() and 0xFFFF) != 1181) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_agent_session_plan() and 0xFFFF) != 31111) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_anthropic_messages_url() and 0xFFFF) != 62149) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_key_first_illegal_code() and 0xFFFF) != 632) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_key_is_header_safe() and 0xFFFF) != 49470) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_key_normalize() and 0xFFFF) != 25857) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_style_resolve() and 0xFFFF) != 6822) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_completions_url() and 0xFFFF) != 5534) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_claude_version_for() and 0xFFFF) != 29355) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_effective_model_id() and 0xFFFF) != 35512) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_connection_base() and 0xFFFF) != 20303) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_preview_aspect_ratio() and 0xFFFF) != 54435) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_is_official_deepseek_endpoint() and 0xFFFF) != 25821) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_is_official_openai_endpoint() and 0xFFFF) != 59962) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_model_listing_plan() and 0xFFFF) != 15128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_models_url() and 0xFFFF) != 46527) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_native_image_adapter() and 0xFFFF) != 77) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_normalized_gemini_model() and 0xFFFF) != 2423) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_normalized_open_ai_model() and 0xFFFF) != 62919) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_official_chat_root() and 0xFFFF) != 47128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_official_flash() and 0xFFFF) != 2136) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_open_ai_versioned_base() and 0xFFFF) != 33635) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_resolve_thinking_expanded() and 0xFFFF) != 49315) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_responses_url() and 0xFFFF) != 19036) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_search_api_configured() and 0xFFFF) != 35270) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_service_api_endpoint() and 0xFFFF) != 35901) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_settings_model_ids_decode() and 0xFFFF) != 35948) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_settings_model_ids_encode() and 0xFFFF) != 8056) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_should_animate_thinking_expand() and 0xFFFF) != 9285) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_supports_anthropic_prompt_caching() and 0xFFFF) != 32802) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_supports_open_ai_search_tool() and 0xFFFF) != 15449) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_thinking_effective_after() and 0xFFFF) != 61789) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_thinking_effective_during() and 0xFFFF) != 55376) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_thinking_expanded_by_default() and 0xFFFF) != 33480) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_thinking_from_legacy_auto_collapse() and 0xFFFF) != 26395) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_uses_automatic_open_ai_search() and 0xFFFF) != 6144) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_uses_gemini_interactions() and 0xFFFF) != 44313) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_web_search_state_plan() and 0xFFFF) != 62809) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_consume() and 0xFFFF) != 4917) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -923,7 +1235,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis() and 0xFFFF) != 20289) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_decode() and 0xFFFF) != 61754) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_plan() and 0xFFFF) != 30869) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_publish_stored_settings() and 0xFFFF) != 51515) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_reset_stored_settings() and 0xFFFF) != 46424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_snapshot() and 0xFFFF) != 3639) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot() and 0xFFFF) != 42498) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new() and 0xFFFF) != 12270) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_settingscore_new() and 0xFFFF) != 45775) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1126,6 +1459,29 @@ public object FfiConverterLong: FfiConverter<Long, Long> {
 
     override fun write(value: Long, buf: ByteBuffer) {
         buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
     }
 }
 
@@ -1596,6 +1952,460 @@ public object FfiConverterTypeReplyAccumulatorCore: FfiConverter<ReplyAccumulato
 }
 
 
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Settings state + chat-domain stored-settings root (P1-1).
+ *
+ * One `Mutex` guards the decoded snapshot and the chat-domain derived state.
+ * Hosts keep DataStore, SecretBox, OkHttp and the Compose mirror.
+ */
+public interface SettingsCoreInterface {
+
+    /**
+     * Decode raw DataStore preferences into the full `StoredSettings` JSON and
+     * remember it as the current read snapshot.
+     */
+    fun `decode`(`payloadJson`: kotlin.String): kotlin.String
+
+    /**
+     * Plan one settings command and return typed patches + outcome.
+     */
+    fun `plan`(`command`: SettingsCommand): SettingsPlan
+
+    /**
+     * Publish a `StoredSettings` object (for example the value decoded by
+     * `decode`) into the chat-domain root and return the recomputed snapshot.
+     */
+    fun `publishStoredSettings`(`settingsJson`: kotlin.String): kotlin.String
+
+    /**
+     * Reset the chat-domain root to the default snapshot.
+     */
+    fun `resetStoredSettings`(): kotlin.String
+
+    /**
+     * Last decoded `StoredSettings` JSON, if `decode` has succeeded.
+     */
+    fun `snapshot`(): kotlin.String?
+
+    /**
+     * Current chat-domain root snapshot JSON.
+     */
+    fun `storedSnapshot`(): kotlin.String
+
+    companion object
+}
+
+/**
+ * Settings state + chat-domain stored-settings root (P1-1).
+ *
+ * One `Mutex` guards the decoded snapshot and the chat-domain derived state.
+ * Hosts keep DataStore, SecretBox, OkHttp and the Compose mirror.
+ */
+open class SettingsCore: Disposable, AutoCloseable, SettingsCoreInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * `restore_stored_json` is a previous `stored_snapshot()` result; invalid
+     * input starts from the default snapshot.
+     */
+    constructor(`restoreStoredJson`: kotlin.String?) :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_settingscore_new(
+
+
+        FfiConverterOptionalString.lower(`restoreStoredJson`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_settingscore(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_settingscore(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * Decode raw DataStore preferences into the full `StoredSettings` JSON and
+     * remember it as the current read snapshot.
+     */
+    @Throws(SettingsException::class)override fun `decode`(`payloadJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_settingscore_decode(
+        it,
+
+        FfiConverterString.lower(`payloadJson`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Plan one settings command and return typed patches + outcome.
+     */
+    @Throws(SettingsException::class)override fun `plan`(`command`: SettingsCommand): SettingsPlan {
+            return FfiConverterTypeSettingsPlan.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_settingscore_plan(
+        it,
+
+        FfiConverterTypeSettingsCommand.lower(`command`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Publish a `StoredSettings` object (for example the value decoded by
+     * `decode`) into the chat-domain root and return the recomputed snapshot.
+     */
+    @Throws(SettingsException::class)override fun `publishStoredSettings`(`settingsJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_settingscore_publish_stored_settings(
+        it,
+
+        FfiConverterString.lower(`settingsJson`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Reset the chat-domain root to the default snapshot.
+     */
+    @Throws(SettingsException::class)override fun `resetStoredSettings`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_settingscore_reset_stored_settings(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Last decoded `StoredSettings` JSON, if `decode` has succeeded.
+     */override fun `snapshot`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_settingscore_snapshot(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Current chat-domain root snapshot JSON.
+     */
+    @Throws(SettingsException::class)override fun `storedSnapshot`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_settingscore_stored_snapshot(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSettingsCore: FfiConverter<SettingsCore, Long> {
+    override fun lower(value: SettingsCore): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): SettingsCore {
+        return SettingsCore(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): SettingsCore {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SettingsCore) = 8UL
+
+    override fun write(value: SettingsCore, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * Result of validating the image API connection base.
+ */
+data class ImageConnectionResult (
+    var `ok`: kotlin.Boolean
+    ,
+    var `url`: kotlin.String?
+    ,
+    var `error`: kotlin.String?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImageConnectionResult: FfiConverterRustBuffer<ImageConnectionResult> {
+    override fun read(buf: ByteBuffer): ImageConnectionResult {
+        return ImageConnectionResult(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImageConnectionResult) = (
+            FfiConverterBoolean.allocationSize(value.`ok`) +
+            FfiConverterOptionalString.allocationSize(value.`url`) +
+            FfiConverterOptionalString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: ImageConnectionResult, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`ok`, buf)
+            FfiConverterOptionalString.write(value.`url`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
 
 /**
  * Ordered model IDs plus their advertised capabilities.
@@ -1713,6 +2523,213 @@ public object FfiConverterTypeModelMetadata: FfiConverterRustBuffer<ModelMetadat
             FfiConverterOptionalSequenceString.write(value.`effortLevels`, buf)
             FfiConverterOptionalString.write(value.`reasoningWire`, buf)
             FfiConverterOptionalInt.write(value.`maxOutputTokens`, buf)
+    }
+}
+
+
+
+/**
+ * One DataStore patch produced by a settings plan.
+ */
+data class SettingsPatch (
+    var `key`: kotlin.String
+    ,
+    /**
+     * `string` / `bool` / `int` / `float` / `long` / `stringSet`.
+     */
+    var `kind`: kotlin.String
+    ,
+    /**
+     * JSON-encoded value; `None` removes the preference key.
+     */
+    var `valueJson`: kotlin.String?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSettingsPatch: FfiConverterRustBuffer<SettingsPatch> {
+    override fun read(buf: ByteBuffer): SettingsPatch {
+        return SettingsPatch(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SettingsPatch) = (
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterOptionalString.allocationSize(value.`valueJson`)
+    )
+
+    override fun write(value: SettingsPatch, buf: ByteBuffer) {
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterOptionalString.write(value.`valueJson`, buf)
+    }
+}
+
+
+
+/**
+ * A planned settings write/read. `result_json` is only set for `ProfileGet`;
+ * `raw_json` mirrors the planner output for adapters that still parse JSON.
+ */
+data class SettingsPlan (
+    var `patches`: List<SettingsPatch>
+    ,
+    var `outcome`: SettingsOutcome
+    ,
+    var `resultJson`: kotlin.String?
+    ,
+    var `rawJson`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSettingsPlan: FfiConverterRustBuffer<SettingsPlan> {
+    override fun read(buf: ByteBuffer): SettingsPlan {
+        return SettingsPlan(
+            FfiConverterSequenceTypeSettingsPatch.read(buf),
+            FfiConverterTypeSettingsOutcome.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SettingsPlan) = (
+            FfiConverterSequenceTypeSettingsPatch.allocationSize(value.`patches`) +
+            FfiConverterTypeSettingsOutcome.allocationSize(value.`outcome`) +
+            FfiConverterOptionalString.allocationSize(value.`resultJson`) +
+            FfiConverterString.allocationSize(value.`rawJson`)
+    )
+
+    override fun write(value: SettingsPlan, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSettingsPatch.write(value.`patches`, buf)
+            FfiConverterTypeSettingsOutcome.write(value.`outcome`, buf)
+            FfiConverterOptionalString.write(value.`resultJson`, buf)
+            FfiConverterString.write(value.`rawJson`, buf)
+    }
+}
+
+
+
+/**
+ * Typed thinking display policy (legacy migration result).
+ */
+data class ThinkingPolicy (
+    var `expand`: kotlin.Boolean
+    ,
+    var `during`: kotlin.String
+    ,
+    var `after`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeThinkingPolicy: FfiConverterRustBuffer<ThinkingPolicy> {
+    override fun read(buf: ByteBuffer): ThinkingPolicy {
+        return ThinkingPolicy(
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ThinkingPolicy) = (
+            FfiConverterBoolean.allocationSize(value.`expand`) +
+            FfiConverterString.allocationSize(value.`during`) +
+            FfiConverterString.allocationSize(value.`after`)
+    )
+
+    override fun write(value: ThinkingPolicy, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`expand`, buf)
+            FfiConverterString.write(value.`during`, buf)
+            FfiConverterString.write(value.`after`, buf)
+    }
+}
+
+
+
+/**
+ * Typed effective web-search state (`automatic` / `supports` / `liveSwitch` /
+ * `effective` / `canToggle`).
+ */
+data class WebSearchStatePlan (
+    var `automatic`: kotlin.Boolean
+    ,
+    var `supports`: kotlin.Boolean
+    ,
+    var `liveSwitch`: kotlin.Boolean
+    ,
+    var `effective`: kotlin.Boolean
+    ,
+    var `canToggle`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeWebSearchStatePlan: FfiConverterRustBuffer<WebSearchStatePlan> {
+    override fun read(buf: ByteBuffer): WebSearchStatePlan {
+        return WebSearchStatePlan(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: WebSearchStatePlan) = (
+            FfiConverterBoolean.allocationSize(value.`automatic`) +
+            FfiConverterBoolean.allocationSize(value.`supports`) +
+            FfiConverterBoolean.allocationSize(value.`liveSwitch`) +
+            FfiConverterBoolean.allocationSize(value.`effective`) +
+            FfiConverterBoolean.allocationSize(value.`canToggle`)
+    )
+
+    override fun write(value: WebSearchStatePlan, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`automatic`, buf)
+            FfiConverterBoolean.write(value.`supports`, buf)
+            FfiConverterBoolean.write(value.`liveSwitch`, buf)
+            FfiConverterBoolean.write(value.`effective`, buf)
+            FfiConverterBoolean.write(value.`canToggle`, buf)
     }
 }
 
@@ -1875,6 +2892,431 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
 
 
 
+/**
+ * One settings domain command. The request payload keeps the existing JSON
+ * dialect; the variant itself is the typed command.
+ */
+sealed class SettingsCommand {
+
+    data class Appearance(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+    data class Theme(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+    data class Behavior(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+    data class Config(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+    data class Connection(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+    data class Profiles(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+    data class ProfileGet(
+        val `requestJson`: kotlin.String) : SettingsCommand()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSettingsCommand : FfiConverterRustBuffer<SettingsCommand>{
+    override fun read(buf: ByteBuffer): SettingsCommand {
+        return when(buf.getInt()) {
+            1 -> SettingsCommand.Appearance(
+                FfiConverterString.read(buf),
+                )
+            2 -> SettingsCommand.Theme(
+                FfiConverterString.read(buf),
+                )
+            3 -> SettingsCommand.Behavior(
+                FfiConverterString.read(buf),
+                )
+            4 -> SettingsCommand.Config(
+                FfiConverterString.read(buf),
+                )
+            5 -> SettingsCommand.Connection(
+                FfiConverterString.read(buf),
+                )
+            6 -> SettingsCommand.Profiles(
+                FfiConverterString.read(buf),
+                )
+            7 -> SettingsCommand.ProfileGet(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SettingsCommand): ULong = when(value) {
+        is SettingsCommand.Appearance -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+        is SettingsCommand.Theme -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+        is SettingsCommand.Behavior -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+        is SettingsCommand.Config -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+        is SettingsCommand.Connection -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+        is SettingsCommand.Profiles -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+        is SettingsCommand.ProfileGet -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`requestJson`)
+            )
+        }
+    }
+
+    override fun write(value: SettingsCommand, buf: ByteBuffer) {
+        when(value) {
+            is SettingsCommand.Appearance -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+            is SettingsCommand.Theme -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+            is SettingsCommand.Behavior -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+            is SettingsCommand.Config -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+            is SettingsCommand.Connection -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+            is SettingsCommand.Profiles -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+            is SettingsCommand.ProfileGet -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`requestJson`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+
+/**
+ * Actionable settings failures (input / missing entity / conflict / unsupported).
+ */
+sealed class SettingsException: kotlin.Exception() {
+
+    class Invalid(
+
+        val v1: kotlin.String
+        ) : SettingsException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+    class NotFound(
+
+        val v1: kotlin.String
+        ) : SettingsException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+    class Conflict(
+
+        val v1: kotlin.String
+        ) : SettingsException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+    class Unsupported(
+
+        val v1: kotlin.String
+        ) : SettingsException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+
+
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<SettingsException> {
+        override fun lift(error_buf: RustBuffer.ByValue): SettingsException = FfiConverterTypeSettingsError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSettingsError : FfiConverterRustBuffer<SettingsException> {
+    override fun read(buf: ByteBuffer): SettingsException {
+
+
+        return when(buf.getInt()) {
+            1 -> SettingsException.Invalid(
+                FfiConverterString.read(buf),
+                )
+            2 -> SettingsException.NotFound(
+                FfiConverterString.read(buf),
+                )
+            3 -> SettingsException.Conflict(
+                FfiConverterString.read(buf),
+                )
+            4 -> SettingsException.Unsupported(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SettingsException): ULong {
+        return when(value) {
+            is SettingsException.Invalid -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+            is SettingsException.NotFound -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+            is SettingsException.Conflict -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+            is SettingsException.Unsupported -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+        }
+    }
+
+    override fun write(value: SettingsException, buf: ByteBuffer) {
+        when(value) {
+            is SettingsException.Invalid -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+            is SettingsException.NotFound -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+            is SettingsException.Conflict -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+            is SettingsException.Unsupported -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+/**
+ * Typed outcome of a settings plan.
+ */
+sealed class SettingsOutcome {
+
+    object Accepted : SettingsOutcome()
+
+
+    data class Rejected(
+        val `reason`: kotlin.String) : SettingsOutcome()
+
+    {
+
+
+        companion object
+    }
+
+    object ReloadRequired : SettingsOutcome()
+
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSettingsOutcome : FfiConverterRustBuffer<SettingsOutcome>{
+    override fun read(buf: ByteBuffer): SettingsOutcome {
+        return when(buf.getInt()) {
+            1 -> SettingsOutcome.Accepted
+            2 -> SettingsOutcome.Rejected(
+                FfiConverterString.read(buf),
+                )
+            3 -> SettingsOutcome.ReloadRequired
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: SettingsOutcome): ULong = when(value) {
+        is SettingsOutcome.Accepted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is SettingsOutcome.Rejected -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+        is SettingsOutcome.ReloadRequired -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: SettingsOutcome, buf: ByteBuffer) {
+        when(value) {
+            is SettingsOutcome.Accepted -> {
+                buf.putInt(1)
+                Unit
+            }
+            is SettingsOutcome.Rejected -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+            is SettingsOutcome.ReloadRequired -> {
+                buf.putInt(3)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -1933,6 +3375,38 @@ public object FfiConverterOptionalLong: FfiConverterRustBuffer<kotlin.Long?> {
         } else {
             buf.put(1)
             FfiConverterLong.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalFloat: FfiConverterRustBuffer<kotlin.Float?> {
+    override fun read(buf: ByteBuffer): kotlin.Float? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterFloat.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.Float?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterFloat.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.Float?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterFloat.write(value, buf)
         }
     }
 }
@@ -2095,6 +3569,34 @@ public object FfiConverterSequenceTypeModelMetadata: FfiConverterRustBuffer<List
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeSettingsPatch: FfiConverterRustBuffer<List<SettingsPatch>> {
+    override fun read(buf: ByteBuffer): List<SettingsPatch> {
+        val len = buf.getInt()
+        return List<SettingsPatch>(len) {
+            FfiConverterTypeSettingsPatch.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SettingsPatch>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSettingsPatch.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SettingsPatch>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSettingsPatch.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterMapStringInt: FfiConverterRustBuffer<Map<kotlin.String, kotlin.Int>> {
     override fun read(buf: ByteBuffer): Map<kotlin.String, kotlin.Int> {
         val len = buf.getInt()
@@ -2139,6 +3641,515 @@ public object FfiConverterMapStringInt: FfiConverterRustBuffer<Map<kotlin.String
 
 
         FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+ fun `agentSearchRouteResolve`(`baseUrl`: kotlin.String, `modelId`: kotlin.String, `style`: kotlin.String, `imageTool`: kotlin.Boolean, `independent`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_agent_search_route_resolve(
+
+
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`modelId`),
+        FfiConverterString.lower(`style`),
+        FfiConverterBoolean.lower(`imageTool`),
+        FfiConverterBoolean.lower(`independent`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Canonical encode with schemaVersion=1; `now_millis` fills a missing
+         * `createdAt`.
+         */
+    @Throws(SettingsException::class) fun `agentSessionEncode`(`snapshotJson`: kotlin.String, `nowMillis`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_agent_session_encode(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Parse a persisted contract; `now_millis` fills a missing `createdAt`.
+         */ fun `agentSessionParse`(`raw`: kotlin.String, `nowMillis`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_agent_session_parse(
+
+
+        FfiConverterString.lower(`raw`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Plan the frozen tool contract JSON; the request carries `nowMillis`.
+         */
+    @Throws(SettingsException::class) fun `agentSessionPlan`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_agent_session_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+ fun `anthropicMessagesUrl`(`baseUrl`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_anthropic_messages_url(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+
+        /**
+         * First code point that cannot go in an HTTP header; `None` when clean.
+         */ fun `apiKeyFirstIllegalCode`(`key`: kotlin.String): kotlin.Int? {
+            return FfiConverterOptionalInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_key_first_illegal_code(
+
+
+        FfiConverterString.lower(`key`),_status)
+}
+    )
+    }
+
+ fun `apiKeyIsHeaderSafe`(`key`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_key_is_header_safe(
+
+
+        FfiConverterString.lower(`key`),_status)
+}
+    )
+    }
+
+ fun `apiKeyNormalize`(`raw`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_key_normalize(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Resolve the wire protocol (`ANTHROPIC` / `OPENAI` / `OPENAI_RESPONSES`).
+         */ fun `apiStyleResolve`(`providerKind`: kotlin.String, `configuredId`: kotlin.String, `baseUrl`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_style_resolve(
+
+
+        FfiConverterString.lower(`providerKind`),
+        FfiConverterString.lower(`configuredId`),
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `chatCompletionsUrl`(`baseUrl`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_completions_url(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `claudeVersionFor`(`baseUrl`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_claude_version_for(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `effectiveModelId`(`baseUrl`: kotlin.String, `modelId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_effective_model_id(
+
+
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`modelId`),_status)
+}
+    )
+    }
+
+ fun `imageConnectionBase`(`chatBaseUrl`: kotlin.String, `configuredBaseUrl`: kotlin.String, `reuseChatKey`: kotlin.Boolean): ImageConnectionResult {
+            return FfiConverterTypeImageConnectionResult.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_connection_base(
+
+
+        FfiConverterString.lower(`chatBaseUrl`),
+        FfiConverterString.lower(`configuredBaseUrl`),
+        FfiConverterBoolean.lower(`reuseChatKey`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Preview aspect ratio, or `None` when adapter/size cannot produce one.
+         */ fun `imagePreviewAspectRatio`(`adapter`: kotlin.String, `size`: kotlin.String, `aspectRatio`: kotlin.String): kotlin.Float? {
+            return FfiConverterOptionalFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_preview_aspect_ratio(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`size`),
+        FfiConverterString.lower(`aspectRatio`),_status)
+}
+    )
+    }
+
+ fun `isOfficialDeepseekEndpoint`(`baseUrl`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_is_official_deepseek_endpoint(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `isOfficialOpenaiEndpoint`(`baseUrl`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_is_official_openai_endpoint(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+
+        /**
+         * JSON request plan for the provider model-listing call (`url`, `headers`, ...).
+         */ fun `modelListingPlan`(`baseUrl`: kotlin.String, `apiKey`: kotlin.String, `apiStyle`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_model_listing_plan(
+
+
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`apiKey`),
+        FfiConverterString.lower(`apiStyle`),_status)
+}
+    )
+    }
+
+ fun `modelsUrl`(`baseUrl`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_models_url(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `nativeImageAdapter`(`nativeResponsesEnabled`: kotlin.Boolean, `imageGenerationEnabled`: kotlin.Boolean, `model`: kotlin.String, `resolvedApiStyle`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_native_image_adapter(
+
+
+        FfiConverterBoolean.lower(`nativeResponsesEnabled`),
+        FfiConverterBoolean.lower(`imageGenerationEnabled`),
+        FfiConverterString.lower(`model`),
+        FfiConverterString.lower(`resolvedApiStyle`),_status)
+}
+    )
+    }
+
+ fun `normalizedGeminiModel`(`model`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_normalized_gemini_model(
+
+
+        FfiConverterString.lower(`model`),_status)
+}
+    )
+    }
+
+ fun `normalizedOpenAiModel`(`model`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_normalized_open_ai_model(
+
+
+        FfiConverterString.lower(`model`),_status)
+}
+    )
+    }
+
+ fun `officialChatRoot`(`baseUrl`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_official_chat_root(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `officialFlash`(`baseUrl`: kotlin.String, `modelId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_official_flash(
+
+
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`modelId`),_status)
+}
+    )
+    }
+
+ fun `openAiVersionedBase`(`baseUrl`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_open_ai_versioned_base(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `resolveThinkingExpanded`(`overrideValue`: kotlin.Boolean?, `reasoningStreaming`: kotlin.Boolean, `expand`: kotlin.Boolean, `during`: kotlin.String, `after`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_resolve_thinking_expanded(
+
+
+        FfiConverterOptionalBoolean.lower(`overrideValue`),
+        FfiConverterBoolean.lower(`reasoningStreaming`),
+        FfiConverterBoolean.lower(`expand`),
+        FfiConverterString.lower(`during`),
+        FfiConverterString.lower(`after`),_status)
+}
+    )
+    }
+
+ fun `responsesUrl`(`baseUrl`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_responses_url(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `searchApiConfigured`(`enabled`: kotlin.Boolean, `reuseChatKey`: kotlin.Boolean, `chatKeyPresent`: kotlin.Boolean, `encryptedKeyPresent`: kotlin.Boolean, `chatBaseUrl`: kotlin.String, `configuredBaseUrl`: kotlin.String, `searchPath`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_search_api_configured(
+
+
+        FfiConverterBoolean.lower(`enabled`),
+        FfiConverterBoolean.lower(`reuseChatKey`),
+        FfiConverterBoolean.lower(`chatKeyPresent`),
+        FfiConverterBoolean.lower(`encryptedKeyPresent`),
+        FfiConverterString.lower(`chatBaseUrl`),
+        FfiConverterString.lower(`configuredBaseUrl`),
+        FfiConverterString.lower(`searchPath`),_status)
+}
+    )
+    }
+
+ fun `serviceApiEndpoint`(`chatBaseUrl`: kotlin.String, `configuredBaseUrl`: kotlin.String, `path`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_service_api_endpoint(
+
+
+        FfiConverterString.lower(`chatBaseUrl`),
+        FfiConverterString.lower(`configuredBaseUrl`),
+        FfiConverterString.lower(`path`),_status)
+}
+    )
+    }
+
+ fun `settingsModelIdsDecode`(`raw`: kotlin.String): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_settings_model_ids_decode(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Newline-separated model ids, deduped and capped at 500.
+         */ fun `settingsModelIdsEncode`(`ids`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_settings_model_ids_encode(
+
+
+        FfiConverterSequenceString.lower(`ids`),_status)
+}
+    )
+    }
+
+ fun `shouldAnimateThinkingExpand`(`charCount`: kotlin.Int, `contentHeightPx`: kotlin.Int, `viewportHeightPx`: kotlin.Int): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_should_animate_thinking_expand(
+
+
+        FfiConverterInt.lower(`charCount`),
+        FfiConverterInt.lower(`contentHeightPx`),
+        FfiConverterInt.lower(`viewportHeightPx`),_status)
+}
+    )
+    }
+
+ fun `supportsAnthropicPromptCaching`(`baseUrl`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_supports_anthropic_prompt_caching(
+
+
+        FfiConverterString.lower(`baseUrl`),_status)
+}
+    )
+    }
+
+ fun `supportsOpenAiSearchTool`(`baseUrl`: kotlin.String, `modelId`: kotlin.String, `style`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_supports_open_ai_search_tool(
+
+
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`modelId`),
+        FfiConverterString.lower(`style`),_status)
+}
+    )
+    }
+
+ fun `thinkingEffectiveAfter`(`expand`: kotlin.Boolean, `after`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_thinking_effective_after(
+
+
+        FfiConverterBoolean.lower(`expand`),
+        FfiConverterString.lower(`after`),_status)
+}
+    )
+    }
+
+ fun `thinkingEffectiveDuring`(`expand`: kotlin.Boolean, `during`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_thinking_effective_during(
+
+
+        FfiConverterBoolean.lower(`expand`),
+        FfiConverterString.lower(`during`),_status)
+}
+    )
+    }
+
+ fun `thinkingExpandedByDefault`(`reasoningStreaming`: kotlin.Boolean, `expand`: kotlin.Boolean, `during`: kotlin.String, `after`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_thinking_expanded_by_default(
+
+
+        FfiConverterBoolean.lower(`reasoningStreaming`),
+        FfiConverterBoolean.lower(`expand`),
+        FfiConverterString.lower(`during`),
+        FfiConverterString.lower(`after`),_status)
+}
+    )
+    }
+
+ fun `thinkingFromLegacyAutoCollapse`(`autoCollapse`: kotlin.Boolean?): ThinkingPolicy {
+            return FfiConverterTypeThinkingPolicy.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_thinking_from_legacy_auto_collapse(
+
+
+        FfiConverterOptionalBoolean.lower(`autoCollapse`),_status)
+}
+    )
+    }
+
+ fun `usesAutomaticOpenAiSearch`(`model`: kotlin.String, `style`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_uses_automatic_open_ai_search(
+
+
+        FfiConverterString.lower(`model`),
+        FfiConverterString.lower(`style`),_status)
+}
+    )
+    }
+
+ fun `usesGeminiInteractions`(`model`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_uses_gemini_interactions(
+
+
+        FfiConverterString.lower(`model`),_status)
+}
+    )
+    }
+
+
+    @Throws(SettingsException::class) fun `webSearchStatePlan`(`requestJson`: kotlin.String): WebSearchStatePlan {
+            return FfiConverterTypeWebSearchStatePlan.lift(
+    uniffiRustCallWithError(SettingsException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_web_search_state_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }

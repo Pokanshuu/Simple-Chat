@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +23,11 @@ import org.junit.Test
  * (`chat_ui::settings_behavior`, Round 185).
  */
 class SettingsBehaviorPlanTest {
+    private val settingsCore by lazy { SettingsCore(null) }
+
+    private fun settingsPlan(command: SettingsCommand): String? =
+        try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
+
     private fun requireNative() {
         assumeTrue(
             "NativeCore.enabled=false; behavior plan tests need RUST_ENABLED=true",
@@ -32,7 +40,7 @@ class SettingsBehaviorPlanTest {
             put("prefs", prefs)
             extras.forEach { (key, value) -> put(key, value) }
         }
-        val raw = NativeCore.settingsBehaviorPlan(request.toString())
+        val raw = settingsPlan(SettingsCommand.Behavior(request.toString()))
         assertNotNull("behavior plan for ${extras["op"]}", raw)
         return apiProfileJson.parseToJsonElement(raw!!).jsonObject
     }
@@ -98,7 +106,7 @@ class SettingsBehaviorPlanTest {
                 put("after", "EXPAND")
             })
         }
-        assertNull(NativeCore.settingsBehaviorPlan(invalid.toString()))
+        assertNull(settingsPlan(SettingsCommand.Behavior(invalid.toString())))
     }
 
     @Test
@@ -165,8 +173,8 @@ class SettingsBehaviorPlanTest {
         prefs = applyBehavior(prefs, "muteRetrySkipNotice")
         assertEquals("false", prefs.getValue("show_retry_skip_notice").jsonPrimitive.content)
 
-        assertNull(NativeCore.settingsBehaviorPlan("""{"op":"nope","prefs":{}}"""))
-        assertNull(NativeCore.settingsBehaviorPlan("not json"))
+        assertNull(settingsPlan(SettingsCommand.Behavior("""{"op":"nope","prefs":{}}""")))
+        assertNull(settingsPlan(SettingsCommand.Behavior("not json")))
     }
 
     @Test

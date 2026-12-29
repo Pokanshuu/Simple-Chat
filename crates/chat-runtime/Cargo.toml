@@ -1,0 +1,12 @@
+[package]
+name = "chat-runtime"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+chat-core = { path = "../chat-core" }
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+url.workspace = true

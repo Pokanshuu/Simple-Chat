@@ -7537,87 +7537,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageIntentPlan(
     })
 }
 
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_normalizedGeminiModel(
-    env: JNIEnv,
-    _: JObject,
-    model: JString,
-) -> jstring {
-    let model = string(&env, &model).unwrap_or_default();
-    output(&env, &chat_ui::image_route::normalized_gemini_model(&model))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_usesGeminiInteractions(
-    env: JNIEnv,
-    _: JObject,
-    model: JString,
-) -> jboolean {
-    let model = string(&env, &model).unwrap_or_default();
-    if chat_ui::image_route::uses_gemini_interactions(&model) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_nativeImageAdapter(
-    env: JNIEnv,
-    _: JObject,
-    native_responses_enabled: jboolean,
-    image_generation_enabled: jboolean,
-    model: JString,
-    resolved_api_style: JString,
-) -> jstring {
-    let model = string(&env, &model).unwrap_or_default();
-    let resolved_api_style = string(&env, &resolved_api_style).unwrap_or_default();
-    match chat_ui::image_route::native_image_adapter(
-        native_responses_enabled != 0,
-        image_generation_enabled != 0,
-        &model,
-        &resolved_api_style,
-    ) {
-        Some(adapter) => output(&env, &adapter),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imagePreviewAspectRatio(
-    env: JNIEnv,
-    _: JObject,
-    adapter: JString,
-    size: JString,
-    aspect_ratio: JString,
-) -> jfloat {
-    let adapter = string(&env, &adapter).unwrap_or_default();
-    let size = string(&env, &size).unwrap_or_default();
-    let aspect_ratio = string(&env, &aspect_ratio).unwrap_or_default();
-    chat_ui::image_route::preview_aspect_ratio(&adapter, &size, &aspect_ratio).unwrap_or(f32::NAN)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageConnectionBase(
-    env: JNIEnv,
-    _: JObject,
-    chat_base_url: JString,
-    configured_base_url: JString,
-    reuse_chat_key: jboolean,
-) -> jstring {
-    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
-    let configured_base_url = string(&env, &configured_base_url).unwrap_or_default();
-    let value = match chat_ui::image_route::connection_base(
-        &chat_base_url,
-        &configured_base_url,
-        reuse_chat_key != 0,
-    ) {
-        Ok(url) => serde_json::json!({"ok": true, "url": url}),
-        Err(error) => serde_json::json!({"ok": false, "error": error.code()}),
-    };
-    output(&env, &value.to_string())
-}
-
 fn jni_image_outcome(
     env: &mut JNIEnv,
     outcome: chat_ui::image_response::ImageOutcome,
@@ -7758,145 +7677,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelCatalogParse
     anchor_core_ffi_symbols();
     let raw = string(&env, &raw).unwrap_or_default();
     output(&env, &chat_ui::model_catalog::parse_catalog(&raw))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_normalizedOpenAiModel(
-    env: JNIEnv,
-    _: JObject,
-    model: JString,
-) -> jstring {
-    let model = string(&env, &model).unwrap_or_default();
-    output(&env, &chat_ui::search_route::normalized_open_ai_model(&model))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_usesAutomaticOpenAiSearch(
-    env: JNIEnv,
-    _: JObject,
-    model: JString,
-    style: JString,
-) -> jboolean {
-    let model = string(&env, &model).unwrap_or_default();
-    let style = string(&env, &style).unwrap_or_default();
-    if chat_ui::search_route::uses_automatic_open_ai_search(&model, &style) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_supportsOpenAiSearchTool(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-    model: JString,
-    style: JString,
-) -> jboolean {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    let model = string(&env, &model).unwrap_or_default();
-    let style = string(&env, &style).unwrap_or_default();
-    if chat_ui::search_route::supports_open_ai_search_tool(&base_url, &model, &style) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSearchRouteResolve(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-    model: JString,
-    style: JString,
-    image_tool: jboolean,
-    independent: jboolean,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    let model = string(&env, &model).unwrap_or_default();
-    let style = string(&env, &style).unwrap_or_default();
-    let route = chat_ui::search_route::resolve_search_route(
-        &base_url,
-        &model,
-        &style,
-        image_tool != 0,
-        independent != 0,
-    );
-    output(&env, route.as_str())
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_searchApiConfigured(
-    env: JNIEnv,
-    _: JObject,
-    enabled: jboolean,
-    reuse_chat_key: jboolean,
-    chat_key_present: jboolean,
-    encrypted_key_present: jboolean,
-    chat_base_url: JString,
-    configured_base_url: JString,
-    search_path: JString,
-) -> jboolean {
-    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
-    let configured_base_url = string(&env, &configured_base_url).unwrap_or_default();
-    let search_path = string(&env, &search_path).unwrap_or_default();
-    if chat_ui::agent_session_plan::search_api_configured(
-        enabled != 0,
-        reuse_chat_key != 0,
-        chat_key_present != 0,
-        encrypted_key_present != 0,
-        &chat_base_url,
-        &configured_base_url,
-        &search_path,
-    ) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_officialFlash(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-    model_id: JString,
-) -> jboolean {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    let model_id = string(&env, &model_id).unwrap_or_default();
-    if chat_ui::agent_session_plan::official_flash(&base_url, &model_id) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let request_json = string(&env, &request_json).unwrap_or_default();
-    match chat_ui::agent_session_plan::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_webSearchStatePlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let request_json = string(&env, &request_json).unwrap_or_default();
-    match chat_ui::web_search_state::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
 }
 
 #[no_mangle]
@@ -9879,32 +9659,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_presetReconcilePl
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionEncode(
-    env: JNIEnv,
-    _: JObject,
-    snapshot_json: JString,
-) -> jstring {
-    let Some(snapshot_json) = string(&env, &snapshot_json) else {
-        return null_mut();
-    };
-    match chat_ui::agent_session::encode_snapshot(&snapshot_json) {
-        Some(encoded) => output(&env, &encoded),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionParse(
-    env: JNIEnv,
-    _: JObject,
-    raw: JString,
-) -> jstring {
-    let raw = string(&env, &raw).unwrap_or_default();
-    let result = chat_ui::agent_session::parse_result_json(&raw);
-    output(&env, &result)
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritePreview(
     env: JNIEnv,
     _: JObject,
@@ -10154,477 +9908,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_speechPcmGateIsSt
     handle: jlong,
 ) -> jboolean {
     if pcm_business::with_gate(handle, false, |state| state.is_started()) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsEncode(
-    env: JNIEnv,
-    _: JObject,
-    ids_json: JString,
-) -> jstring {
-    let Some(ids_json) = string(&env, &ids_json) else {
-        return null_mut();
-    };
-    let ids: Vec<String> = serde_json::from_str(&ids_json).unwrap_or_default();
-    output(&env, &chat_ui::settings_model_ids::encode(&ids))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsModelIdsDecode(
-    env: JNIEnv,
-    _: JObject,
-    raw: JString,
-) -> jstring {
-    let raw = string(&env, &raw).unwrap_or_default();
-    let ids = chat_ui::settings_model_ids::decode(&raw);
-    match serde_json::to_string(&ids) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsDecode(
-    env: JNIEnv,
-    _: JObject,
-    payload_json: JString,
-) -> jstring {
-    let Some(payload_json) = string(&env, &payload_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_decode::decode(&payload_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsProfilesPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_profiles::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsConnectionPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_connection::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsAppearancePlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_appearance::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsThemePlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_theme::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsBehaviorPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_behavior::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsConfigPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_config::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsProfileGet(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::settings_profiles::profile_get(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiStyleResolve(
-    env: JNIEnv,
-    _: JObject,
-    provider_kind: JString,
-    configured_id: JString,
-    base_url: JString,
-) -> jstring {
-    let provider_kind = string(&env, &provider_kind).unwrap_or_default();
-    let configured_id = string(&env, &configured_id).unwrap_or_default();
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    let style = chat_ui::settings_routing::ApiStyle::resolve(
-        &provider_kind,
-        &configured_id,
-        &base_url,
-    );
-    output(&env, style.as_str())
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_isOfficialDeepSeekEndpoint(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jboolean {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    if chat_ui::settings_routing::is_official_deepseek_endpoint(&base_url) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_isOfficialOpenAiEndpoint(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jboolean {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    if chat_ui::settings_routing::is_official_openai_endpoint(&base_url) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_effectiveModelId(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-    model_id: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    let model_id = string(&env, &model_id).unwrap_or_default();
-    output(
-        &env,
-        &chat_ui::settings_routing::effective_model_id(&base_url, &model_id),
-    )
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_officialChatRoot(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    match chat_ui::endpoint_rules::official_chat_root(&base_url) {
-        Some(root) => output(&env, &root),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_openAiVersionedBase(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    output(
-        &env,
-        &chat_ui::endpoint_rules::open_ai_versioned_base(&base_url),
-    )
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatCompletionsUrl(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    output(
-        &env,
-        &chat_ui::endpoint_rules::chat_completions_url(&base_url),
-    )
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelsUrl(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    output(&env, &chat_ui::endpoint_rules::models_url(&base_url))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_supportsAnthropicPromptCaching(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jboolean {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    if chat_ui::endpoint_rules::supports_anthropic_prompt_caching(&base_url) {
-        1
-    } else {
-        0
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_serviceApiEndpoint(
-    env: JNIEnv,
-    _: JObject,
-    chat_base_url: JString,
-    configured_base_url: JString,
-    path: JString,
-) -> jstring {
-    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
-    let configured_base_url = string(&env, &configured_base_url).unwrap_or_default();
-    let path = string(&env, &path).unwrap_or_default();
-    match chat_ui::endpoint_rules::service_api_endpoint(&chat_base_url, &configured_base_url, &path) {
-        Some(endpoint) => output(&env, &endpoint),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_claudeVersionFor(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    match chat_ui::api_endpoint_rules::claude_version_for(&base_url) {
-        Some(version) => output(&env, version),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_anthropicMessagesUrl(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    output(
-        &env,
-        &chat_ui::api_endpoint_rules::anthropic_messages_url(&base_url),
-    )
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_responsesUrl(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    match chat_ui::api_endpoint_rules::responses_url(&base_url) {
-        Some(url) => output(&env, &url),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelListingPlan(
-    env: JNIEnv,
-    _: JObject,
-    base_url: JString,
-    api_key: JString,
-    api_style: JString,
-) -> jstring {
-    let base_url = string(&env, &base_url).unwrap_or_default();
-    let api_key = string(&env, &api_key).unwrap_or_default();
-    let api_style = string(&env, &api_style).unwrap_or_default();
-    let plan = chat_ui::api_endpoint_rules::model_listing_plan(&base_url, &api_key, &api_style);
-    output(&env, &plan.to_string())
-}
-
-fn thinking_during(name: &str) -> chat_ui::thinking_display::ThinkingDuring {
-    match name {
-        "PARTIAL" => chat_ui::thinking_display::ThinkingDuring::Partial,
-        _ => chat_ui::thinking_display::ThinkingDuring::Full,
-    }
-}
-
-fn thinking_after(name: &str) -> chat_ui::thinking_display::ThinkingAfter {
-    match name {
-        "COLLAPSE" => chat_ui::thinking_display::ThinkingAfter::Collapse,
-        _ => chat_ui::thinking_display::ThinkingAfter::Expand,
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingFromLegacyAutoCollapse(
-    env: JNIEnv,
-    _: JObject,
-    auto_collapse: jint,
-) -> jstring {
-    use chat_ui::thinking_display::from_legacy_auto_collapse;
-    let legacy = match auto_collapse {
-        x if x < 0 => None,
-        0 => Some(false),
-        _ => Some(true),
-    };
-    match serde_json::to_string(&from_legacy_auto_collapse(legacy)) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingEffectiveDuring(
-    env: JNIEnv,
-    _: JObject,
-    expand: jboolean,
-    during: JString,
-) -> jstring {
-    use chat_ui::thinking_display::effective_during;
-    let during = string(&env, &during).unwrap_or_default();
-    let value = effective_during(expand != 0, thinking_during(&during));
-    let name = match value {
-        chat_ui::thinking_display::ThinkingDuring::Full => "FULL",
-        chat_ui::thinking_display::ThinkingDuring::Partial => "PARTIAL",
-    };
-    output(&env, name)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingEffectiveAfter(
-    env: JNIEnv,
-    _: JObject,
-    expand: jboolean,
-    after: JString,
-) -> jstring {
-    use chat_ui::thinking_display::effective_after;
-    let after = string(&env, &after).unwrap_or_default();
-    let value = effective_after(expand != 0, thinking_after(&after));
-    let name = match value {
-        chat_ui::thinking_display::ThinkingAfter::Expand => "EXPAND",
-        chat_ui::thinking_display::ThinkingAfter::Collapse => "COLLAPSE",
-    };
-    output(&env, name)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_thinkingExpandedByDefault(
-    env: JNIEnv,
-    _: JObject,
-    reasoning_streaming: jboolean,
-    expand: jboolean,
-    during: JString,
-    after: JString,
-) -> jboolean {
-    use chat_ui::thinking_display::thinking_expanded_by_default;
-    let during = string(&env, &during).unwrap_or_default();
-    let after = string(&env, &after).unwrap_or_default();
-    if thinking_expanded_by_default(
-        reasoning_streaming != 0,
-        expand != 0,
-        thinking_during(&during),
-        thinking_after(&after),
-    ) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_resolveThinkingExpanded(
-    env: JNIEnv,
-    _: JObject,
-    override_value: jint,
-    reasoning_streaming: jboolean,
-    expand: jboolean,
-    during: JString,
-    after: JString,
-) -> jboolean {
-    use chat_ui::thinking_display::resolve_thinking_expanded;
-    let override_opt = match override_value {
-        x if x < 0 => None,
-        0 => Some(false),
-        _ => Some(true),
-    };
-    let during = string(&env, &during).unwrap_or_default();
-    let after = string(&env, &after).unwrap_or_default();
-    if resolve_thinking_expanded(
-        override_opt,
-        reasoning_streaming != 0,
-        expand != 0,
-        thinking_during(&during),
-        thinking_after(&after),
-    ) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shouldAnimateThinkingExpand(
-    _: JNIEnv,
-    _: JObject,
-    char_count: jint,
-    content_height_px: jint,
-    viewport_height_px: jint,
-) -> jboolean {
-    if chat_ui::thinking_display::should_animate_thinking_expand(char_count, content_height_px, viewport_height_px) {
-        1
-    } else {
-        0
-    }
 }
 
 #[no_mangle]
@@ -11104,7 +10387,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderNor
     let Some(raw) = string(&env, &raw) else {
         return null_mut();
     };
-    output(&env, &chat_ui::latest_reminder::normalize_region(&raw))
+    output(&env, &chat_runtime::latest_reminder::normalize_region(&raw))
 }
 
 #[no_mangle]
@@ -11128,7 +10411,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderFor
     };
     output(
         &env,
-        &chat_ui::latest_reminder::format_latest_reminder(&date, &weekday, &region, &platform, &language_label),
+        &chat_runtime::latest_reminder::format_latest_reminder(&date, &weekday, &region, &platform, &language_label),
     )
 }
 
@@ -11220,42 +10503,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextDateIn
         return null_mut();
     };
     output(&env, &chat_ui::time_context::date_instruction(&date))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyNormalize(
-    env: JNIEnv,
-    _: JObject,
-    raw: JString,
-) -> jstring {
-    let Some(raw) = string(&env, &raw) else {
-        return null_mut();
-    };
-    output(&env, &chat_ui::api_key::normalize(&raw))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyIsHeaderSafe(
-    env: JNIEnv,
-    _: JObject,
-    key: JString,
-) -> jboolean {
-    let Some(key) = string(&env, &key) else {
-        return 0;
-    };
-    if chat_ui::api_key::is_header_safe(&key) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiKeyFirstIllegalCode(
-    env: JNIEnv,
-    _: JObject,
-    key: JString,
-) -> jint {
-    let Some(key) = string(&env, &key) else {
-        return -1;
-    };
-    chat_ui::api_key::first_illegal_code(&key).unwrap_or(-1)
 }
 
 #[no_mangle]
@@ -11500,7 +10747,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatNoticesSnapsh
     })
 }
 
-mod chat_runtime {
+mod chat_runtime_state {
     use chat_ui::ChatRuntimeState;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -11574,9 +10821,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatRuntimeNew(
     _: JObject,
     restore_json: JString,
 ) -> jlong {
-    chat_runtime::guarded(0, || {
+    chat_runtime_state::guarded(0, || {
         let restore = string(&env, &restore_json);
-        chat_runtime::create(restore.as_deref())
+        chat_runtime_state::create(restore.as_deref())
     })
 }
 
@@ -11586,7 +10833,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatRuntimeFree(
     _: JObject,
     handle: jlong,
 ) {
-    let _ = chat_runtime::guarded(false, || chat_runtime::free(handle));
+    let _ = chat_runtime_state::guarded(false, || chat_runtime_state::free(handle));
 }
 
 #[no_mangle]
@@ -11596,11 +10843,11 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatRuntimeDispat
     handle: jlong,
     event_json: JString,
 ) -> jstring {
-    chat_runtime::guarded(null_mut(), || {
+    chat_runtime_state::guarded(null_mut(), || {
         let Some(event_json) = string(&env, &event_json) else {
             return null_mut();
         };
-        let Some(snapshot) = chat_runtime::dispatch(handle, &event_json) else {
+        let Some(snapshot) = chat_runtime_state::dispatch(handle, &event_json) else {
             return null_mut();
         };
         output(&env, &snapshot)
@@ -11613,8 +10860,8 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatRuntimeSnapsh
     _: JObject,
     handle: jlong,
 ) -> jstring {
-    chat_runtime::guarded(null_mut(), || {
-        let Some(snapshot) = chat_runtime::snapshot(handle) else {
+    chat_runtime_state::guarded(null_mut(), || {
+        let Some(snapshot) = chat_runtime_state::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)
@@ -12584,127 +11831,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatMessagesSnaps
 ) -> jstring {
     chat_messages::guarded(null_mut(), || {
         let Some(snapshot) = chat_messages::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-mod chat_stored_settings {
-    use chat_ui::ChatStoredSettingsState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ChatStoredSettingsState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ChatStoredSettingsState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => ChatStoredSettingsState::restore(json).unwrap_or_default(),
-            None => ChatStoredSettingsState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStoredSettingsNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    chat_stored_settings::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        chat_stored_settings::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStoredSettingsFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = chat_stored_settings::guarded(false, || chat_stored_settings::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStoredSettingsDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    chat_stored_settings::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = chat_stored_settings::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatStoredSettingsSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    chat_stored_settings::guarded(null_mut(), || {
-        let Some(snapshot) = chat_stored_settings::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)

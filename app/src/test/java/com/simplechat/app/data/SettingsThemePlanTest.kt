@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import dev.simpleui.android.LiquidSettings
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,6 +27,11 @@ import org.junit.Test
  * (`chat_ui::settings_theme`, Round 184).
  */
 class SettingsThemePlanTest {
+    private val settingsCore by lazy { SettingsCore(null) }
+
+    private fun settingsPlan(command: SettingsCommand): String? =
+        try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
+
     private fun requireNative() {
         assumeTrue(
             "NativeCore.enabled=false; theme plan tests need RUST_ENABLED=true",
@@ -36,7 +44,7 @@ class SettingsThemePlanTest {
             put("prefs", prefs)
             extras.forEach { (key, value) -> put(key, value) }
         }
-        val raw = NativeCore.settingsThemePlan(request.toString())
+        val raw = settingsPlan(SettingsCommand.Theme(request.toString()))
         assertNotNull("theme plan for ${extras["op"]}", raw)
         return apiProfileJson.parseToJsonElement(raw!!).jsonObject
     }
@@ -228,12 +236,14 @@ class SettingsThemePlanTest {
         assertEquals(1.5f, next.getValue("font_scale").jsonPrimitive.content.toFloat())
         assertEquals(true, next.getValue("follow_system_font").jsonPrimitive.boolean)
 
-        fun invalid(draftOverride: JsonObject): String? = NativeCore.settingsThemePlan(
-            buildJsonObject {
-                put("op", "saveTypographySettings")
-                put("prefs", prefs)
-                put("draft", draftOverride)
-            }.toString(),
+        fun invalid(draftOverride: JsonObject): String? = settingsPlan(
+            SettingsCommand.Theme(
+                buildJsonObject {
+                    put("op", "saveTypographySettings")
+                    put("prefs", prefs)
+                    put("draft", draftOverride)
+                }.toString(),
+            ),
         )
         val zeroGlobal = buildJsonObject {
             put("fontScale", 0f)
@@ -249,7 +259,7 @@ class SettingsThemePlanTest {
         }
         assertNull(invalid(zeroGlobal))
         assertNull(invalid(zeroCategory))
-        assertNull(NativeCore.settingsThemePlan("""{"op":"nope","prefs":{}}"""))
-        assertNull(NativeCore.settingsThemePlan("not json"))
+        assertNull(settingsPlan(SettingsCommand.Theme("""{"op":"nope","prefs":{}}""")))
+        assertNull(settingsPlan(SettingsCommand.Theme("not json")))
     }
 }

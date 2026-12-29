@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +23,14 @@ import org.junit.Test
  * migrations and clamping across JNI.
  */
 class SettingsDecodeTest {
+    private val settingsCore by lazy { SettingsCore(null) }
+
+    private fun settingsPlan(command: SettingsCommand): String? =
+        try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
+
+    private fun settingsDecode(payload: String): String? =
+        try { settingsCore.decode(payload) } catch (_: SettingsException) { null }
+
     private fun requireNative() {
         assumeTrue(
             "NativeCore.enabled=false; settings decode tests need RUST_ENABLED=true",
@@ -38,7 +49,7 @@ class SettingsDecodeTest {
             put("legacyProfileName", legacyProfileName)
             put("minPanelOpacity", 0.36f)
         }
-        val raw = NativeCore.settingsDecode(payload.toString()) ?: return null
+        val raw = settingsDecode(payload.toString()) ?: return null
         return apiProfileJson.decodeFromString(StoredSettings.serializer(), raw)
     }
 

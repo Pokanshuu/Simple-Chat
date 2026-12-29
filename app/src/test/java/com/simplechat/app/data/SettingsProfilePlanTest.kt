@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import com.simplechat.app.net.ProviderKind
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -24,6 +27,11 @@ import org.junit.Test
  * applies these patches; API29 services covers that end-to-end path.
  */
 class SettingsProfilePlanTest {
+    private val settingsCore by lazy { SettingsCore(null) }
+
+    private fun settingsPlan(command: SettingsCommand): String? =
+        try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
+
     private fun requireNative() {
         assumeTrue(
             "NativeCore.enabled=false; profile plan tests need RUST_ENABLED=true",
@@ -39,7 +47,7 @@ class SettingsProfilePlanTest {
             put("nowMillis", 1000L)
             extras.forEach { (key, value) -> put(key, value) }
         }
-        val raw = NativeCore.settingsProfilesPlan(request.toString()) ?: return null
+        val raw = settingsPlan(SettingsCommand.Profiles(request.toString())) ?: return null
         return (apiProfileJson.parseToJsonElement(raw) as JsonObject)
     }
 
@@ -60,7 +68,7 @@ class SettingsProfilePlanTest {
             put("legacyProfileName", "DeepSeek")
             put("id", id)
         }
-        val raw = NativeCore.settingsProfileGet(request.toString()) ?: return null
+        val raw = settingsPlan(SettingsCommand.ProfileGet(request.toString())) ?: return null
         return apiProfileJson.decodeFromString(ApiProfile.serializer(), raw)
     }
 

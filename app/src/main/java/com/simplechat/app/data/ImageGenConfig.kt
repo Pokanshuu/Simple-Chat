@@ -1,9 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.imageConnectionBase
+import com.simplechat.core.imagePreviewAspectRatio
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class ImageGenConfig(
@@ -23,19 +22,16 @@ data class ImageGenConfig(
     override fun toString() = "ImageGenConfig(enabled=$enabled, adapter=$adapter, reuseChatKey=$reuseChatKey)"
 
     internal fun previewAspectRatio(adapter: String): Float? {
-        return NativeCore.imagePreviewAspectRatio(adapter, size, aspectRatio).takeIf { !it.isNaN() }
+        return imagePreviewAspectRatio(adapter, size, aspectRatio)
     }
 
     internal fun connectionBase(chatBaseUrl: String): String {
-        val raw = requireNotNull(NativeCore.imageConnectionBase(chatBaseUrl, baseUrl, reuseChatKey)) {
-            "Native image connection returned null"
-        }
-        val result = apiProfileJson.parseToJsonElement(raw).jsonObject
-        if (result.getValue("ok").jsonPrimitive.boolean) {
-            return result.getValue("url").jsonPrimitive.content
+        val result = imageConnectionBase(chatBaseUrl, baseUrl, reuseChatKey)
+        if (result.ok) {
+            return result.url ?: throw IllegalArgumentException("Invalid image API URL")
         }
         throw IllegalArgumentException(
-            when (result.getValue("error").jsonPrimitive.content) {
+            when (result.error) {
                 "credentials" -> "Image API URL must not include credentials, a query, or a fragment"
                 "keyHost" -> "Use a separate key for a different image API host"
                 else -> "Invalid image API URL"
@@ -52,7 +48,7 @@ data class ImageGenConfig(
 }
 
 internal fun StoredSettings.nativeImageAdapter(model: String = modelId): String? {
-    return NativeCore.nativeImageAdapter(
+    return com.simplechat.core.nativeImageAdapter(
         imageGenApi.nativeResponsesEnabled,
         imageGenApi.enabled,
         model,
@@ -60,4 +56,4 @@ internal fun StoredSettings.nativeImageAdapter(model: String = modelId): String?
     )
 }
 
-internal fun usesGeminiInteractions(model: String): Boolean = NativeCore.usesGeminiInteractions(model)
+internal fun usesGeminiInteractions(model: String): Boolean = com.simplechat.core.usesGeminiInteractions(model)

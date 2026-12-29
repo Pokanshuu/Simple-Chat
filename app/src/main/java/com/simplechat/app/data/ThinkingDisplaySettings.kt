@@ -1,16 +1,6 @@
 package com.simplechat.app.data
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-
-@Serializable
-private data class ThinkingPolicyDto(
-    val expand: Boolean = false,
-    val during: String = "FULL",
-    val after: String = "EXPAND",
-)
-
-private val ThinkingPolicyJson = Json { ignoreUnknownKeys = true }
 
 /** 生成中（思维链还在流）时，思考内容的展示策略。 */
 @Serializable
@@ -52,11 +42,11 @@ data class ThinkingDisplaySettings(
 ) {
     /** 实际生效的生成中策略：总开关关闭时一律只看尾巴。 */
     fun effectiveDuring(): ThinkingDuring =
-        ThinkingDuring.valueOf(NativeCore.thinkingEffectiveDuring(expand, during.name))
+        ThinkingDuring.valueOf(com.simplechat.core.thinkingEffectiveDuring(expand, during.name))
 
     /** 实际生效的生成结束策略：总开关关闭时一律自动收起。 */
     fun effectiveAfter(): ThinkingAfter =
-        ThinkingAfter.valueOf(NativeCore.thinkingEffectiveAfter(expand, after.name))
+        ThinkingAfter.valueOf(com.simplechat.core.thinkingEffectiveAfter(expand, after.name))
 
     companion object {
         /**
@@ -68,13 +58,11 @@ data class ThinkingDisplaySettings(
          *   与旧行为完全一致（生成中仍是尾巴，结束后保持全文）。
          */
         fun fromLegacyAutoCollapse(autoCollapse: Boolean?): ThinkingDisplaySettings {
-            val code = when (autoCollapse) { null -> -1; true -> 1; false -> 0 }
-            val raw = NativeCore.thinkingFromLegacyAutoCollapse(code) ?: error("thinking legacy migration returned null")
-            val dto = ThinkingPolicyJson.decodeFromString(ThinkingPolicyDto.serializer(), raw)
+            val policy = com.simplechat.core.thinkingFromLegacyAutoCollapse(autoCollapse)
             return ThinkingDisplaySettings(
-                expand = dto.expand,
-                during = ThinkingDuring.valueOf(dto.during),
-                after = ThinkingAfter.valueOf(dto.after),
+                expand = policy.expand,
+                during = ThinkingDuring.valueOf(policy.during),
+                after = ThinkingAfter.valueOf(policy.after),
             )
         }
     }
@@ -93,9 +81,9 @@ internal fun thinkingExpandedByDefault(
     reasoningStreaming: Boolean,
     policy: ThinkingDisplaySettings,
 ): Boolean = if (reasoningStreaming) {
-    NativeCore.thinkingExpandedByDefault(true, policy.expand, policy.during.name, policy.after.name)
+    com.simplechat.core.thinkingExpandedByDefault(true, policy.expand, policy.during.name, policy.after.name)
 } else {
-    NativeCore.thinkingExpandedByDefault(false, policy.expand, policy.during.name, policy.after.name)
+    com.simplechat.core.thinkingExpandedByDefault(false, policy.expand, policy.during.name, policy.after.name)
 }
 
 /**
@@ -108,8 +96,7 @@ internal fun resolveThinkingExpanded(
     reasoningStreaming: Boolean,
     policy: ThinkingDisplaySettings,
 ): Boolean {
-    val code = when (override) { null -> -1; true -> 1; false -> 0 }
-    return NativeCore.resolveThinkingExpanded(code, reasoningStreaming, policy.expand, policy.during.name, policy.after.name)
+    return com.simplechat.core.resolveThinkingExpanded(override, reasoningStreaming, policy.expand, policy.during.name, policy.after.name)
 }
 
 /**
@@ -122,4 +109,4 @@ internal fun shouldAnimateThinkingExpand(
     charCount: Int,
     contentHeightPx: Int,
     viewportHeightPx: Int,
-): Boolean = NativeCore.shouldAnimateThinkingExpand(charCount, contentHeightPx, viewportHeightPx)
+): Boolean = com.simplechat.core.shouldAnimateThinkingExpand(charCount, contentHeightPx, viewportHeightPx)

@@ -1,5 +1,9 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.apiKeyFirstIllegalCode
+import com.simplechat.core.apiKeyIsHeaderSafe
+import com.simplechat.core.apiKeyNormalize
+
 /**
  * API Key 的**输入清洗**与合法性判断。
  *
@@ -30,12 +34,12 @@ object ApiKey {
      * 只去空白：Key 本身不会有空格，而"悄悄丢掉别的字符"可能把合法 Key 改坏 ——
      * 非 ASCII 一律留给 [isHeaderSafe] 判，让用户自己重新粘贴。
      */
-    fun normalize(raw: String): String = NativeCore.apiKeyNormalize(raw)
+    fun normalize(raw: String): String = apiKeyNormalize(raw)
 
     /** 是否只含可见 ASCII —— 也就是能不能安全放进 `Authorization` 头。 */
-    fun isHeaderSafe(key: String): Boolean = NativeCore.apiKeyIsHeaderSafe(key)
+    fun isHeaderSafe(key: String): Boolean = apiKeyIsHeaderSafe(key)
 
     /** 第一个非法字符；全都合法时为 null（错误提示里报它，用户一眼能定位）。 */
     fun firstIllegalChar(key: String): Char? =
-        NativeCore.apiKeyFirstIllegalCode(key).takeIf { it >= 0 }?.toChar()
+        apiKeyFirstIllegalCode(key)?.toChar()
 }

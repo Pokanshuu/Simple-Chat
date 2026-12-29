@@ -10,5 +10,6 @@ crate-type = ["lib", "staticlib"]
 
 [dependencies]
 chat-core = { path = "../chat-core" }
+chat-runtime = { path = "../chat-runtime" }
 thiserror.workspace = true
 uniffi = { workspace = true, features = ["macro-scaffolding"] }

@@ -1,5 +1,7 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.serviceApiEndpoint
+
 import com.simplechat.app.R
 import kotlinx.serialization.Serializable
 
@@ -20,7 +22,7 @@ data class ServiceApiConfig(
     override fun toString() = "ServiceApiConfig(enabled=$enabled, reuseChatKey=$reuseChatKey)"
 
     fun endpoint(chatBaseUrl: String, path: String): String {
-        return NativeCore.serviceApiEndpoint(chatBaseUrl, baseUrl, path)
+        return serviceApiEndpoint(chatBaseUrl, baseUrl, path)
             ?: throw AppTextException(R.string.service_invalid_url)
     }
 

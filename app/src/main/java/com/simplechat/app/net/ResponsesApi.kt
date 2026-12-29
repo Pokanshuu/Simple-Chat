@@ -1,6 +1,5 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -62,7 +61,7 @@ private fun responsesInputContent(content: JsonElement): JsonElement {
 }
 
 internal fun responsesUrl(baseUrl: String): String {
-    return requireNotNull(NativeCore.responsesUrl(baseUrl)) { "Invalid base URL" }
+    return requireNotNull(com.simplechat.core.responsesUrl(baseUrl)) { "Invalid base URL" }
 }
 
 /** Tracks delivered text per output part so final snapshots can fill in omitted deltas. */

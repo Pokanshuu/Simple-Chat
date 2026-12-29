@@ -1,0 +1,36 @@
+//! Host-driven, pure state machines and business rules for Simple Chat.
+//!
+//! P1-1 (`SettingsCore`) lives here: settings read/write planning, provider and
+//! endpoint routing, thinking-display policy, agent-session codecs and the
+//! chat-domain `StoredSettings` read model. The crate is a pure state machine:
+//! it has no filesystem, network, process, thread, clock or random access. The
+//! caller (Kotlin/Swift through `chat-core-ffi`) passes every input, including
+//! `now` timestamps, and owns DataStore, SecretBox, OkHttp and UI state.
+//!
+//! `chat-core-ffi` re-exports this domain through UniFFI objects/functions;
+//! `android-bridge` must not grow new JNI entry points for these modules.
+
+#![recursion_limit = "512"]
+
+pub mod agent_session;
+pub mod agent_session_plan;
+pub mod api_endpoint_rules;
+pub mod api_key;
+pub mod chat_stored_settings_state;
+pub mod endpoint_rules;
+pub mod image_route;
+pub mod latest_reminder;
+pub mod search_route;
+pub mod settings_core;
+pub mod settings_appearance;
+pub mod settings_behavior;
+pub mod settings_config;
+pub mod settings_connection;
+pub mod settings_decode;
+pub mod settings_model_ids;
+pub mod settings_profile_state;
+pub mod settings_profiles;
+pub mod settings_routing;
+pub mod settings_theme;
+pub mod thinking_display;
+pub mod web_search_state;

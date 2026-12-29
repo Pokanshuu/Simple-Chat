@@ -519,6 +519,22 @@ fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
+    typealias FfiType = Float
+    typealias SwiftType = Float
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Float {
+        return try lift(readFloat(&buf))
+    }
+
+    public static func write(_ value: Float, into buf: inout [UInt8]) {
+        writeFloat(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -809,6 +825,307 @@ public func FfiConverterTypeReplyAccumulatorCore_lift(_ handle: UInt64) throws -
 
 
 
+
+
+/**
+ * Settings state + chat-domain stored-settings root (P1-1).
+ *
+ * One `Mutex` guards the decoded snapshot and the chat-domain derived state.
+ * Hosts keep DataStore, SecretBox, OkHttp and the Compose mirror.
+ */
+public protocol SettingsCoreProtocol: AnyObject, Sendable {
+
+    /**
+     * Decode raw DataStore preferences into the full `StoredSettings` JSON and
+     * remember it as the current read snapshot.
+     */
+    func decode(payloadJson: String) throws  -> String
+
+    /**
+     * Plan one settings command and return typed patches + outcome.
+     */
+    func plan(command: SettingsCommand) throws  -> SettingsPlan
+
+    /**
+     * Publish a `StoredSettings` object (for example the value decoded by
+     * `decode`) into the chat-domain root and return the recomputed snapshot.
+     */
+    func publishStoredSettings(settingsJson: String) throws  -> String
+
+    /**
+     * Reset the chat-domain root to the default snapshot.
+     */
+    func resetStoredSettings() throws  -> String
+
+    /**
+     * Last decoded `StoredSettings` JSON, if `decode` has succeeded.
+     */
+    func snapshot()  -> String?
+
+    /**
+     * Current chat-domain root snapshot JSON.
+     */
+    func storedSnapshot() throws  -> String
+
+}
+/**
+ * Settings state + chat-domain stored-settings root (P1-1).
+ *
+ * One `Mutex` guards the decoded snapshot and the chat-domain derived state.
+ * Hosts keep DataStore, SecretBox, OkHttp and the Compose mirror.
+ */
+open class SettingsCore: SettingsCoreProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_chat_core_ffi_fn_clone_settingscore(self.handle, $0) }
+    }
+    /**
+     * `restore_stored_json` is a previous `stored_snapshot()` result; invalid
+     * input starts from the default snapshot.
+     */
+public convenience init(restoreStoredJson: String?) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_constructor_settingscore_new(
+        FfiConverterOptionString.lower(restoreStoredJson),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_chat_core_ffi_fn_free_settingscore(handle, $0) }
+    }
+
+
+
+
+    /**
+     * Decode raw DataStore preferences into the full `StoredSettings` JSON and
+     * remember it as the current read snapshot.
+     */
+open func decode(payloadJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_settingscore_decode(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(payloadJson),uniffiCallStatus
+    )
+})
+}
+
+    /**
+     * Plan one settings command and return typed patches + outcome.
+     */
+open func plan(command: SettingsCommand)throws  -> SettingsPlan  {
+    return try  FfiConverterTypeSettingsPlan_lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_settingscore_plan(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeSettingsCommand_lower(command),uniffiCallStatus
+    )
+})
+}
+
+    /**
+     * Publish a `StoredSettings` object (for example the value decoded by
+     * `decode`) into the chat-domain root and return the recomputed snapshot.
+     */
+open func publishStoredSettings(settingsJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_settingscore_publish_stored_settings(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(settingsJson),uniffiCallStatus
+    )
+})
+}
+
+    /**
+     * Reset the chat-domain root to the default snapshot.
+     */
+open func resetStoredSettings()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_settingscore_reset_stored_settings(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+
+    /**
+     * Last decoded `StoredSettings` JSON, if `decode` has succeeded.
+     */
+open func snapshot() -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_settingscore_snapshot(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+
+    /**
+     * Current chat-domain root snapshot JSON.
+     */
+open func storedSnapshot()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_settingscore_stored_snapshot(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+
+
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsCore: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SettingsCore
+
+    public static func lift(_ handle: UInt64) throws -> SettingsCore {
+        return SettingsCore(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SettingsCore) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsCore {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SettingsCore, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsCore_lift(_ handle: UInt64) throws -> SettingsCore {
+    return try FfiConverterTypeSettingsCore.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSettingsCore_lower(_ value: SettingsCore) -> UInt64 {
+    return FfiConverterTypeSettingsCore.lower(value)
+}
+
+
+
+
+/**
+ * Result of validating the image API connection base.
+ */
+public struct ImageConnectionResult: Equatable, Hashable {
+    public var ok: Bool
+    public var url: String?
+    public var error: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(ok: Bool, url: String?, error: String?) {
+        self.ok = ok
+        self.url = url
+        self.error = error
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ImageConnectionResult: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImageConnectionResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImageConnectionResult {
+        return
+            try ImageConnectionResult(
+                ok: FfiConverterBool.read(from: &buf),
+                url: FfiConverterOptionString.read(from: &buf),
+                error: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ImageConnectionResult, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.ok, into: &buf)
+        FfiConverterOptionString.write(value.url, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImageConnectionResult_lift(_ buf: RustBuffer) throws -> ImageConnectionResult {
+    return try FfiConverterTypeImageConnectionResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeImageConnectionResult_lower(_ value: ImageConnectionResult) -> RustBuffer {
+    return FfiConverterTypeImageConnectionResult.lower(value)
+}
+
+
 /**
  * Ordered model IDs plus their advertised capabilities.
  */
@@ -962,6 +1279,276 @@ public func FfiConverterTypeModelMetadata_lift(_ buf: RustBuffer) throws -> Mode
 #endif
 @Sendable public func FfiConverterTypeModelMetadata_lower(_ value: ModelMetadata) -> RustBuffer {
     return FfiConverterTypeModelMetadata.lower(value)
+}
+
+
+/**
+ * One DataStore patch produced by a settings plan.
+ */
+public struct SettingsPatch: Equatable, Hashable {
+    public var key: String
+    /**
+     * `string` / `bool` / `int` / `float` / `long` / `stringSet`.
+     */
+    public var kind: String
+    /**
+     * JSON-encoded value; `None` removes the preference key.
+     */
+    public var valueJson: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String,
+        /**
+         * `string` / `bool` / `int` / `float` / `long` / `stringSet`.
+         */kind: String,
+        /**
+         * JSON-encoded value; `None` removes the preference key.
+         */valueJson: String?) {
+        self.key = key
+        self.kind = kind
+        self.valueJson = valueJson
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SettingsPatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsPatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsPatch {
+        return
+            try SettingsPatch(
+                key: FfiConverterString.read(from: &buf),
+                kind: FfiConverterString.read(from: &buf),
+                valueJson: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SettingsPatch, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterOptionString.write(value.valueJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsPatch_lift(_ buf: RustBuffer) throws -> SettingsPatch {
+    return try FfiConverterTypeSettingsPatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSettingsPatch_lower(_ value: SettingsPatch) -> RustBuffer {
+    return FfiConverterTypeSettingsPatch.lower(value)
+}
+
+
+/**
+ * A planned settings write/read. `result_json` is only set for `ProfileGet`;
+ * `raw_json` mirrors the planner output for adapters that still parse JSON.
+ */
+public struct SettingsPlan: Equatable, Hashable {
+    public var patches: [SettingsPatch]
+    public var outcome: SettingsOutcome
+    public var resultJson: String?
+    public var rawJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(patches: [SettingsPatch], outcome: SettingsOutcome, resultJson: String?, rawJson: String) {
+        self.patches = patches
+        self.outcome = outcome
+        self.resultJson = resultJson
+        self.rawJson = rawJson
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SettingsPlan: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsPlan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsPlan {
+        return
+            try SettingsPlan(
+                patches: FfiConverterSequenceTypeSettingsPatch.read(from: &buf),
+                outcome: FfiConverterTypeSettingsOutcome.read(from: &buf),
+                resultJson: FfiConverterOptionString.read(from: &buf),
+                rawJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SettingsPlan, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSettingsPatch.write(value.patches, into: &buf)
+        FfiConverterTypeSettingsOutcome.write(value.outcome, into: &buf)
+        FfiConverterOptionString.write(value.resultJson, into: &buf)
+        FfiConverterString.write(value.rawJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsPlan_lift(_ buf: RustBuffer) throws -> SettingsPlan {
+    return try FfiConverterTypeSettingsPlan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSettingsPlan_lower(_ value: SettingsPlan) -> RustBuffer {
+    return FfiConverterTypeSettingsPlan.lower(value)
+}
+
+
+/**
+ * Typed thinking display policy (legacy migration result).
+ */
+public struct ThinkingPolicy: Equatable, Hashable {
+    public var expand: Bool
+    public var during: String
+    public var after: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(expand: Bool, during: String, after: String) {
+        self.expand = expand
+        self.during = during
+        self.after = after
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ThinkingPolicy: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeThinkingPolicy: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ThinkingPolicy {
+        return
+            try ThinkingPolicy(
+                expand: FfiConverterBool.read(from: &buf),
+                during: FfiConverterString.read(from: &buf),
+                after: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ThinkingPolicy, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.expand, into: &buf)
+        FfiConverterString.write(value.during, into: &buf)
+        FfiConverterString.write(value.after, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeThinkingPolicy_lift(_ buf: RustBuffer) throws -> ThinkingPolicy {
+    return try FfiConverterTypeThinkingPolicy.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeThinkingPolicy_lower(_ value: ThinkingPolicy) -> RustBuffer {
+    return FfiConverterTypeThinkingPolicy.lower(value)
+}
+
+
+/**
+ * Typed effective web-search state (`automatic` / `supports` / `liveSwitch` /
+ * `effective` / `canToggle`).
+ */
+public struct WebSearchStatePlan: Equatable, Hashable {
+    public var automatic: Bool
+    public var supports: Bool
+    public var liveSwitch: Bool
+    public var effective: Bool
+    public var canToggle: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(automatic: Bool, supports: Bool, liveSwitch: Bool, effective: Bool, canToggle: Bool) {
+        self.automatic = automatic
+        self.supports = supports
+        self.liveSwitch = liveSwitch
+        self.effective = effective
+        self.canToggle = canToggle
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension WebSearchStatePlan: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWebSearchStatePlan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WebSearchStatePlan {
+        return
+            try WebSearchStatePlan(
+                automatic: FfiConverterBool.read(from: &buf),
+                supports: FfiConverterBool.read(from: &buf),
+                liveSwitch: FfiConverterBool.read(from: &buf),
+                effective: FfiConverterBool.read(from: &buf),
+                canToggle: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: WebSearchStatePlan, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.automatic, into: &buf)
+        FfiConverterBool.write(value.supports, into: &buf)
+        FfiConverterBool.write(value.liveSwitch, into: &buf)
+        FfiConverterBool.write(value.effective, into: &buf)
+        FfiConverterBool.write(value.canToggle, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWebSearchStatePlan_lift(_ buf: RustBuffer) throws -> WebSearchStatePlan {
+    return try FfiConverterTypeWebSearchStatePlan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeWebSearchStatePlan_lower(_ value: WebSearchStatePlan) -> RustBuffer {
+    return FfiConverterTypeWebSearchStatePlan.lower(value)
 }
 
 
@@ -1131,6 +1718,319 @@ public func FfiConverterTypeCoreError_lift(_ buf: RustBuffer) throws -> CoreErro
     return FfiConverterTypeCoreError.lower(value)
 }
 
+
+/**
+ * One settings domain command. The request payload keeps the existing JSON
+ * dialect; the variant itself is the typed command.
+ */
+
+public enum SettingsCommand: Equatable, Hashable {
+
+    case appearance(requestJson: String
+    )
+    case theme(requestJson: String
+    )
+    case behavior(requestJson: String
+    )
+    case config(requestJson: String
+    )
+    case connection(requestJson: String
+    )
+    case profiles(requestJson: String
+    )
+    case profileGet(requestJson: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SettingsCommand: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsCommand: FfiConverterRustBuffer {
+    typealias SwiftType = SettingsCommand
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsCommand {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .appearance(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        case 2: return .theme(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        case 3: return .behavior(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        case 4: return .config(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        case 5: return .connection(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        case 6: return .profiles(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        case 7: return .profileGet(requestJson: try FfiConverterString.read(from: &buf)
+        )
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SettingsCommand, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case let .appearance(requestJson):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(requestJson, into: &buf)
+
+
+        case let .theme(requestJson):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(requestJson, into: &buf)
+
+
+        case let .behavior(requestJson):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(requestJson, into: &buf)
+
+
+        case let .config(requestJson):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(requestJson, into: &buf)
+
+
+        case let .connection(requestJson):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(requestJson, into: &buf)
+
+
+        case let .profiles(requestJson):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(requestJson, into: &buf)
+
+
+        case let .profileGet(requestJson):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(requestJson, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsCommand_lift(_ buf: RustBuffer) throws -> SettingsCommand {
+    return try FfiConverterTypeSettingsCommand.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSettingsCommand_lower(_ value: SettingsCommand) -> RustBuffer {
+    return FfiConverterTypeSettingsCommand.lower(value)
+}
+
+
+
+/**
+ * Actionable settings failures (input / missing entity / conflict / unsupported).
+ */
+public
+enum SettingsError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+
+
+    case Invalid(String
+    )
+    case NotFound(String
+    )
+    case Conflict(String
+    )
+    case Unsupported(String
+    )
+
+
+
+
+
+
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+
+}
+
+#if compiler(>=6)
+extension SettingsError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsError: FfiConverterRustBuffer {
+    typealias SwiftType = SettingsError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .Invalid(
+            try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .NotFound(
+            try FfiConverterString.read(from: &buf)
+            )
+        case 3: return .Conflict(
+            try FfiConverterString.read(from: &buf)
+            )
+        case 4: return .Unsupported(
+            try FfiConverterString.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SettingsError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .Invalid(v1):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(v1, into: &buf)
+
+
+        case let .NotFound(v1):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(v1, into: &buf)
+
+
+        case let .Conflict(v1):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(v1, into: &buf)
+
+
+        case let .Unsupported(v1):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(v1, into: &buf)
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsError_lift(_ buf: RustBuffer) throws -> SettingsError {
+    return try FfiConverterTypeSettingsError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSettingsError_lower(_ value: SettingsError) -> RustBuffer {
+    return FfiConverterTypeSettingsError.lower(value)
+}
+
+
+/**
+ * Typed outcome of a settings plan.
+ */
+
+public enum SettingsOutcome: Equatable, Hashable {
+
+    case accepted
+    case rejected(reason: String
+    )
+    case reloadRequired
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SettingsOutcome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSettingsOutcome: FfiConverterRustBuffer {
+    typealias SwiftType = SettingsOutcome
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SettingsOutcome {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .accepted
+
+        case 2: return .rejected(reason: try FfiConverterString.read(from: &buf)
+        )
+
+        case 3: return .reloadRequired
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SettingsOutcome, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .accepted:
+            writeInt(&buf, Int32(1))
+
+
+        case let .rejected(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(reason, into: &buf)
+
+
+        case .reloadRequired:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSettingsOutcome_lift(_ buf: RustBuffer) throws -> SettingsOutcome {
+    return try FfiConverterTypeSettingsOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSettingsOutcome_lower(_ value: SettingsOutcome) -> RustBuffer {
+    return FfiConverterTypeSettingsOutcome.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -1174,6 +2074,30 @@ fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionFloat: FfiConverterRustBuffer {
+    typealias SwiftType = Float?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterFloat.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterFloat.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -1304,6 +2228,31 @@ fileprivate struct FfiConverterSequenceTypeModelMetadata: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSettingsPatch: FfiConverterRustBuffer {
+    typealias SwiftType = [SettingsPatch]
+
+    public static func write(_ value: [SettingsPatch], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSettingsPatch.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SettingsPatch] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SettingsPatch]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSettingsPatch.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDictionaryStringInt32: FfiConverterRustBuffer {
     public static func write(_ value: [String: Int32], into buf: inout [UInt8]) {
         let len = Int32(value.count)
@@ -1339,6 +2288,392 @@ public func parseModelListing(raw: String)throws  -> ModelCatalog  {
     )
 })
 }
+public func agentSearchRouteResolve(baseUrl: String, modelId: String, style: String, imageTool: Bool, independent: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_agent_search_route_resolve(
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(modelId),
+        FfiConverterString.lower(style),
+        FfiConverterBool.lower(imageTool),
+        FfiConverterBool.lower(independent),uniffiCallStatus
+    )
+})
+}
+/**
+ * Canonical encode with schemaVersion=1; `now_millis` fills a missing
+ * `createdAt`.
+ */
+public func agentSessionEncode(snapshotJson: String, nowMillis: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_agent_session_encode(
+        FfiConverterString.lower(snapshotJson),
+        FfiConverterInt64.lower(nowMillis),uniffiCallStatus
+    )
+})
+}
+/**
+ * Parse a persisted contract; `now_millis` fills a missing `createdAt`.
+ */
+public func agentSessionParse(raw: String, nowMillis: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_agent_session_parse(
+        FfiConverterString.lower(raw),
+        FfiConverterInt64.lower(nowMillis),uniffiCallStatus
+    )
+})
+}
+/**
+ * Plan the frozen tool contract JSON; the request carries `nowMillis`.
+ */
+public func agentSessionPlan(requestJson: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_agent_session_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+public func anthropicMessagesUrl(baseUrl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_anthropic_messages_url(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+/**
+ * First code point that cannot go in an HTTP header; `None` when clean.
+ */
+public func apiKeyFirstIllegalCode(key: String) -> Int32?  {
+    return try!  FfiConverterOptionInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_key_first_illegal_code(
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+public func apiKeyIsHeaderSafe(key: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_key_is_header_safe(
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+public func apiKeyNormalize(raw: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_key_normalize(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
+ * Resolve the wire protocol (`ANTHROPIC` / `OPENAI` / `OPENAI_RESPONSES`).
+ */
+public func apiStyleResolve(providerKind: String, configuredId: String, baseUrl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_style_resolve(
+        FfiConverterString.lower(providerKind),
+        FfiConverterString.lower(configuredId),
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func chatCompletionsUrl(baseUrl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chat_completions_url(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func claudeVersionFor(baseUrl: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_claude_version_for(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func effectiveModelId(baseUrl: String, modelId: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_effective_model_id(
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(modelId),uniffiCallStatus
+    )
+})
+}
+public func imageConnectionBase(chatBaseUrl: String, configuredBaseUrl: String, reuseChatKey: Bool) -> ImageConnectionResult  {
+    return try!  FfiConverterTypeImageConnectionResult_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_image_connection_base(
+        FfiConverterString.lower(chatBaseUrl),
+        FfiConverterString.lower(configuredBaseUrl),
+        FfiConverterBool.lower(reuseChatKey),uniffiCallStatus
+    )
+})
+}
+/**
+ * Preview aspect ratio, or `None` when adapter/size cannot produce one.
+ */
+public func imagePreviewAspectRatio(adapter: String, size: String, aspectRatio: String) -> Float?  {
+    return try!  FfiConverterOptionFloat.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_image_preview_aspect_ratio(
+        FfiConverterString.lower(adapter),
+        FfiConverterString.lower(size),
+        FfiConverterString.lower(aspectRatio),uniffiCallStatus
+    )
+})
+}
+public func isOfficialDeepseekEndpoint(baseUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_is_official_deepseek_endpoint(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func isOfficialOpenaiEndpoint(baseUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_is_official_openai_endpoint(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+/**
+ * JSON request plan for the provider model-listing call (`url`, `headers`, ...).
+ */
+public func modelListingPlan(baseUrl: String, apiKey: String, apiStyle: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_model_listing_plan(
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(apiKey),
+        FfiConverterString.lower(apiStyle),uniffiCallStatus
+    )
+})
+}
+public func modelsUrl(baseUrl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_models_url(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func nativeImageAdapter(nativeResponsesEnabled: Bool, imageGenerationEnabled: Bool, model: String, resolvedApiStyle: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_native_image_adapter(
+        FfiConverterBool.lower(nativeResponsesEnabled),
+        FfiConverterBool.lower(imageGenerationEnabled),
+        FfiConverterString.lower(model),
+        FfiConverterString.lower(resolvedApiStyle),uniffiCallStatus
+    )
+})
+}
+public func normalizedGeminiModel(model: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_normalized_gemini_model(
+        FfiConverterString.lower(model),uniffiCallStatus
+    )
+})
+}
+public func normalizedOpenAiModel(model: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_normalized_open_ai_model(
+        FfiConverterString.lower(model),uniffiCallStatus
+    )
+})
+}
+public func officialChatRoot(baseUrl: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_official_chat_root(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func officialFlash(baseUrl: String, modelId: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_official_flash(
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(modelId),uniffiCallStatus
+    )
+})
+}
+public func openAiVersionedBase(baseUrl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_open_ai_versioned_base(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func resolveThinkingExpanded(overrideValue: Bool?, reasoningStreaming: Bool, expand: Bool, during: String, after: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_resolve_thinking_expanded(
+        FfiConverterOptionBool.lower(overrideValue),
+        FfiConverterBool.lower(reasoningStreaming),
+        FfiConverterBool.lower(expand),
+        FfiConverterString.lower(during),
+        FfiConverterString.lower(after),uniffiCallStatus
+    )
+})
+}
+public func responsesUrl(baseUrl: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_responses_url(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func searchApiConfigured(enabled: Bool, reuseChatKey: Bool, chatKeyPresent: Bool, encryptedKeyPresent: Bool, chatBaseUrl: String, configuredBaseUrl: String, searchPath: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_search_api_configured(
+        FfiConverterBool.lower(enabled),
+        FfiConverterBool.lower(reuseChatKey),
+        FfiConverterBool.lower(chatKeyPresent),
+        FfiConverterBool.lower(encryptedKeyPresent),
+        FfiConverterString.lower(chatBaseUrl),
+        FfiConverterString.lower(configuredBaseUrl),
+        FfiConverterString.lower(searchPath),uniffiCallStatus
+    )
+})
+}
+public func serviceApiEndpoint(chatBaseUrl: String, configuredBaseUrl: String, path: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_service_api_endpoint(
+        FfiConverterString.lower(chatBaseUrl),
+        FfiConverterString.lower(configuredBaseUrl),
+        FfiConverterString.lower(path),uniffiCallStatus
+    )
+})
+}
+public func settingsModelIdsDecode(raw: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_settings_model_ids_decode(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
+ * Newline-separated model ids, deduped and capped at 500.
+ */
+public func settingsModelIdsEncode(ids: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_settings_model_ids_encode(
+        FfiConverterSequenceString.lower(ids),uniffiCallStatus
+    )
+})
+}
+public func shouldAnimateThinkingExpand(charCount: Int32, contentHeightPx: Int32, viewportHeightPx: Int32) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_should_animate_thinking_expand(
+        FfiConverterInt32.lower(charCount),
+        FfiConverterInt32.lower(contentHeightPx),
+        FfiConverterInt32.lower(viewportHeightPx),uniffiCallStatus
+    )
+})
+}
+public func supportsAnthropicPromptCaching(baseUrl: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_supports_anthropic_prompt_caching(
+        FfiConverterString.lower(baseUrl),uniffiCallStatus
+    )
+})
+}
+public func supportsOpenAiSearchTool(baseUrl: String, modelId: String, style: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_supports_open_ai_search_tool(
+        FfiConverterString.lower(baseUrl),
+        FfiConverterString.lower(modelId),
+        FfiConverterString.lower(style),uniffiCallStatus
+    )
+})
+}
+public func thinkingEffectiveAfter(expand: Bool, after: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_thinking_effective_after(
+        FfiConverterBool.lower(expand),
+        FfiConverterString.lower(after),uniffiCallStatus
+    )
+})
+}
+public func thinkingEffectiveDuring(expand: Bool, during: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_thinking_effective_during(
+        FfiConverterBool.lower(expand),
+        FfiConverterString.lower(during),uniffiCallStatus
+    )
+})
+}
+public func thinkingExpandedByDefault(reasoningStreaming: Bool, expand: Bool, during: String, after: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_thinking_expanded_by_default(
+        FfiConverterBool.lower(reasoningStreaming),
+        FfiConverterBool.lower(expand),
+        FfiConverterString.lower(during),
+        FfiConverterString.lower(after),uniffiCallStatus
+    )
+})
+}
+public func thinkingFromLegacyAutoCollapse(autoCollapse: Bool?) -> ThinkingPolicy  {
+    return try!  FfiConverterTypeThinkingPolicy_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_thinking_from_legacy_auto_collapse(
+        FfiConverterOptionBool.lower(autoCollapse),uniffiCallStatus
+    )
+})
+}
+public func usesAutomaticOpenAiSearch(model: String, style: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_uses_automatic_open_ai_search(
+        FfiConverterString.lower(model),
+        FfiConverterString.lower(style),uniffiCallStatus
+    )
+})
+}
+public func usesGeminiInteractions(model: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_uses_gemini_interactions(
+        FfiConverterString.lower(model),uniffiCallStatus
+    )
+})
+}
+public func webSearchStatePlan(requestJson: String)throws  -> WebSearchStatePlan  {
+    return try  FfiConverterTypeWebSearchStatePlan_lift(try rustCallWithError(FfiConverterTypeSettingsError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_web_search_state_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -1358,6 +2693,126 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_parse_model_listing() != 47919) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve() != 48643) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_agent_session_encode() != 26128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_agent_session_parse() != 1181) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_agent_session_plan() != 31111) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_anthropic_messages_url() != 62149) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_key_first_illegal_code() != 632) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_key_is_header_safe() != 49470) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_key_normalize() != 25857) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_style_resolve() != 6822) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chat_completions_url() != 5534) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_claude_version_for() != 29355) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_effective_model_id() != 35512) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_image_connection_base() != 20303) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_image_preview_aspect_ratio() != 54435) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_is_official_deepseek_endpoint() != 25821) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_is_official_openai_endpoint() != 59962) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_model_listing_plan() != 15128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_models_url() != 46527) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_native_image_adapter() != 77) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_normalized_gemini_model() != 2423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_normalized_open_ai_model() != 62919) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_official_chat_root() != 47128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_official_flash() != 2136) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_open_ai_versioned_base() != 33635) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_resolve_thinking_expanded() != 49315) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_responses_url() != 19036) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_search_api_configured() != 35270) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_service_api_endpoint() != 35901) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_settings_model_ids_decode() != 35948) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_settings_model_ids_encode() != 8056) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_should_animate_thinking_expand() != 9285) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_supports_anthropic_prompt_caching() != 32802) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_supports_open_ai_search_tool() != 15449) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_thinking_effective_after() != 61789) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_thinking_effective_during() != 55376) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_thinking_expanded_by_default() != 33480) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_thinking_from_legacy_auto_collapse() != 26395) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_uses_automatic_open_ai_search() != 6144) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_uses_gemini_interactions() != 44313) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_web_search_state_plan() != 62809) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_consume() != 4917) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1373,7 +2828,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis() != 20289) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_method_settingscore_decode() != 61754) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_settingscore_plan() != 30869) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_settingscore_publish_stored_settings() != 51515) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_settingscore_reset_stored_settings() != 46424) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_settingscore_snapshot() != 3639) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot() != 42498) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new() != 12270) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_constructor_settingscore_new() != 45775) {
         return InitializationResult.apiChecksumMismatch
     }
 

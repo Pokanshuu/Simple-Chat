@@ -1,7 +1,6 @@
 package com.simplechat.app.net.anthropic
 
 import com.simplechat.app.net.cancelWithCoroutine
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.net.readErrorText
 import com.simplechat.app.net.LargeRequestBytes
 import com.simplechat.app.net.StreamingRequestBody
@@ -240,6 +239,6 @@ internal fun isRetryableStatus(code: Int): Boolean =
  * `/anthropic` 前缀下；其余 Anthropic 兼容端点走标准 `/v1/messages`。
  * 纯函数，有单测：这一层错了只表现为 404，从界面上看不出是哪一环。
  */
-internal fun claudeVersionFor(baseUrl: String): String? = NativeCore.claudeVersionFor(baseUrl)
+internal fun claudeVersionFor(baseUrl: String): String? = com.simplechat.core.claudeVersionFor(baseUrl)
 
-fun anthropicMessagesUrl(baseUrl: String): String = NativeCore.anthropicMessagesUrl(baseUrl)
+fun anthropicMessagesUrl(baseUrl: String): String = com.simplechat.core.anthropicMessagesUrl(baseUrl)

@@ -2,6 +2,9 @@ package com.simplechat.app.ui.chat
 
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -11,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.simplechat.app.R
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import com.simplechat.app.data.ApiKey
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.BackgroundGeneration
@@ -55,8 +60,10 @@ import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.MessageContent
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
+import com.simplechat.app.net.ModelCapabilityOverride
 import com.simplechat.app.net.OutMessageDto
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.app.net.RemoteModelMetadata
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.ServiceApi
@@ -66,6 +73,9 @@ import com.simplechat.app.net.isOfficialDeepSeekEndpoint
 import com.simplechat.app.net.serverErrorText
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -158,12 +168,14 @@ class ChatViewModel(
             model = ModelCatalog.find(ProviderKind.DEEPSEEK, ProviderKind.DEEPSEEK.defaultModel),
         ),
     )
-    /** Rust-owned StoredSettings root snapshot (chat_ui::chat_stored_settings_state). */
-    private val chatStored = ChatStoredSettingsStateController()
+    /** Rust-owned StoredSettings root (chat-runtime::chat_stored_settings_state via UniFFI). */
+    private val chatStored = SettingsCore(null)
+    /** Compose observation mirror of the Rust-owned settings root, not a second owner. */
+    private var chatStoredSnapshot by mutableStateOf(ChatStoredSettingsSnapshotDto())
     /** Rust-owned visible message list (chat_ui::chat_messages_state). */
     private val chatMessages = ChatMessagesStateController()
     /** Read-only Compose view of the Rust-owned settings root. */
-    private val stored: StoredSettings get() = chatStored.stored
+    private val stored: StoredSettings get() = chatStoredSnapshot.settings
 
     internal fun observeConversationWallpaper(id: String) = repository.observeConversationWallpaper(id)
 
@@ -463,7 +475,12 @@ class ChatViewModel(
     val supportsContinuation: Boolean
         get() = apiStyle == ApiStyle.ANTHROPIC && com.simplechat.app.net.claudeAdaptiveModel(settings.model.id) == null
 
-    val apiStyle: ApiStyle get() = chatStored.apiStyle
+    val apiStyle: ApiStyle
+        get() = when (chatStoredSnapshot.apiStyle) {
+            "OPENAI" -> ApiStyle.OPENAI
+            "OPENAI_RESPONSES" -> ApiStyle.OPENAI_RESPONSES
+            else -> ApiStyle.ANTHROPIC
+        }
 
     private fun webSearchState(routeProfileId: String = stored.activeApiProfileId) = webSearchPlan(
         baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl },
@@ -692,7 +709,12 @@ class ChatViewModel(
      */
     private val contextUsageTracker = ContextUsageTracker()
 
-    private val providerKind: ProviderKind get() = chatStored.providerKind
+    private val providerKind: ProviderKind
+        get() = when (chatStoredSnapshot.providerKind) {
+            "OPENCODE_GO" -> ProviderKind.OPENCODE_GO
+            "CUSTOM" -> ProviderKind.CUSTOM
+            else -> ProviderKind.DEEPSEEK
+        }
 
     init {
         viewModelScope.launch {
@@ -827,9 +849,9 @@ class ChatViewModel(
     private fun applyStored(value: StoredSettings) {
         // Rust owns the stored snapshot and the endpoint/catalog transition
         // state that used to live in six `previous*` fields here.
-        val applied = chatStored.publish(value) ?: return
+        val applied = publishStoredSettings(value) ?: return
         val current = applied.settings
-        val kind = chatStored.providerKind
+        val kind = providerKind
         /*
          * 模型列表有两个来源，都要跟：**端点换了**（服务商 / Base URL）要换一份，
          * **拉取结果变了**（设置页测试连接、或本页刷新）要跟着更新。
@@ -863,6 +885,23 @@ class ChatViewModel(
             maxTokens = current.maxTokens.takeIf { it > 0 },
         )
     }
+
+    /**
+     * Publish the latest `StoredSettings` root and mirror the Rust-recomputed
+     * snapshot (`hasKey` / endpoint / catalog transitions / catalogInput).
+     * The UniFFI object owns the snapshot; this only observes it for Compose.
+     */
+    private fun publishStoredSettings(value: StoredSettings): ChatStoredSettingsSnapshotDto? =
+        try {
+            val raw = chatStored.publishStoredSettings(
+                StoredSettingsJson.encodeToString(StoredSettings.serializer(), value),
+            )
+            val next = StoredSettingsJson.decodeFromString(ChatStoredSettingsSnapshotDto.serializer(), raw)
+            chatStoredSnapshot = next
+            next
+        } catch (_: SettingsException) {
+            null
+        }
 
     // ── 会话切换 ──────────────────────────────────────────
 
@@ -4474,3 +4513,30 @@ internal fun thinkingSeconds(ms: Long): Long = ((ms + 500) / 1000).coerceAtLeast
  * 用异常而不是布尔返回值：抛出点在最深的流收集里，只有抛出去才能同时结束这次 HTTP 流。
  */
 private class SearchSwitchFlipped : Exception("search switch changed before the answer started")
+
+@Serializable
+private data class StoredCatalogInputDto(
+    val providerKind: String = "DEEPSEEK",
+    val modelIds: List<String> = emptyList(),
+    val modelContextWindows: Map<String, Int> = emptyMap(),
+    val modelMetadata: Map<String, RemoteModelMetadata> = emptyMap(),
+    val modelOverrides: Map<String, ModelCapabilityOverride> = emptyMap(),
+)
+
+@Serializable
+private data class ChatStoredSettingsSnapshotDto(
+    val settings: StoredSettings = StoredSettings(),
+    val hasKey: Boolean = false,
+    val providerKind: String = "DEEPSEEK",
+    val apiStyle: String = "ANTHROPIC",
+    val endpointChanged: Boolean = false,
+    val catalogChanged: Boolean = false,
+    val catalogInput: StoredCatalogInputDto = StoredCatalogInputDto(),
+)
+
+/** Wire dialect shared with `chat_runtime::chat_stored_settings_state`. */
+private val StoredSettingsJson: Json = Json {
+    encodeDefaults = true
+    explicitNulls = true
+    ignoreUnknownKeys = true
+}

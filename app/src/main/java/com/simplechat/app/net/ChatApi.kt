@@ -1,7 +1,8 @@
 package com.simplechat.app.net
 
+import com.simplechat.core.modelListingPlan
+
 import com.simplechat.app.BuildConfig
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.net.anthropic.AnthropicRequest
@@ -279,9 +280,7 @@ class ChatApi(
 }
 
 internal fun modelListingRequest(baseUrl: String, apiKey: String, apiStyle: ApiStyle): Request {
-    val raw = requireNotNull(NativeCore.modelListingPlan(baseUrl, apiKey, apiStyle.name)) {
-        "Native model listing plan returned null"
-    }
+    val raw = modelListingPlan(baseUrl, apiKey, apiStyle.name)
     val plan = apiProfileJson.parseToJsonElement(raw).jsonObject
     val builder = Request.Builder()
         .url(plan.getValue("url").jsonPrimitive.content)

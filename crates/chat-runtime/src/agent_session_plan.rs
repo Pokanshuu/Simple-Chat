@@ -11,19 +11,11 @@ use crate::search_route::{resolve_search_route, SearchRoute};
 use crate::settings_routing::{effective_model_id, is_official_deepseek_endpoint};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SCHEMA_VERSION: i32 = 1;
 pub const TOOL_WEB_SEARCH: &str = "web_search";
 pub const TOOL_IMAGE_GENERATION: &str = "image_generation";
 pub const TOOL_CROSS_CHAT_MEMORY: &str = "cross_chat_memory";
-
-fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 /// The stored search API is usable only with an enabled config, a key for the
 /// chosen key mode, and a valid endpoint/path for the current chat base.
@@ -62,6 +54,9 @@ struct PlanInput {
     cross_chat_memory: bool,
     image_gen_enabled: bool,
     native_responses_enabled: bool,
+    /// Host-supplied clock (`System.currentTimeMillis()`); the pure runtime
+    /// never reads the clock itself.
+    now_millis: Option<i64>,
 }
 
 pub fn plan(input_json: &str) -> Option<String> {
@@ -102,7 +97,7 @@ pub fn plan(input_json: &str) -> Option<String> {
         "modelId": input.model_id,
         "apiStyleId": input.api_style,
         "enabledToolIds": tools,
-        "createdAt": now_millis(),
+        "createdAt": input.now_millis.unwrap_or(0),
     });
     serde_json::to_string(&snapshot).ok()
 }

@@ -7,7 +7,7 @@
 use crate::settings_routing::is_official_deepseek_endpoint;
 use url::Url;
 
-pub(crate) fn parse_http_url(raw: &str) -> Option<Url> {
+pub fn parse_http_url(raw: &str) -> Option<Url> {
     let url = Url::parse(raw.trim()).ok()?;
     matches!(url.scheme(), "http" | "https").then_some(url)
 }

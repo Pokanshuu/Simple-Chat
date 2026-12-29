@@ -1,12 +1,9 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
-import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.agentSearchRouteResolve
+import com.simplechat.core.webSearchStatePlan
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 internal enum class AgentSearchRoute {
@@ -18,7 +15,7 @@ internal enum class AgentSearchRoute {
     companion object {
         fun resolve(baseUrl: String, modelId: String, style: ApiStyle, imageTool: Boolean, independent: Boolean): AgentSearchRoute {
             return AgentSearchRoute.valueOf(
-                NativeCore.agentSearchRouteResolve(
+                agentSearchRouteResolve(
                     baseUrl, modelId, style.name, imageTool, independent,
                 ),
             )
@@ -55,16 +52,13 @@ internal fun webSearchPlan(
         put("routeProfileId", routeProfileId)
         snapshotAllowsWebSearch?.let { put("snapshotAllowsWebSearch", it) }
     }
-    val raw = requireNotNull(NativeCore.webSearchStatePlan(request.toString())) {
-        "Native web search state returned null"
-    }
-    val value = apiProfileJson.parseToJsonElement(raw).jsonObject
+    val value = webSearchStatePlan(request.toString())
     return WebSearchState(
-        automatic = value.getValue("automatic").jsonPrimitive.boolean,
-        supports = value.getValue("supports").jsonPrimitive.boolean,
-        liveSwitch = value.getValue("liveSwitch").jsonPrimitive.boolean,
-        effective = value.getValue("effective").jsonPrimitive.boolean,
-        canToggle = value.getValue("canToggle").jsonPrimitive.boolean,
+        automatic = value.automatic,
+        supports = value.supports,
+        liveSwitch = value.liveSwitch,
+        effective = value.effective,
+        canToggle = value.canToggle,
     )
 }
 

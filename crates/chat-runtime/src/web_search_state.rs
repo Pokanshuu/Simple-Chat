@@ -6,7 +6,7 @@
 
 use crate::search_route::{resolve_search_route, SearchRoute};
 use crate::settings_routing::effective_model_id;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 #[derive(Debug, Default, Deserialize)]
@@ -22,7 +22,18 @@ struct PlannerInput {
     snapshot_allows_web_search: Option<bool>,
 }
 
-pub fn plan(input_json: &str) -> Option<String> {
+/// Typed effective web-search state; the wire JSON keeps the old camelCase keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebSearchState {
+    pub automatic: bool,
+    pub supports: bool,
+    pub live_switch: bool,
+    pub effective: bool,
+    pub can_toggle: bool,
+}
+
+pub fn plan_state(input_json: &str) -> Option<WebSearchState> {
     let input: PlannerInput = serde_json::from_str(input_json).ok()?;
     let wire_model_id = effective_model_id(&input.base_url, &input.model_id);
     let route = resolve_search_route(
@@ -41,12 +52,23 @@ pub fn plan(input_json: &str) -> Option<String> {
         .unwrap_or(input.active_profile_id == input.route_profile_id && input.manual_switch);
     let effective = automatic || (supports && live_switch);
     let can_toggle = supports && !automatic && !tools_frozen;
+    Some(WebSearchState {
+        automatic,
+        supports,
+        live_switch,
+        effective,
+        can_toggle,
+    })
+}
+
+pub fn plan(input_json: &str) -> Option<String> {
+    let state = plan_state(input_json)?;
     serde_json::to_string(&json!({
-        "automatic": automatic,
-        "supports": supports,
-        "liveSwitch": live_switch,
-        "effective": effective,
-        "canToggle": can_toggle,
+        "automatic": state.automatic,
+        "supports": state.supports,
+        "liveSwitch": state.live_switch,
+        "effective": state.effective,
+        "canToggle": state.can_toggle,
     }))
     .ok()
 }

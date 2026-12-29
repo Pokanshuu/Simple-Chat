@@ -3,11 +3,13 @@
 
 Checks:
 1. `chat-core-ffi` declares exactly `crate-type = ["lib", "staticlib"]`.
-2. Its direct dependencies stay limited to `chat-core`, `thiserror`, `uniffi`.
+2. Its direct dependencies stay limited to `chat-core`, `chat-runtime`,
+   `thiserror`, `uniffi`.
 3. Its normal dependency graph excludes storage/network/UI/legacy bridge crates.
-4. Pure-core sources contain no filesystem, environment, network, thread, clock
-   or random APIs. The current slice needs none; future platform inputs must be
-   passed in by the adapter rather than read by the core.
+4. Pure-core sources (`chat-core`, the host-driven `chat-runtime` state machines
+   and `chat-core-ffi`) contain no filesystem, environment, network, thread,
+   clock or random APIs. Host-driven runtime slices receive time/events/inputs
+   from the adapter rather than reading platform state themselves.
 """
 
 from pathlib import Path
@@ -20,9 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FFI_DIR = ROOT / "crates" / "chat-core-ffi"
 CORE_SOURCE_DIRS = [
     ROOT / "crates" / "chat-core" / "src",
+    ROOT / "crates" / "chat-runtime" / "src",
     FFI_DIR / "src",
 ]
-ALLOWED_DIRECT_DEPS = {"chat-core", "thiserror", "uniffi"}
+ALLOWED_DIRECT_DEPS = {"chat-core", "chat-runtime", "thiserror", "uniffi"}
 FORBIDDEN_GRAPH_CRATES = {
     "chat-storage",
     "chat-net",

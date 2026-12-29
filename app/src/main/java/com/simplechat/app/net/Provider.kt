@@ -2,7 +2,6 @@ package com.simplechat.app.net
 
 import androidx.annotation.StringRes
 import com.simplechat.app.R
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.Res
 import kotlinx.serialization.Serializable
 
@@ -302,7 +301,7 @@ object ModelCatalog {
 }
 
 internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
-    NativeCore.isOfficialOpenAiEndpoint(baseUrl)
+    com.simplechat.core.isOfficialOpenaiEndpoint(baseUrl)
 
 /**
  * 是否需要在请求里打 `cache_control` 断点。
@@ -311,9 +310,9 @@ internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
  * DeepSeek 的兼容端点走自动上下文缓存，发这个字段既无收益、多一个被网关拒绝的风险。
  */
 internal fun supportsAnthropicPromptCaching(baseUrl: String): Boolean =
-    NativeCore.supportsAnthropicPromptCaching(baseUrl)
+    com.simplechat.core.supportsAnthropicPromptCaching(baseUrl)
 
-internal fun normalizedGeminiModel(id: String): String = NativeCore.normalizedGeminiModel(id)
+internal fun normalizedGeminiModel(id: String): String = com.simplechat.core.normalizedGeminiModel(id)
 
 const val DEEPSEEK_FLASH = "deepseek-flash"
 const val DEEPSEEK_PRO = "deepseek-v4-pro"
@@ -323,11 +322,11 @@ internal fun adjustableTopP(model: String, thinking: Boolean): Boolean =
 
 /** Old onboarding versions saved a gateway ID in official profiles. */
 internal fun effectiveModelId(baseUrl: String, id: String): String =
-    NativeCore.effectiveModelId(baseUrl, id)
+    com.simplechat.core.effectiveModelId(baseUrl, id)
 
 /** Only strip known API routes on the official host. Preserve /beta and gateway prefixes. */
 internal fun officialChatRoot(baseUrl: String): String? {
-    return NativeCore.officialChatRoot(baseUrl)
+    return com.simplechat.core.officialChatRoot(baseUrl)
 }
 
 /** 服务商配置。 */
@@ -387,17 +386,17 @@ enum class ApiStyle {
          */
         fun resolve(kind: ProviderKind, configuredId: String?, baseUrl: String): ApiStyle =
             ApiStyle.valueOf(
-                NativeCore.apiStyleResolve(kind.name, configuredId.orEmpty(), baseUrl),
+                com.simplechat.core.apiStyleResolve(kind.name, configuredId.orEmpty(), baseUrl),
             )
     }
 }
 
 /** 拼装 `/chat/completions` 地址，兼容用户填不填 `/v1`、末尾带不带斜杠。 */
-fun chatCompletionsUrl(baseUrl: String): String = NativeCore.chatCompletionsUrl(baseUrl)
+fun chatCompletionsUrl(baseUrl: String): String = com.simplechat.core.chatCompletionsUrl(baseUrl)
 
 /** 拼装 `/models` 地址。 */
-fun modelsUrl(baseUrl: String): String = NativeCore.modelsUrl(baseUrl)
-internal fun openAiVersionedBase(baseUrl: String): String = NativeCore.openAiVersionedBase(baseUrl)
+fun modelsUrl(baseUrl: String): String = com.simplechat.core.modelsUrl(baseUrl)
+internal fun openAiVersionedBase(baseUrl: String): String = com.simplechat.core.openAiVersionedBase(baseUrl)
 
 /**
  * Base URL 是否指向 **DeepSeek 官方域**。
@@ -407,4 +406,4 @@ internal fun openAiVersionedBase(baseUrl: String): String = NativeCore.openAiVer
  * 发出去只会 400 或 404。所有"要不要发官方专有东西"的判断都走这一个函数。
  */
 fun isOfficialDeepSeekEndpoint(baseUrl: String): Boolean =
-    NativeCore.isOfficialDeepSeekEndpoint(baseUrl)
+    com.simplechat.core.isOfficialDeepseekEndpoint(baseUrl)

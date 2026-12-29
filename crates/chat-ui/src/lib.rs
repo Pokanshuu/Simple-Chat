@@ -235,12 +235,6 @@ pub mod chat_compaction_state;
 pub mod chat_presets_state;
 pub mod chat_models_state;
 pub mod chat_messages_state;
-pub mod chat_stored_settings_state;
-pub mod settings_routing;
-pub mod endpoint_rules;
-pub mod search_route;
-pub mod agent_session_plan;
-pub mod api_endpoint_rules;
 pub mod sync_plan;
 pub mod webdav_rules;
 pub mod chatbox_backup;
@@ -251,29 +245,16 @@ pub mod image_request;
 pub mod image_listing;
 pub mod model_catalog;
 pub mod voice_rules;
-pub mod web_search_state;
 pub mod speech_drain;
 pub mod speech_text;
 pub mod repository_text_rules;
 pub mod chat_conversation_settings_state;
 pub mod preset_reconcile;
-pub mod agent_session;
 pub mod chat_agent_session_state;
 pub mod chat_context_stats_state;
 pub mod favorite_content;
 pub mod image_intent;
-pub mod image_route;
 pub mod pcm_business;
-pub mod settings_model_ids;
-pub mod settings_decode;
-pub mod settings_appearance;
-pub mod settings_theme;
-pub mod settings_behavior;
-pub mod settings_config;
-pub mod settings_connection;
-pub mod settings_profile_state;
-pub mod settings_profiles;
-pub mod thinking_display;
 pub mod context_compaction_thresholds;
 pub mod chat_favorites_state;
 pub mod markdown_soft_breaks;
@@ -286,9 +267,7 @@ pub mod user_content;
 pub mod generated_image_reference;
 pub mod conversation_title;
 pub mod conversation_title_plan;
-pub mod latest_reminder;
 pub mod time_context;
-pub mod api_key;
 pub mod api_image;
 pub mod compaction_checkpoint;
 pub mod backup_import;
@@ -385,11 +364,6 @@ pub use chat_messages_state::{
     AttachmentData, AttachmentKindData, ChatMessagesAck, ChatMessagesEvent, ChatMessagesState,
     ImageRequestData, MessageRoleData, MessageStatusData, UiMessageData,
 };
-pub use chat_stored_settings_state::{
-    ChatStoredSettingsEvent, ChatStoredSettingsState, StoredModelCatalogInput,
-    StoredProviderKind, StoredSettingsData,
-};
-pub use settings_routing::ApiStyle;
 pub use chat_conversation_settings_state::{
     ChatConversationSettingsEvent, ChatConversationSettingsState, ConversationMode, ReasoningLevel,
 };

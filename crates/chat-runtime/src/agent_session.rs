@@ -8,16 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SCHEMA_VERSION: i32 = 1;
-
-fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,7 +21,7 @@ pub struct AgentSessionSnapshot {
     pub api_style_id: String,
     #[serde(default)]
     pub enabled_tool_ids: BTreeSet<String>,
-    #[serde(default = "now_millis")]
+    #[serde(default)]
     pub created_at: i64,
 }
 
@@ -54,16 +46,27 @@ pub enum AgentSessionRead {
 /// Canonical encode always writes schemaVersion=1 and an explicit (possibly
 /// empty) enabledToolIds array. Request must deserialize as a snapshot; missing
 /// required identity fields fail.
-pub fn encode_snapshot(request_json: &str) -> Option<String> {
-    let mut snapshot: AgentSessionSnapshot = serde_json::from_str(request_json).ok()?;
+pub fn encode_snapshot_at(request_json: &str, now_millis: i64) -> Option<String> {
+    let mut value: serde_json::Value = serde_json::from_str(request_json).ok()?;
+    let object = value.as_object_mut()?;
+    object
+        .entry("createdAt")
+        .or_insert_with(|| serde_json::json!(now_millis));
+    let mut snapshot: AgentSessionSnapshot = serde_json::from_value(value).ok()?;
     snapshot.schema_version = SCHEMA_VERSION;
     serde_json::to_string(&snapshot).ok()
+}
+
+/// Pure compatibility wrapper: missing `createdAt` defaults to 0. Hosts that
+/// need the old "current time" default pass their clock to `*_at`.
+pub fn encode_snapshot(request_json: &str) -> Option<String> {
+    encode_snapshot_at(request_json, 0)
 }
 
 /// Parse a persisted contract column. Blank/null → Legacy. Malformed JSON,
 /// non-objects, missing schemaVersion, non-integer or non-1 versions, missing
 /// identity fields, wrong field types → Invalid(reason). Unknown keys ignored.
-pub fn parse_agent_session(value: &str) -> AgentSessionRead {
+pub fn parse_agent_session_at(value: &str, now_millis: i64) -> AgentSessionRead {
     if value.trim().is_empty() {
         return AgentSessionRead::Legacy;
     }
@@ -84,16 +87,32 @@ pub fn parse_agent_session(value: &str) -> AgentSessionRead {
             reason: format!("unsupported_schema_version:{number}"),
         };
     }
+    let mut element = element;
+    if let Some(object) = element.as_object_mut() {
+        object
+            .entry("createdAt")
+            .or_insert_with(|| serde_json::json!(now_millis));
+    }
     match serde_json::from_value::<AgentSessionSnapshot>(element) {
         Ok(snapshot) => AgentSessionRead::Valid { snapshot },
         Err(_) => AgentSessionRead::Invalid { reason: "invalid_snapshot".into() },
     }
 }
 
-pub fn parse_result_json(value: &str) -> String {
-    serde_json::to_string(&parse_agent_session(value)).unwrap_or_else(|_| {
+/// Pure compatibility wrapper: missing `createdAt` defaults to 0.
+pub fn parse_agent_session(value: &str) -> AgentSessionRead {
+    parse_agent_session_at(value, 0)
+}
+
+pub fn parse_result_json_at(value: &str, now_millis: i64) -> String {
+    serde_json::to_string(&parse_agent_session_at(value, now_millis)).unwrap_or_else(|_| {
         r#"{"status":"invalid","reason":"invalid_snapshot"}"#.to_string()
     })
+}
+
+/// Pure compatibility wrapper: missing `createdAt` defaults to 0.
+pub fn parse_result_json(value: &str) -> String {
+    parse_result_json_at(value, 0)
 }
 
 #[cfg(test)]

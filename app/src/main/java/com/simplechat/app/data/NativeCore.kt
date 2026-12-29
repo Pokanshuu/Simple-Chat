@@ -303,12 +303,6 @@ internal object NativeCore {
     external fun chatConversationSettingsFree(handle: Long)
     external fun chatConversationSettingsDispatch(handle: Long, eventJson: String): String?
     external fun chatConversationSettingsSnapshot(handle: Long): String?
-    // Rust-owned StoredSettings root snapshot + endpoint/catalog change state
-    // (chat-ui::chat_stored_settings_state).
-    external fun chatStoredSettingsNew(restoreJson: String?): Long
-    external fun chatStoredSettingsFree(handle: Long)
-    external fun chatStoredSettingsDispatch(handle: Long, eventJson: String): String?
-    external fun chatStoredSettingsSnapshot(handle: Long): String?
     // Rust-owned visible message list root (chat-ui::chat_messages_state).
     external fun chatMessagesNew(restoreJson: String?): Long
     external fun chatMessagesFree(handle: Long)
@@ -317,9 +311,6 @@ internal object NativeCore {
     // Built-in preset reconciliation business (chat-ui::preset_reconcile).
     external fun presetReconcileFingerprint(name: String, content: String): String
     external fun presetReconcilePlan(requestJson: String): String?
-    // Frozen agent-session contract codec (chat-ui::agent_session).
-    external fun agentSessionEncode(snapshotJson: String): String?
-    external fun agentSessionParse(raw: String): String
     // Rust-owned active frozen agent-session snapshot + invalid flag.
     external fun chatAgentSessionNew(restoreJson: String?): Long
     external fun chatAgentSessionFree(handle: Long)
@@ -346,67 +337,6 @@ internal object NativeCore {
     external fun speechPcmGateWrite(handle: Long, buffer: ByteArray, offset: Int, length: Int): String?
     external fun speechPcmGateFinish(handle: Long): String?
     external fun speechPcmGateIsStarted(handle: Long): Boolean
-    // SettingsStore model-id list codec (chat-ui::settings_model_ids).
-    external fun settingsModelIdsEncode(idsJson: String): String
-    external fun settingsModelIdsDecode(raw: String): String
-    // Raw DataStore preferences -> StoredSettings wire JSON (chat-ui::settings_decode).
-    external fun settingsDecode(payloadJson: String): String?
-    // API-profile registry transaction plan -> DataStore patches, plus profile lookup.
-    external fun settingsProfilesPlan(requestJson: String): String?
-    external fun settingsConnectionPlan(requestJson: String): String?
-    external fun settingsAppearancePlan(requestJson: String): String?
-    external fun settingsThemePlan(requestJson: String): String?
-    external fun settingsBehaviorPlan(requestJson: String): String?
-    external fun settingsConfigPlan(requestJson: String): String?
-    external fun settingsProfileGet(requestJson: String): String?
-    // Endpoint routing rules (chat-ui::settings_routing): protocol selection,
-    // official endpoint detection and legacy model-id aliasing.
-    external fun apiStyleResolve(providerKind: String, configuredId: String, baseUrl: String): String
-    external fun isOfficialDeepSeekEndpoint(baseUrl: String): Boolean
-    external fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean
-    external fun effectiveModelId(baseUrl: String, modelId: String): String
-    // Endpoint URL assembly and Service API path validation (chat-ui::endpoint_rules).
-    external fun officialChatRoot(baseUrl: String): String?
-    external fun openAiVersionedBase(baseUrl: String): String
-    external fun chatCompletionsUrl(baseUrl: String): String
-    external fun modelsUrl(baseUrl: String): String
-    external fun supportsAnthropicPromptCaching(baseUrl: String): Boolean
-    external fun serviceApiEndpoint(chatBaseUrl: String, configuredBaseUrl: String, path: String): String?
-    // Anthropic/Responses URL builders and model discovery plan (chat-ui::api_endpoint_rules).
-    external fun claudeVersionFor(baseUrl: String): String?
-    external fun anthropicMessagesUrl(baseUrl: String): String
-    external fun responsesUrl(baseUrl: String): String?
-    external fun modelListingPlan(baseUrl: String, apiKey: String, apiStyle: String): String?
-    // OpenAI model normalization / search tool support / search-route resolution (chat-ui::search_route).
-    external fun normalizedOpenAiModel(model: String): String
-    external fun usesAutomaticOpenAiSearch(model: String, style: String): Boolean
-    external fun supportsOpenAiSearchTool(baseUrl: String, model: String, style: String): Boolean
-    external fun agentSearchRouteResolve(
-        baseUrl: String,
-        model: String,
-        style: String,
-        imageTool: Boolean,
-        independent: Boolean,
-    ): String
-    external fun searchApiConfigured(
-        enabled: Boolean,
-        reuseChatKey: Boolean,
-        chatKeyPresent: Boolean,
-        encryptedKeyPresent: Boolean,
-        chatBaseUrl: String,
-        configuredBaseUrl: String,
-        searchPath: String,
-    ): Boolean
-    external fun officialFlash(baseUrl: String, modelId: String): Boolean
-    external fun agentSessionPlan(requestJson: String): String?
-    external fun webSearchStatePlan(requestJson: String): String?
-    // Thinking display policy rules (chat-ui::thinking_display).
-    external fun thinkingFromLegacyAutoCollapse(autoCollapse: Int): String?
-    external fun thinkingEffectiveDuring(expand: Boolean, during: String): String
-    external fun thinkingEffectiveAfter(expand: Boolean, after: String): String
-    external fun thinkingExpandedByDefault(reasoningStreaming: Boolean, expand: Boolean, during: String, after: String): Boolean
-    external fun resolveThinkingExpanded(override: Int, reasoningStreaming: Boolean, expand: Boolean, during: String, after: String): Boolean
-    external fun shouldAnimateThinkingExpand(charCount: Int, contentHeightPx: Int, viewportHeightPx: Int): Boolean
     // Auto-compaction threshold math (chat-ui::context_compaction_thresholds).
     external fun contextCompactDefaultThresholdPercent(modelWindow: Int): Float
     external fun contextCompactThresholdPercent(modelWindow: Int, settingPercent: Int): Float
@@ -486,10 +416,6 @@ internal object NativeCore {
         includeWeekday: Boolean,
     ): String
     external fun timeContextDateInstruction(date: String): String
-    // API-key input cleanup / header safety (chat-ui::api_key).
-    external fun apiKeyNormalize(raw: String): String
-    external fun apiKeyIsHeaderSafe(key: String): Boolean
-    external fun apiKeyFirstIllegalCode(key: String): Int
     // Image header sniffing / media-type guard / dimension limit (chat-ui::api_image).
     external fun apiImageExceedsDimensionLimit(width: Int, height: Int): Boolean
     external fun apiImageDetect(bytes: ByteArray): String
@@ -749,17 +675,6 @@ internal object NativeCore {
     external fun replyTimelinePlan(requestJson: String): String?
     external fun textLayoutPlan(requestJson: String): String?
     external fun imageIntentPlan(requestJson: String): String?
-    // Image model normalization / native adapter / image URL rules (chat-ui::image_route).
-    external fun normalizedGeminiModel(model: String): String
-    external fun usesGeminiInteractions(model: String): Boolean
-    external fun nativeImageAdapter(
-        nativeResponsesEnabled: Boolean,
-        imageGenerationEnabled: Boolean,
-        model: String,
-        resolvedApiStyle: String,
-    ): String?
-    external fun imagePreviewAspectRatio(adapter: String, size: String, aspectRatio: String): Float
-    external fun imageConnectionBase(chatBaseUrl: String, configuredBaseUrl: String, reuseChatKey: Boolean): String?
     external fun imageResponse(adapter: String, body: String): Array<Any?>?
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?

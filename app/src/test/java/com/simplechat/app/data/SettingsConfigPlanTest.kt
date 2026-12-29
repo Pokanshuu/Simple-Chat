@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +24,11 @@ import org.junit.Test
  * (`chat_ui::settings_config`, Round 187).
  */
 class SettingsConfigPlanTest {
+    private val settingsCore by lazy { SettingsCore(null) }
+
+    private fun settingsPlan(command: SettingsCommand): String? =
+        try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
+
     private fun requireNative() {
         assumeTrue(
             "NativeCore.enabled=false; config plan tests need RUST_ENABLED=true",
@@ -35,7 +43,7 @@ class SettingsConfigPlanTest {
             value?.let { put("value", it) }
             files?.let { put("files", it) }
         }
-        return checkNotNull(NativeCore.settingsConfigPlan(request.toString())) {
+        return checkNotNull(settingsPlan(SettingsCommand.Config(request.toString()))) {
             "config plan for $op"
         }
     }
@@ -181,9 +189,9 @@ class SettingsConfigPlanTest {
             ).jsonObject,
         )
         assertEquals("杭州 浙江", next.getValue("location_region").jsonPrimitive.content)
-        assertNull(NativeCore.settingsConfigPlan("""{"op":"nope","prefs":{}}"""))
-        assertNull(NativeCore.settingsConfigPlan("""{"op":"setSyncBaseUrl","prefs":{}}"""))
-        assertNull(NativeCore.settingsConfigPlan("not json"))
+        assertNull(settingsPlan(SettingsCommand.Config("""{"op":"nope","prefs":{}}""")))
+        assertNull(settingsPlan(SettingsCommand.Config("""{"op":"setSyncBaseUrl","prefs":{}}""")))
+        assertNull(settingsPlan(SettingsCommand.Config("not json")))
     }
 
     @Test

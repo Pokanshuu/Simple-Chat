@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +24,11 @@ import org.junit.Test
  * (`chat_ui::settings_appearance`, Round 183).
  */
 class SettingsAppearancePlanTest {
+    private val settingsCore by lazy { SettingsCore(null) }
+
+    private fun settingsPlan(command: SettingsCommand): String? =
+        try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
+
     private fun requireNative() {
         assumeTrue(
             "NativeCore.enabled=false; appearance plan tests need RUST_ENABLED=true",
@@ -34,7 +42,7 @@ class SettingsAppearancePlanTest {
             put("prefs", prefs)
             extras.forEach { (key, value) -> put(key, value) }
         }
-        val raw = NativeCore.settingsAppearancePlan(request.toString())
+        val raw = settingsPlan(SettingsCommand.Appearance(request.toString()))
         assertNotNull("plan for $op", raw)
         val plan = apiProfileJson.parseToJsonElement(raw!!).jsonObject
         val next = LinkedHashMap<String, JsonElement>(prefs)

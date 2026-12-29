@@ -1,7 +1,7 @@
 //! Voice API readiness, speech endpoint/payload and audio URL rules (Round 214).
 
-use crate::api_key::is_header_safe;
-use crate::endpoint_rules::{official_chat_root, parse_http_url};
+use chat_runtime::api_key::is_header_safe;
+use chat_runtime::endpoint_rules::{official_chat_root, parse_http_url};
 use serde_json::Value;
 
 pub fn is_configured(

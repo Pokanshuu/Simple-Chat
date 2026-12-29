@@ -15,7 +15,7 @@
 //! - `set{snapshot}` — install a freshly built snapshot.
 //! - `clear` / `reset` / `close`.
 
-use crate::agent_session::{
+use chat_runtime::agent_session::{
     parse_agent_session, AgentSessionRead, AgentSessionSnapshot, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};

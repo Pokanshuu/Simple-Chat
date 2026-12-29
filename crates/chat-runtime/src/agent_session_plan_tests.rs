@@ -10,7 +10,8 @@ fn base() -> Value {
         "hasConfiguredSearchApi": false,
         "crossChatMemory": true,
         "imageGenEnabled": false,
-        "nativeResponsesEnabled": false
+        "nativeResponsesEnabled": false,
+        "nowMillis": 1_700_000_000_000i64
     })
 }
 
@@ -77,7 +78,7 @@ fn snapshot_freezes_web_search_by_route_and_manual_switch() {
     assert_eq!(manual_off["providerId"], "DEEPSEEK");
     assert_eq!(manual_off["modelId"], "deepseek-flash");
     assert_eq!(manual_off["apiStyleId"], "ANTHROPIC");
-    assert!(manual_off["createdAt"].as_i64().unwrap() > 0);
+    assert_eq!(manual_off["createdAt"], json!(1_700_000_000_000i64));
 
     let mut manual_on = base();
     manual_on["webSearch"] = json!(true);

@@ -1,6 +1,14 @@
 package com.simplechat.app.data
 
 import android.content.Context
+import com.simplechat.core.SettingsCommand
+import com.simplechat.core.SettingsCore
+import com.simplechat.core.SettingsException
+import com.simplechat.core.SettingsOutcome
+import com.simplechat.core.SettingsPatch
+import com.simplechat.core.SettingsPlan
+import com.simplechat.core.settingsModelIdsDecode
+import com.simplechat.core.settingsModelIdsEncode
 import com.simplechat.app.net.DEEPSEEK_FLASH
 import com.simplechat.app.net.effectiveModelId
 import com.simplechat.app.net.isOfficialDeepSeekEndpoint
@@ -47,22 +55,6 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 /** 语言档位（[AppLanguage] 的枚举名）。抽到文件级，供 [readStoredLanguageSync] 共用。 */
 private val LANGUAGE_KEY = stringPreferencesKey("language_id")
 
-@Serializable
-private data class ProfilePatchDto(
-    val key: String,
-    val kind: String,
-    val value: JsonElement? = null,
-)
-
-@Serializable
-private data class ProfilePlanDto(val patches: List<ProfilePatchDto> = emptyList())
-
-@Serializable
-private data class ConfigPlanDto(
-    val patches: List<ProfilePatchDto> = emptyList(),
-    val error: String? = null,
-)
-
 /**
  * 「这个端点有哪些模型」的持久化格式（换行分隔）。
  *
@@ -78,14 +70,10 @@ internal object ModelIdList {
      */
     const val MAX_IDS = 500
 
-    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-
-    fun encode(ids: List<String>): String =
-        NativeCore.settingsModelIdsEncode(json.encodeToString(ids))
+    fun encode(ids: List<String>): String = settingsModelIdsEncode(ids)
 
     fun decode(raw: String?): List<String> =
-        runCatching { json.decodeFromString<List<String>>(NativeCore.settingsModelIdsDecode(raw.orEmpty())) }
-            .getOrDefault(emptyList())
+        runCatching { settingsModelIdsDecode(raw.orEmpty()) }.getOrDefault(emptyList())
 }
 
 /**
@@ -387,8 +375,8 @@ data class StoredSettings(
         )
 
     /** 当前通道是否支持联网搜索。 */
-    val officialFlash: Boolean get() = NativeCore.officialFlash(baseUrl, modelId)
-    val hasConfiguredSearchApi: Boolean get() = NativeCore.searchApiConfigured(
+    val officialFlash: Boolean get() = com.simplechat.core.officialFlash(baseUrl, modelId)
+    val hasConfiguredSearchApi: Boolean get() = com.simplechat.core.searchApiConfigured(
         searchApi.enabled,
         searchApi.reuseChatKey,
         apiKey.isNotBlank(),
@@ -416,6 +404,8 @@ class SettingsStore(
     private val context: Context,
     private val preferences: DataStore<Preferences> = context.settingsDataStore,
 ) {
+    /** UniFFI settings owner: decode/plan + stored-settings state live in chat-runtime. */
+    private val settingsCore = SettingsCore(null)
 
     val flow: Flow<StoredSettings> = preferences.data.map { prefs ->
         val payload = buildJsonObject {
@@ -424,8 +414,7 @@ class SettingsStore(
             put("legacyProfileName", legacyProfileName(prefs))
             put("minPanelOpacity", dev.simpleui.android.LiquidSettings.MinPanelOpacity)
         }
-        val decoded = NativeCore.settingsDecode(payload.toString())
-            ?: throw IllegalStateException("Native settings decode returned null")
+        val decoded = settingsCore.decode(payload.toString())
         apiProfileJson.decodeFromString<StoredSettings>(decoded)
     }
 
@@ -477,15 +466,13 @@ class SettingsStore(
 
     /** Apply a Rust-planned profile transaction to the DataStore edit buffer. */
     private fun applyProfilePlan(op: String, prefs: MutablePreferences, extras: JsonObject = JsonObject(emptyMap())): Boolean {
-        val raw = NativeCore.settingsProfilesPlan(profilePlanPayload(op, prefs, extras)) ?: return false
-        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        val plan = planSettings(SettingsCommand.Profiles(profilePlanPayload(op, prefs, extras))) ?: return false
         plan.patches.forEach { patch -> applyPatch(prefs, patch) }
         return true
     }
 
     private fun applyConnectionPlan(op: String, prefs: MutablePreferences, extras: JsonObject): Boolean {
-        val raw = NativeCore.settingsConnectionPlan(profilePlanPayload(op, prefs, extras)) ?: return false
-        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        val plan = planSettings(SettingsCommand.Connection(profilePlanPayload(op, prefs, extras))) ?: return false
         plan.patches.forEach { patch -> applyPatch(prefs, patch) }
         return true
     }
@@ -496,8 +483,7 @@ class SettingsStore(
             put("prefs", prefs.toRustPrefsJson())
             extras.forEach { (key, value) -> put(key, value) }
         }.toString()
-        val raw = NativeCore.settingsAppearancePlan(payload) ?: return false
-        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        val plan = planSettings(SettingsCommand.Appearance(payload)) ?: return false
         plan.patches.forEach { patch -> applyPatch(prefs, patch) }
         return true
     }
@@ -514,8 +500,7 @@ class SettingsStore(
             put("prefs", prefs.toRustPrefsJson())
             extras.forEach { (key, value) -> put(key, value) }
         }.toString()
-        val raw = NativeCore.settingsThemePlan(payload) ?: return false
-        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        val plan = planSettings(SettingsCommand.Theme(payload)) ?: return false
         plan.patches.forEach { patch -> applyPatch(prefs, patch) }
         return true
     }
@@ -526,8 +511,7 @@ class SettingsStore(
             put("prefs", prefs.toRustPrefsJson())
             extras.forEach { (key, value) -> put(key, value) }
         }.toString()
-        val raw = NativeCore.settingsBehaviorPlan(payload) ?: return false
-        val plan = apiProfileJson.decodeFromString(ProfilePlanDto.serializer(), raw)
+        val plan = planSettings(SettingsCommand.Behavior(payload)) ?: return false
         plan.patches.forEach { patch -> applyPatch(prefs, patch) }
         return true
     }
@@ -544,12 +528,20 @@ class SettingsStore(
             put("prefs", prefs.toRustPrefsJson())
             extras.forEach { (key, value) -> put(key, value) }
         }.toString()
-        val raw = NativeCore.settingsConfigPlan(payload) ?: return "rejected"
-        val plan = apiProfileJson.decodeFromString(ConfigPlanDto.serializer(), raw)
-        plan.error?.let { return it }
+        val plan = planSettings(SettingsCommand.Config(payload)) ?: return "rejected"
+        val outcome = plan.outcome
+        if (outcome is SettingsOutcome.Rejected) return outcome.reason
         plan.patches.forEach { patch -> applyPatch(prefs, patch) }
         return ""
     }
+
+    /** Plans are a typed UniFFI call; a rejected/malformed request maps to the old null/false path. */
+    private fun planSettings(command: SettingsCommand): SettingsPlan? =
+        try {
+            settingsCore.plan(command)
+        } catch (_: SettingsException) {
+            null
+        }
 
     private suspend fun setConfig(op: String, extras: JsonObject = JsonObject(emptyMap())) {
         preferences.edit { prefs ->
@@ -565,8 +557,8 @@ class SettingsStore(
         else -> IllegalArgumentException("Invalid settings configuration: $code")
     }
 
-    private fun applyPatch(prefs: MutablePreferences, patch: ProfilePatchDto) {
-        val value = patch.value
+    private fun applyPatch(prefs: MutablePreferences, patch: SettingsPatch) {
+        val value = patch.valueJson?.let { apiProfileJson.parseToJsonElement(it) }
         val remove = value == null || value is JsonNull
         when (patch.kind) {
             "string" -> {
@@ -603,7 +595,7 @@ class SettingsStore(
             put("legacyProfileName", legacyProfileName(prefs))
             put("id", id)
         }.toString()
-        val raw = NativeCore.settingsProfileGet(payload) ?: return null
+        val raw = planSettings(SettingsCommand.ProfileGet(payload))?.resultJson ?: return null
         return apiProfileJson.decodeFromString(ApiProfile.serializer(), raw)
     }
 

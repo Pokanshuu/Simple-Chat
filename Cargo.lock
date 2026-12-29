@@ -19,6 +19,7 @@ dependencies = [
  "chat-core-ffi",
  "chat-markdown",
  "chat-net",
+ "chat-runtime",
  "chat-ui",
  "jni",
  "serde_json",
@@ -246,6 +247,7 @@ name = "chat-core-ffi"
 version = "0.1.0"
 dependencies = [
  "chat-core",
+ "chat-runtime",
  "thiserror 2.0.21",
  "uniffi",
 ]
@@ -271,6 +273,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "chat-runtime"
+version = "0.1.0"
+dependencies = [
+ "chat-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "chat-storage"
 version = "0.1.0"
 dependencies = [
@@ -286,6 +299,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chat-core",
+ "chat-runtime",
  "chrono",
  "percent-encoding",
  "regex",

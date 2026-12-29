@@ -1,5 +1,8 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.agentSessionEncode
+import com.simplechat.core.agentSessionParse
+import com.simplechat.core.agentSessionPlan
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -73,8 +76,7 @@ data class AgentSessionSnapshot(
 
         /** Rust owns the canonical encoder (always schemaVersion=1 + explicit tool set). */
         fun encode(value: AgentSessionSnapshot): String =
-            NativeCore.agentSessionEncode(codec.encodeToString(serializer(), value))
-                ?: error("NativeCore.agentSessionEncode returned null")
+            agentSessionEncode(codec.encodeToString(serializer(), value), System.currentTimeMillis())
 
         /**
          * 新建会话时冻结工具契约。Rust `agent_session_plan` 按当前端点/模型/协议、
@@ -102,10 +104,9 @@ data class AgentSessionSnapshot(
                 put("crossChatMemory", crossChatMemory)
                 put("imageGenEnabled", imageGenEnabled)
                 put("nativeResponsesEnabled", nativeResponsesEnabled)
+                put("nowMillis", System.currentTimeMillis())
             }
-            val raw = requireNotNull(NativeCore.agentSessionPlan(request.toString())) {
-                "Native agent session plan returned null"
-            }
+            val raw = agentSessionPlan(request.toString())
             return codec.decodeFromString(serializer(), raw)
         }
 
@@ -123,7 +124,7 @@ data class AgentSessionSnapshot(
          */
         /** Validation/parse lives in Rust (`chat_ui::agent_session`); Kotlin maps the result. */
         fun parse(value: String?): AgentSessionRead {
-            val raw = NativeCore.agentSessionParse(value.orEmpty())
+            val raw = agentSessionParse(value.orEmpty(), System.currentTimeMillis())
             val result = runCatching { codec.decodeFromString(AgentSessionParseResult.serializer(), raw) }.getOrNull()
                 ?: return AgentSessionRead.Invalid("invalid_snapshot")
             return when (result.status) {

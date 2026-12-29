@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use chat_core::model_catalog as core_catalog;
 use chat_core::reply_accumulator::ReplyAccumulatorState;
 
+pub mod settings;
+
 /// Ordered model IDs plus their advertised capabilities.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ModelCatalog {
