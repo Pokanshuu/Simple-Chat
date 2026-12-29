@@ -15109,6 +15109,80 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davShardFileName(
     )
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davParseMultistatus(
+    env: JNIEnv,
+    _: JObject,
+    xml: JString,
+    base_path: JString,
+) -> jstring {
+    let xml = string(&env, &xml).unwrap_or_default();
+    let base_path = string(&env, &base_path).unwrap_or_default();
+    match chat_ui::webdav_rules::parse_multistatus(&xml, &base_path) {
+        Some(entries) => output(&env, &entries),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davRelativePath(
+    env: JNIEnv,
+    _: JObject,
+    href: JString,
+    base_path: JString,
+) -> jstring {
+    let href = string(&env, &href).unwrap_or_default();
+    let base_path = string(&env, &base_path).unwrap_or_default();
+    match chat_ui::webdav_rules::relative_dav_path(&href, &base_path) {
+        Some(path) => output(&env, &path),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davNormalizePath(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let raw = string(&env, &raw).unwrap_or_default();
+    output(&env, &chat_ui::webdav_rules::normalize_dav_path(&raw))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davJoinPath(
+    env: JNIEnv,
+    _: JObject,
+    segments_json: JString,
+) -> jstring {
+    let segments_json = string(&env, &segments_json).unwrap_or_default();
+    let joined = chat_ui::webdav_rules::decode_join_segments(&segments_json).unwrap_or_default();
+    output(&env, &joined)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davNormalizeEtag(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let raw = string(&env, &raw).unwrap_or_default();
+    match chat_ui::webdav_rules::normalize_dav_etag(Some(&raw)) {
+        Some(etag) => output(&env, &etag),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davParseHttpDate(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jlong {
+    let raw = string(&env, &raw).unwrap_or_default();
+    chat_ui::webdav_rules::parse_http_date_millis(&raw).unwrap_or(i64::MIN)
+}
+
 mod settings_overlays {
     use chat_ui::SettingsOverlaysState;
     use std::collections::HashMap;
