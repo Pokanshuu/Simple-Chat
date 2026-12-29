@@ -9944,6 +9944,75 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceDashScopeAud
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceCatalog(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    output(&env, &chat_ui::voice_catalog::catalog(&adapter))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceAdapterLabel(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    output(&env, &chat_ui::voice_catalog::adapter_label(&adapter))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceLabelOf(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    id: JString,
+    labels_json: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let id = string(&env, &id).unwrap_or_default();
+    let labels_json = string(&env, &labels_json).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::voice_catalog::label_of(&adapter, &id, &labels_json),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceQwenPreset(
+    env: JNIEnv,
+    _: JObject,
+) -> jstring {
+    output(&env, &chat_ui::voice_catalog::qwen_preset())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceMergeBuiltIns(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    voices_json: JString,
+    custom_voices_json: JString,
+    labels_json: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let voices_json = string(&env, &voices_json).unwrap_or_default();
+    let custom_voices_json = string(&env, &custom_voices_json).unwrap_or_default();
+    let labels_json = string(&env, &labels_json).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::voice_catalog::merge_builtins(
+            &adapter,
+            &voices_json,
+            &custom_voices_json,
+            &labels_json,
+        ),
+    )
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryDraftForStorage(
     env: JNIEnv,
     _: JObject,

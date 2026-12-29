@@ -64,23 +64,25 @@ data class VoiceApiConfig(
         const val AdapterCustomOpenAi = "CUSTOM_OPENAI"
 
         /** 千问 MaaS 的快速预设（key 仍走复用聊天 key 或手填）。 */
-        fun qwenDashScopePreset(chatKey: String? = null): VoiceApiConfig = VoiceApiConfig(
-            enabled = true,
-            baseUrl = "https://maas.qianwenaiapi.com",
-            reuseChatKey = true,
-            adapter = AdapterDashScope,
-            model = "qwen3-tts-flash",
-            customVoices = VoiceCatalog.dashScope.map { it.id },
-            voiceLabels = VoiceCatalog.dashScope.associate { it.id to it.label },
-        )
+        @Suppress("UNUSED_PARAMETER")
+        fun qwenDashScopePreset(chatKey: String? = null): VoiceApiConfig =
+            runCatching {
+                apiProfileJson.decodeFromString<VoiceApiConfig>(NativeCore.voiceQwenPreset())
+            }.getOrDefault(VoiceApiConfig())
 
         /** 把某个协议的内置音色一次性并进来（保留用户已有的自定义音色）。 */
         fun withBuiltInVoices(config: VoiceApiConfig): VoiceApiConfig {
-            val entries = VoiceCatalog.builtIn(config.adapter).filterNot { it.id in config.allVoices }
-            return config.copy(
-                customVoices = (config.customVoices + entries.map { it.id }).distinct(),
-                voiceLabels = entries.associate { it.id to it.label } + config.voiceLabels,
-            )
+            val patch = runCatching {
+                apiProfileJson.decodeFromString<VoiceMergePatch>(
+                    NativeCore.voiceMergeBuiltIns(
+                        config.adapter,
+                        apiProfileJson.encodeToString(config.voices),
+                        apiProfileJson.encodeToString(config.customVoices),
+                        apiProfileJson.encodeToString(config.voiceLabels),
+                    ),
+                )
+            }.getOrNull() ?: return config
+            return config.copy(customVoices = patch.customVoices, voiceLabels = patch.voiceLabels)
         }
     }
 
@@ -91,9 +93,7 @@ data class VoiceApiConfig(
      * 显示原 id 总比显示空白强。
      */
     fun labelOf(id: String): String =
-        voiceLabels[id]?.takeIf { it.isNotBlank() }
-            ?: VoiceCatalog.builtInLabel(adapter, id)
-            ?: id
+        NativeCore.voiceLabelOf(adapter, id, apiProfileJson.encodeToString(voiceLabels))
 
     fun key(chatKey: String): String {
         val key = if (reuseChatKey) chatKey else SecretBox.decrypt(apiKeyEncrypted)
@@ -105,3 +105,9 @@ data class VoiceApiConfig(
     /** 可供选择的全部音色：服务端清单 + 手填，去重保序。 */
     val allVoices: List<String> get() = (voices + customVoices).distinct()
 }
+
+@Serializable
+private data class VoiceMergePatch(
+    val customVoices: List<String> = emptyList(),
+    val voiceLabels: Map<String, String> = emptyMap(),
+)
