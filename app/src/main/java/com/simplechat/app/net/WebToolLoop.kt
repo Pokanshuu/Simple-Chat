@@ -1,8 +1,9 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.anthropic.AnthropicMessageParam
 import com.simplechat.app.net.anthropic.AnthropicRequest
-import com.simplechat.app.net.anthropic.AnthropicTool
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -72,64 +73,41 @@ internal class WebToolHistory {
      * the cached prefix. It now rides on the trailing user turn, where only the last exchange is
      * new; the system string stays byte-identical for the whole turn.
      */
-    fun anthropic(request: AnthropicRequest, offer: Boolean, fetch: Boolean = true, search: Boolean = true) = request.copy(
-        system = buildString {
-            append(request.system)
-            if (!requestState.nativeSearchEnabled && request.tools.any { it.name == AnthropicTool.WebSearch.name }) {
-                val suffix = "\n\n$serverSearchInstruction"
-                val index = lastIndexOf(suffix)
-                if (index >= 0) delete(index, index + suffix.length)
-            }
-        },
-        tools = request.tools.filter { tool ->
-            !textOnlyAnswer && when (tool.name) {
-                AnthropicTool.WebSearch.name -> requestState.nativeSearchEnabled
-                AnthropicTool.ReadUrl.name -> requestState.nativeFetchEnabled
-                imageToolDefinition.name -> imageOffered
-                else -> true
-            }
-        } +
-            webTools(offer, fetch, search).map { AnthropicTool(name = it.name, description = it.description, inputSchema = it.parameters) },
-        messages = withTrailingTurnNote(request.messages + messages, turnNotes(offer)),
-        title = request.title.takeIf { messages.isEmpty() && !textOnlyAnswer },
-    )
-
-    private fun turnNotes(offer: Boolean): String = buildList {
-        when {
-            offer -> add(webToolInstruction)
-            webUsed -> add(webAnswerInstruction)
+    fun anthropic(request: AnthropicRequest, offer: Boolean, fetch: Boolean = true, search: Boolean = true): AnthropicRequest {
+        val input = buildJsonObject {
+            put("op", "followUp")
+            put("request", apiProfileJson.encodeToJsonElement(AnthropicRequest.serializer(), request))
+            put("messages", JsonArray(messages.map {
+                apiProfileJson.encodeToJsonElement(AnthropicMessageParam.serializer(), it)
+            }))
+            put("offer", offer)
+            put("fetch", fetch)
+            put("search", search)
+            put("textOnlyAnswer", textOnlyAnswer)
+            put("webUsed", webUsed)
+            put("imageOffered", imageOffered)
+            put("imageHandled", imageHandled)
+            put("runtimeInstruction", runtimeInstruction)
+            put("nativeSearchEnabled", requestState.nativeSearchEnabled)
+            put("nativeFetchEnabled", requestState.nativeFetchEnabled)
+            put("webDefinitions", JsonArray(definitions.map { definition ->
+                buildJsonObject {
+                    put("name", definition.name)
+                    put("description", definition.description)
+                    put("parameters", definition.parameters)
+                }
+            }))
+            put("fetchToolName", IndependentFetchName)
+            put("webToolInstruction", webToolInstruction)
+            put("webAnswerInstruction", webAnswerInstruction)
+            put("imageAnswerInstruction", imageAnswerInstruction)
+            put("serverSearchInstruction", serverSearchInstruction)
+            put("imageToolName", imageToolDefinition.name)
         }
-        if (imageHandled) add(imageAnswerInstruction)
-        if (runtimeInstruction.isNotBlank()) add(runtimeInstruction)
-    }.joinToString("\n\n")
-}
-
-
-/**
- * Attach a note to the latest user turn. For continuation requests, keep the assistant
- * prefill last so the note does not start a new turn.
- */
-
-internal fun withTrailingTurnNote(
-    messages: List<AnthropicMessageParam>,
-    note: String,
-): List<AnthropicMessageParam> {
-    if (note.isBlank()) return messages
-    val userIndex = messages.indexOfLast { it.role == AnthropicMessageParam.RoleUser }
-    if (userIndex < 0) {
-        return listOf(AnthropicMessageParam(AnthropicMessageParam.RoleUser, JsonPrimitive(note))) + messages
+        val raw = NativeCore.anthropicRequestPlan(input.toString())
+            ?: error("Native anthropic request returned null")
+        return apiProfileJson.decodeFromString(raw)
     }
-    return messages.toMutableList().apply {
-        val user = this[userIndex]
-        this[userIndex] = user.copy(content = appendTextBlock(user.content, note))
-    }
-}
-
-
-internal fun appendTextBlock(content: JsonElement, text: String): JsonElement = when (content) {
-    is JsonPrimitive -> JsonPrimitive(content.content + "\n\n" + text)
-    is JsonArray -> JsonArray(content + buildJsonObject { put("type", "text"); put("text", text) })
-    else -> JsonPrimitive(text)
 }
 
 

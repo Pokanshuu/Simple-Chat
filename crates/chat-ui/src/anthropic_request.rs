@@ -17,9 +17,11 @@ use serde_json::{json, Map, Value};
 
 const DEEPSEEK_FLASH: &str = "deepseek-flash";
 const DEEPSEEK_WEB_SEARCH: &str = "deepseek_web_search";
+const DEEPSEEK_READ_URL: &str = "deepseek_read_url";
 const ROLE_USER: &str = "user";
 const ROLE_ASSISTANT: &str = "assistant";
 const ROLE_REMINDER: &str = "latest_reminder";
+const OP_FOLLOW_UP: &str = "followUp";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -63,6 +65,30 @@ struct RequestInput {
     image_tool_name: String,
     image_tool_description: String,
     image_tool_schema: Option<Value>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct FollowUpInput {
+    request: Value,
+    messages: Vec<TurnMessage>,
+    offer: bool,
+    fetch: bool,
+    search: bool,
+    text_only_answer: bool,
+    web_used: bool,
+    image_offered: bool,
+    image_handled: bool,
+    runtime_instruction: String,
+    native_search_enabled: bool,
+    native_fetch_enabled: bool,
+    web_definitions: Vec<Value>,
+    fetch_tool_name: String,
+    web_tool_instruction: String,
+    web_answer_instruction: String,
+    image_answer_instruction: String,
+    server_search_instruction: String,
+    image_tool_name: String,
 }
 
 fn has_http_link(text: &str) -> bool {
@@ -225,9 +251,104 @@ fn sampling_plan(request: &RequestInput, server_sampling: bool) -> Option<Value>
     serde_json::from_str(&raw).ok()
 }
 
+fn follow_up(input: FollowUpInput) -> Option<String> {
+    let mut request = input.request;
+    if !request.is_object() {
+        return None;
+    }
+    let existing_tools = request["tools"].as_array().cloned().unwrap_or_default();
+    let had_web_search = existing_tools
+        .iter()
+        .any(|tool| tool["name"].as_str() == Some(DEEPSEEK_WEB_SEARCH));
+    let mut system = request["system"].as_str().unwrap_or("").to_string();
+    if !input.native_search_enabled && had_web_search {
+        let suffix = format!("\n\n{}", input.server_search_instruction);
+        if let Some(index) = system.rfind(&suffix) {
+            system.replace_range(index..index + suffix.len(), "");
+        }
+    }
+    request["system"] = Value::String(system);
+
+    let mut tools = Vec::new();
+    for tool in existing_tools {
+        if input.text_only_answer {
+            continue;
+        }
+        let name = tool["name"].as_str().unwrap_or("");
+        let keep = match name {
+            DEEPSEEK_WEB_SEARCH => input.native_search_enabled,
+            DEEPSEEK_READ_URL => input.native_fetch_enabled,
+            _ if name == input.image_tool_name => input.image_offered,
+            _ => true,
+        };
+        if keep {
+            tools.push(tool);
+        }
+    }
+    if input.offer {
+        for definition in &input.web_definitions {
+            let name = definition["name"].as_str().unwrap_or("");
+            let include = if name == input.fetch_tool_name {
+                input.fetch
+            } else {
+                input.search
+            };
+            if include {
+                tools.push(json!({
+                    "name": name,
+                    "description": definition["description"].clone(),
+                    "input_schema": definition["parameters"].clone(),
+                }));
+            }
+        }
+    }
+    request["tools"] = Value::Array(tools);
+
+    let has_follow_up_messages = !input.messages.is_empty();
+    let mut outgoing: Vec<TurnMessage> = request["messages"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| serde_json::from_value(item.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    outgoing.extend(input.messages);
+    let mut notes = Vec::new();
+    if input.offer {
+        notes.push(input.web_tool_instruction.as_str());
+    } else if input.web_used {
+        notes.push(input.web_answer_instruction.as_str());
+    }
+    if input.image_handled {
+        notes.push(input.image_answer_instruction.as_str());
+    }
+    if !input.runtime_instruction.trim().is_empty() {
+        notes.push(input.runtime_instruction.as_str());
+    }
+    let note = notes.join("\n\n");
+    let messages = with_trailing_turn_note(outgoing, &note);
+    request["messages"] = Value::Array(
+        messages
+            .into_iter()
+            .map(|message| json!({"role": message.role, "content": message.content}))
+            .collect(),
+    );
+    if has_follow_up_messages || input.text_only_answer {
+        request["title"] = Value::Null;
+    }
+    serde_json::to_string(&request).ok()
+}
+
 /// Assemble a complete Anthropic request body as JSON.
 pub fn plan(input_json: &str) -> Option<String> {
-    let request: RequestInput = serde_json::from_str(input_json).ok()?;
+    let value: Value = serde_json::from_str(input_json).ok()?;
+    if value.get("op").and_then(Value::as_str) == Some(OP_FOLLOW_UP) {
+        let input: FollowUpInput = serde_json::from_value(value).ok()?;
+        return follow_up(input);
+    }
+    let request: RequestInput = serde_json::from_value(value).ok()?;
     let flash_extensions = request.deep_seek_extensions
         && request.allow_server_tools
         && request.model == DEEPSEEK_FLASH;

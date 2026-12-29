@@ -38,6 +38,54 @@ fn plan_value(request: Value) -> Value {
     serde_json::from_str(&raw).unwrap()
 }
 
+fn wire_request() -> Value {
+    json!({
+        "model": "deepseek-flash",
+        "system": "BASE\n\nSEARCH",
+        "messages": [{"role": "user", "content": "history"}],
+        "thinking": {"type": "enabled"},
+        "tools": [
+            {"type": "deepseek_web_search", "name": "deepseek_web_search"},
+            {"type": "deepseek_read_url", "name": "deepseek_read_url"},
+            {"name": "generate_image", "description": "Draw", "input_schema": {"type": "object"}},
+            {"name": "custom", "description": "Custom", "input_schema": {"type": "object"}}
+        ],
+        "title": {"enabled": true},
+        "max_tokens": null,
+        "temperature": 0.7,
+        "top_p": null,
+        "output_config": null
+    })
+}
+
+fn follow_up_input(request: Value, messages: Value) -> Value {
+    json!({
+        "op": "followUp",
+        "request": request,
+        "messages": messages,
+        "offer": false,
+        "fetch": true,
+        "search": true,
+        "textOnlyAnswer": false,
+        "webUsed": false,
+        "imageOffered": true,
+        "imageHandled": false,
+        "runtimeInstruction": "",
+        "nativeSearchEnabled": true,
+        "nativeFetchEnabled": true,
+        "webDefinitions": [
+            {"name": "web_search", "description": "Search", "parameters": {"type": "object"}},
+            {"name": "web_fetch", "description": "Fetch", "parameters": {"type": "object"}}
+        ],
+        "fetchToolName": "web_fetch",
+        "webToolInstruction": "WEB",
+        "webAnswerInstruction": "ANSWER",
+        "imageAnswerInstruction": "IMG",
+        "serverSearchInstruction": "SEARCH",
+        "imageToolName": "generate_image"
+    })
+}
+
 #[test]
 fn flash_tools_reminder_role_and_sampling_follow_extension_rules() {
     let mut request = input(true);
@@ -193,5 +241,79 @@ fn cache_breakpoint_stays_before_tail_note_and_prefix_keeps_thinking_signature()
             {"type": "thinking", "thinking": "why", "signature": "sig"},
             {"type": "text", "text": "partial"}
         ])
+    );
+}
+
+#[test]
+fn follow_up_filters_tools_repairs_search_system_and_appends_round_notes() {
+    let mut input = follow_up_input(
+        wire_request(),
+        json!([{"role": "assistant", "content": "prefill"}]),
+    );
+    input["offer"] = json!(true);
+    input["search"] = json!(false);
+    input["webUsed"] = json!(true);
+    input["nativeSearchEnabled"] = json!(false);
+    input["imageHandled"] = json!(true);
+    input["runtimeInstruction"] = json!("RUNTIME");
+    let result = plan_value(input);
+
+    assert_eq!(result["system"], json!("BASE"));
+    assert_eq!(
+        result["tools"],
+        json!([
+            {"type": "deepseek_read_url", "name": "deepseek_read_url"},
+            {"name": "generate_image", "description": "Draw", "input_schema": {"type": "object"}},
+            {"name": "custom", "description": "Custom", "input_schema": {"type": "object"}},
+            {"name": "web_fetch", "description": "Fetch", "input_schema": {"type": "object"}}
+        ])
+    );
+    let messages = result["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(
+        messages[0]["content"],
+        json!("history\n\nWEB\n\nIMG\n\nRUNTIME")
+    );
+    assert_eq!(messages[1]["role"], json!("assistant"));
+    assert_eq!(messages[1]["content"], json!("prefill"));
+    assert!(result["title"].is_null());
+    assert_eq!(result["thinking"], json!({"type": "enabled"}));
+    assert_eq!(result["temperature"], json!(0.7));
+}
+
+#[test]
+fn follow_up_final_answer_clears_tools_and_title_and_keeps_title_before_first_message() {
+    let mut final_input = follow_up_input(wire_request(), json!([]));
+    final_input["textOnlyAnswer"] = json!(true);
+    final_input["webUsed"] = json!(true);
+    let final_result = plan_value(final_input);
+    assert_eq!(final_result["tools"], json!([]));
+    assert!(final_result["title"].is_null());
+    assert_eq!(final_result["system"], json!("BASE\n\nSEARCH"));
+    assert_eq!(
+        final_result["messages"][0]["content"],
+        json!("history\n\nANSWER")
+    );
+
+    let mut early = follow_up_input(wire_request(), json!([]));
+    early["offer"] = json!(true);
+    let early_result = plan_value(early);
+    assert_eq!(early_result["title"], json!({"enabled": true}));
+    let names: Vec<&str> = early_result["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "deepseek_web_search",
+            "deepseek_read_url",
+            "generate_image",
+            "custom",
+            "web_search",
+            "web_fetch"
+        ]
     );
 }
