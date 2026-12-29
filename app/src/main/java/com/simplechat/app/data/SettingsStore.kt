@@ -387,10 +387,16 @@ data class StoredSettings(
         )
 
     /** 当前通道是否支持联网搜索。 */
-    val officialFlash: Boolean get() = isOfficialDeepSeekEndpoint(baseUrl) && effectiveModelId(baseUrl, modelId) == DEEPSEEK_FLASH
-    val hasConfiguredSearchApi: Boolean get() = searchApi.enabled &&
-        (if (searchApi.reuseChatKey) apiKey.isNotBlank() else searchApi.apiKeyEncrypted.isNotBlank()) &&
-        runCatching { searchApi.endpoint(baseUrl, searchApi.searchPath) }.isSuccess
+    val officialFlash: Boolean get() = NativeCore.officialFlash(baseUrl, modelId)
+    val hasConfiguredSearchApi: Boolean get() = NativeCore.searchApiConfigured(
+        searchApi.enabled,
+        searchApi.reuseChatKey,
+        apiKey.isNotBlank(),
+        searchApi.apiKeyEncrypted.isNotBlank(),
+        baseUrl,
+        searchApi.baseUrl,
+        searchApi.searchPath,
+    )
     val supportsWebSearch: Boolean get() = hasConfiguredSearchApi || officialFlash ||
         com.simplechat.app.net.usesAutomaticOpenAiSearch(modelId, resolvedApiStyle) ||
         com.simplechat.app.net.supportsOpenAiSearchTool(baseUrl, modelId, resolvedApiStyle)

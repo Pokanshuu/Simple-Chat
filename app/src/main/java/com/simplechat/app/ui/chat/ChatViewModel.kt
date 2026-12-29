@@ -1323,47 +1323,25 @@ class ChatViewModel(
     }
 
     /**
-     * 图片生成是否已配置：独立图片 API 已启用，或当前模型有原生 Responses / Gemini 图片适配器。
-     *
-     * 与实际请求路由共用同一个 `nativeImageAdapter` 判据（见 `startStream` 的
-     * `imageRouteAvailable`）。这里**不**要求 `imageGenApi.modelId` 非空：真正发起请求时
-     * 仍由 `canRouteImage` 把关，冻结快照只负责别把已配置的原生图片路由漏掉 ——
-     * 之前只判断 `imageGenApi.enabled`，原生 Responses / Gemini 路由永远进不了快照。
-     */
-    private fun imageGenerationConfigured(
-        route: StoredSettings = stored,
-        modelId: String = settings.model.id,
-    ): Boolean = route.imageGenApi.enabled || route.nativeImageAdapter(modelId) != null
-
-    /**
-     * 本轮是否真的能走图片路由：独立图片 API 必须有模型；原生适配器只在独立 API 未启用时生效。
-     * 与 [imageGenerationConfigured] 共用 `nativeImageAdapter`，但这里的"可用"更严格：它决定
-     * 请求里到底 offer 不 offer 图片工具。
-     */
-    private fun canRouteImage(route: StoredSettings, modelId: String): Boolean =
-        if (route.imageGenApi.enabled) route.imageGenApi.modelId.isNotBlank()
-        else route.nativeImageAdapter(modelId) != null
-
-    /**
      * 新建会话时冻结的工具契约。
      *
-     * 三个工具与请求路由同源，不能各算各的：
-     * - `web_search`：[effectiveWebSearch]（自动搜索，或当前 profile 下手动开关实际生效）；
-     * - `image_generation`：[imageGenerationConfigured]（独立图片 API 或原生 Responses / Gemini 路由）；
-     * - `cross_chat_memory`：全局跨会话记忆开关。
+     * 三个工具与请求路由同源，不能各算各的：`web_search`（自动搜索或当前 profile 下手动
+     * 开关实际生效）、`image_generation`（独立图片 API 或原生 Responses / Gemini 路由）与
+     * `cross_chat_memory`（全局跨会话记忆开关）的判定归 Rust `agent_session_plan`。
      *
      * 只有 [agentSession] 为 null 时 [effectiveWebSearch] 才等于"此刻设置下的有效状态"，
      * 所以调用前必须先清掉旧快照（见 [ensureConversation]）。
      */
-    private fun buildAgentSessionSnapshot(): AgentSessionSnapshot = AgentSessionSnapshot(
+    private fun buildAgentSessionSnapshot(): AgentSessionSnapshot = AgentSessionSnapshot.freeze(
         providerId = stored.providerId,
+        baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl },
         modelId = settings.model.id,
-        apiStyleId = apiStyle.name,
-        enabledToolIds = buildSet {
-            if (effectiveWebSearch) add(AgentSessionSnapshot.TOOL_WEB_SEARCH)
-            if (imageGenerationConfigured()) add(AgentSessionSnapshot.TOOL_IMAGE_GENERATION)
-            if (stored.crossChatMemory) add(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY)
-        },
+        apiStyle = apiStyle.name,
+        webSearch = webSearch,
+        hasConfiguredSearchApi = stored.hasConfiguredSearchApi,
+        crossChatMemory = stored.crossChatMemory,
+        imageGenEnabled = stored.imageGenApi.enabled,
+        nativeResponsesEnabled = stored.imageGenApi.nativeResponsesEnabled,
     )
 
     /**

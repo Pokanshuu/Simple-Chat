@@ -7680,6 +7680,65 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSearchRouteR
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_searchApiConfigured(
+    env: JNIEnv,
+    _: JObject,
+    enabled: jboolean,
+    reuse_chat_key: jboolean,
+    chat_key_present: jboolean,
+    encrypted_key_present: jboolean,
+    chat_base_url: JString,
+    configured_base_url: JString,
+    search_path: JString,
+) -> jboolean {
+    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
+    let configured_base_url = string(&env, &configured_base_url).unwrap_or_default();
+    let search_path = string(&env, &search_path).unwrap_or_default();
+    if chat_ui::agent_session_plan::search_api_configured(
+        enabled != 0,
+        reuse_chat_key != 0,
+        chat_key_present != 0,
+        encrypted_key_present != 0,
+        &chat_base_url,
+        &configured_base_url,
+        &search_path,
+    ) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_officialFlash(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+    model_id: JString,
+) -> jboolean {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let model_id = string(&env, &model_id).unwrap_or_default();
+    if chat_ui::agent_session_plan::official_flash(&base_url, &model_id) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let request_json = string(&env, &request_json).unwrap_or_default();
+    match chat_ui::agent_session_plan::plan(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksNew(
     _: JNIEnv,
     _: JObject,

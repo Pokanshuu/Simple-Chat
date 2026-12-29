@@ -3,6 +3,8 @@ package com.simplechat.app.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * Result of reading the persisted agent contract.
@@ -73,6 +75,39 @@ data class AgentSessionSnapshot(
         fun encode(value: AgentSessionSnapshot): String =
             NativeCore.agentSessionEncode(codec.encodeToString(serializer(), value))
                 ?: error("NativeCore.agentSessionEncode returned null")
+
+        /**
+         * 新建会话时冻结工具契约。Rust `agent_session_plan` 按当前端点/模型/协议、
+         * 手动联网开关、搜索 API 配置、图片路由与跨会话记忆开关计算 enabledToolIds；
+         * Kotlin 只传入原始状态并解码快照。
+         */
+        fun freeze(
+            providerId: String,
+            baseUrl: String,
+            modelId: String,
+            apiStyle: String,
+            webSearch: Boolean,
+            hasConfiguredSearchApi: Boolean,
+            crossChatMemory: Boolean,
+            imageGenEnabled: Boolean,
+            nativeResponsesEnabled: Boolean,
+        ): AgentSessionSnapshot {
+            val request = buildJsonObject {
+                put("providerId", providerId)
+                put("baseUrl", baseUrl)
+                put("modelId", modelId)
+                put("apiStyle", apiStyle)
+                put("webSearch", webSearch)
+                put("hasConfiguredSearchApi", hasConfiguredSearchApi)
+                put("crossChatMemory", crossChatMemory)
+                put("imageGenEnabled", imageGenEnabled)
+                put("nativeResponsesEnabled", nativeResponsesEnabled)
+            }
+            val raw = requireNotNull(NativeCore.agentSessionPlan(request.toString())) {
+                "Native agent session plan returned null"
+            }
+            return codec.decodeFromString(serializer(), raw)
+        }
 
         /**
          * Read a persisted contract without collapsing "no contract" and "broken contract".

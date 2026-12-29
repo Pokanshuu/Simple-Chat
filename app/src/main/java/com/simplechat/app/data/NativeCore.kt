@@ -361,6 +361,17 @@ internal object NativeCore {
         imageTool: Boolean,
         independent: Boolean,
     ): String
+    external fun searchApiConfigured(
+        enabled: Boolean,
+        reuseChatKey: Boolean,
+        chatKeyPresent: Boolean,
+        encryptedKeyPresent: Boolean,
+        chatBaseUrl: String,
+        configuredBaseUrl: String,
+        searchPath: String,
+    ): Boolean
+    external fun officialFlash(baseUrl: String, modelId: String): Boolean
+    external fun agentSessionPlan(requestJson: String): String?
     // Thinking display policy rules (chat-ui::thinking_display).
     external fun thinkingFromLegacyAutoCollapse(autoCollapse: Int): String?
     external fun thinkingEffectiveDuring(expand: Boolean, during: String): String
