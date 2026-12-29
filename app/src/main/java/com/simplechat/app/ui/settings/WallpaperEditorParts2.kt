@@ -1,6 +1,6 @@
 package com.simplechat.app.ui.settings
 
-import dev.simpleui.android.SimpleCheckbox
+import com.simplechat.app.ui.common.SimpleCheckbox
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground

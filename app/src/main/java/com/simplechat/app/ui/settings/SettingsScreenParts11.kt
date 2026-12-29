@@ -168,10 +168,10 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.SimpleSettingsCard
-import dev.simpleui.android.SimpleSettingsRowDivider
-import dev.simpleui.android.SimpleSettingsSectionLabel
-import dev.simpleui.android.SimpleSettingsStyle
+import com.simplechat.app.ui.common.SimpleSettingsCard
+import com.simplechat.app.ui.common.SimpleSettingsRowDivider
+import com.simplechat.app.ui.common.SimpleSettingsSectionLabel
+import com.simplechat.app.ui.common.SimpleSettingsStyle
 import androidx.compose.ui.platform.testTag
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap

@@ -168,9 +168,9 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.screenTransform
 import androidx.compose.ui.draw.clipToBounds
-import dev.simpleui.android.SimpleSettingsActionRow
-import dev.simpleui.android.SimpleSettingsToggleRow
-import dev.simpleui.android.SimpleSettingsValueRow
+import com.simplechat.app.ui.common.SimpleSettingsActionRow
+import com.simplechat.app.ui.common.SimpleSettingsToggleRow
+import com.simplechat.app.ui.common.SimpleSettingsValueRow
 import androidx.compose.ui.platform.testTag
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
