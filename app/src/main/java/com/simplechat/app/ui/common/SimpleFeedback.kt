@@ -1,23 +1,30 @@
 package com.simplechat.app.ui.common
 
-import com.simplechat.app.data.NativeCore
-import dev.simpleui.android.RippleSampler
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 
-// ── 旧桥（B5 删除）────────────────────────────────────────────────────────
-// The native frame sampler already serves message-index animations. Unmigrated
-// Simple_UI row/button wheels still read it through their LocalRippleSampler;
-// ThemeParts1 provides it here. B1's local controls use AppFeedback.kt's own
-// sampler (the same NativeCore::rippleFrame) and never touch this bridge.
-internal val nativeRippleSampler = RippleSampler(NativeCore::rippleFrame)
+/*
+ * B5 收口：原过渡桥（旧 RippleSampler / nativeRippleSampler 与指向旧库的
+ * typealias）已删除；按压反馈统一走 AppFeedback.kt 的本地 RippleSampler /
+ * LocalRippleSampler / nativeAppRippleSampler。这里只保留本地调色板数据类。
+ */
 
 /**
- * B1–B4 过渡用的调色板类型别名。
+ * 本地按钮/控件轮子共用的宿主调色板（字段与迁移前 Simple_UI 同值）。
  *
- * `controlPalette()` 仍会被尚未迁移的 ui/chat、ui/settings 调用点传给
- * Simple_UI 的 `SimpleBannerBar` / `SimpleCheckbox`（B2/B4 范围）。B1 不改那些
- * 文件，所以本地控件先共用这个别名，保证两边都能编译；B2–B4 换完调用点后，
- * **B5 应删除本文件，并把这里替换为 `ui/common` 内同字段的本地 data class**
- * （primary/onSurface/placeholder/outline/selectedContainer/divider），
- * 届时所有 `controlPalette()` 调用点无需改动。
+ * - [primary]：选中态 / 聚焦控件的品牌墨色。
+ * - [onSurface]：默认内容墨色。
+ * - [placeholder]：禁用墨色与未激活拇指填充。
+ * - [outline]：默认空闲描边。
+ * - [selectedContainer]：选中胶囊的静息容器底色。
+ * - [divider]：禁用描边色；默认与 [outline] 同值。
  */
-typealias SimpleControlPalette = dev.simpleui.android.SimpleControlPalette
+@Immutable
+data class SimpleControlPalette(
+    val primary: Color,
+    val onSurface: Color,
+    val placeholder: Color,
+    val outline: Color,
+    val selectedContainer: Color,
+    val divider: Color = outline,
+)

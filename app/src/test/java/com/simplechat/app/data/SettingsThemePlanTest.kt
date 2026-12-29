@@ -3,7 +3,6 @@ package com.simplechat.app.data
 import com.simplechat.core.SettingsCommand
 import com.simplechat.core.SettingsCore
 import com.simplechat.core.SettingsException
-import dev.simpleui.android.LiquidSettings
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -183,7 +182,7 @@ class SettingsThemePlanTest {
         )
         val next = applyPatches(prefs, plan)
         assertEquals(
-            LiquidSettings.MinPanelOpacity,
+            LegacyMinPanelOpacity,
             next.getValue("liquid_panel_alpha").jsonPrimitive.content.toFloat(),
             0.0001f,
         )

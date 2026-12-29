@@ -103,6 +103,15 @@ const val MaxAutoCompactReserveTokens = 32_000
  */
 internal const val DefaultPanelOpacity = 1f
 
+/**
+ * 面板不透明度的历史下限（0.36f）。
+ *
+ * 与 Rust `settings_decode` / `settings_theme` 的 `MIN_PANEL_OPACITY` 契约一致：
+ * 仅作为 `minPanelOpacity` 字段传给 settingsCore，**值不可改**。`Legacy` 只表示
+ * 它源自旧 Simple_UI 的 `LiquidSettings.MinPanelOpacity`（B5 已本地化）。
+ */
+internal const val LegacyMinPanelOpacity = 0.36f
+
 @kotlinx.serialization.Serializable
 internal data class WallpaperAppearance(
     val opacity: Float,
@@ -412,7 +421,7 @@ class SettingsStore(
             put("prefs", prefs.toRustPrefsJson())
             put("decryptedApiKey", readApiKey(prefs))
             put("legacyProfileName", legacyProfileName(prefs))
-            put("minPanelOpacity", dev.simpleui.android.LiquidSettings.MinPanelOpacity)
+            put("minPanelOpacity", LegacyMinPanelOpacity)
         }
         val decoded = settingsCore.decode(payload.toString())
         apiProfileJson.decodeFromString<StoredSettings>(decoded)

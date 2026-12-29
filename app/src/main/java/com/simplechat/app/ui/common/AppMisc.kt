@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 /*
- * B1 回迁的“外围小轮子”：B2–B4 只需把 import 从 dev.simpleui.android 换成
+ * B1 回迁的“外围小轮子”：B2–B4 只需把 import 从旧库换成
  * com.simplechat.app.ui.common 即可。
  * - SimpleCheckbox：B2 壁纸透明度勾选 / B4 分享勾选；
  * - fadeTopContent：B3 历史/搜索顶部渐隐；

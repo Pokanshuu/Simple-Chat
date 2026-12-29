@@ -1,8 +1,5 @@
 package com.simplechat.app.ui.theme
 
-import dev.simpleui.android.LocalRippleSampler
-import dev.simpleui.android.SimpleUiStyle
-import dev.simpleui.android.VisualStyle
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -121,10 +118,6 @@ fun SimpleChatTheme(
     val typographyGlobalScale = systemTextScale * fontScale
     CompositionLocalProvider(
         com.simplechat.app.ui.theme.tokens.LocalThemeTokens provides tokens,
-        // Simple UI's shared row/button wheels read the host's native frame
-        // sampler here. Without it controls would fall back to the platform
-        // indication.
-        LocalRippleSampler provides com.simplechat.app.ui.common.nativeRippleSampler,
         // 旧入口保留：LocalChatColors 与 MaterialTheme.colorScheme 都来自同一份 tokens，
         // 存量组件不用改就能吃到主题文件（迁移计划见 docs/33 §33.7）。
         LocalChatColors provides tokens.colors,
@@ -142,17 +135,14 @@ fun SimpleChatTheme(
             fontScale = baseDensity.fontScale * fontScale,
         ),
     ) {
-        // 过渡期仍由 Simple_UI 提供纯 Compose 控件与明暗材质；界面风格已固定为
-        // Simple，不再提供 Simple/Liquid 选择，也不再注入 LiquidSettings。
-        // 后续阶段会用 app 内 Compose 组件替换这些控件并移除依赖。
-        SimpleUiStyle(VisualStyle.SIMPLE, dark, tokens.surface.material) {
-            MaterialTheme(
-                colorScheme = scheme,
-                typography = if (uiFontFamily != null) SimpleChatTypography.withFontFamily(uiFontFamily) else SimpleChatTypography,
-            ) {
-                ThemeContent(scheme.onBackground) {
-                    TypographyCategory(FontSlot.UI, content)
-                }
+        // B5：最后一个外部 UI 控件已本地化，不再需要旧主题桥注入
+        // 视觉风格 / 材质 / Liquid 设置 / 旧 ripple provider。
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = if (uiFontFamily != null) SimpleChatTypography.withFontFamily(uiFontFamily) else SimpleChatTypography,
+        ) {
+            ThemeContent(scheme.onBackground) {
+                TypographyCategory(FontSlot.UI, content)
             }
         }
     }

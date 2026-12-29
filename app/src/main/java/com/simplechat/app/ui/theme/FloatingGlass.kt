@@ -6,7 +6,6 @@ import com.simplechat.app.data.DefaultPanelOpacity
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import dev.simpleui.android.SurfaceRole
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.data.NativeCore
 import androidx.compose.runtime.Composable
@@ -71,22 +70,12 @@ internal fun floatingPanelSurface(control: InterfaceControl): Color {
         else -> colors.card
     }
     val effects = LocalControlEffects.current
-    val opacity = control.surfaceRole.bodyOpacity(LocalFloatingBaseOpacity.current, effects.usesOpacity(control))
+    // B5：Simple 路径下角色只决定“是否应用用户设定的面板不透明度”
+    // （旧 SurfaceRole.bodyOpacity 的 SIMPLE 分支：enabled ? requested : 1f）。
+    val opacity = if (effects.usesOpacity(control)) LocalFloatingBaseOpacity.current else 1f
     val plain = base.copy(alpha = opacity)
     return if (effects.usesAccent(control)) panelTint(plain) else plain
 }
-
-private val InterfaceControl.surfaceRole: SurfaceRole
-    get() = when (this) {
-        InterfaceControl.INPUT -> SurfaceRole.COMPOSER
-        InterfaceControl.INPUT_PANEL -> SurfaceRole.COMPOSER_PANEL
-        InterfaceControl.USER_BUBBLE -> SurfaceRole.MESSAGE
-        InterfaceControl.SIDEBAR -> SurfaceRole.SIDEBAR
-        InterfaceControl.MESSAGE_INDEX -> SurfaceRole.INDEX
-        InterfaceControl.SCROLL_BUTTON -> SurfaceRole.SCROLL_ACTION
-        InterfaceControl.MENU -> SurfaceRole.MENU
-        else -> SurfaceRole.PANEL
-    }
 
 /** Live blur is supported from Android 12, including in Battery Saver. */
 fun rememberLiveBlurAvailable(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

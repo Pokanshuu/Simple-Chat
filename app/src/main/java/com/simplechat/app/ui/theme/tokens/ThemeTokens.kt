@@ -1,8 +1,6 @@
 package com.simplechat.app.ui.theme.tokens
 
 import androidx.compose.foundation.shape.RoundedCornerShape
-import dev.simpleui.android.SimpleShape
-import dev.simpleui.android.SimpleGrid
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -11,6 +9,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.simplechat.app.ui.common.SimpleGrid
+import com.simplechat.app.ui.common.SimpleShape
 import com.simplechat.app.ui.theme.ChatColors
 
 /*
@@ -69,16 +69,80 @@ data class SpaceTokens(
 )
 
 /**
- * 一层投影的完整规格。
+ * 一层投影的完整规格（B5 回迁的本地类型，字段与取值和迁移前一致）。
  *
  * [elevation] 只描述范围，[ambient] / [spot] 的 alpha 单独描述浓淡；
  * [contactElevation] / [contactColor] 是贴边那一层。所有带阴影的界面元素
  * 都通过同一个 [com.simplechat.app.ui.common.surfaceShadow] 绘制，避免各写各的。
  */
-typealias SurfaceShadowSpec = dev.simpleui.android.SurfaceShadowSpec
-typealias ShadowTokens = dev.simpleui.android.ShadowTokens
+@Immutable
+data class SurfaceShadowSpec(
+    val elevation: Dp,
+    val ambient: Color,
+    val spot: Color,
+    val contactElevation: Dp,
+    val contactColor: Color,
+)
 
-typealias MaterialLayerTokens = dev.simpleui.android.MaterialLayerTokens
+/** 阴影（§15.4）：三档全局规格，大面积表面 / 浮层 / 小控件。 */
+@Immutable
+data class ShadowTokens(
+    /*
+     * 面积越大 -> 影子越大越柔。输入栏 / 输入面板 / 弹出菜单都是大面积表面，
+     * 半径在面积系数之外再给到 16dp，让它们的半影比右下角的小圆钮宽得多。
+     */
+    val panel: SurfaceShadowSpec = SurfaceShadowSpec(
+        elevation = 16.dp,
+        ambient = Color.Black.copy(alpha = 0.05f),
+        spot = Color.Black.copy(alpha = 0.08f),
+        contactElevation = 2.dp,
+        contactColor = Color.Black.copy(alpha = 0.07f),
+    ),
+    /** 抽屉 / 消息索引：整块浮在内容之上，需要更实的边界。 */
+    val raised: SurfaceShadowSpec = SurfaceShadowSpec(
+        elevation = 16.dp,
+        ambient = Color.Black.copy(alpha = 0.14f),
+        spot = Color.Black.copy(alpha = 0.20f),
+        contactElevation = 3.dp,
+        contactColor = Color.Black.copy(alpha = 0.08f),
+    ),
+    /** 回到底部这类小圆钮：面积小，影子要小、要轻，不能压过大面板。 */
+    val floating: SurfaceShadowSpec = SurfaceShadowSpec(
+        elevation = 8.dp,
+        ambient = Color.Black.copy(alpha = 0.04f),
+        spot = Color.Black.copy(alpha = 0.07f),
+        contactElevation = 2.dp,
+        contactColor = Color.Black.copy(alpha = 0.06f),
+    ),
+)
+
+/**
+ * 材质层权重（B5 回迁的本地类型）。
+ *
+ * 渲染顺序固定：backdrop → body → opticalEdge → content → interaction。
+ * 当前 Simple 路径只用默认 [Simple]（无 backdrop/opticalEdge）；保留字段是为了
+ * 主题文件（[ThemeSpec] 的 surface 覆盖）与 [ThemeResolver] 的既有契约不变。
+ */
+@Immutable
+data class MaterialLayerTokens(
+    val backdrop: Float = 0f,
+    val body: Float = 1f,
+    val opticalEdge: Float = 0f,
+    val interaction: Float = 1f,
+    val content: Float = 1f,
+) {
+    fun clamped() = copy(
+        backdrop = backdrop.coerceIn(0f, 1f),
+        body = body.coerceIn(0f, 1f),
+        opticalEdge = opticalEdge.coerceIn(0f, 1f),
+        interaction = interaction.coerceIn(0f, 1f),
+        content = content.coerceIn(0f, 1f),
+    )
+
+    companion object {
+        val Simple = MaterialLayerTokens()
+    }
+}
 
 /**
  * 表面 / 玻璃（docs/32 §32.3）。下限是**可读性红线**：主题文件可以调高，
