@@ -7532,6 +7532,87 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageIntentPlan(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_normalizedGeminiModel(
+    env: JNIEnv,
+    _: JObject,
+    model: JString,
+) -> jstring {
+    let model = string(&env, &model).unwrap_or_default();
+    output(&env, &chat_ui::image_route::normalized_gemini_model(&model))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_usesGeminiInteractions(
+    env: JNIEnv,
+    _: JObject,
+    model: JString,
+) -> jboolean {
+    let model = string(&env, &model).unwrap_or_default();
+    if chat_ui::image_route::uses_gemini_interactions(&model) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_nativeImageAdapter(
+    env: JNIEnv,
+    _: JObject,
+    native_responses_enabled: jboolean,
+    image_generation_enabled: jboolean,
+    model: JString,
+    resolved_api_style: JString,
+) -> jstring {
+    let model = string(&env, &model).unwrap_or_default();
+    let resolved_api_style = string(&env, &resolved_api_style).unwrap_or_default();
+    match chat_ui::image_route::native_image_adapter(
+        native_responses_enabled != 0,
+        image_generation_enabled != 0,
+        &model,
+        &resolved_api_style,
+    ) {
+        Some(adapter) => output(&env, &adapter),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imagePreviewAspectRatio(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    size: JString,
+    aspect_ratio: JString,
+) -> jfloat {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let size = string(&env, &size).unwrap_or_default();
+    let aspect_ratio = string(&env, &aspect_ratio).unwrap_or_default();
+    chat_ui::image_route::preview_aspect_ratio(&adapter, &size, &aspect_ratio).unwrap_or(f32::NAN)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageConnectionBase(
+    env: JNIEnv,
+    _: JObject,
+    chat_base_url: JString,
+    configured_base_url: JString,
+    reuse_chat_key: jboolean,
+) -> jstring {
+    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
+    let configured_base_url = string(&env, &configured_base_url).unwrap_or_default();
+    let value = match chat_ui::image_route::connection_base(
+        &chat_base_url,
+        &configured_base_url,
+        reuse_chat_key != 0,
+    ) {
+        Ok(url) => serde_json::json!({"ok": true, "url": url}),
+        Err(error) => serde_json::json!({"ok": false, "error": error.code()}),
+    };
+    output(&env, &value.to_string())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksNew(
     _: JNIEnv,
     _: JObject,

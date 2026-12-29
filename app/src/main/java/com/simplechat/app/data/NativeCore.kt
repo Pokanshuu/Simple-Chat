@@ -687,6 +687,17 @@ internal object NativeCore {
     external fun replyTimelinePlan(requestJson: String): String?
     external fun textLayoutPlan(requestJson: String): String?
     external fun imageIntentPlan(requestJson: String): String?
+    // Image model normalization / native adapter / image URL rules (chat-ui::image_route).
+    external fun normalizedGeminiModel(model: String): String
+    external fun usesGeminiInteractions(model: String): Boolean
+    external fun nativeImageAdapter(
+        nativeResponsesEnabled: Boolean,
+        imageGenerationEnabled: Boolean,
+        model: String,
+        resolvedApiStyle: String,
+    ): String?
+    external fun imagePreviewAspectRatio(adapter: String, size: String, aspectRatio: String): Float
+    external fun imageConnectionBase(chatBaseUrl: String, configuredBaseUrl: String, reuseChatKey: Boolean): String?
     external fun textChunksNew(maxChars: Int): Long
     external fun textChunksCall(handle: Long, text: String): String?
     external fun textChunksFree(handle: Long)

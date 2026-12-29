@@ -301,8 +301,6 @@ object ModelCatalog {
         .distinct().map { find(kind, it, contextWindows, metadata, overrides) }
 }
 
-private val geminiPreviewSuffix = Regex("-preview(?:-\\d{2}-\\d{2,4})?$")
-
 internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
     NativeCore.isOfficialOpenAiEndpoint(baseUrl)
 
@@ -315,8 +313,7 @@ internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
 internal fun supportsAnthropicPromptCaching(baseUrl: String): Boolean =
     NativeCore.supportsAnthropicPromptCaching(baseUrl)
 
-internal fun normalizedGeminiModel(id: String): String = id.lowercase().removePrefix("google/")
-    .removePrefix("models/").replace(geminiPreviewSuffix, "")
+internal fun normalizedGeminiModel(id: String): String = NativeCore.normalizedGeminiModel(id)
 
 const val DEEPSEEK_FLASH = "deepseek-flash"
 const val DEEPSEEK_PRO = "deepseek-v4-pro"
