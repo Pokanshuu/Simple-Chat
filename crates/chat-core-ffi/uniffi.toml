@@ -1,0 +1,6 @@
+[bindings.kotlin]
+package_name = "com.simplechat.core"
+cdylib_name = "android_bridge"
+
+[bindings.swift]
+module_name = "ChatCoreFFI"

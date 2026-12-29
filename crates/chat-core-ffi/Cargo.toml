@@ -1,0 +1,14 @@
+[package]
+name = "chat-core-ffi"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "chat_core_ffi"
+crate-type = ["lib", "staticlib"]
+
+[dependencies]
+chat-core = { path = "../chat-core" }
+thiserror.workspace = true
+uniffi.workspace = true

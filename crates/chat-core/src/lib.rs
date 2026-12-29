@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub mod model_catalog;
+
 /// Sentinel `parent_id` used by root messages. Matches Kotlin's
 /// `MessageEntity.ROOT_PARENT` (an empty string, not a non-empty placeholder).
 pub const ROOT_PARENT: &str = "";
