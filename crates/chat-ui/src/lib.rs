@@ -314,7 +314,6 @@ pub mod settings_overlays;
 pub mod share_export;
 pub mod share_render;
 pub mod share_selection;
-pub mod shell;
 pub mod sync_settings;
 pub mod theme_editor_state;
 pub mod thinking_overrides;
@@ -421,5 +420,28 @@ pub use share_export::{
     DEFAULT_SHARE_FILE_NAME, MAX_SHARE_FILE_NAME_UNITS,
 };
 pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};
-pub use shell::{ShellEvent, ShellRoute, ShellSettingsEntry, ShellState};
 pub use sync_settings::{SyncField, SyncSettingsEvent, SyncSettingsState};
+
+/// Transitional route vocabulary shared with `page_layers` (P3-1b).
+///
+/// The shell state machine now lives in Kotlin (`ui/shell/ShellStateMachine.kt`
+/// + `ShellController`), so the former Rust `shell` module, its state,
+/// events, invariants and tests were deleted in P3-1a. Only `ShellRoute` stays
+/// here, as a private module, because `page_layers` still accepts a typed route
+/// until P3-1b ports `page_layers` to Kotlin. This is not part of the public
+/// `chat_ui` API: delete it together with `page_layers` in P3-1b.
+mod shell {
+    use serde::{Deserialize, Serialize};
+
+    /// Top-level destination. Wire names are snake_case strings.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ShellRoute {
+        #[default]
+        Chat,
+        Favorites,
+        Settings,
+        ImageSettings,
+        ApiSettings,
+    }
+}

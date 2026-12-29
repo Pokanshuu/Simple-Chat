@@ -198,17 +198,16 @@ internal fun ChatRootContent(
     val configuration = LocalConfiguration.current
     val wideChatLayout = configuration.screenWidthDp >= WideChatMinWidthDp &&
         (configuration.screenWidthDp > configuration.screenHeightDp || configuration.screenWidthDp >= 1000)
-    // Navigation, search and dock state live in Rust (`chat-ui::shell`). Compose
-    // only renders the returned snapshot and forwards intents; process/config
-    // recreation round-trips through the Rust snapshot instead of duplicating
-    // the state machine here.
+    // Navigation, search and dock state live in the Kotlin `ShellController`
+    // (state machine in `ui/shell/ShellStateMachine.kt`). Compose only renders
+    // its snapshot and forwards intents; process/config recreation round-trips
+    // through `saveJson`/`restore`.
     val shell = rememberSaveable(
         saver = Saver<ShellController, String>(
             save = { it.saveJson() },
             restore = { ShellController.restore(it) },
         ),
     ) { ShellController() }
-    DisposableEffect(shell) { onDispose { shell.close() } }
     val shellState = shell.state
     val wideSidebarVisible = shellState.wideSidebarVisible
     val searchWasDocked = shellState.searchWasDocked

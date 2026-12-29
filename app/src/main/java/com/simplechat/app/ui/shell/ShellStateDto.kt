@@ -5,8 +5,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Routes of the Rust shell state machine (`chat_ui::shell::ShellRoute`).
- * [wire] is the exact string value used by the Rust serde representation.
+ * Routes of the shell state machine (formerly `chat_ui::shell::ShellRoute`).
+ * [wire] is the exact string value used by the saved snapshot / former serde
+ * representation, so persisted state stays readable.
  */
 @Serializable
 enum class ShellRoute(val wire: String) {
@@ -17,7 +18,7 @@ enum class ShellRoute(val wire: String) {
     @SerialName("api_settings") ApiSettings("api_settings"),
 }
 
-/** Settings destination (`chat_ui::shell::ShellSettingsEntry`). */
+/** Settings destination (formerly `chat_ui::shell::ShellSettingsEntry`). */
 @Serializable
 enum class ShellSettingsEntry(val wire: String) {
     @SerialName("root") Root("root"),
@@ -26,15 +27,17 @@ enum class ShellSettingsEntry(val wire: String) {
 }
 
 /**
- * Immutable snapshot owned and produced by Rust (`chat_ui::shell::ShellState`).
+ * Immutable snapshot of the Kotlin shell state machine (formerly
+ * `chat_ui::shell::ShellState`).
  *
- * Property order and defaults are aligned with the Rust struct: the KDoc order
- * below matches `ShellState`'s field order, [wideSidebarVisible] and
+ * Property order and defaults are aligned with the former Rust struct: the
+ * KDoc order below matches `ShellState`'s field order, [wideSidebarVisible] and
  * [pinnedGroupExpanded] default to `true`, and encoding the default DTO is
- * byte-identical to the native default snapshot (locked by `ShellControllerTest`).
+ * byte-identical to the historical default snapshot (locked by
+ * `ShellControllerTest` and `ShellStateTest`), so old saved state restores.
  *
- * All fields are exposed read-only; the only way to change them is dispatching
- * an event through [ShellController], which returns a fresh native snapshot.
+ * All fields are immutable; the only way to change them is a typed event
+ * through [ShellController], which publishes a fresh snapshot.
  */
 @Serializable
 data class ShellStateDto(
@@ -51,10 +54,11 @@ data class ShellStateDto(
 )
 
 /**
- * JSON dialect shared with Rust. `encodeDefaults` keeps null/default fields on
- * the wire (so the Kotlin default encodes exactly like the Rust default);
- * `ignoreUnknownKeys` lets an older Kotlin layer read snapshots after Rust adds
- * fields.
+ * JSON dialect of saved snapshots ([ShellController.saveJson] /
+ * [decodeShellState]). `encodeDefaults` keeps null/default fields on the wire
+ * (so the default snapshot encodes byte-for-byte like the historical Rust
+ * default); `ignoreUnknownKeys` lets a running build read snapshots written
+ * after new fields were added.
  */
 internal val ShellStateJson: Json = Json {
     encodeDefaults = true

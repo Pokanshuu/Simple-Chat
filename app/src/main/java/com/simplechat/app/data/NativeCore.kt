@@ -42,16 +42,10 @@ internal object NativeCore {
     external fun followDecision(remaining: Float, frameNanos: Long, detached: Boolean, canScrollForward: Boolean): Float
     external fun popupLayout(anchorX: Float, anchorY: Float, anchorWidth: Float, anchorHeight: Float, viewportWidth: Float, viewportHeight: Float, popupWidth: Float, popupHeight: Float, side: Int, align: Int, offset: Float, margin: Float): FloatArray?
 
-    // Rust-owned shell state machine (chat-ui::shell). Handles are opaque,
-    // process-local ids; 0 means creation failed and every call rejects it.
-    external fun shellNew(restoreJson: String?): Long
-    external fun shellFree(handle: Long)
-    external fun shellDispatch(handle: Long, eventJson: String): String?
-    external fun shellSnapshot(handle: Long): String?
-
     // Rust-owned composer UI state machine (chat-ui::composer_ui): input panel,
-    // expanded composer, image mode/aspect/model. Same opaque process-local
-    // handle contract as shell; ids are scoped to the composer registry.
+    // expanded composer, image mode/aspect/model. Handles are opaque,
+    // process-local ids; 0 means creation failed and every call rejects it;
+    // ids are scoped to the composer registry.
     external fun composerUiNew(restoreJson: String?): Long
     external fun composerUiFree(handle: Long)
     external fun composerUiDispatch(handle: Long, eventJson: String): String?
@@ -59,8 +53,8 @@ internal object NativeCore {
 
     // Rust-owned multi-select state machine (chat-ui::selection): owner,
     // active mode and selected ids shared by the drawer and favorites page.
-    // Same opaque process-local handle contract as shell; ids are scoped to
-    // the selection registry and never alias the other two.
+    // Same opaque process-local handle contract; ids are scoped to the
+    // selection registry and never alias the other registries.
     external fun selectionNew(restoreJson: String?): Long
     external fun selectionFree(handle: Long)
     external fun selectionDispatch(handle: Long, eventJson: String): String?
@@ -68,8 +62,8 @@ internal object NativeCore {
 
     // Rust-owned chat share / multi-select delete group selection
     // (chat-ui::share_selection): active mode and selected share-group ids.
-    // Same opaque process-local handle contract as shell; ids are scoped to
-    // the share-selection registry and never alias the other three. The
+    // Same opaque process-local handle contract; ids are scoped to the
+    // share-selection registry and never alias the other two. The
     // `close` event resets state without releasing the handle; `shareSelectionFree`
     // releases it.
     external fun shareSelectionNew(restoreJson: String?): Long
@@ -80,8 +74,8 @@ internal object NativeCore {
     // Rust-owned history-search page lifecycle (chat-ui::history_search):
     // query, page limit, loading/hasMore/failed flags and the generation token
     // that rejects stale database answers. Same opaque process-local handle
-    // contract as shell; ids are scoped to the history-search registry and
-    // never alias the other four. The hits payload and Room searches stay in
+    // contract; ids are scoped to the history-search registry and never alias
+    // the other three. The hits payload and Room searches stay in
     // Kotlin.
     external fun historySearchNew(restoreJson: String?): Long
     external fun historySearchFree(handle: Long)
@@ -91,8 +85,8 @@ internal object NativeCore {
     // Rust-owned favorites-page UI state (chat-ui::favorites_ui): the raw
     // search query, the active folder filter and the generation token that
     // rejects stale searchFavorites answers. Same opaque process-local handle
-    // contract as shell; ids are scoped to the favorites-ui registry and never
-    // alias the other five. The results payload and Room searches stay in
+    // contract; ids are scoped to the favorites-ui registry and never alias the
+    // other four. The results payload and Room searches stay in
     // Kotlin.
     external fun favoritesUiNew(restoreJson: String?): Long
     external fun favoritesUiFree(handle: Long)
@@ -102,8 +96,8 @@ internal object NativeCore {
     // Rust-owned settings-page navigation state (chat-ui::settings_nav): the
     // current page, the remembered API-profile editor id and the service-page
     // visit counter that drives a fresh visit. Same opaque process-local handle
-    // contract as shell; ids are scoped to the settings-nav registry and never
-    // alias the other six. The settings payload, dialogs and all page content
+    // contract; ids are scoped to the settings-nav registry and never alias the
+    // other five. The settings payload, dialogs and all page content
     // stay in Kotlin.
     external fun settingsNavNew(restoreJson: String?): Long
     external fun settingsNavFree(handle: Long)
@@ -113,8 +107,8 @@ internal object NativeCore {
     // Rust-owned onboarding-wizard UI state (chat-ui::onboarding): the current
     // step, raw API key, model/theme/import-mode selections, backup-import
     // flags and the Round-8 cross-chat-memory / thinking-display switches.
-    // Same opaque process-local handle contract as shell; ids are scoped to
-    // the onboarding registry and never alias the other seven. The transient
+    // Same opaque process-local handle contract; ids are scoped to the
+    // onboarding registry and never alias the other six. The transient
     // busy/error/pendingFile values, file I/O, key verification and the
     // SettingsStore writes in finish() stay in Kotlin.
     external fun onboardingNew(restoreJson: String?): Long
@@ -127,8 +121,8 @@ internal object NativeCore {
     // (`composerOwner`), per-message delete multi-select mode
     // (`deleteSelectionMode`) and the message owning the active text selection
     // (`textSelectionMessageId`). Same opaque process-local handle contract as
-    // shell; ids are scoped to the chat-selection registry and never alias the
-    // other eight. The `close` event resets the snapshot without releasing the
+    // above; ids are scoped to the chat-selection registry and never alias the
+    // other seven. The `close` event resets the snapshot without releasing the
     // handle; `chatSelectionFree` releases it. Compose `SelectionState`,
     // messages, drafts and the share/delete group selection stay in Kotlin.
     external fun chatSelectionNew(restoreJson: String?): Long

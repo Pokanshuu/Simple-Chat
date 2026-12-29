@@ -604,266 +604,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rippleFrame(
     }
 }
 
-/// Opaque shell-state handles for the JNI control surface.
-///
-/// The Kotlin `ShellController` owns one `jlong` per instance. Handles are
-/// monotonically increasing ids into this process-local registry rather than
-/// raw pointers: `0`, any never-issued value, a freed handle and a double
-/// `shellFree` are all rejected without dereferencing memory. Each state is a
-/// `Box<Mutex<ShellState>>`; the registry lock is held while a state is used,
-/// so `shellFree` can never race a dispatch/snapshot on the same handle.
-/// No Android, Activity or Context object is retained here.
-mod shell {
-    use chat_ui::ShellState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<ShellState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<ShellState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            // A panic elsewhere while holding the registry lock must not turn
-            // every later shell call into a failure; the map is only touched
-            // by short, non-panicking insert/remove/lookup operations.
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// Runs one JNI entry point without letting a panic cross the FFI
-    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
-    /// malformed or incompatible restore JSON all start from `Default`.
-    /// Shell state is a rebuildable UI snapshot, so a corrupt saved state must
-    /// never block startup. Returns `0` only if a handle cannot be allocated.
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => ShellState::restore(json).unwrap_or_default(),
-            None => ShellState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                // Counter wrapped (never in practice); restart without reusing 0.
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    /// Applies one event JSON and returns the new snapshot JSON. A malformed
-    /// event or a dead handle returns `None` and leaves the state untouched.
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        // Serialize before committing so a (theoretical) encoding failure
-        // cannot advance Rust while reporting null to Kotlin.
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    /// Returns the current state JSON without mutating anything.
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    /// Releases a handle. Returns `false` for 0, unknown and already-freed
-    /// handles; repeated frees are safe.
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use chat_ui::{ShellEvent, ShellRoute};
-
-        const DEFAULT_JSON: &str = concat!(
-            r#"{"route":"chat","settingsEntry":"root","searchMode":false,"#,
-            r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-            r#""searchWasDocked":false,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"#
-        );
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0), "free(0) must always be false");
-            assert_eq!(dispatch(0, r#"{"type":"togglePinnedGroup"}"#), None);
-            assert_eq!(snapshot(0), None);
-            // These ids are never issued (ids start at 1 and only increase), so
-            // they cannot belong to another test's live handle. Avoid small
-            // positive guesses: tests share this process-local registry.
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(dispatch(bad, r#"{"type":"togglePinnedGroup"}"#), None);
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-            // Freeing an unknown handle twice is harmless.
-            assert!(!free(4_000_000_000));
-            assert!(!free(4_000_000_000));
-        }
-
-        #[test]
-        fn lifecycle_create_dispatch_snapshot_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let opened = dispatch(handle, r#"{"type":"openSearch","docked":true}"#);
-            assert_eq!(
-                opened.as_deref(),
-                Some(concat!(
-                    r#"{"route":"chat","settingsEntry":"root","searchMode":true,"#,
-                    r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-                    r#""searchWasDocked":true,"wideSidebarVisible":true,"pinnedGroupExpanded":true,"openingSearchResult":false}"#
-                ))
-            );
-            assert_eq!(snapshot(handle), opened);
-
-            let selected = dispatch(handle, r#"{"type":"selectSearchResult","key":"m-1"}"#);
-            assert!(selected
-                .as_deref()
-                .unwrap()
-                .contains(r#""readingSearchResult":true,"selectedSearchResultKey":"m-1""#));
-            assert_eq!(snapshot(handle), selected);
-
-            // Malformed event: null result, state unchanged.
-            assert_eq!(dispatch(handle, "not json"), None);
-            assert_eq!(dispatch(handle, r#"{"type":"explode"}"#), None);
-            assert_eq!(dispatch(handle, ""), None);
-            assert_eq!(snapshot(handle), selected);
-
-            assert!(free(handle));
-            assert_eq!(snapshot(handle), None);
-            assert_eq!(dispatch(handle, r#"{"type":"exitSearch"}"#), None);
-            assert!(!free(handle), "double free must be safe and report false");
-
-            // Handle ids are not reused immediately, so a stale id stays dead.
-            let fresh = create(None);
-            assert_ne!(fresh, 0);
-            assert_ne!(fresh, handle);
-            assert!(free(fresh));
-        }
-
-        #[test]
-        fn restore_uses_saved_state_and_falls_back_to_default() {
-            let saved = concat!(
-                r#"{"route":"api_settings","settingsEntry":"api_profiles","searchMode":false,"#,
-                r#""readingSearchResult":false,"selectedSearchResultKey":null,"#,
-                r#""searchWasDocked":false,"wideSidebarVisible":false,"pinnedGroupExpanded":false,"openingSearchResult":false}"#
-            );
-            let handle = create(Some(saved));
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(saved));
-            assert!(free(handle));
-
-            // Blank, malformed and unknown-route snapshots all start clean.
-            for bad in ["", "   ", "not json", "{", r#"{"route":"nowhere"}"#, r#"{"searchMode":"yes"}"#] {
-                let handle = create(Some(bad));
-                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
-                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON), "restore fallback for {bad}");
-                assert!(free(handle));
-            }
-        }
-
-        #[test]
-        fn handles_are_independent() {
-            let a = create(None);
-            let b = create(None);
-            assert_ne!(a, b);
-            let a_next = dispatch(a, r#"{"type":"openFavorites"}"#).unwrap();
-            assert!(a_next.contains(r#""route":"favorites""#));
-            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(a));
-            let b_next = dispatch(b, r#"{"type":"togglePinnedGroup"}"#).unwrap();
-            assert!(b_next.contains(r#""pinnedGroupExpanded":false"#));
-            assert!(free(b));
-        }
-
-        #[test]
-        fn concurrent_dispatch_on_one_handle_is_serialized() {
-            let handle = create(None);
-            let workers: Vec<_> = (0..4)
-                .map(|_| {
-                    std::thread::spawn(move || {
-                        for _ in 0..25 {
-                            let next = dispatch(handle, r#"{"type":"togglePinnedGroup"}"#)
-                                .expect("toggle must succeed");
-                            let parsed: ShellState =
-                                serde_json::from_str(&next).expect("valid snapshot");
-                            assert!(parsed.invariants_hold());
-                        }
-                    })
-                })
-                .collect();
-            for worker in workers {
-                worker.join().expect("worker must not panic");
-            }
-            // 4 * 25 toggles = even: back to the default pinned=true.
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(handle));
-        }
-
-        #[test]
-        fn route_and_search_events_cross_the_handle_unchanged() {
-            let handle = create(None);
-            let settings = dispatch(handle, r#"{"type":"navigate","route":"settings"}"#).unwrap();
-            let parsed: ShellState = serde_json::from_str(&settings).unwrap();
-            assert_eq!(parsed.route, ShellRoute::Settings);
-            assert!(settings.contains(r#""settingsEntry":"root""#));
-
-            let image = dispatch(handle, r#"{"type":"openSettings","entry":"image_api"}"#).unwrap();
-            let parsed: ShellState = serde_json::from_str(&image).unwrap();
-            assert_eq!(parsed.route, ShellRoute::ImageSettings);
-            assert_eq!(parsed.settings_entry, chat_ui::ShellSettingsEntry::ImageApi);
-
-            // Navigating away while searching exits search; the docked marker
-            // restores the hidden wide sidebar.
-            dispatch(handle, r#"{"type":"openSearch","docked":true}"#).unwrap();
-            dispatch(handle, r#"{"type":"setWideSidebarVisible","value":false}"#).unwrap();
-            let left = dispatch(handle, r#"{"type":"openFavorites"}"#).unwrap();
-            let parsed: ShellState = serde_json::from_str(&left).unwrap();
-            assert_eq!(parsed.route, ShellRoute::Favorites);
-            assert!(!parsed.search_mode && !parsed.search_was_docked);
-            assert!(parsed.wide_sidebar_visible);
-            assert!(parsed.invariants_hold());
-            assert_eq!(
-                parsed.apply(&ShellEvent::BackToChat).route,
-                ShellRoute::Chat
-            );
-            assert!(free(handle));
-        }
-    }
-
-}
-
 /// Opaque streaming text-chunk handles. Each `StreamingTextChunks` owns one
 /// `jlong`; `free` removes the box so it cannot race an in-flight call.
 mod text_chunks {
@@ -1049,12 +789,9 @@ mod compaction_batch {
 /// is used, so `composerUiFree` can never race a dispatch/snapshot on the same
 /// handle. No Android, Activity or Context object is retained here.
 ///
-/// This registry is independent of `mod shell`: each starts its own id
-/// sequence at 1, and an id is only ever passed to the JNI family that issued
-/// it. The two state machines are separate values and cannot alias each other.
-/// The pattern is intentionally kept beside the shell registry instead of
-/// abstracting over both, so the already-shipped shell path stays byte-for-byte
-/// untouched.
+/// Every remaining registry starts its own id sequence at 1, and an id is only
+/// ever passed to the JNI family that issued it. The state machines are
+/// separate values and cannot alias each other.
 mod composer_ui {
     use chat_ui::ComposerUiState;
     use std::collections::HashMap;
@@ -1304,35 +1041,6 @@ mod composer_ui {
         }
 
         #[test]
-        fn composer_and_shell_registries_do_not_alias() {
-            let composer = create(None);
-            let shell = super::super::shell::create(None);
-            assert_ne!(composer, 0);
-            assert_ne!(shell, 0);
-
-            // Events through one family never change the other state.
-            let opened = dispatch(
-                composer,
-                r#"{"type":"openPanel","panel":"thinking","gpt":true}"#,
-            )
-            .unwrap();
-            assert!(opened.contains(r#""panel":"thinking""#));
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("panel"));
-
-            // Freeing the composer handle does not invalidate the live shell handle.
-            assert!(free(composer));
-            let shell_next = super::super::shell::dispatch(
-                shell,
-                r#"{"type":"openFavorites"}"#,
-            )
-            .unwrap();
-            assert!(shell_next.contains(r#""route":"favorites""#));
-            assert!(super::super::shell::free(shell));
-        }
-
-        #[test]
         fn concurrent_dispatch_on_one_handle_is_serialized() {
             let handle = create(None);
             // Every worker toggles the expanded composer. An even total (4 * 25)
@@ -1434,11 +1142,11 @@ mod composer_ui {
 /// used, so `selectionFree` can never race a dispatch/snapshot on the same
 /// handle. No Android, Activity or Context object is retained here.
 ///
-/// This registry is independent of `mod shell` and `mod composer_ui`: each
-/// starts its own id sequence at 1, and an id is only ever passed to the JNI
-/// family that issued it. The state machines are separate values and cannot
-/// alias each other. The pattern is intentionally kept beside the other two
-/// registries instead of refactoring the already-shipped shell/composer paths.
+/// This registry is independent of `mod composer_ui`: each starts its own id
+/// sequence at 1, and an id is only ever passed to the JNI family that issued
+/// it. The state machines are separate values and cannot alias each other. The
+/// pattern is intentionally kept beside the other registries instead of
+/// refactoring the already-shipped composer path.
 mod selection {
     use chat_ui::SelectionState;
     use std::collections::HashMap;
@@ -1672,13 +1380,11 @@ mod selection {
         }
 
         #[test]
-        fn selection_registry_does_not_alias_shell_or_composer() {
+        fn selection_registry_does_not_alias_composer() {
             let selection = create(None);
             let composer = super::super::composer_ui::create(None);
-            let shell = super::super::shell::create(None);
             assert_ne!(selection, 0);
             assert_ne!(composer, 0);
-            assert_ne!(shell, 0);
 
             // Events through one family never change another state.
             let entered = dispatch(
@@ -1694,29 +1400,21 @@ mod selection {
                     r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
                 ))
             );
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("selectedIds"));
-
             // Even though every registry starts numbering at 1, a selection
-            // handle is not a valid shell/composer handle and vice versa: the
-            // lookup rejects ids that were never issued by that registry.
-            let foreign_id = shell + 10_000_000;
+            // handle is not a valid composer handle and vice versa: the lookup
+            // rejects ids that were never issued by that registry.
+            let foreign_id = composer + 10_000_000;
             assert_eq!(snapshot(foreign_id), None);
             assert!(!free(foreign_id));
 
             // Freeing the selection handle does not invalidate the live others.
             assert!(free(selection));
-            let shell_next =
-                super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
-            assert!(shell_next.contains(r#""route":"favorites""#));
             let composer_next = super::super::composer_ui::dispatch(
                 composer,
                 r#"{"type":"toggleExpanded"}"#,
             )
             .unwrap();
             assert!(composer_next.contains(r#""composerExpanded":true"#));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
         }
 
@@ -1826,10 +1524,10 @@ mod selection {
 /// snapshot on the same handle. No Android, Activity or Context object is
 /// retained here.
 ///
-/// This registry is independent of `mod shell`, `mod composer_ui` and the
-/// history/favorites `mod selection`: each starts its own id sequence at 1, and
-/// an id is only ever passed to the JNI family that issued it. The state
-/// machines are separate values and cannot alias each other. A `Close` *event*
+/// This registry is independent of `mod composer_ui` and the history/favorites
+/// `mod selection`: each starts its own id sequence at 1, and an id is only
+/// ever passed to the JNI family that issued it. The state machines are
+/// separate values and cannot alias each other. A `Close` *event*
 /// (`{"type":"close"}`) only resets the state; the handle stays alive for a
 /// later `begin`, while `shareSelectionFree` releases it for good.
 mod share_selection {
@@ -2111,11 +1809,9 @@ mod share_selection {
             let share = create(None);
             let selection = super::super::selection::create(None);
             let composer = super::super::composer_ui::create(None);
-            let shell = super::super::shell::create(None);
             assert_ne!(share, 0);
             assert_ne!(selection, 0);
             assert_ne!(composer, 0);
-            assert_ne!(shell, 0);
 
             // Events through one family never change another state.
             let opened = dispatch(share, &begin("m1")).unwrap();
@@ -2131,10 +1827,6 @@ mod share_selection {
                     r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
                 ))
             );
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("selectedIds"));
-
             // Even though every registry starts numbering at 1, a share handle
             // is only meaningful to the share registry. Never-issued ids are
             // rejected here too.
@@ -2150,15 +1842,11 @@ mod share_selection {
             )
             .unwrap();
             assert!(selection_next.contains(r#""owner":"history""#));
-            let shell_next =
-                super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
-            assert!(shell_next.contains(r#""route":"favorites""#));
             let composer_next =
                 super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#)
                     .unwrap();
             assert!(composer_next.contains(r#""composerExpanded":true"#));
             assert!(super::super::selection::free(selection));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
         }
 
@@ -2278,60 +1966,6 @@ mod share_selection {
             assert!(free(handle));
         }
     }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    shell::guarded(0, || {
-        // `null`, an unreadable string or an exception all read as "no restore".
-        let restore = string(&env, &restore_json);
-        shell::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = shell::guarded(false, || shell::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    shell::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = shell::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shellSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    shell::guarded(null_mut(), || {
-        let Some(snapshot) = shell::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
 }
 
 #[no_mangle]
@@ -2507,12 +2141,12 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareSelectionSna
 /// snapshot on the same handle. No Android, Activity or Context object is
 /// retained here.
 ///
-/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
-/// selection` and `mod share_selection`: each starts its own id sequence at 1,
-/// and an id is only ever passed to the JNI family that issued it. The state
-/// machines are separate values and cannot alias each other. Closing the
-/// Kotlin controller releases the handle for good; there is no `close` event
-/// (a cleared search box is the `updateQuery` event with a blank value).
+/// This registry is independent of `mod composer_ui`, `mod selection` and
+/// `mod share_selection`: each starts its own id sequence at 1, and an id is
+/// only ever passed to the JNI family that issued it. The state machines are
+/// separate values and cannot alias each other. Closing the Kotlin controller
+/// releases the handle for good; there is no `close` event (a cleared search
+/// box is the `updateQuery` event with a blank value).
 mod history_search {
     use chat_ui::HistorySearchState;
     use std::collections::HashMap;
@@ -2819,12 +2453,10 @@ mod history_search {
             let history = create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
-            let shell = super::super::shell::create(None);
             let composer = super::super::composer_ui::create(None);
             assert_ne!(history, 0);
             assert_ne!(selection, 0);
             assert_ne!(share, 0);
-            assert_ne!(shell, 0);
             assert_ne!(composer, 0);
 
             // Events through the history handle never change another state.
@@ -2839,9 +2471,6 @@ mod history_search {
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
             );
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("generation"));
             let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
             assert!(composer_json.contains(r#""panel":"none""#));
             assert!(!composer_json.contains("needle"));
@@ -2849,7 +2478,7 @@ mod history_search {
             // Even though every registry starts numbering at 1, a history
             // handle is not a valid handle in any other family and vice versa:
             // the lookup rejects ids that were never issued by that registry.
-            let foreign_id = shell + 10_000_000;
+            let foreign_id = composer + 10_000_000;
             assert_eq!(snapshot(foreign_id), None);
             assert!(!free(foreign_id));
 
@@ -2874,9 +2503,6 @@ mod history_search {
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
-            let shell_next =
-                super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
-            assert!(shell_next.contains(r#""route":"favorites""#));
             let composer_next = super::super::composer_ui::dispatch(
                 composer,
                 r#"{"type":"toggleExpanded"}"#,
@@ -2885,7 +2511,6 @@ mod history_search {
             assert!(composer_next.contains(r#""composerExpanded":true"#));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
         }
 
@@ -3082,13 +2707,13 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchSnap
 /// on the same handle. No Android, Activity or Context object is retained
 /// here.
 ///
-/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
-/// selection`, `mod share_selection` and `mod history_search`: each starts
-/// its own id sequence at 1, and an id is only ever passed to the JNI family
-/// that issued it. The state machines are separate values and cannot alias
-/// each other. Closing the Kotlin controller releases the handle for good;
-/// there is no `close` event (clearing the search box is `updateQuery` with a
-/// blank value, and `refreshSearch` never clears the query).
+/// This registry is independent of `mod composer_ui`, `mod selection`,
+/// `mod share_selection` and `mod history_search`: each starts its own id
+/// sequence at 1, and an id is only ever passed to the JNI family that issued
+/// it. The state machines are separate values and cannot alias each other.
+/// Closing the Kotlin controller releases the handle for good; there is no
+/// `close` event (clearing the search box is `updateQuery` with a blank value,
+/// and `refreshSearch` never clears the query).
 mod favorites_ui {
     use chat_ui::FavoritesUiState;
     use std::collections::HashMap;
@@ -3433,13 +3058,11 @@ mod favorites_ui {
             let history = super::super::history_search::create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
-            let shell = super::super::shell::create(None);
             let composer = super::super::composer_ui::create(None);
             assert_ne!(favorites, 0);
             assert_ne!(history, 0);
             assert_ne!(selection, 0);
             assert_ne!(share, 0);
-            assert_ne!(shell, 0);
             assert_ne!(composer, 0);
 
             // Events through the favorites handle never change another state.
@@ -3460,9 +3083,6 @@ mod favorites_ui {
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
             );
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("searchGeneration"));
             let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
             assert!(composer_json.contains(r#""panel":"none""#));
             assert!(!composer_json.contains("needle"));
@@ -3490,7 +3110,6 @@ mod favorites_ui {
                 &format!(r#"{{"type":"begin","messageId":"m1","groups":{GROUPS_JSON}}}"#),
             )
             .unwrap();
-            super::super::shell::dispatch(shell, r#"{"type":"openFavorites"}"#).unwrap();
             super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
             assert_eq!(snapshot(favorites).as_deref(), Some(SEARCHING_JSON));
 
@@ -3505,16 +3124,12 @@ mod favorites_ui {
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
-            assert!(super::super::shell::snapshot(shell)
-                .unwrap()
-                .contains(r#""route":"favorites""#));
             assert!(super::super::composer_ui::snapshot(composer)
                 .unwrap()
                 .contains(r#""composerExpanded":true"#));
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
         }
 
@@ -3984,13 +3599,13 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesUiSnapsh
 /// is used, so `settingsNavFree` can never race a dispatch or snapshot on the
 /// same handle. No Android, Activity or Context object is retained here.
 ///
-/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
-/// selection`, `mod share_selection`, `mod history_search` and `mod
-/// favorites_ui`: each starts its own id sequence at 1, and an id is only ever
-/// passed to the JNI family that issued it. The state machines are separate
-/// values and cannot alias each other. Closing the Kotlin controller releases
-/// the handle for good; there is no `close` event (leaving the editor is
-/// `back`, and `openProfile` with a blank id is ignored, never a clear).
+/// This registry is independent of `mod composer_ui`, `mod selection`,
+/// `mod share_selection`, `mod history_search` and `mod favorites_ui`: each
+/// starts its own id sequence at 1, and an id is only ever passed to the JNI
+/// family that issued it. The state machines are separate values and cannot
+/// alias each other. Closing the Kotlin controller releases the handle for
+/// good; there is no `close` event (leaving the editor is `back`, and
+/// `openProfile` with a blank id is ignored, never a clear).
 mod settings_nav {
     use chat_ui::SettingsNavState;
     use std::collections::HashMap;
@@ -4336,14 +3951,12 @@ mod settings_nav {
             let history = super::super::history_search::create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
-            let shell = super::super::shell::create(None);
             let composer = super::super::composer_ui::create(None);
             assert_ne!(settings, 0);
             assert_ne!(favorites, 0);
             assert_ne!(history, 0);
             assert_ne!(selection, 0);
             assert_ne!(share, 0);
-            assert_ne!(shell, 0);
             assert_ne!(composer, 0);
 
             // Events through the settings handle never change another state.
@@ -4367,9 +3980,6 @@ mod settings_nav {
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
             );
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("editingProfileId"));
             let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
             assert!(composer_json.contains(r#""panel":"none""#));
             assert!(!composer_json.contains("editingProfileId"));
@@ -4403,8 +4013,6 @@ mod settings_nav {
                 &format!(r#"{{"type":"begin","messageId":"m1","groups":{groups}}}"#),
             )
             .unwrap();
-            super::super::shell::dispatch(shell, r#"{"type":"openSettings","entry":"image_api"}"#)
-                .unwrap();
             super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
             assert_eq!(snapshot(settings).as_deref(), Some(PROFILE_JSON));
             assert!(!snapshot(settings).unwrap().contains("route"));
@@ -4425,9 +4033,6 @@ mod settings_nav {
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
-            assert!(super::super::shell::snapshot(shell)
-                .unwrap()
-                .contains(r#""settingsEntry":"image_api""#));
             assert!(super::super::composer_ui::snapshot(composer)
                 .unwrap()
                 .contains(r#""composerExpanded":true"#));
@@ -4435,7 +4040,6 @@ mod settings_nav {
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
         }
 
@@ -4673,10 +4277,10 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavSnapsh
 /// is used, so `onboardingFree` can never race a dispatch or snapshot on the
 /// same handle. No Android, Activity or Context object is retained here.
 ///
-/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
-/// selection`, `mod share_selection`, `mod history_search`, `mod favorites_ui`
-/// and `mod settings_nav`: each starts its own id sequence at 1, and an id is
-/// only ever passed to the JNI family that issued it. The state machines are
+/// This registry is independent of `mod composer_ui`, `mod selection`,
+/// `mod share_selection`, `mod history_search`, `mod favorites_ui` and
+/// `mod settings_nav`: each starts its own id sequence at 1, and an id is only
+/// ever passed to the JNI family that issued it. The state machines are
 /// separate values and cannot alias each other. Closing the Kotlin controller
 /// releases the handle for good; there is no `close` event (leaving the wizard
 /// is `previous` / `skipKey`, and closing the import dialog is
@@ -5211,11 +4815,10 @@ mod onboarding {
             let history = super::super::history_search::create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
-            let shell = super::super::shell::create(None);
             let composer = super::super::composer_ui::create(None);
             let settings = super::super::settings_nav::create(None);
             for handle in [
-                onboarding, favorites, history, selection, share, shell, composer, settings,
+                onboarding, favorites, history, selection, share, composer, settings,
             ] {
                 assert_ne!(handle, 0);
             }
@@ -5249,9 +4852,6 @@ mod onboarding {
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
             );
-            let shell_json = super::super::shell::snapshot(shell).unwrap();
-            assert!(shell_json.contains(r#""route":"chat""#));
-            assert!(!shell_json.contains("apiKey"));
             let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
             assert!(composer_json.contains(r#""panel":"none""#));
             assert!(!composer_json.contains("apiKey"));
@@ -5268,7 +4868,7 @@ mod onboarding {
             assert!(!free(foreign_id));
             assert_eq!(dispatch(foreign_id, r#"{"type":"next"}"#), None);
 
-            // Events in the other seven families do not touch onboarding state.
+            // Events in the other six families do not touch onboarding state.
             super::super::favorites_ui::dispatch(
                 favorites,
                 r#"{"type":"updateQuery","value":"needle"}"#,
@@ -5290,8 +4890,6 @@ mod onboarding {
                 &format!(r#"{{"type":"begin","messageId":"m1","groups":{groups}}}"#),
             )
             .unwrap();
-            super::super::shell::dispatch(shell, r#"{"type":"openSettings","entry":"image_api"}"#)
-                .unwrap();
             super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
             super::super::settings_nav::dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#)
                 .unwrap();
@@ -5320,9 +4918,6 @@ mod onboarding {
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
-            assert!(super::super::shell::snapshot(shell)
-                .unwrap()
-                .contains(r#""settingsEntry":"image_api""#));
             assert!(super::super::composer_ui::snapshot(composer)
                 .unwrap()
                 .contains(r#""composerExpanded":true"#));
@@ -5334,7 +4929,6 @@ mod onboarding {
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
             assert!(super::super::settings_nav::free(settings));
         }
@@ -5633,8 +5227,8 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingSnapsho
 /// snapshot on the same handle. No Android, Activity or Context object is
 /// retained here.
 ///
-/// This registry is independent of `mod shell`, `mod composer_ui`, `mod
-/// selection`, `mod share_selection`, `mod history_search`, `mod favorites_ui`,
+/// This registry is independent of `mod composer_ui`, `mod selection`,
+/// `mod share_selection`, `mod history_search`, `mod favorites_ui`,
 /// `mod settings_nav` and `mod onboarding`: each starts its own id sequence at
 /// 1, and an id is only ever passed to the JNI family that issued it. The state
 /// machines are separate values and cannot alias each other. The `close` event
@@ -5957,7 +5551,6 @@ mod chat_selection {
         #[test]
         fn chat_selection_registry_does_not_alias_other_registries() {
             let chat = create(None);
-            let shell = super::super::shell::create(None);
             let composer = super::super::composer_ui::create(None);
             let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
@@ -5966,13 +5559,12 @@ mod chat_selection {
             let settings = super::super::settings_nav::create(None);
             let onboarding = super::super::onboarding::create(None);
             for handle in [
-                chat, shell, composer, selection, share, history, favorites, settings, onboarding,
+                chat, composer, selection, share, history, favorites, settings, onboarding,
             ] {
                 assert_ne!(handle, 0);
             }
 
             let onboarding_before = super::super::onboarding::snapshot(onboarding).unwrap();
-            let shell_before = super::super::shell::snapshot(shell).unwrap();
             let composer_before = super::super::composer_ui::snapshot(composer).unwrap();
 
             // Events through the chat-selection handle never change another
@@ -6008,10 +5600,6 @@ mod chat_selection {
                 Some(onboarding_before.as_str())
             );
             assert_eq!(
-                super::super::shell::snapshot(shell).as_deref(),
-                Some(shell_before.as_str())
-            );
-            assert_eq!(
                 super::super::composer_ui::snapshot(composer).as_deref(),
                 Some(composer_before.as_str())
             );
@@ -6024,7 +5612,7 @@ mod chat_selection {
             assert_eq!(dispatch(foreign_id, r#"{"type":"close"}"#), None);
             assert!(!free(foreign_id));
 
-            // Events in the other eight families do not touch chat state.
+            // Events in the other seven families do not touch chat state.
             super::super::favorites_ui::dispatch(
                 favorites,
                 r#"{"type":"updateQuery","value":"needle"}"#,
@@ -6046,8 +5634,6 @@ mod chat_selection {
                 &format!(r#"{{"type":"begin","messageId":"m1","groups":{groups}}}"#),
             )
             .unwrap();
-            super::super::shell::dispatch(shell, r#"{"type":"openSettings","entry":"image_api"}"#)
-                .unwrap();
             super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#).unwrap();
             super::super::settings_nav::dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#)
                 .unwrap();
@@ -6075,9 +5661,6 @@ mod chat_selection {
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
-            assert!(super::super::shell::snapshot(shell)
-                .unwrap()
-                .contains(r#""settingsEntry":"image_api""#));
             assert!(super::super::composer_ui::snapshot(composer)
                 .unwrap()
                 .contains(r#""composerExpanded":true"#));
@@ -6092,7 +5675,6 @@ mod chat_selection {
             assert!(super::super::history_search::free(history));
             assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
-            assert!(super::super::shell::free(shell));
             assert!(super::super::composer_ui::free(composer));
             assert!(super::super::settings_nav::free(settings));
             assert!(super::super::onboarding::free(onboarding));
@@ -6455,9 +6037,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionSnap
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
 /// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
-/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
-/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
-/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
+/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay exactly eight. Every call parses one
 /// request JSON, runs the pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -6597,9 +6179,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_favoritesView(
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
 /// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
-/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
-/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
-/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
+/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay exactly eight. Every call parses one
 /// request JSON, runs one pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -6874,9 +6456,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatMessageListEn
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
 /// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
-/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
-/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
-/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
+/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay exactly eight. Every call parses one
 /// request JSON, runs the pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -7036,9 +6618,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyGroups(
 ///
 /// This module is deliberately **not** a state registry: there is no handle,
 /// no `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
-/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
-/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
-/// `onboarding`, `chat_selection`) stay exactly nine. Every call is a pure
+/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
+/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay exactly eight. Every call is a pure
 /// function of its arguments; there is no shared mutable state, so it is safe
 /// from any thread and safe to call concurrently.
 ///
@@ -7584,9 +7166,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksFree(
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
 /// `NEXT_HANDLE`, no map and nothing retained between calls, so the nine
-/// stateful JNI registries (`shell`, `composer_ui`, `selection`,
-/// `share_selection`, `history_search`, `favorites_ui`, `settings_nav`,
-/// `onboarding`, `chat_selection`) stay exactly nine. Every call parses one
+/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
+/// `history_search`, `favorites_ui`, `settings_nav`, `onboarding`,
+/// `chat_selection`) stay exactly eight. Every call parses one
 /// request JSON, runs the pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
