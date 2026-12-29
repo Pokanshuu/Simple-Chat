@@ -2,18 +2,22 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.ApiImage
 import com.simplechat.app.data.Attachment
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
+import com.simplechat.app.net.ClaudeAdaptiveModel
 import com.simplechat.app.net.DEEPSEEK_FLASH
-import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.claudeAdaptiveModel
 import com.simplechat.app.net.imageToolDefinition
 import com.simplechat.app.net.imageToolInstruction
 import com.simplechat.app.net.serverSearchInstruction
 import com.simplechat.app.net.withTrailingTurnNote
 import com.simplechat.app.net.anthropic.AnthropicMessageParam
-import com.simplechat.app.net.anthropic.AnthropicRequestDefaults
+import com.simplechat.app.net.anthropic.AnthropicOutputConfig
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.net.anthropic.AnthropicThinking
 import com.simplechat.app.net.anthropic.AnthropicTitle
 import com.simplechat.app.net.anthropic.AnthropicTool
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -130,30 +134,7 @@ internal fun buildAnthropicRequest(
         }
     }
 
-    /*
-     * 原版 Anthropic 的硬约束（DeepSeek 扩展不适用）：
-     * - `max_tokens` 必填；
-     * - 开启思考时 `thinking.budget_tokens` 必填（≥1024）且**必须小于** `max_tokens`；
-     * - 开启思考时 `temperature` 只能为 1（干脆不发）。
-     */
-    var effectiveMaxTokens = if (deepSeekExtensions) {
-        maxTokens?.takeIf { it > 0 }
-    } else {
-        maxTokens?.takeIf { it > 0 } ?: AnthropicRequestDefaults.MaxTokens
-    }
-    effectiveMaxTokens = effectiveMaxTokens?.let { minOf(it, outputLimit ?: it) }
-    val claudeAdaptive = if (deepSeekExtensions) null else com.simplechat.app.net.claudeAdaptiveModel(model)
-    val vanillaThinking = !deepSeekExtensions && claudeAdaptive == null && thinkingEnabled &&
-        (outputLimit == null || outputLimit > AnthropicRequestDefaults.MinThinkingBudgetTokens)
-    var thinkingBudget = AnthropicRequestDefaults.MaxThinkingBudgetTokens
-    if (vanillaThinking) {
-        thinkingBudget = minOf(thinkingBudget, outputLimit?.minus(1) ?: thinkingBudget)
-        // 给正文留出空间：max_tokens 至少要比预算多 1024
-        effectiveMaxTokens = maxOf(
-            effectiveMaxTokens ?: 0,
-            minOf(thinkingBudget + AnthropicRequestDefaults.MinThinkingBudgetTokens, outputLimit ?: Int.MAX_VALUE),
-        )
-    }
+    val claudeAdaptive = if (deepSeekExtensions) null else claudeAdaptiveModel(model)
 
     /*
      * ★ **历史对话的跨端点兼容**（换服务商 / 换端口后继续聊）。
@@ -227,42 +208,73 @@ internal fun buildAnthropicRequest(
     val tailNote = listOfNotNull(reminderNote, turnContextNote.takeIf { it.isNotBlank() })
         .joinToString("\n\n")
     val messagesWithTime = withTrailingTurnNote(outgoingMessages, tailNote)
+    val sampling = samplingPlan(
+        model = model,
+        thinkingEnabled = thinkingEnabled,
+        maxTokens = maxTokens,
+        outputLimit = outputLimit,
+        deepSeekExtensions = deepSeekExtensions,
+        serverSampling = serverSampling,
+        reasoningEffort = reasoningEffort,
+        temperature = temperature,
+        topP = topP,
+        adaptive = claudeAdaptive,
+    )
     return AnthropicRequest(
         model = model,
         system = effectiveToolSystem,
         messages = messagesWithTime,
-        thinking = when {
-            deepSeekExtensions && thinkingEnabled -> AnthropicThinking.Enabled
-            deepSeekExtensions -> AnthropicThinking.Disabled
-            claudeAdaptive != null && (thinkingEnabled || !claudeAdaptive.canDisableThinking) -> AnthropicThinking(
-                "adaptive", display = "summarized".takeIf { claudeAdaptive.explicitDisplay },
-            )
-            claudeAdaptive != null -> AnthropicThinking.Disabled
-            vanillaThinking -> AnthropicThinking.enabledWithBudget(
-                thinkingBudget,
-            )
-            // 原版：关闭思考 = **省略这个字段**（不接受 type=disabled）
-            else -> null
-        },
+        thinking = sampling.thinking,
         tools = tools,
         title = title,
-        maxTokens = effectiveMaxTokens,
-        // 原版 Anthropic 不允许同时改 temperature 与 top_p；这里只发 temperature
-        temperature = when {
-            serverSampling -> null
-            deepSeekExtensions -> temperature.takeUnless { thinkingEnabled }
-            claudeAdaptive != null && (!claudeAdaptive.acceptsTemperature || thinkingEnabled) -> null
-            !vanillaThinking -> temperature ?: 1.0
-            else -> null
-        },
-        topP = topP.takeIf { deepSeekExtensions && !serverSampling && com.simplechat.app.net.adjustableTopP(model, thinkingEnabled) },
-        outputConfig = when {
-            !thinkingEnabled -> null
-            deepSeekExtensions -> reasoningEffort
-            claudeAdaptive != null -> reasoningEffort
-            else -> null
-        }?.let { com.simplechat.app.net.anthropic.AnthropicOutputConfig(it) },
+        maxTokens = sampling.maxTokens,
+        temperature = sampling.temperature,
+        topP = sampling.topP,
+        outputConfig = sampling.outputConfig,
     )
+}
+
+@Serializable
+private data class SamplingPlan(
+    val maxTokens: Int? = null,
+    val thinking: AnthropicThinking? = null,
+    val temperature: Double? = null,
+    val topP: Double? = null,
+    val outputConfig: AnthropicOutputConfig? = null,
+)
+
+private fun samplingPlan(
+    model: String,
+    thinkingEnabled: Boolean,
+    maxTokens: Int?,
+    outputLimit: Int?,
+    deepSeekExtensions: Boolean,
+    serverSampling: Boolean,
+    reasoningEffort: String?,
+    temperature: Double?,
+    topP: Double?,
+    adaptive: ClaudeAdaptiveModel?,
+): SamplingPlan {
+    val request = buildJsonObject {
+        put("model", model)
+        put("thinkingEnabled", thinkingEnabled)
+        maxTokens?.let { put("maxTokens", it) }
+        outputLimit?.let { put("outputLimit", it) }
+        put("deepSeekExtensions", deepSeekExtensions)
+        put("serverSampling", serverSampling)
+        reasoningEffort?.let { put("reasoningEffort", it) }
+        temperature?.let { put("temperature", it) }
+        topP?.let { put("topP", it) }
+        put("adaptivePresent", adaptive != null)
+        adaptive?.let {
+            put("adaptiveAcceptsTemperature", it.acceptsTemperature)
+            put("adaptiveExplicitDisplay", it.explicitDisplay)
+            put("adaptiveCanDisableThinking", it.canDisableThinking)
+        }
+    }
+    val raw = NativeCore.anthropicSamplingPlan(request.toString())
+        ?: error("Native anthropic sampling returned null")
+    return apiProfileJson.decodeFromString(raw)
 }
 
 
