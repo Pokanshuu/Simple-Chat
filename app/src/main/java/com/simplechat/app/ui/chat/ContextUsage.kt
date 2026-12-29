@@ -1,8 +1,15 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.TokenEstimate
-import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
+import com.simplechat.app.net.ReplyBlocks
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * 上下文进度条的语义分段。
@@ -74,57 +81,25 @@ internal fun usedContextSegments(
 internal fun outgoingToolHistoryTokens(
     messages: List<UiMessage>,
     allowedModel: String?,
-): Int = messages.sumOf { message ->
-    if (message.role != MessageRole.ASSISTANT || message.timeline.isEmpty()) return@sumOf 0
-    if (allowedModel != null && message.model != null && message.model != allowedModel) return@sumOf 0
-
-    val unsigned = message.timeline
-        .filterIsInstance<ReplyBlock.FetchResult>()
-        .filter {
-            it.kind == ReadLinkKind &&
-                !it.failed &&
-                it.signature.isNullOrBlank()
-        }
-        .mapTo(mutableSetOf()) { it.toolUseId }
-
-    message.timeline.sumOf { block ->
-        when (block) {
-            is ReplyBlock.ToolUse -> {
-                if (block.kind != ReadLinkKind || block.id in unsigned) 0 else {
-                    16 + TokenEstimate.of(
-                        buildString {
-                            append(block.name).append('\n')
-                            append(block.kind).append('\n')
-                            append(block.action).append('\n')
-                            append(block.url)
-                        },
-                    )
+): Int {
+    val relevant = messages.filter { it.role == MessageRole.ASSISTANT && it.timeline.isNotEmpty() }
+    if (relevant.isEmpty()) return 0
+    val request = buildJsonObject {
+        put("op", "outgoingToolHistoryTokens")
+        allowedModel?.let { put("allowedModel", it) }
+        put(
+            "history",
+            JsonArray(relevant.map { message ->
+                buildJsonObject {
+                    message.model?.let { put("model", it) }
+                    put("timelineJson", ReplyBlocks.encode(message.timeline) ?: "[]")
                 }
-            }
-
-            is ReplyBlock.FetchResult -> {
-                val sent = block.kind == ReadLinkKind &&
-                    block.toolUseId !in unsigned &&
-                    !block.failed &&
-                    !block.signature.isNullOrBlank()
-                if (!sent) 0 else {
-                    32 + TokenEstimate.of(
-                        buildString {
-                            append(block.toolUseId).append('\n')
-                            append(block.kind).append('\n')
-                            append(block.url).append('\n')
-                            append(block.title.orEmpty()).append('\n')
-                            append(block.publishedAt.orEmpty()).append('\n')
-                            append(block.snippet.orEmpty()).append('\n')
-                            append(block.siteName.orEmpty())
-                        },
-                    )
-                }
-            }
-
-            else -> 0
-        }
+            }),
+        )
     }
+    val raw = NativeCore.anthropicContentPlan(request.toString())
+        ?: error("Native anthropic content returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("tokens").jsonPrimitive.int
 }
 
 /** Attachments retained on this device. Remote-only file references are context, not local content. */

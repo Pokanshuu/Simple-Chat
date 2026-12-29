@@ -6,6 +6,7 @@
 //! timeline block construction stays in Kotlin for now.
 
 use crate::api_image;
+use chat_core::estimate_tokens;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -35,6 +36,15 @@ struct ContentRequest {
     keep_thinking: bool,
     deep_seek_blocks: bool,
     timeline: Vec<Value>,
+    allowed_model: Option<String>,
+    history: Vec<HistoryMessage>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct HistoryMessage {
+    model: Option<String>,
+    timeline_json: String,
 }
 
 fn prompt_block(file: &AttachmentInput) -> String {
@@ -316,6 +326,75 @@ fn assistant_content(request: &ContentRequest) -> Value {
     Value::Array(out)
 }
 
+fn outgoing_tool_history_tokens(history: &[HistoryMessage], allowed_model: Option<&str>) -> i64 {
+    let mut total = 0i64;
+    for message in history {
+        if let (Some(allowed), Some(model)) = (allowed_model, message.model.as_deref()) {
+            if model != allowed {
+                continue;
+            }
+        }
+        let timeline: Vec<Value> = serde_json::from_str(&message.timeline_json).unwrap_or_default();
+        let unsigned: HashSet<String> = timeline
+            .iter()
+            .filter(|block| {
+                block["type"].as_str() == Some("fetch_result")
+                    && block["kind"].as_str() == Some("read_link")
+                    && !block["failed"].as_bool().unwrap_or(false)
+                    && block["signature"]
+                        .as_str()
+                        .is_none_or(|signature| signature.trim().is_empty())
+            })
+            .filter_map(|block| block["toolUseId"].as_str().map(str::to_string))
+            .collect();
+        for block in &timeline {
+            match block["type"].as_str() {
+                Some("tool_use") => {
+                    let kind = block["kind"].as_str().unwrap_or("");
+                    let id = block["id"].as_str().unwrap_or("");
+                    if kind != "read_link" || unsigned.contains(id) {
+                        continue;
+                    }
+                    let material = format!(
+                        "{}\n{}\n{}\n{}",
+                        block["name"].as_str().unwrap_or(""),
+                        kind,
+                        block["action"].as_str().unwrap_or(""),
+                        block["url"].as_str().unwrap_or("")
+                    );
+                    total += 16 + estimate_tokens(&material) as i64;
+                }
+                Some("fetch_result") => {
+                    let kind = block["kind"].as_str().unwrap_or("");
+                    let tool_use_id = block["toolUseId"].as_str().unwrap_or("");
+                    let sent = kind == "read_link"
+                        && !unsigned.contains(tool_use_id)
+                        && !block["failed"].as_bool().unwrap_or(false)
+                        && block["signature"]
+                            .as_str()
+                            .is_some_and(|signature| !signature.trim().is_empty());
+                    if !sent {
+                        continue;
+                    }
+                    let material = format!(
+                        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                        tool_use_id,
+                        kind,
+                        block["url"].as_str().unwrap_or(""),
+                        block["title"].as_str().unwrap_or(""),
+                        block["publishedAt"].as_str().unwrap_or(""),
+                        block["snippet"].as_str().unwrap_or(""),
+                        block["siteName"].as_str().unwrap_or("")
+                    );
+                    total += 32 + estimate_tokens(&material) as i64;
+                }
+                _ => {}
+            }
+        }
+    }
+    total
+}
+
 /// Build an Anthropic content fragment / predicate result as JSON.
 pub fn plan(input_json: &str) -> Option<String> {
     let request: ContentRequest = serde_json::from_str(input_json).ok()?;
@@ -330,6 +409,10 @@ pub fn plan(input_json: &str) -> Option<String> {
         }))
         .ok(),
         "assistantContent" => serde_json::to_string(&assistant_content(&request)).ok(),
+        "outgoingToolHistoryTokens" => serde_json::to_string(&json!({
+            "tokens": outgoing_tool_history_tokens(&request.history, request.allowed_model.as_deref())
+        }))
+        .ok(),
         _ => None,
     }
 }
