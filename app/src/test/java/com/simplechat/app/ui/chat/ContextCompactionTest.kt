@@ -141,10 +141,25 @@ class ContextCompactionTest {
 
     @Test fun `chunking is lossless for giant messages attachments and unicode`() {
         val source = listOf("a".repeat(2047), "😀".repeat(8000), "中\n\u0000".repeat(10_000), "tail")
-        val chunks = boundedCompactionChunks(source.asSequence(), 2048).toList()
+        fun chunksOf(input: List<String>, checkpoint: CompactionCheckpoint, contextWindow: Int): List<String> {
+            val session = CompactionBatchSession(checkpoint, contextWindow, "s", false)
+            try {
+                session.beginLevel(input.sumOf { it.length.toLong() })
+                return buildList {
+                    for (segment in input) addAll(session.pushSegment(segment))
+                    addAll(session.finishChunks())
+                }
+            } finally {
+                session.close()
+            }
+        }
+        val chunks = chunksOf(source, CompactionCheckpoint(requestWindow = 512), 512)
         assertEquals(source.joinToString(""), chunks.joinToString(""))
         assertTrue(chunks.all { it.isNotEmpty() && it.length <= 2048 && !Character.isHighSurrogate(it.last()) })
-        assertEquals(listOf("a", "😀", "z"), boundedCompactionChunks(sequenceOf("a😀z"), 2).toList())
+        assertEquals(
+            listOf("a", "😀", "z"),
+            chunksOf(listOf("a😀z"), CompactionCheckpoint(chunkChars = 2, requestWindow = 8192, inputSizeRejected = true), 8192),
+        )
     }
 
     @Test fun `attachment only messages retain a marker without pretending the document was read`() {

@@ -104,7 +104,7 @@ fn next_request_derives_output_budget_and_prefix_end() {
     let mut checkpoint = serde_json::from_str::<Value>(&more.snapshot()).unwrap();
     checkpoint["moreOutput"] = json!(true);
     // Recreate through the public constructor path with the serialized snapshot.
-    let mut input = json!({
+    let input = json!({
         "contextWindow": 65_536, "system": "s", "harnessBudget": false,
         "maxChunkChars": 100_000, "maxSummaryChars": 1000, "checkpoint": checkpoint
     });
@@ -276,4 +276,82 @@ fn apply_rejects_invalid_offset_and_unknown_ops() {
     assert_eq!(begin(&mut s, -1)["error"], json!("invalidOffset"));
     assert!(s.apply_json(r#"{"op":"nope"}"#).is_none());
     assert!(s.apply_json("not json").is_none());
+}
+
+fn chunk_session(context_window: i64, chunk_chars: i64, rejected: bool, offset: i64) -> Session {
+    Session::new(
+        &json!({
+            "contextWindow": context_window,
+            "system": "s",
+            "harnessBudget": false,
+            "maxChunkChars": 1_500_000,
+            "maxSummaryChars": 262_144,
+            "checkpoint": {
+                "chunkChars": chunk_chars,
+                "requestWindow": context_window,
+                "inputSizeRejected": rejected,
+                "offset": offset
+            }
+        })
+        .to_string(),
+    )
+    .unwrap()
+}
+
+fn push(session: &mut Session, segment: &str) -> Vec<String> {
+    call(session, json!({"op": "pushSegment", "segment": segment}))["chunks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|chunk| chunk.as_str().unwrap().to_string())
+        .collect()
+}
+
+fn finish_chunks(session: &mut Session) -> Vec<String> {
+    call(session, json!({"op": "finishChunks"}))["chunks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|chunk| chunk.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn chunker_streams_lossless_chunks_with_surrogate_guard_and_skip_offset() {
+    let source = vec![
+        "a".repeat(2_047),
+        "😀".repeat(8_000),
+        "中\n\u{0}".repeat(10_000),
+        "tail".to_string(),
+    ];
+    let total: i64 = source
+        .iter()
+        .map(|segment| segment.encode_utf16().count() as i64)
+        .sum();
+    let mut stream = chunk_session(512, 1_500_000, false, 0);
+    begin(&mut stream, total);
+    let mut chunks = Vec::new();
+    for segment in &source {
+        chunks.extend(push(&mut stream, segment));
+    }
+    chunks.extend(finish_chunks(&mut stream));
+    assert_eq!(chunks.concat(), source.concat());
+    assert!(chunks.iter().all(|chunk| {
+        let units: Vec<u16> = chunk.encode_utf16().collect();
+        !units.is_empty()
+            && units.len() <= 2_048
+            && !(0xD800..=0xDBFF).contains(units.last().unwrap())
+    }));
+
+    let mut tiny = chunk_session(8_192, 2, true, 0);
+    begin(&mut tiny, 4);
+    let mut tiny_chunks = push(&mut tiny, "a😀z");
+    tiny_chunks.extend(finish_chunks(&mut tiny));
+    assert_eq!(tiny_chunks, vec!["a", "😀", "z"]);
+
+    let mut skipped = chunk_session(8_192, 2, true, 3);
+    begin(&mut skipped, 7);
+    let mut skipped_chunks = push(&mut skipped, "abcdefg");
+    skipped_chunks.extend(finish_chunks(&mut skipped));
+    assert_eq!(skipped_chunks, vec!["de", "fg"]);
 }

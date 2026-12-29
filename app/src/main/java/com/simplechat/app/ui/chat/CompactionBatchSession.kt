@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -63,6 +64,16 @@ internal class CompactionBatchSession(
             outputTokens = result.getValue("outputTokens").jsonPrimitive.int,
             end = result.getValue("end").jsonPrimitive.int,
         )
+    }
+
+    fun pushSegment(segment: String): List<String> {
+        val result = call("pushSegment") { put("segment", segment) }
+        return result.getValue("chunks").jsonArray.map { it.jsonPrimitive.content }
+    }
+
+    fun finishChunks(): List<String> {
+        val result = call("finishChunks") {}
+        return result.getValue("chunks").jsonArray.map { it.jsonPrimitive.content }
     }
 
     fun accept(summary: String): CompactionBatchAcceptResult {

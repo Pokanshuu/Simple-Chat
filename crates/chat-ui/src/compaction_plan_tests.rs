@@ -231,3 +231,64 @@ fn fitting_prefix_uses_utf16_budget_and_never_splits_a_surrogate_pair() {
     );
     assert!(plan(&json!({"op": "fittingPrefix", "text": "x"}).to_string()).is_none());
 }
+
+fn segment_prompts() -> Value {
+    json!({
+        "user": "USER:",
+        "assistant": "ASSISTANT:",
+        "image": "IMG",
+        "unreadableAttachment": "UNREADABLE"
+    })
+}
+
+#[test]
+fn message_segments_emit_role_content_local_remote_and_image_markers_in_order() {
+    let result = plan_value(json!({
+        "op": "messageSegments",
+        "role": "user",
+        "content": "hello",
+        "attachments": [
+            {"kind": "TEXT", "name": "a.txt", "data": "body"},
+            {"kind": "TEXT", "name": "empty.txt", "data": "  "},
+            {"kind": "TEXT", "name": "remote.pdf", "data": "", "fileId": "f-1"},
+            {"kind": "IMAGE", "name": "p.png", "data": "AAA"},
+            {"kind": "TEXT", "name": "remote.png", "data": "", "fileId": "f-2", "remoteImage": true}
+        ],
+        "prompts": segment_prompts()
+    }));
+    assert_eq!(
+        result["segments"],
+        json!([
+            "USER:",
+            "hello",
+            "\n<<<附件开始：a.txt>>>\n",
+            "body",
+            "\n<<<附件结束：a.txt>>>\n",
+            "\n<<<远程附件：remote.pdf（file_id:f-1）>>>\n",
+            "\nUNREADABLE\n",
+            "IMG",
+            "\n\n"
+        ])
+    );
+}
+
+#[test]
+fn message_segments_use_assistant_prompt_for_plain_assistant_turn() {
+    let result = plan_value(json!({
+        "op": "messageSegments",
+        "role": "assistant",
+        "content": "answer",
+        "attachments": [],
+        "prompts": segment_prompts()
+    }));
+    assert_eq!(result["segments"], json!(["ASSISTANT:", "answer", "\n\n"]));
+
+    let remote_only = plan_value(json!({
+        "op": "messageSegments",
+        "role": "user",
+        "content": "",
+        "attachments": [{"kind": "TEXT", "name": "remote.txt", "data": "", "remoteImage": true}],
+        "prompts": segment_prompts()
+    }));
+    assert_eq!(remote_only["segments"], json!(["USER:", "", "IMG", "\n\n"]));
+}

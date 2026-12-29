@@ -29,6 +29,25 @@ struct CompactionRef {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+struct SegmentAttachment {
+    kind: String,
+    name: String,
+    data: String,
+    file_id: Option<String>,
+    remote_image: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct SegmentPrompts {
+    user: String,
+    assistant: String,
+    image: String,
+    unreadable_attachment: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 struct PlanRequest {
     op: String,
     rows: Vec<PlanRow>,
@@ -43,6 +62,10 @@ struct PlanRequest {
     text: Option<String>,
     max_chars: Option<i64>,
     token_budget: Option<i64>,
+    role: Option<String>,
+    content: Option<String>,
+    attachments: Vec<SegmentAttachment>,
+    prompts: Option<SegmentPrompts>,
 }
 
 fn covered_index(rows: &[PlanRow], compaction: Option<&CompactionRef>) -> i64 {
@@ -252,6 +275,48 @@ pub(crate) fn fitting_prefix(text: &str, max_chars: i64, token_budget: i64) -> u
     low
 }
 
+fn message_segments(request: &PlanRequest) -> Vec<String> {
+    let prompts = request.prompts.clone().unwrap_or_default();
+    let mut out = Vec::new();
+    out.push(if request.role.as_deref() == Some("user") {
+        prompts.user
+    } else {
+        prompts.assistant
+    });
+    out.push(request.content.clone().unwrap_or_default());
+    let mut skipped_attachment = false;
+    for attachment in &request.attachments {
+        if attachment.kind == "TEXT" && !attachment.remote_image {
+            if attachment.data.trim().is_empty() {
+                if let Some(file_id) = &attachment.file_id {
+                    out.push(format!(
+                        "\n<<<远程附件：{}（file_id:{}）>>>\n",
+                        attachment.name, file_id
+                    ));
+                    continue;
+                }
+                skipped_attachment = true;
+                continue;
+            }
+            out.push(format!("\n<<<附件开始：{}>>>\n", attachment.name));
+            out.push(attachment.data.clone());
+            out.push(format!("\n<<<附件结束：{}>>>\n", attachment.name));
+        }
+    }
+    if skipped_attachment {
+        out.push(format!("\n{}\n", prompts.unreadable_attachment));
+    }
+    if request
+        .attachments
+        .iter()
+        .any(|attachment| attachment.kind == "IMAGE" || attachment.remote_image)
+    {
+        out.push(prompts.image);
+    }
+    out.push("\n\n".to_string());
+    out
+}
+
 /// Plan a compaction decision and return compact JSON.
 pub fn plan(input_json: &str) -> Option<String> {
     let request: PlanRequest = serde_json::from_str(input_json).ok()?;
@@ -285,6 +350,10 @@ pub fn plan(input_json: &str) -> Option<String> {
             let token_budget = request.token_budget?;
             let end = fitting_prefix(text, max_chars, token_budget);
             serde_json::to_string(&json!({ "end": end })).ok()
+        }
+        "messageSegments" => {
+            let segments = message_segments(&request);
+            serde_json::to_string(&json!({ "segments": segments })).ok()
         }
         _ => None,
     }

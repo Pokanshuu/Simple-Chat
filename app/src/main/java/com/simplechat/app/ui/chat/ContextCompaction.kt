@@ -4,7 +4,6 @@ import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
-import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.DefaultAutoCompactThresholdSentinel
 import com.simplechat.app.data.CompactionCheckpoint
 import com.simplechat.app.data.MinAutoCompactThresholdPercent
@@ -210,55 +209,31 @@ internal fun compactionSegments(
         yield(previousSummary)
         yield(prompts.newMessages)
     }
+    val promptJson = buildJsonObject {
+        put("user", prompts.user)
+        put("assistant", prompts.assistant)
+        put("image", prompts.image)
+        put("unreadableAttachment", prompts.unreadableAttachment)
+    }
     for (message in messages) {
-        yield(if (message.role == MessageRole.USER) prompts.user else prompts.assistant)
-        yield(message.content)
-        var skippedAttachment = false
-        for (attachment in message.attachments) {
-            if (attachment.kind == Attachment.Kind.TEXT && !attachment.remoteImage) {
-                if (attachment.data.isBlank()) {
-                    if (attachment.fileId != null) {
-                        yield("\n<<<远程附件：${attachment.name}（file_id:${attachment.fileId}）>>>\n")
-                        continue
-                    }
-                    skippedAttachment = true
-                    continue
+        val request = buildJsonObject {
+            put("op", "messageSegments")
+            put("role", if (message.role == MessageRole.USER) "user" else "assistant")
+            put("content", message.content)
+            put("attachments", JsonArray(message.attachments.map { attachment ->
+                buildJsonObject {
+                    put("kind", attachment.kind.name)
+                    put("name", attachment.name)
+                    put("data", attachment.data)
+                    attachment.fileId?.let { put("fileId", it) }
+                    put("remoteImage", attachment.remoteImage)
                 }
-                yield("\n<<<附件开始：${attachment.name}>>>\n")
-                yield(attachment.data)
-                yield("\n<<<附件结束：${attachment.name}>>>\n")
-            }
+            }))
+            put("prompts", promptJson)
         }
-        if (skippedAttachment) yield("\n${prompts.unreadableAttachment}\n")
-        if (message.attachments.any { it.isImage || it.remoteImage }) yield(prompts.image)
-        yield("\n\n")
+        val segments = compactionPlanCall(request).getValue("segments").jsonArray
+        for (segment in segments) yield(segment.jsonPrimitive.content)
     }
-}
-
-/** Bounded chunks also split single enormous messages, without dropping text or splitting emoji. */
-internal fun boundedCompactionChunks(segments: Sequence<String>, maxChars: Int): Sequence<String> = sequence {
-    require(maxChars >= 2)
-    val buffer = StringBuilder()
-    for (segment in segments) {
-        var start = 0
-        while (start < segment.length) {
-            var end = start + minOf(maxChars - buffer.length, segment.length - start)
-            if (end < segment.length && end > start &&
-                Character.isHighSurrogate(segment[end - 1]) && Character.isLowSurrogate(segment[end])) end--
-            if (end == start) {
-                yield(buffer.toString())
-                buffer.setLength(0)
-                continue
-            }
-            buffer.append(segment, start, end)
-            start = end
-            if (buffer.length == maxChars) {
-                yield(buffer.toString())
-                buffer.setLength(0)
-            }
-        }
-    }
-    if (buffer.isNotEmpty()) yield(buffer.toString())
 }
 
 internal data class CompactionProgress(
@@ -301,7 +276,10 @@ internal suspend fun compactInBatches(
             val source = if (state.level == 0) segments else state.sources.asSequence().flatMap { sequenceOf(it, "\n\n") }
             val totalChars = source.sumOf { it.length.toLong() }
             val bufferSize = session.beginLevel(totalChars)
-            val chunks = boundedCompactionChunks(skipCompactionChars(source, state.offset), bufferSize).iterator()
+            val chunks = sequence {
+                for (segment in source) yieldAll(session.pushSegment(segment))
+                yieldAll(session.finishChunks())
+            }.iterator()
             var pending = ""
             while (pending.isNotEmpty() || chunks.hasNext()) {
                 currentCoroutineContext().ensureActive()
@@ -361,13 +339,3 @@ internal suspend fun compactInBatches(
         session.close()
     }
 } ?: throw AppTextException(R.string.compact_deadline, deadlineMillis / 1000)
-
-private fun skipCompactionChars(segments: Sequence<String>, count: Long): Sequence<String> = sequence {
-    var remaining = count
-    for (segment in segments) {
-        if (remaining >= segment.length) remaining -= segment.length else {
-            yield(if (remaining == 0L) segment else segment.substring(remaining.toInt()))
-            remaining = 0
-        }
-    }
-}

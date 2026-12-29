@@ -57,10 +57,21 @@ pub struct Session {
     last_end: i64,
     last_output_tokens: i64,
     size_rejections: i64,
+    chunk_buffer: Vec<u16>,
+    chunk_max: usize,
+    skip_remaining: i64,
 }
 
 fn checkpoint_json(checkpoint: &BatchCheckpoint) -> Value {
     serde_json::to_value(checkpoint).unwrap_or(Value::Null)
+}
+
+fn take_chunk(buffer: &mut Vec<u16>) -> String {
+    let units = std::mem::take(buffer);
+    match String::from_utf16(&units) {
+        Ok(text) => text,
+        Err(_) => String::from_utf16_lossy(&units),
+    }
 }
 
 impl Session {
@@ -88,6 +99,9 @@ impl Session {
             last_end: 0,
             last_output_tokens: 0,
             size_rejections: 0,
+            chunk_buffer: Vec::new(),
+            chunk_max: 0,
+            skip_remaining: 0,
         })
     }
 
@@ -105,6 +119,9 @@ impl Session {
             .checkpoint
             .chunk_chars
             .min((self.checkpoint.request_window.saturating_mul(4)).max(2));
+        self.chunk_max = buffer_size as usize;
+        self.skip_remaining = self.checkpoint.offset;
+        self.chunk_buffer.clear();
         json!({
             "checkpoint": checkpoint_json(&self.checkpoint),
             "bufferSize": buffer_size,
@@ -245,6 +262,48 @@ impl Session {
         .to_string()
     }
 
+    fn push_segment(&mut self, segment: &str) -> String {
+        let units: Vec<u16> = segment.encode_utf16().collect();
+        let mut start = 0usize;
+        if self.skip_remaining > 0 {
+            let skip = (self.skip_remaining as usize).min(units.len());
+            self.skip_remaining -= skip as i64;
+            start = skip;
+        }
+        let max_chars = self.chunk_max.max(2);
+        let mut chunks = Vec::new();
+        while start < units.len() {
+            let room = max_chars.saturating_sub(self.chunk_buffer.len());
+            let mut end = start + room.min(units.len() - start);
+            if end < units.len()
+                && end > start
+                && (0xD800..=0xDBFF).contains(&units[end - 1])
+                && (0xDC00..=0xDFFF).contains(&units[end])
+            {
+                end -= 1;
+            }
+            if end == start {
+                chunks.push(take_chunk(&mut self.chunk_buffer));
+                continue;
+            }
+            self.chunk_buffer.extend_from_slice(&units[start..end]);
+            start = end;
+            if self.chunk_buffer.len() == max_chars {
+                chunks.push(take_chunk(&mut self.chunk_buffer));
+            }
+        }
+        json!({"chunks": chunks}).to_string()
+    }
+
+    fn finish_chunks(&mut self) -> String {
+        let chunks = if self.chunk_buffer.is_empty() {
+            Vec::new()
+        } else {
+            vec![take_chunk(&mut self.chunk_buffer)]
+        };
+        json!({"chunks": chunks}).to_string()
+    }
+
     pub fn apply_json(&mut self, input_json: &str) -> Option<String> {
         let request: Value = serde_json::from_str(input_json).ok()?;
         match request["op"].as_str()? {
@@ -252,6 +311,8 @@ impl Session {
             "beginLevel" => Some(self.begin_level(request["totalChars"].as_i64()?)),
             "nextRequest" => Some(self.next_request(request["pending"].as_str()?)),
             "accept" => Some(self.accept(request["summary"].as_str()?)),
+            "pushSegment" => Some(self.push_segment(request["segment"].as_str()?)),
+            "finishChunks" => Some(self.finish_chunks()),
             "fail" => Some(self.fail(
                 request["kind"].as_str()?,
                 request["inputLimit"].as_i64().unwrap_or(0),
