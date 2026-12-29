@@ -60,7 +60,4 @@ internal fun StoredSettings.nativeImageAdapter(model: String = modelId): String?
     )
 }
 
-// Official model capabilities checked 2026-11-21. Custom Images API model IDs are user-entered.
-internal const val OPENAI_DEFAULT_IMAGE_MODEL = "gpt-image-2.6-sunburst"
-
 internal fun usesGeminiInteractions(model: String): Boolean = NativeCore.usesGeminiInteractions(model)

@@ -7709,6 +7709,34 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageHttpError(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageRequestPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let request_json = string(&env, &request_json).unwrap_or_default();
+    match chat_ui::image_request::plan(&request_json) {
+        Some(plan) => output(&env, &plan),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageModelListingPlan(
+    env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    base: JString,
+) -> jstring {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let base = string(&env, &base).unwrap_or_default();
+    match chat_ui::image_listing::model_listing_plan(&adapter, &base) {
+        Some(plan) => output(&env, &plan),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_normalizedOpenAiModel(
     env: JNIEnv,
     _: JObject,

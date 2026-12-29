@@ -242,6 +242,8 @@ pub mod chatbox_backup;
 pub mod voice_catalog;
 pub mod speech_voices;
 pub mod image_response;
+pub mod image_request;
+pub mod image_listing;
 pub mod voice_rules;
 pub mod web_search_state;
 pub mod speech_drain;
