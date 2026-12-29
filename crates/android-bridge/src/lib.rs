@@ -7512,6 +7512,25 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textLayoutPlan(
     })
 }
 
+/// Stateless image-intent classification and tool-exposure rules
+/// (`chat-ui::image_intent`).
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageIntentPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    share_export::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_ui::image_intent::plan(&request_json) {
+            Some(json) => output(&env, &json),
+            None => null_mut(),
+        }
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksNew(
     _: JNIEnv,

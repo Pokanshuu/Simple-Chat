@@ -678,6 +678,7 @@ internal object NativeCore {
     external fun shareRenderPlan(requestJson: String): String?
     external fun replyTimelinePlan(requestJson: String): String?
     external fun textLayoutPlan(requestJson: String): String?
+    external fun imageIntentPlan(requestJson: String): String?
     external fun textChunksNew(maxChars: Int): Long
     external fun textChunksCall(handle: Long, text: String): String?
     external fun textChunksFree(handle: Long)

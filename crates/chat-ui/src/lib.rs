@@ -241,6 +241,7 @@ pub mod agent_session;
 pub mod chat_agent_session_state;
 pub mod chat_context_stats_state;
 pub mod favorite_content;
+pub mod image_intent;
 pub mod pcm_business;
 pub mod settings_model_ids;
 pub mod settings_decode;
