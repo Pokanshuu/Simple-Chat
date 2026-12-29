@@ -676,6 +676,7 @@ internal object NativeCore {
     external fun sharePlainText(requestJson: String): String?
     external fun shareMarkdown(requestJson: String): String?
     external fun shareRenderPlan(requestJson: String): String?
+    external fun replyTimelinePlan(requestJson: String): String?
 
     // Rust-owned streaming reply accumulator
     // (chat-ui::reply_accumulator::ReplyAccumulatorState): response-scoped

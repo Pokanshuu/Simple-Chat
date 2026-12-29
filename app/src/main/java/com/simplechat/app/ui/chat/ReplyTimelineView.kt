@@ -1,10 +1,21 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.net.IndependentFetchName
-import com.simplechat.app.net.IndependentSearchKind
-import com.simplechat.app.net.IndependentSearchName
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ReplyBlock
-import com.simplechat.app.net.WebSource
+import com.simplechat.app.net.ReplyBlocks
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 
 
 
@@ -134,239 +145,93 @@ internal fun isDeepSearchKind(kind: String): Boolean =
 internal fun isImageSearchKind(kind: String): Boolean =
     kind == "image_search" || kind == "deep_image_search"
 
-
 /**
- * 推导整个视图。
- *
- * [streaming] 只影响"进行态"的判定：流还没结束时，缺少结果的工具块算 `WIP`，
- * 结束后一律算 `FAILED`（服务端没给结果就是失败了，不能永远转圈）。
+ * 推导整个视图；来源编号/状态合并/步骤聚合与正文角标整理归 Rust `reply_timeline`。
  */
-
-internal fun resultFor(block: ReplyBlock.ToolUse, results: Map<String, ReplyBlock>): ReplyBlock? =
-    results[block.id] ?: if (block.name == IndependentSearchName) results["independent-search"] else null
-
-
 internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): TimelineView {
-    val results = blocks.mapNotNull { block ->
-        when (block) {
-            is ReplyBlock.SearchResult -> block.toolUseId to block
-            is ReplyBlock.FetchResult -> block.toolUseId to block
-            else -> null
-        }
-    }.toMap()
-
-    val registry = SourceRegistry()
-    val independentSourceUrls = mutableSetOf<String>()
-    // 第一遍：按"搜索结果 → 打开的网页"的**出现顺序**编号，与正文引用无关
-    blocks.forEach { block ->
-        when (block) {
-            is ReplyBlock.ToolUse -> when (val result = resultFor(block, results)) {
-                is ReplyBlock.SearchResult -> result.results.forEach { source ->
-                    registry.add(source)
-                    if (block.name == IndependentSearchName) independentSourceUrls += source.url
-                }
-                is ReplyBlock.FetchResult -> if (!result.failed && result.url.isNotBlank()) {
-                    registry.add(WebSource(url = result.url, title = result.title, pageAge = result.publishedAt))
-                    if (block.name == IndependentFetchName) independentSourceUrls += result.url
-                }
-                else -> Unit
-            }
-            is ReplyBlock.SearchResult -> if (block.toolUseId == "independent-search") {
-                block.results.forEach { source ->
-                    registry.add(source)
-                    independentSourceUrls += source.url
-                }
-            }
-            else -> Unit
-        }
+    val timeline = ReplyBlocks.encode(blocks)
+        ?.let { apiProfileJson.parseToJsonElement(it) } ?: JsonArray(emptyList())
+    val request = buildJsonObject {
+        put("op", "build")
+        put("blocks", timeline)
+        put("streaming", streaming)
     }
-
-    val steps = mutableListOf<TimelineStep>()
-    var pending = mutableListOf<ReplyBlock.Text>()
-
-    // Materialize a run of adjacent thinking blocks only once.
-    var pendingThinking: TimelineStep.Thinking? = null
-    var combinedThinking: StringBuilder? = null
-
-    fun flushThinking() {
-        val step = pendingThinking ?: return
-        steps += combinedThinking?.let { step.copy(text = it.toString()) } ?: step
-        pendingThinking = null
-        combinedThinking = null
-    }
-    val searchIndexByKind = mutableMapOf<String, Int>()
-
-    fun flushPreamble() {
-        if (pending.isEmpty()) return
-        val markdown = joinText(pending, registry, withMarkers = false)
-        if (markdown.isNotBlank()) {
-            steps += TimelineStep.Preamble(key = "text-${steps.size}", markdown = markdown)
-        }
-        pending = mutableListOf()
-    }
-
-    blocks.forEach { block ->
-        when (block) {
-            is ReplyBlock.Text -> {
-                flushThinking()
-                pending += block
-            }
-
-            is ReplyBlock.Thinking -> {
-                // 沿用的旧思考永远不是本轮"正在思考"，哪怕它的原始时间戳不完整。
-                val active = !block.inherited && streaming && block.endedAt == null
-                val current = pendingThinking
-                if (current != null && current.inherited == block.inherited) {
-                    (combinedThinking ?: StringBuilder(current.text).also { combinedThinking = it }).append(block.thinking)
-                    pendingThinking = current.copy(active = active)
-                } else if (block.thinking.isNotBlank()) {
-                    // 沿用与原回复合并，但沿用旧链和本轮新想的两段不合并：
-                    // 前者是原样搬来的旧过程，后者才是本次生成。
-                    flushThinking()
-                    flushPreamble()
-                    pendingThinking = TimelineStep.Thinking(
-                        key = "thinking-${steps.size}",
-                        text = block.thinking,
-                        active = active,
-                        inherited = block.inherited,
-                    )
-                }
-            }
-
-            is ReplyBlock.ToolUse -> {
-                flushThinking()
-                val result = resultFor(block, results)
-                val status = statusOf(result, streaming)
-                when {
-                    block.name == IndependentSearchName && block.kind == IndependentSearchKind -> {
-                        flushPreamble()
-                        val search = result as? ReplyBlock.SearchResult
-                        val sources = search?.results?.map(registry::refFor).orEmpty()
-                        steps += TimelineStep.Search(
-                            key = block.id,
-                            kind = block.kind,
-                            queries = block.queries,
-                            sources = sources,
-                            status = status,
-                        )
-                    }
-                    block.name == IndependentFetchName && block.kind == "web_fetch" && block.action == "open_page" -> {
-                        val fetched = result as? ReplyBlock.FetchResult
-                        val url = block.url.ifBlank { fetched?.url.orEmpty() }
-                        val page = PageRef(
-                            url = url,
-                            title = fetched?.title?.takeIf { it.isNotBlank() } ?: url,
-                            failed = status == ToolStatus.FAILED,
-                        )
-                        if (status == ToolStatus.WIP) {
-                            val last = steps.lastOrNull() as? TimelineStep.ReadLink
-                            if (last != null) steps[steps.lastIndex] = last.copy(links = last.links + page)
-                            else steps += TimelineStep.ReadLink(listOf(page))
-                        } else {
-                            flushPreamble()
-                            val last = steps.lastOrNull() as? TimelineStep.Open
-                            if (last != null) steps[steps.lastIndex] = last.copy(pages = last.pages + page)
-                            else steps += TimelineStep.Open(listOf(page))
-                        }
-                    }
-                    else -> when (block.action) {
-                    "search" -> {
-                        flushPreamble()
-                        val sources = (result as? ReplyBlock.SearchResult)
-                            ?.results
-                            ?.map(registry::refFor)
-                            .orEmpty()
-                        val deep = isDeepSearchKind(block.kind)
-                        // 普通搜索按种类聚合；边想边搜只合并相邻的同种调用
-                        val at = if (deep) {
-                            steps.lastOrNull()
-                                ?.takeIf { it is TimelineStep.Search && it.kind == block.kind }
-                                ?.let { steps.lastIndex }
-                        } else {
-                            searchIndexByKind[block.kind]
-                        }
-                        if (at != null) {
-                            val current = steps[at] as TimelineStep.Search
-                            steps[at] = current.copy(
-                                queries = current.queries + block.queries,
-                                sources = (current.sources + sources).distinctBy { it.url },
-                                status = mergeStatus(current.status, status),
-                            )
-                        } else {
-                            steps += TimelineStep.Search(
-                                key = if (deep) block.id else block.kind,
-                                kind = block.kind,
-                                queries = block.queries,
-                                sources = sources,
-                                status = status,
-                            )
-                            if (!deep) searchIndexByKind[block.kind] = steps.lastIndex
-                        }
-                    }
-
-                    "open_page", "read_link" -> {
-                        val fetched = result as? ReplyBlock.FetchResult
-                        val url = block.url.ifBlank { fetched?.url.orEmpty() }
-                        val page = PageRef(
-                            url = url,
-                            title = fetched?.title?.takeIf { it.isNotBlank() } ?: url,
-                            failed = status == ToolStatus.FAILED,
-                        )
-                        if (block.action == "read_link") {
-                            // 读链接只展示进行态：结果仍留着回传，但成功后界面上不占位
-                            if (status == ToolStatus.WIP) {
-                                val last = steps.lastOrNull() as? TimelineStep.ReadLink
-                                if (last != null) {
-                                    steps[steps.lastIndex] = last.copy(links = last.links + page)
-                                } else {
-                                    steps += TimelineStep.ReadLink(listOf(page))
-                                }
-                            }
-                        } else {
-                            flushPreamble()
-                            val last = steps.lastOrNull() as? TimelineStep.Open
-                            if (last != null) {
-                                steps[steps.lastIndex] = last.copy(pages = last.pages + page)
-                            } else {
-                                steps += TimelineStep.Open(listOf(page))
-                            }
-                        }
-                    }
-
-                    "find_in_page" -> {
-                        flushPreamble()
-                        val item = PatternRef(block.pattern, status == ToolStatus.FAILED)
-                        val last = steps.lastOrNull() as? TimelineStep.Find
-                        if (last != null) {
-                            steps[steps.lastIndex] = last.copy(patterns = last.patterns + item)
-                        } else {
-                            steps += TimelineStep.Find(listOf(item))
-                        }
-                    }
-                    }
-                }
-            }
-
-            // 结果块本身不产生步骤：它挂在对应的调用块上
-            is ReplyBlock.SearchResult, is ReplyBlock.FetchResult -> Unit
-        }
-    }
-
-    flushThinking()
+    val raw = NativeCore.replyTimelinePlan(request.toString())
+        ?: error("Native reply timeline returned null")
+    val response = apiProfileJson.parseToJsonElement(raw).jsonObject
     return TimelineView(
-        steps = steps,
-        answer = joinText(pending, registry, withMarkers = true, independentSourceUrls = independentSourceUrls),
-        sources = registry.list,
-        thinkingMillis = totalThinkingMillis(blocks),
+        steps = response.getValue("steps").jsonArray.map(::decodeTimelineStep),
+        answer = response.getValue("answer").jsonPrimitive.content,
+        sources = response.getValue("sources").jsonArray.map(::decodeSourceRef),
+        thinkingMillis = response["thinkingMillis"]
+            ?.takeIf { it !is JsonNull }?.jsonPrimitive?.long,
     )
 }
 
+private fun JsonObject.nullableString(key: String): String? =
+    this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+
+private fun decodeSourceRef(item: JsonElement): SourceRef {
+    val value = item.jsonObject
+    return SourceRef(
+        index = value.getValue("index").jsonPrimitive.int,
+        url = value.getValue("url").jsonPrimitive.content,
+        title = value.getValue("title").jsonPrimitive.content,
+        siteName = value.getValue("siteName").jsonPrimitive.content,
+        snippet = value.nullableString("snippet"),
+        siteIcon = value.nullableString("siteIcon"),
+        pageAge = value.nullableString("pageAge"),
+    )
+}
+
+private fun decodePage(item: JsonElement): PageRef {
+    val value = item.jsonObject
+    return PageRef(
+        url = value.getValue("url").jsonPrimitive.content,
+        title = value.getValue("title").jsonPrimitive.content,
+        failed = value.getValue("failed").jsonPrimitive.boolean,
+    )
+}
+
+private fun decodePattern(item: JsonElement): PatternRef {
+    val value = item.jsonObject
+    return PatternRef(
+        pattern = value.getValue("pattern").jsonPrimitive.content,
+        failed = value.getValue("failed").jsonPrimitive.boolean,
+    )
+}
+
+private fun decodeTimelineStep(item: JsonElement): TimelineStep {
+    val value = item.jsonObject
+    return when (value.getValue("type").jsonPrimitive.content) {
+        "thinking" -> TimelineStep.Thinking(
+            key = value.getValue("key").jsonPrimitive.content,
+            text = value.getValue("text").jsonPrimitive.content,
+            active = value.getValue("active").jsonPrimitive.boolean,
+            inherited = value.getValue("inherited").jsonPrimitive.boolean,
+        )
+        "preamble" -> TimelineStep.Preamble(
+            key = value.getValue("key").jsonPrimitive.content,
+            markdown = value.getValue("markdown").jsonPrimitive.content,
+        )
+        "search" -> TimelineStep.Search(
+            key = value.getValue("key").jsonPrimitive.content,
+            kind = value.getValue("kind").jsonPrimitive.content,
+            queries = value.getValue("queries").jsonArray.map { it.jsonPrimitive.content },
+            sources = value.getValue("sources").jsonArray.map(::decodeSourceRef),
+            status = ToolStatus.valueOf(value.getValue("status").jsonPrimitive.content),
+        )
+        "open" -> TimelineStep.Open(value.getValue("pages").jsonArray.map(::decodePage))
+        "find" -> TimelineStep.Find(value.getValue("patterns").jsonArray.map(::decodePattern))
+        "read_link" -> TimelineStep.ReadLink(value.getValue("links").jsonArray.map(::decodePage))
+        else -> error("Unknown timeline step type")
+    }
+}
 
 /**
  * 思考总用时（毫秒）。各思考块用时之和；有块缺少起止时刻时返回 null
  * —— 那样只能显示「已深度思考」而不能给秒数，给一个编的数是骗人。
  */
-
 internal fun totalThinkingMillis(blocks: List<ReplyBlock>): Long? {
     var total: Long? = null
     for (block in blocks) {
@@ -377,29 +242,4 @@ internal fun totalThinkingMillis(blocks: List<ReplyBlock>): Long? {
         total = (total ?: 0L) + (end - start).coerceAtLeast(0L)
     }
     return total
-}
-
-
-/** 把若干文本块拼成一段 markdown，引用处插入角标。 */
-internal fun joinText(
-    blocks: List<ReplyBlock.Text>,
-    registry: SourceRegistry,
-    withMarkers: Boolean,
-    independentSourceUrls: Set<String> = emptySet(),
-): String {
-    val out = StringBuilder()
-    blocks.forEach { block ->
-        val markdown = if (withMarkers) linkKnownSources(block.text, registry, independentSourceUrls) else block.text
-        val indexes = block.citations.map { registry.add(it.url, it.title) }.distinct()
-        if (!withMarkers || indexes.isEmpty()) {
-            out.append(markdown)
-        } else {
-            // 引用挂在**块尾**，但块尾常带换行 —— 角标要插在换行之前
-            val trimmed = markdown.trimEnd()
-            out.append(trimmed)
-            indexes.forEach { out.append(citationMark(it)) }
-            out.append(markdown.substring(trimmed.length))
-        }
-    }
-    return out.toString()
 }
