@@ -764,6 +764,7 @@ internal object NativeCore {
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?
     external fun imageModelListingPlan(adapter: String, base: String): String?
+    external fun modelCatalogParse(raw: String): String
     external fun textChunksNew(maxChars: Int): Long
     external fun textChunksCall(handle: Long, text: String): String?
     external fun textChunksFree(handle: Long)

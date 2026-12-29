@@ -244,6 +244,7 @@ pub mod speech_voices;
 pub mod image_response;
 pub mod image_request;
 pub mod image_listing;
+pub mod model_catalog;
 pub mod voice_rules;
 pub mod web_search_state;
 pub mod speech_drain;

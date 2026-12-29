@@ -7737,6 +7737,16 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageModelListing
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelCatalogParse(
+    env: JNIEnv,
+    _: JObject,
+    raw: JString,
+) -> jstring {
+    let raw = string(&env, &raw).unwrap_or_default();
+    output(&env, &chat_ui::model_catalog::parse_catalog(&raw))
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_normalizedOpenAiModel(
     env: JNIEnv,
     _: JObject,
