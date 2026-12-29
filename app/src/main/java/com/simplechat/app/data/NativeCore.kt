@@ -362,6 +362,11 @@ internal object NativeCore {
     external fun modelsUrl(baseUrl: String): String
     external fun supportsAnthropicPromptCaching(baseUrl: String): Boolean
     external fun serviceApiEndpoint(chatBaseUrl: String, configuredBaseUrl: String, path: String): String?
+    // Anthropic/Responses URL builders and model discovery plan (chat-ui::api_endpoint_rules).
+    external fun claudeVersionFor(baseUrl: String): String?
+    external fun anthropicMessagesUrl(baseUrl: String): String
+    external fun responsesUrl(baseUrl: String): String?
+    external fun modelListingPlan(baseUrl: String, apiKey: String, apiStyle: String): String?
     // OpenAI model normalization / search tool support / search-route resolution (chat-ui::search_route).
     external fun normalizedOpenAiModel(model: String): String
     external fun usesAutomaticOpenAiSearch(model: String, style: String): Boolean

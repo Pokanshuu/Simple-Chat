@@ -10547,6 +10547,60 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_serviceApiEndpoin
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_claudeVersionFor(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    match chat_ui::api_endpoint_rules::claude_version_for(&base_url) {
+        Some(version) => output(&env, version),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_anthropicMessagesUrl(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::api_endpoint_rules::anthropic_messages_url(&base_url),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_responsesUrl(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    match chat_ui::api_endpoint_rules::responses_url(&base_url) {
+        Some(url) => output(&env, &url),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelListingPlan(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+    api_key: JString,
+    api_style: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let api_key = string(&env, &api_key).unwrap_or_default();
+    let api_style = string(&env, &api_style).unwrap_or_default();
+    let plan = chat_ui::api_endpoint_rules::model_listing_plan(&base_url, &api_key, &api_style);
+    output(&env, &plan.to_string())
+}
+
 fn thinking_during(name: &str) -> chat_ui::thinking_display::ThinkingDuring {
     match name {
         "PARTIAL" => chat_ui::thinking_display::ThinkingDuring::Partial,

@@ -1,6 +1,7 @@
 package com.simplechat.app.net.anthropic
 
 import com.simplechat.app.net.cancelWithCoroutine
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.net.readErrorText
 import com.simplechat.app.net.LargeRequestBytes
 import com.simplechat.app.net.StreamingRequestBody
@@ -25,7 +26,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 
 /**
@@ -240,21 +240,6 @@ internal fun isRetryableStatus(code: Int): Boolean =
  * `/anthropic` 前缀下；其余 Anthropic 兼容端点走标准 `/v1/messages`。
  * 纯函数，有单测：这一层错了只表现为 404，从界面上看不出是哪一环。
  */
-internal fun claudeVersionFor(baseUrl: String): String? =
-    "2026-10-21".takeIf { baseUrl.trim().toHttpUrlOrNull()?.host == "api.anthropic.com" }
+internal fun claudeVersionFor(baseUrl: String): String? = NativeCore.claudeVersionFor(baseUrl)
 
-fun anthropicMessagesUrl(baseUrl: String): String {
-    val base = baseUrl.trim().trimEnd('/')
-    if (base.isEmpty()) return base
-    return when {
-        base.endsWith("/messages") -> base
-        base.endsWith("/anthropic/v1") -> "$base/messages"
-        base.endsWith("/anthropic") -> "$base/v1/messages"
-        // DeepSeek 官方：扩展协议挂在 /anthropic 前缀下
-        com.simplechat.app.net.isOfficialDeepSeekEndpoint(base) ->
-            "${com.simplechat.app.net.officialChatRoot(base)?.removeSuffix("/v1") ?: base}/anthropic/v1/messages"
-        // 其余 Anthropic 兼容端点（自建网关 / Claude 中转）：标准路径
-        base.endsWith("/v1") -> "$base/messages"
-        else -> "$base/v1/messages"
-    }
-}
+fun anthropicMessagesUrl(baseUrl: String): String = NativeCore.anthropicMessagesUrl(baseUrl)

@@ -1,6 +1,8 @@
 package com.simplechat.app.net
 
 import com.simplechat.app.BuildConfig
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import com.simplechat.app.net.anthropic.anthropicMessagesUrl
@@ -13,6 +15,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.OkHttpClient
@@ -275,21 +279,17 @@ class ChatApi(
 }
 
 internal fun modelListingRequest(baseUrl: String, apiKey: String, apiStyle: ApiStyle): Request {
-    val official = isOfficialDeepSeekEndpoint(baseUrl)
-    val nativeAnthropic = apiStyle == ApiStyle.ANTHROPIC && !official
-    val url = when {
-        nativeAnthropic -> anthropicMessagesUrl(baseUrl).removeSuffix("/messages") + "/models"
-        official -> modelsUrl(officialChatRoot(baseUrl) ?: baseUrl)
-        else -> modelsUrl(baseUrl)
+    val raw = requireNotNull(NativeCore.modelListingPlan(baseUrl, apiKey, apiStyle.name)) {
+        "Native model listing plan returned null"
     }
-    return Request.Builder().url(url).get().header("Accept", "application/json").apply {
-        if (nativeAnthropic) {
-            header("anthropic-version", com.simplechat.app.net.anthropic.claudeVersionFor(baseUrl) ?: "2023-06-01")
-            if (apiKey.isNotBlank()) header("x-api-key", apiKey)
-        } else if (apiKey.isNotBlank()) {
-            header("Authorization", "Bearer $apiKey")
-        }
-    }.build()
+    val plan = apiProfileJson.parseToJsonElement(raw).jsonObject
+    val builder = Request.Builder()
+        .url(plan.getValue("url").jsonPrimitive.content)
+        .get()
+    plan.getValue("headers").jsonObject.forEach { (name, value) ->
+        builder.header(name, value.jsonPrimitive.content)
+    }
+    return builder.build()
 }
 
 /** Build only the reasoning fields understood by the configured OpenAI-compatible route. */

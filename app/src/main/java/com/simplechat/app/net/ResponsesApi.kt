@@ -1,5 +1,6 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -8,7 +9,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal fun buildResponsesRequest(
     model: ModelInfo,
@@ -62,9 +62,7 @@ private fun responsesInputContent(content: JsonElement): JsonElement {
 }
 
 internal fun responsesUrl(baseUrl: String): String {
-    val base = requireNotNull((officialChatRoot(baseUrl) ?: openAiVersionedBase(baseUrl)).toHttpUrlOrNull()) { "Invalid base URL" }
-    val root = base.encodedPath.trimEnd('/').removeSuffix("/responses").removeSuffix("/chat/completions")
-    return base.newBuilder().encodedPath("$root/responses").build().toString()
+    return requireNotNull(NativeCore.responsesUrl(baseUrl)) { "Invalid base URL" }
 }
 
 /** Tracks delivered text per output part so final snapshots can fill in omitted deltas. */
