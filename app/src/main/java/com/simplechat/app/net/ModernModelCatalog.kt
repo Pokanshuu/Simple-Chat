@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.NativeCore
+
 /** Model IDs and limits from the OpenAI and Claude API model references. */
 private val standardEffort = listOf("low", "medium", "high")
 private val extendedGptEffort = standardEffort + "xhigh"
@@ -53,7 +55,7 @@ internal fun modernClaudeBaseline(id: String): ModelInfo? {
     }
 }
 
-internal fun normalizedOpenAiModel(id: String): String = id.lowercase().removePrefix("openai/").replace(datedSnapshot, "")
+internal fun normalizedOpenAiModel(id: String): String = NativeCore.normalizedOpenAiModel(id)
 
 internal fun modernGptBaseline(id: String): ModelInfo? {
     val canonical = normalizedOpenAiModel(id)
@@ -82,14 +84,7 @@ internal fun modernGptBaseline(id: String): ModelInfo? {
 }
 
 internal fun usesAutomaticOpenAiSearch(modelId: String, style: ApiStyle): Boolean =
-    style == ApiStyle.OPENAI && normalizedOpenAiModel(modelId) == "gpt-5-search-api"
+    NativeCore.usesAutomaticOpenAiSearch(modelId, style.name)
 
-internal fun supportsOpenAiSearchTool(baseUrl: String, modelId: String, style: ApiStyle): Boolean {
-    if (style != ApiStyle.OPENAI_RESPONSES || !isOfficialOpenAiEndpoint(baseUrl)) return false
-    return when (normalizedOpenAiModel(modelId)) {
-        "chat-latest", "gpt-5.1", "gpt-5.2", "gpt-5.2-pro", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-pro",
-        "gpt-5.5", "gpt-5.5-pro", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-        "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol" -> true
-        else -> false
-    }
-}
+internal fun supportsOpenAiSearchTool(baseUrl: String, modelId: String, style: ApiStyle): Boolean =
+    NativeCore.supportsOpenAiSearchTool(baseUrl, modelId, style.name)

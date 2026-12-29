@@ -350,6 +350,17 @@ internal object NativeCore {
     external fun modelsUrl(baseUrl: String): String
     external fun supportsAnthropicPromptCaching(baseUrl: String): Boolean
     external fun serviceApiEndpoint(chatBaseUrl: String, configuredBaseUrl: String, path: String): String?
+    // OpenAI model normalization / search tool support / search-route resolution (chat-ui::search_route).
+    external fun normalizedOpenAiModel(model: String): String
+    external fun usesAutomaticOpenAiSearch(model: String, style: String): Boolean
+    external fun supportsOpenAiSearchTool(baseUrl: String, model: String, style: String): Boolean
+    external fun agentSearchRouteResolve(
+        baseUrl: String,
+        model: String,
+        style: String,
+        imageTool: Boolean,
+        independent: Boolean,
+    ): String
     // Thinking display policy rules (chat-ui::thinking_display).
     external fun thinkingFromLegacyAutoCollapse(autoCollapse: Int): String?
     external fun thinkingEffectiveDuring(expand: Boolean, during: String): String

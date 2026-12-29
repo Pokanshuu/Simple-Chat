@@ -7613,6 +7613,73 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageConnectionBa
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_normalizedOpenAiModel(
+    env: JNIEnv,
+    _: JObject,
+    model: JString,
+) -> jstring {
+    let model = string(&env, &model).unwrap_or_default();
+    output(&env, &chat_ui::search_route::normalized_open_ai_model(&model))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_usesAutomaticOpenAiSearch(
+    env: JNIEnv,
+    _: JObject,
+    model: JString,
+    style: JString,
+) -> jboolean {
+    let model = string(&env, &model).unwrap_or_default();
+    let style = string(&env, &style).unwrap_or_default();
+    if chat_ui::search_route::uses_automatic_open_ai_search(&model, &style) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_supportsOpenAiSearchTool(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+    model: JString,
+    style: JString,
+) -> jboolean {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let model = string(&env, &model).unwrap_or_default();
+    let style = string(&env, &style).unwrap_or_default();
+    if chat_ui::search_route::supports_open_ai_search_tool(&base_url, &model, &style) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSearchRouteResolve(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+    model: JString,
+    style: JString,
+    image_tool: jboolean,
+    independent: jboolean,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    let model = string(&env, &model).unwrap_or_default();
+    let style = string(&env, &style).unwrap_or_default();
+    let route = chat_ui::search_route::resolve_search_route(
+        &base_url,
+        &model,
+        &style,
+        image_tool != 0,
+        independent != 0,
+    );
+    output(&env, route.as_str())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksNew(
     _: JNIEnv,
     _: JObject,

@@ -1,5 +1,6 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.NativeCore
 import kotlinx.coroutines.CancellationException
 
 internal enum class AgentSearchRoute {
@@ -10,16 +11,11 @@ internal enum class AgentSearchRoute {
 
     companion object {
         fun resolve(baseUrl: String, modelId: String, style: ApiStyle, imageTool: Boolean, independent: Boolean): AgentSearchRoute {
-            if (isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(modelId, style)) return AUTOMATIC
-            if (isOfficialDeepSeekEndpoint(baseUrl) && modelId == DEEPSEEK_FLASH) {
-                return when {
-                    !imageTool -> FLASH_NATIVE
-                    independent -> INDEPENDENT
-                    else -> FLASH_BRIDGE
-                }
-            }
-            if (supportsOpenAiSearchTool(baseUrl, modelId, style)) return RESPONSES_NATIVE
-            return if (independent) INDEPENDENT else UNAVAILABLE
+            return AgentSearchRoute.valueOf(
+                NativeCore.agentSearchRouteResolve(
+                    baseUrl, modelId, style.name, imageTool, independent,
+                ),
+            )
         }
     }
 }
