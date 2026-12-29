@@ -8,6 +8,7 @@
 use crate::api_image;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use std::collections::HashSet;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -31,6 +32,9 @@ struct ContentRequest {
     system: String,
     contents: Vec<Value>,
     value: Option<Value>,
+    keep_thinking: bool,
+    deep_seek_blocks: bool,
+    timeline: Vec<Value>,
 }
 
 fn prompt_block(file: &AttachmentInput) -> String {
@@ -187,6 +191,131 @@ fn title_fits_inline(system: &str, contents: &[Value]) -> bool {
     remaining >= 0
 }
 
+fn fetch_content(block: &Value) -> Value {
+    let url = block["url"].as_str().unwrap_or("");
+    let title = block["title"].clone();
+    if block["failed"].as_bool().unwrap_or(false) {
+        return json!({
+            "type": "web_fetch_tool_result_error",
+            "error_code": "unavailable"
+        });
+    }
+    json!({
+        "type": "web_fetch_result",
+        "url": url,
+        "title": title,
+        "published_at": block["publishedAt"].clone(),
+        "content": {
+            "type": "document",
+            "title": block["title"].clone(),
+            "source": {
+                "type": "text",
+                "media_type": "text/plain",
+                "data": ""
+            }
+        }
+    })
+}
+
+fn flush_text(buffer: &mut String, out: &mut Vec<Value>) {
+    if !buffer.is_empty() {
+        out.push(json!({"type": "text", "text": std::mem::take(buffer)}));
+    } else {
+        buffer.clear();
+    }
+}
+
+fn assistant_content(request: &ContentRequest) -> Value {
+    if request.timeline.is_empty() || !request.deep_seek_blocks {
+        let block = text_block(&request.content);
+        return if block.is_null() {
+            Value::Array(Vec::new())
+        } else {
+            Value::Array(vec![block])
+        };
+    }
+    let unsigned: HashSet<String> = request
+        .timeline
+        .iter()
+        .filter(|block| {
+            block["type"].as_str() == Some("fetch_result")
+                && block["kind"].as_str() == Some("read_link")
+                && !block["failed"].as_bool().unwrap_or(false)
+                && block["signature"]
+                    .as_str()
+                    .is_none_or(|signature| signature.trim().is_empty())
+        })
+        .filter_map(|block| block["toolUseId"].as_str().map(str::to_string))
+        .collect();
+    let mut out = Vec::new();
+    let mut buffer = String::new();
+    for block in &request.timeline {
+        match block["type"].as_str() {
+            Some("text") => {
+                if let Some(text) = block["text"].as_str() {
+                    buffer.push_str(text);
+                }
+            }
+            Some("thinking") => {
+                if block["inherited"].as_bool().unwrap_or(false) || !request.keep_thinking {
+                    continue;
+                }
+                let Some(thinking) = block["thinking"].as_str() else {
+                    continue;
+                };
+                if thinking.trim().is_empty() {
+                    continue;
+                }
+                flush_text(&mut buffer, &mut out);
+                out.push(json!({
+                    "type": "thinking",
+                    "thinking": thinking,
+                    "signature": block["signature"].as_str().unwrap_or("")
+                }));
+            }
+            Some("tool_use") => {
+                let kind = block["kind"].as_str().unwrap_or("");
+                let id = block["id"].as_str().unwrap_or("");
+                if kind != "read_link" || unsigned.contains(id) {
+                    continue;
+                }
+                flush_text(&mut buffer, &mut out);
+                out.push(json!({
+                    "type": "server_tool_use",
+                    "id": id,
+                    "name": block["name"].as_str().unwrap_or(""),
+                    "kind": kind,
+                    "input": {
+                        "action": block["action"].as_str().unwrap_or(""),
+                        "url": block["url"].as_str().unwrap_or("")
+                    }
+                }));
+            }
+            Some("fetch_result") => {
+                let kind = block["kind"].as_str().unwrap_or("");
+                let tool_use_id = block["toolUseId"].as_str().unwrap_or("");
+                if kind != "read_link" || unsigned.contains(tool_use_id) {
+                    continue;
+                }
+                flush_text(&mut buffer, &mut out);
+                let mut row = json!({
+                    "type": "web_fetch_tool_result",
+                    "tool_use_id": tool_use_id,
+                    "kind": kind,
+                    "content": fetch_content(block)
+                });
+                if let Some(signature) = block["signature"].as_str() {
+                    row["signature"] = json!(signature);
+                }
+                out.push(row);
+            }
+            _ => {}
+        }
+    }
+    flush_text(&mut buffer, &mut out);
+    Value::Array(out)
+}
+
 /// Build an Anthropic content fragment / predicate result as JSON.
 pub fn plan(input_json: &str) -> Option<String> {
     let request: ContentRequest = serde_json::from_str(input_json).ok()?;
@@ -200,139 +329,11 @@ pub fn plan(input_json: &str) -> Option<String> {
             "fits": title_fits_inline(&request.system, &request.contents)
         }))
         .ok(),
+        "assistantContent" => serde_json::to_string(&assistant_content(&request)).ok(),
         _ => None,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn attachment(role: &str, name: &str, mime: &str, data: &str) -> Value {
-        json!({
-            "kind": role, "name": name, "mime": mime, "data": data
-        })
-    }
-
-    fn user_param_value(request: Value) -> Value {
-        let raw = plan(&request.to_string()).unwrap();
-        serde_json::from_str(&raw).unwrap()
-    }
-
-    #[test]
-    fn text_attachments_build_prompt_blocks_and_plain_text_fallback() {
-        let result = user_param_value(json!({
-            "op": "userParam", "includeAttachments": true,
-            "content": "  question  ",
-            "attachments": [
-                attachment("TEXT", "a.txt", "text/plain", "body-a"),
-                attachment("TEXT", "b.txt", "text/plain", "body-b\n")
-            ]
-        }));
-        assert_eq!(
-            result["content"],
-            json!("question  \n\n<<<附件开始：a.txt>>>\nbody-a\n<<<附件结束：a.txt>>>\n\n\n<<<附件开始：b.txt>>>\nbody-b\n<<<附件结束：b.txt>>>")
-        );
-        assert_eq!(
-            user_param_value(json!({
-                "op": "userParam", "includeAttachments": false,
-                "content": "hi",
-                "attachments": [attachment("IMAGE", "x.png", "image/png", "AAAA")]
-            }))["content"],
-            json!("hi")
-        );
-        assert_eq!(
-            user_param_value(json!({
-                "op": "userParam", "includeAttachments": true,
-                "content": "hi", "attachments": [
-                    {"kind":"IMAGE","name":"r","mime":"image/png","data":""}
-                ]
-            }))["content"],
-            json!("hi")
-        );
-    }
-
-    #[test]
-    fn files_come_before_images_and_remote_images_use_image_type() {
-        let result = user_param_value(json!({
-            "op": "userParam", "includeAttachments": true,
-            "content": "look",
-            "attachments": [
-                {"kind":"TEXT","name":"local","mime":"text/plain","data":""},
-                {"kind":"IMAGE","name":"remote","mime":"image/png","data":"","fileId":"file-1","remoteImage":true},
-                attachment("IMAGE", "pic.png", "image/jpg", "QUJD"),
-                attachment("IMAGE", "empty.png", "image/png", " ")
-            ]
-        }));
-        assert_eq!(
-            result["content"],
-            json!([
-                {"type":"image","source":{"type":"file","file_id":"file-1"}},
-                {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"QUJD"}},
-                {"type":"text","text":"look\n\n<<<附件开始：local>>>\n\n<<<附件结束：local>>>"}
-            ])
-        );
-        // An attachment with both an image and a file id is emitted as a file first.
-        let both = user_param_value(json!({
-            "op": "userParam", "includeAttachments": true, "content": "",
-            "attachments": [
-                {"kind":"IMAGE","name":"both","mime":"image/png","data":"AAAA","fileId":"f-2"}
-            ]
-        }));
-        assert_eq!(
-            both["content"],
-            json!([
-                {"type":"document","source":{"type":"file","file_id":"f-2"}},
-                {"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}
-            ])
-        );
-    }
-
-    #[test]
-    fn text_block_and_cache_breakpoint_cover_arrays_primitives_and_objects() {
-        let text = user_param_value(json!({"op":"textBlock","text":"hello"}));
-        assert_eq!(text, json!({"type":"text","text":"hello"}));
-        let empty = plan(&json!({"op":"textBlock","text":""}).to_string()).unwrap();
-        assert_eq!(empty, "null");
-
-        let primitive = user_param_value(json!({
-            "op":"withCacheBreakpoint","value":"cached"
-        }));
-        assert_eq!(
-            primitive,
-            json!([{"type":"text","text":"cached","cache_control":{"type":"ephemeral"}}])
-        );
-        let array = user_param_value(json!({
-            "op":"withCacheBreakpoint",
-            "value":[{"type":"text","text":"a"},{"type":"image","source":{}}]
-        }));
-        assert_eq!(array[0], json!({"type":"text","text":"a"}));
-        assert_eq!(
-            array[1],
-            json!({"type":"image","source":{},"cache_control":{"type":"ephemeral"}})
-        );
-        let object = user_param_value(json!({
-            "op":"withCacheBreakpoint","value":{"type":"text","text":"single"}
-        }));
-        assert_eq!(object, json!({"type":"text","text":"single"}));
-    }
-
-    #[test]
-    fn inline_title_guard_counts_utf16_and_rejects_non_primitive_blocks() {
-        let fits = user_param_value(json!({
-            "op":"titleFitsInline","system":"s","contents":["abc", "def"]
-        }));
-        assert_eq!(fits["fits"], json!(true));
-        let too_long = user_param_value(json!({
-            "op":"titleFitsInline","system":"中".repeat(8_001),
-            "contents":[]
-        }));
-        assert_eq!(too_long["fits"], json!(false));
-        let blocks = user_param_value(json!({
-            "op":"titleFitsInline","system":"s","contents":[[]]
-        }));
-        assert_eq!(blocks["fits"], json!(false));
-        assert!(plan(&json!({"op":"nope"}).to_string()).is_none());
-        assert!(plan("not json").is_none());
-    }
-}
+#[path = "anthropic_content_tests.rs"]
+mod tests;

@@ -4,7 +4,7 @@ import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.DEEPSEEK_FLASH
-import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.net.imageToolDefinition
 import com.simplechat.app.net.imageToolInstruction
 import com.simplechat.app.net.serverSearchInstruction
@@ -21,6 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -91,110 +92,19 @@ internal fun assistantContent(
      */
     deepSeekBlocks: Boolean = true,
 ): List<JsonElement> {
-    // 没有时间线（OpenAI 通道写的、或升级前的老消息）→ 就一段正文
-    if (message.timeline.isEmpty()) {
-        return listOfNotNull(textBlock(message.content))
+    val timeline = ReplyBlocks.encode(message.timeline)
+        ?.let { apiProfileJson.parseToJsonElement(it) }
+        ?: JsonArray(emptyList())
+    val request = buildJsonObject {
+        put("op", "assistantContent")
+        put("content", message.content)
+        put("timeline", timeline)
+        put("keepThinking", keepThinking)
+        put("deepSeekBlocks", deepSeekBlocks)
     }
-    if (!deepSeekBlocks) {
-        return listOfNotNull(textBlock(message.content))
-    }
-
-    val out = mutableListOf<JsonElement>()
-    // 缺少有效签名的读链接：调用与结果都不回传，否则服务端解不开
-    val unsigned = message.timeline
-        .filterIsInstance<ReplyBlock.FetchResult>()
-        .filter { it.kind == ReadLinkKind && !it.failed && it.signature.isNullOrBlank() }
-        .map { it.toolUseId }
-        .toSet()
-
-    val buffer = StringBuilder()
-    fun flush() {
-        textBlock(buffer.toString())?.let { out += it }
-        buffer.clear()
-    }
-
-    message.timeline.forEach { block ->
-        when (block) {
-            is ReplyBlock.Text -> buffer.append(block.text)
-
-            is ReplyBlock.Thinking -> {
-                // 沿用自旧回复的思考只用于本地展示，不属于本轮 assistant 输出；连同旧签名都不回传。
-                if (block.inherited) return@forEach
-                if (!keepThinking) return@forEach
-                // 空白思考不改变续写位置，也不该把两段正文隔开
-                if (block.thinking.isBlank()) return@forEach
-                flush()
-                out += buildJsonObject {
-                    put("type", "thinking")
-                    put("thinking", block.thinking)
-                    put("signature", block.signature.orEmpty())
-                }
-            }
-
-            is ReplyBlock.ToolUse -> {
-                if (block.kind != ReadLinkKind || block.id in unsigned) return@forEach
-                flush()
-                out += buildJsonObject {
-                    put("type", "server_tool_use")
-                    put("id", block.id)
-                    put("name", block.name)
-                    put("kind", block.kind)
-                    put(
-                        "input",
-                        buildJsonObject {
-                            put("action", block.action)
-                            put("url", block.url)
-                        },
-                    )
-                }
-            }
-
-            is ReplyBlock.FetchResult -> {
-                if (block.kind != ReadLinkKind || block.toolUseId in unsigned) return@forEach
-                flush()
-                out += buildJsonObject {
-                    put("type", "web_fetch_tool_result")
-                    put("tool_use_id", block.toolUseId)
-                    put("kind", block.kind)
-                    block.signature?.let { put("signature", it) }
-                    put("content", fetchContent(block))
-                }
-            }
-
-            // 搜索结果不回传
-            is ReplyBlock.SearchResult -> Unit
-        }
-    }
-    flush()
-    return out
-}
-
-internal fun fetchContent(block: ReplyBlock.FetchResult): JsonElement = buildJsonObject {
-    if (block.failed) {
-        put("type", "web_fetch_tool_result_error")
-        put("error_code", "unavailable")
-        return@buildJsonObject
-    }
-    put("type", "web_fetch_result")
-    put("url", block.url)
-    put("title", block.title)
-    put("published_at", block.publishedAt)
-    put(
-        "content",
-        buildJsonObject {
-            put("type", "document")
-            put("title", block.title)
-            // 页面正文是加密下发的，客户端只回传签名；这里只能是空串
-            put(
-                "source",
-                buildJsonObject {
-                    put("type", "text")
-                    put("media_type", "text/plain")
-                    put("data", "")
-                },
-            )
-        },
-    )
+    val raw = NativeCore.anthropicContentPlan(request.toString())
+        ?: error("Native anthropic content returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonArray
 }
 
 internal fun textBlock(text: String): JsonElement? {
