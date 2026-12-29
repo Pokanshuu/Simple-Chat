@@ -2,11 +2,10 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.NativeCore
-import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.data.apiProfileJson
-import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.FunctionDefinitionDto
+import com.simplechat.app.net.IndependentFetchName
 import com.simplechat.app.net.WebToolHistory
 import com.simplechat.app.net.imageToolDefinition
 import com.simplechat.app.net.imageToolInstruction
@@ -42,19 +41,6 @@ internal data class ToolContextEstimate(
     val totalTokens: Int get() = declarationTokens + instructionTokens
 }
 
-/** 函数工具走 JSON 对象传输，字段名和括号也有开销；按一个很小的固定量近似。 */
-private const val FunctionToolEnvelopeTokens = 20
-private const val ServerToolEnvelopeTokens = 10
-
-private fun functionToolTokens(definition: FunctionDefinitionDto): Int =
-    TokenEstimate.of(definition.name) +
-        TokenEstimate.of(definition.description) +
-        TokenEstimate.of(definition.parameters.toString()) +
-        FunctionToolEnvelopeTokens
-
-/** 官方内置工具只有 `type` / `name` 这类短字段，不随客户端发送完整 schema。 */
-private fun serverToolTokens(name: String): Int = TokenEstimate.of(name) + ServerToolEnvelopeTokens
-
 /**
  * 估算下一轮普通请求的工具声明与说明 token。
  *
@@ -88,67 +74,38 @@ internal fun estimateToolContext(
     )
     val policy = resolveTurnToolPolicy(settings, route, apiStyle, intent)
     val runtime = policy.runtimeState(webSwitchOn = webSwitchOn, textOnly = false)
-    val offerWeb = runtime.clientSearchEnabled || runtime.webFetchEnabled
-    val runtimeInstructionTokens = TokenEstimate.of(runtime.instruction())
-
-    var declarationTokens = 0
-    var instructionTokens = runtimeInstructionTokens
-
-    when (policy.apiStyle) {
-        ApiStyle.ANTHROPIC -> {
-            val thinkingEnabled = settings.thinkingEnabled
-
-            // 官方 Flash 的内置工具：按当前开关与生图态过滤后仍保留的那部分才真正发出。
-            val flashSearchTool = policy.flashExtensions && policy.searchRoute == AgentSearchRoute.FLASH_NATIVE &&
-                webSwitchOn && (!policy.imageToolEnabled || thinkingEnabled)
-            if (flashSearchTool) {
-                declarationTokens += serverToolTokens("deepseek_web_search")
-                instructionTokens += TokenEstimate.of(serverSearchInstruction)
-            }
-            if (policy.flashExtensions && runtime.nativeFetchEnabled && !policy.imageToolEnabled) {
-                declarationTokens += serverToolTokens("deepseek_read_url")
-            }
-            if (policy.imageToolEnabled) {
-                declarationTokens += functionToolTokens(imageToolDefinition)
-                instructionTokens += TokenEstimate.of(imageToolInstruction)
-            }
-            if (offerWeb) {
-                webTools(true, fetch = runtime.webFetchEnabled, search = runtime.clientSearchEnabled)
-                    .forEach { declarationTokens += functionToolTokens(it) }
-                instructionTokens += TokenEstimate.of(webToolInstruction)
-            }
-        }
-
-        ApiStyle.OPENAI, ApiStyle.OPENAI_RESPONSES -> {
-            val flashSearchTool = policy.flashExtensions && policy.searchRoute == AgentSearchRoute.FLASH_NATIVE &&
-                webSwitchOn && (!policy.imageToolEnabled || settings.thinkingEnabled)
-            val openAiSearchEnabled = policy.apiStyle == ApiStyle.OPENAI_RESPONSES &&
-                policy.searchRoute == AgentSearchRoute.RESPONSES_NATIVE && webSwitchOn &&
-                supportsOpenAiSearchTool(policy.baseUrl, policy.wireModelId, policy.apiStyle)
-
-            if (flashSearchTool) declarationTokens += serverToolTokens("deepseek_web_search")
-            if (policy.flashExtensions && runtime.nativeFetchEnabled && !policy.imageToolEnabled) {
-                declarationTokens += serverToolTokens("deepseek_read_url")
-            }
-            if (policy.imageToolEnabled) {
-                declarationTokens += functionToolTokens(imageToolDefinition)
-                instructionTokens += TokenEstimate.of(imageToolInstruction)
-            }
-            if (openAiSearchEnabled) declarationTokens += serverToolTokens("web_search")
-            if (offerWeb) {
-                webTools(true, fetch = runtime.webFetchEnabled, search = runtime.clientSearchEnabled)
-                    .forEach { declarationTokens += functionToolTokens(it) }
-                instructionTokens += TokenEstimate.of(webToolInstruction)
-            }
-            if (flashSearchTool || openAiSearchEnabled || policy.automaticSearch) {
-                instructionTokens += TokenEstimate.of(serverSearchInstruction)
-            }
-        }
+    fun toolJson(definition: FunctionDefinitionDto) = buildJsonObject {
+        put("name", definition.name)
+        put("description", definition.description)
+        put("parametersJson", definition.parameters.toString())
     }
-
+    val request = buildJsonObject {
+        put("op", "estimate")
+        put("apiStyle", policy.apiStyle.name)
+        put("flashExtensions", policy.flashExtensions)
+        put("searchRoute", policy.searchRoute.name)
+        put("imageToolEnabled", policy.imageToolEnabled)
+        put("automaticSearch", policy.automaticSearch)
+        put("thinkingEnabled", settings.thinkingEnabled)
+        put("webSwitchOn", webSwitchOn)
+        put("nativeFetchEnabled", runtime.nativeFetchEnabled)
+        put("clientSearchEnabled", runtime.clientSearchEnabled)
+        put("webFetchEnabled", runtime.webFetchEnabled)
+        put("openaiSearchSupported", supportsOpenAiSearchTool(policy.baseUrl, policy.wireModelId, policy.apiStyle))
+        put("runtimeInstruction", runtime.instruction())
+        put("imageTool", toolJson(imageToolDefinition))
+        put("webDefinitions", JsonArray(webTools(true, fetch = true, search = true).map { toolJson(it) }))
+        put("fetchToolName", IndependentFetchName)
+        put("imageInstruction", imageToolInstruction)
+        put("serverSearchInstruction", serverSearchInstruction)
+        put("webToolInstruction", webToolInstruction)
+    }
+    val raw = NativeCore.toolContextPlan(request.toString())
+        ?: error("Native tool context returned null")
+    val response = apiProfileJson.parseToJsonElement(raw).jsonObject
     return ToolContextEstimate(
-        declarationTokens = declarationTokens,
-        instructionTokens = instructionTokens,
+        declarationTokens = response.getValue("declarationTokens").jsonPrimitive.int,
+        instructionTokens = response.getValue("instructionTokens").jsonPrimitive.int,
     )
 }
 

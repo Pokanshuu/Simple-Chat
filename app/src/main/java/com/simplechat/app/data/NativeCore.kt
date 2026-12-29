@@ -16,6 +16,7 @@ internal object NativeCore {
     external fun conversationForkPlan(requestJson: String): String?
     external fun requestOrderingPlan(requestJson: String): String?
     external fun toolPolicyPlan(requestJson: String): String?
+    external fun toolContextPlan(requestJson: String): String?
     external fun compactionPlan(requestJson: String): String?
     external fun compactionBatchNew(requestJson: String): Long
     external fun compactionBatchCall(handle: Long, requestJson: String): String?

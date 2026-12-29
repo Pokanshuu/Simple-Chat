@@ -298,6 +298,7 @@ pub mod message_trash;
 pub mod conversation_fork;
 pub mod request_ordering;
 pub mod tool_policy;
+pub mod tool_context;
 pub mod compaction_plan;
 pub mod compaction_batch;
 pub mod anthropic_turns;
