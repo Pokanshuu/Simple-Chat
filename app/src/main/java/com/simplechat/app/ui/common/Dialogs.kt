@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,17 +28,23 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.simplechat.app.R
 import com.simplechat.app.ui.theme.LocalChatColors
-import dev.simpleui.android.SimpleDialogActionButton
-import dev.simpleui.android.SimpleDialogTextAction
 
 /*
- * 通用弹窗 / 浮层与动作的通用「轮子」在共享 Simple UI Android 库
- * （dev.simpleui.android.SimpleDialogs.kt）；本文件只保留 App 的配色与 string 适配。
+ * 通用弹窗 / 浮层与动作的本地轮子（B1 回迁 Simple_UI SimpleDialogs.kt 的 Simple 路径）。
+ *
+ * - AppTextInputDialog / AppConfirmDialog 保持 App 原有配色、string、IME/insets、
+ *   focus/返回/点外部关闭行为；
+ * - SimpleDialogTextAction / SimpleDialogActionButton 保留同名同参（仅去掉 Simple_UI
+ *   Liquid 专属的 backdrop 参数，无任何调用点传它），供 B2–B4 只换 import；
+ * - Simple 路径 = 实色胶囊 + simpleRowClick（本地 native 采样波纹）；Liquid 的
+ *   玻璃卡片/进出场动效不移植。
  */
 
 /** 通用文本输入弹窗（重命名 / 编辑等）：实色卡片与原生编辑器。 */
@@ -180,7 +187,6 @@ fun AppConfirmDialog(
                 textColor = Color.White,
                 onClick = onConfirm,
                 enabled = true,
-                backdrop = null,
                 container = confirmContainer,
                 style = MaterialTheme.typography.titleSmall,
             )
@@ -193,7 +199,6 @@ fun AppConfirmDialog(
                     textColor = colors.danger,
                     onClick = secondary,
                     enabled = true,
-                    backdrop = null,
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -206,7 +211,6 @@ fun AppConfirmDialog(
                     textColor = colors.danger,
                     onClick = tertiary,
                     enabled = true,
-                    backdrop = null,
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -218,7 +222,6 @@ fun AppConfirmDialog(
                     textColor = MaterialTheme.colorScheme.onSurface,
                     onClick = onDismiss,
                     enabled = true,
-                    backdrop = null,
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
@@ -226,7 +229,7 @@ fun AppConfirmDialog(
     }
 }
 
-/** App 配色的文字动作：转交共享 [SimpleDialogTextAction]。 */
+/** App 配色的文字动作：转交本地 [SimpleDialogTextAction]。 */
 @Composable
 internal fun DialogTextAction(
     text: String,
@@ -247,4 +250,63 @@ internal fun DialogTextAction(
         onClick = onClick,
         enabled = enabled,
     )
+}
+
+/**
+ * 弹窗/浮层内的小文字动作（B1 回迁 Simple_UI `SimpleDialogTextAction` 的 Simple 路径）。
+ *
+ * 胶囊裁剪 + `simpleRowClick`（本地 native 采样波纹）+ 16dp/9dp 内边距；`ink` 与
+ * `style` 由宿主从主题选，`maxLines` 允许宽松动作换行。B2–B4 把原来的库 import 换成
+ * `com.simplechat.app.ui.common.SimpleDialogTextAction`，调用参数不变。
+ */
+@Composable
+fun SimpleDialogTextAction(
+    text: String,
+    ink: Color,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    style: TextStyle = TextStyle.Default,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    Box(
+        modifier = Modifier
+            .clip(PillShape)
+            .simpleRowClick(ink, onClick, enabled)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) {
+        BasicText(
+            text = text,
+            style = style.copy(color = ink),
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * 确认弹窗里的整宽胶囊动作（B1 回迁 Simple_UI `SimpleDialogActionButton` 的 Simple 路径）。
+ *
+ * Simple：`container` 非空时铺实色胶囊（主操作），否则纯文字；`simpleRowClick` 负责
+ * 点击/禁用语义与波纹；文字固定用 [textColor]，内边距上下 14dp。
+ */
+@Composable
+fun SimpleDialogActionButton(
+    text: String,
+    textColor: Color,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    container: Color? = null,
+    style: TextStyle = TextStyle.Default,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(PillShape)
+            .then(if (container != null) Modifier.background(container) else Modifier)
+            .simpleRowClick(textColor, onClick, enabled)
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(text = text, style = style.copy(color = textColor))
+    }
 }

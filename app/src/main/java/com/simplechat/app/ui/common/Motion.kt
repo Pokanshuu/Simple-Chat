@@ -3,7 +3,7 @@ package com.simplechat.app.ui.common
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Easing
-import dev.simpleui.android.UiMotion
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -17,6 +17,16 @@ import androidx.compose.ui.unit.IntOffset
  * 不然「设置页滑 1/4 屏、搜索页滑 1/3 屏」这种不一致会一处长出来，
  * 而转场恰恰是那种每一处都差一点、整体就是不对劲的东西。
  */
+
+/**
+ * 本地动效常量（B1 回迁）。值与原 Simple_UI `UiMotion` 完全一致；保留 `UiMotion`
+ * 这个名字，B3/B4 直接换 import 即可。
+ */
+object UiMotion {
+    const val pageDurationMillis = 300
+    const val foldDurationMillis = 220
+    val standardEasing: Easing = FastOutSlowInEasing
+}
 
 /**
  * 转场时长 300ms。

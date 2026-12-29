@@ -1,117 +1,29 @@
 package com.simplechat.app.ui.common
 
 
-import dev.simpleui.android.SimpleGrid
-import dev.simpleui.android.SimpleControlPalette
-import dev.simpleui.android.SimpleIconCircleButton
-import dev.simpleui.android.SimpleProgressRing
-import dev.simpleui.android.SimpleSwitch
-import dev.simpleui.android.SimpleSlider
-import dev.simpleui.android.SimpleHeaderAction
-import androidx.compose.animation.core.spring
-import com.simplechat.app.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
-import androidx.compose.ui.window.PopupProperties
-import kotlin.math.roundToInt
-import kotlin.math.abs
-import androidx.compose.ui.unit.dp
-import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.floatingPanelSurface
-import com.simplechat.app.ui.theme.menuGlassBackground
-import com.simplechat.app.ui.theme.tokens.AppTheme
-import com.simplechat.app.ui.theme.GlassForeground
-import com.simplechat.app.data.InterfaceControl
-import com.simplechat.app.data.NativeCore
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.runtime.withFrameNanos
-
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.tokens.AppTheme
 
 
 // ══════════════════════════════════════════════════════════
@@ -123,6 +35,8 @@ import androidx.compose.runtime.withFrameNanos
  *
  * 只有一个目的：**别让 12 / 14 / 16 混着用**。此前抽屉里搜索框内缩 16dp、
  * 会话行内缩 8dp，两个色块左右对不齐，一眼就能看出来。
+ *
+ * B1 起刻度来自本地 [SimpleGrid]（与 Simple_UI 逐值一致）。
  */
 
 object Space {
@@ -218,8 +132,8 @@ val BubbleShapeIn
 // ══════════════════════════════════════════════════════════
 /**
  * 自定义滑块（App 侧薄适配）：圆点拇指、点轨道直达、刻度线/对齐刻度文案、
- * 档位触感、磁吸停靠全部来自共享 Simple UI 的
- * [SimpleSlider]；App 只注入主题调色板、卡片色拇指底、labelSmall 字体，
+ * 档位触感、磁吸停靠全部来自本地 [SimpleSlider]（B1 从 Simple_UI 的 Simple 路径
+ * 回迁）；App 只注入主题调色板、卡片色拇指底、labelSmall 字体，
  * 以及 Rust `NativeCore.sliderValue` 的档位取值映射。
  *
  * @param intervals 档位间隔数；0 表示连续无刻度。每个端点和刻度均可选。
@@ -283,7 +197,7 @@ fun AppSlider(
  * 环形进度。用于「上下文占用」这类**常驻**的少量信息。
  *
  * 比线性进度条省横向空间：一个环 + 4 个字符就能说清"1M 里用了 12k"，
- * 而输入栏第二行本来就很挤。
+ * 而输入栏第二行本来就很挤。绘制在本地 [SimpleProgressRing]；App 只解析默认轨道色。
  */
 
 @Composable
@@ -296,8 +210,6 @@ fun ProgressRing(
     strokeWidth: Dp = 2.dp,
 ) {
     val colors = LocalChatColors.current
-    // Ring geometry lives in shared Simple UI (dev.simpleui.android.SimpleProgressRing);
-    // the app only resolves the default track colour from its theme tokens.
     SimpleProgressRing(
         progress = progress,
         color = color,
@@ -309,7 +221,7 @@ fun ProgressRing(
 }
 
 
-/** Host palette for the shared Simple UI button / control wheels. */
+/** Host palette for the local button / control wheels (same six fields as before). */
 @Composable
 internal fun controlPalette(): SimpleControlPalette {
     val colors = LocalChatColors.current
@@ -348,8 +260,8 @@ fun AppSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    // 开关布局、磁吸拖动、触感与读屏 Switch 语义全部在共享 SimpleSwitch；
-    // App 只提供调色板与 Rust 磁吸映射。
+    // 开关布局、磁吸拖动、触感与读屏 Switch 语义都在本地 SimpleSwitch；
+    // App 只提供调色板与 Rust 磁吸映射（NativeCore.switchPosition 必须保留）。
     SimpleSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -370,7 +282,9 @@ fun AppSwitch(
 
 /**
  * Compact visible circle within a 48dp pointer/touch area. Shared by page headers.
- * 布局/触摸区/圆面全部在共享 SimpleHeaderAction；App 只注入主题色。
+ *
+ * 与 Simple_UI `SimpleHeaderAction` 的 Simple 路径一致：48dp 触达区、32dp 实色圆面
+ * （`fieldBackground`）、20dp 图标、onSurface 着色、普通 `clickable`。
  */
 
 @Composable
@@ -381,15 +295,23 @@ fun PageHeaderAction(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
-    SimpleHeaderAction(
-        icon = icon,
-        contentDescription = contentDescription,
-        onClick = onClick,
-        iconTint = MaterialTheme.colorScheme.onSurface,
-        liquidFill = colors.fieldBackground,
-        simpleFill = colors.fieldBackground,
-        modifier = modifier,
-    )
+    Box(modifier.size(UiGrid.touchTarget), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(colors.fieldBackground)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = rememberVectorPainter(icon),
+                contentDescription = contentDescription,
+                modifier = Modifier.size(20.dp),
+                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
+            )
+        }
+    }
 }
 
 
@@ -425,7 +347,7 @@ fun IconCircleButton(
     /** 长按动作的无障碍描述。 */
     onLongClickLabel: String? = null,
 ) {
-    // 按钮布局、长按/按压与图标淡入全在共享 Simple UI；
+    // 按钮布局、长按/按压与图标淡入都在本地 SimpleIconCircleButton；
     // App 只给主题调色板。
     SimpleIconCircleButton(
         icon = icon,
