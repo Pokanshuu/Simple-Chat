@@ -21,6 +21,10 @@ internal object NativeCore {
     external fun compactionBatchNew(requestJson: String): Long
     external fun compactionBatchCall(handle: Long, requestJson: String): String?
     external fun compactionBatchFree(handle: Long)
+    external fun crossChatMemoryNew(requestJson: String): Long
+    external fun crossChatMemoryCall(handle: Long, requestJson: String): String?
+    external fun crossChatMemoryFree(handle: Long)
+    external fun crossChatMemoryPlan(requestJson: String): String?
     external fun anthropicTurnsPlan(requestJson: String): String?
     external fun anthropicContentPlan(requestJson: String): String?
     external fun anthropicSamplingPlan(requestJson: String): String?

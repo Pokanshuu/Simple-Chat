@@ -567,6 +567,64 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_compactionBatchFr
     let _ = compaction_batch::guarded(false, || compaction_batch::free(handle));
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_crossChatMemoryNew(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jlong {
+    cross_chat_memory::guarded(0, || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return 0;
+        };
+        cross_chat_memory::create(&request_json)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_crossChatMemoryCall(
+    env: JNIEnv,
+    _: JObject,
+    handle: jlong,
+    request_json: JString,
+) -> jstring {
+    cross_chat_memory::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        let Some(response) = cross_chat_memory::dispatch(handle, &request_json) else {
+            return null_mut();
+        };
+        output(&env, &response)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_crossChatMemoryFree(
+    _: JNIEnv,
+    _: JObject,
+    handle: jlong,
+) {
+    let _ = cross_chat_memory::guarded(false, || cross_chat_memory::free(handle));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_crossChatMemoryPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    cross_chat_memory::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_ui::cross_chat_memory::plan(&request_json) {
+            Some(response) => output(&env, &response),
+            None => null_mut(),
+        }
+    })
+}
+
 // Bit layout is kept at the FFI boundary; the reusable view uses typed fields.
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerView(
@@ -903,6 +961,64 @@ mod shell {
         }
     }
 
+}
+
+/// Opaque cross-chat-memory session handles. Each Kotlin build owns one `jlong`;
+/// the registry holds `Box<Mutex<MemorySession>>` so `free` cannot race a call.
+mod cross_chat_memory {
+    use chat_ui::cross_chat_memory::Session;
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
+
+    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<Session>>>>> = OnceLock::new();
+
+    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<Session>>>> {
+        HANDLES
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
+    }
+
+    pub(super) fn create(request_json: &str) -> i64 {
+        let Some(session) = Session::new(request_json) else {
+            return 0;
+        };
+        let mut handles = registry();
+        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        while id <= 0 || handles.contains_key(&id) {
+            if id <= 0 {
+                NEXT_HANDLE.store(1, Ordering::Relaxed);
+            }
+            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+        }
+        handles.insert(id, Box::new(Mutex::new(session)));
+        id
+    }
+
+    pub(super) fn dispatch(handle: i64, request_json: &str) -> Option<String> {
+        if handle == 0 {
+            return None;
+        }
+        let handles = registry();
+        let cell = handles.get(&handle)?;
+        let mut session = cell
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        session.apply_json(request_json)
+    }
+
+    pub(super) fn free(handle: i64) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        registry().remove(&handle).is_some()
+    }
 }
 
 /// Opaque compaction-batch session handles. Each Kotlin `CompactionBatchSession`

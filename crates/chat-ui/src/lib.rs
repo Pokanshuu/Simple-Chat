@@ -296,6 +296,8 @@ pub mod message_index;
 pub mod message_tree_query;
 pub mod message_trash;
 pub mod conversation_fork;
+pub mod cross_chat_memory;
+pub(crate) mod cross_chat_memory_text;
 pub mod request_ordering;
 pub mod tool_policy;
 pub mod tool_context;
