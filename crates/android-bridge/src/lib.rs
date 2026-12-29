@@ -7267,6 +7267,25 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareMarkdown(
     })
 }
 
+/// Stateless share-image render planning (`chat-ui::share_render`): reasoning/
+/// text grouping and bounded UTF-16 chunking for long screenshots.
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareRenderPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    share_export::guarded(null_mut(), || {
+        let Some(request_json) = string(&env, &request_json) else {
+            return null_mut();
+        };
+        match chat_ui::share_render::plan(&request_json) {
+            Some(json) => output(&env, &json),
+            None => null_mut(),
+        }
+    })
+}
+
 /// Stateless message-index entry derivation (`chat-ui::message_index`): USER
 /// filtering, `deletedNavigation` exclusion, favourite attribution, ordering
 /// and preview text in one pure Rust call.

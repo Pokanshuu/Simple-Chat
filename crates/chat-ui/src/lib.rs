@@ -326,6 +326,7 @@ pub mod settings_feedback_state;
 pub mod settings_nav;
 pub mod settings_overlays;
 pub mod share_export;
+pub mod share_render;
 pub mod share_selection;
 pub mod shell;
 pub mod sync_settings;

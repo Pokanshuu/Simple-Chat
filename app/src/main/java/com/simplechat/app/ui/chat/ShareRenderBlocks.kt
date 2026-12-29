@@ -1,9 +1,18 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
+import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.ui.markdown.ContentSegment
 import com.simplechat.app.ui.markdown.normalizeListIndent
 import com.simplechat.app.ui.markdown.splitMarkdownBlocks
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
@@ -12,38 +21,24 @@ internal data class ShareImageText(val text: String, val reasoning: Boolean = fa
 
 /** Use one reasoning source; the legacy field often contains the same text as the timeline. */
 internal fun shareImageText(message: UiMessage, hideReasoning: Boolean = true): List<ShareImageText> {
-    val body = ShareImageText(message.content)
-    if (hideReasoning || message.role != MessageRole.ASSISTANT) return listOf(body)
-
-    if (message.timeline.none { it is ReplyBlock.Thinking && it.thinking.isNotBlank() }) {
-        val reasoning = message.reasoning?.takeIf { it.isNotBlank() } ?: return listOf(body)
-        return listOf(ShareImageText(reasoning, reasoning = true), body)
+    val timeline = ReplyBlocks.encode(message.timeline)
+        ?.let { apiProfileJson.parseToJsonElement(it) } ?: JsonArray(emptyList())
+    val request = buildJsonObject {
+        put("op", "imageText")
+        put("content", message.content)
+        put("assistant", message.role == MessageRole.ASSISTANT)
+        put("hideReasoning", hideReasoning)
+        message.reasoning?.let { put("reasoning", it) }
+        put("timeline", timeline)
     }
-
-    return buildList {
-        val pending = StringBuilder()
-        var hasAnswer = false
-        var isReasoning = false
-        fun append(text: String, reasoning: Boolean) {
-            if (reasoning != isReasoning && pending.isNotEmpty()) {
-                add(ShareImageText(pending.toString(), isReasoning))
-                pending.clear()
-            }
-            isReasoning = reasoning
-            pending.append(text)
-        }
-        for (block in message.timeline) when (block) {
-            is ReplyBlock.Text -> {
-                if (block.text.isNotEmpty()) {
-                    hasAnswer = true
-                    append(block.text, reasoning = false)
-                }
-            }
-            is ReplyBlock.Thinking -> if (block.thinking.isNotBlank()) append(block.thinking, reasoning = true)
-            else -> Unit
-        }
-        if (pending.isNotEmpty()) add(ShareImageText(pending.toString(), isReasoning))
-        if (!hasAnswer) add(body)
+    val raw = NativeCore.shareRenderPlan(request.toString())
+        ?: error("Native share render returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("items").jsonArray.map { element ->
+        val item = element.jsonObject
+        ShareImageText(
+            text = item.getValue("text").jsonPrimitive.content,
+            reasoning = item["reasoning"]?.jsonPrimitive?.boolean ?: false,
+        )
     }
 }
 
@@ -104,23 +99,19 @@ internal fun shareRenderBlocks(text: String, markdown: Boolean): List<ShareRende
 /** Bound native text layout, preserving every character and UTF-16 surrogate pair. */
 internal fun boundedShareChunks(text: String, limit: Int = 6000, protected: List<IntRange> = emptyList()): List<String> {
     require(limit >= 2)
-    val result = mutableListOf<String>()
-    var start = 0
-    var rangeIndex = 0
-    while (start < text.length) {
-        var end = minOf(start + limit, text.length)
-        if (end < text.length) {
-            val newline = text.lastIndexOf('\n', end - 1)
-            if (newline > start + limit / 2) end = newline + 1
-            while (rangeIndex < protected.size && protected[rangeIndex].last < end) rangeIndex++
-            val range = protected.getOrNull(rangeIndex)
-            if (range != null && end > range.first) {
-                end = if (range.first > start) range.first else range.last + 1
+    val request = buildJsonObject {
+        put("op", "boundedChunks")
+        put("text", text)
+        put("limit", limit)
+        put("protected", JsonArray(protected.map { range ->
+            buildJsonObject {
+                put("first", range.first)
+                put("last", range.last)
             }
-            if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
-        }
-        result += text.substring(start, end)
-        start = end
+        }))
     }
-    return result
+    val raw = NativeCore.shareRenderPlan(request.toString())
+        ?: error("Native share render returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("chunks").jsonArray
+        .map { it.jsonPrimitive.content }
 }
