@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.CoreException
+import com.simplechat.core.ReplyAccumulatorCore
 import com.simplechat.app.net.Citation
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
@@ -15,17 +16,18 @@ import java.io.Closeable
 
 /**
  * Compose-facing facade over the Rust streaming reply accumulator
- * (`chat_ui::reply_accumulator::ReplyAccumulatorState`).
+ * (`chat_core::reply_accumulator::ReplyAccumulatorState`, exposed through
+ * UniFFI as `ReplyAccumulatorCore`).
  *
  * The response-scoped block index map, pending `Text` / `Thinking` fields,
  * citation url de-duplication, signature accumulation, thinking start/end
  * times, title, stop reason and derived `answer` / `thinking` strings all live
- * in Rust behind one native handle (the tenth stateful UI registry).
+ * in Rust behind one UniFFI object handle shared with iOS.
  *
  * ### What stays in Kotlin
  * Only serialization and lifecycle: this class turns a [StreamEvent] or a
  * `List<ReplyBlock>` into the existing `ReplyBlocks` JSON dialect
- * (`"type"` discriminator, omitted nulls), calls the stateless-per-event JNI
+ * (`"type"` discriminator, omitted nulls), calls the stateless-per-event UniFFI
  * entry point and publishes the decoded snapshot through cached getters. No
  * second block accumulator exists here — when the native library is missing
  * or a call is rejected the facade throws a clear [IllegalStateException].
@@ -46,31 +48,23 @@ import java.io.Closeable
  * `close` is idempotent; after it, getters keep serving the last cached
  * snapshot (so a late flush tick cannot crash), mutating calls throw.
  *
- * 单测覆盖：块增量的归并、引用去重、思考计时、安全拒绝收尾（`ReplyAccumulatorTest`，经真实 JNI）。
+ * 单测覆盖：块增量的归并、引用去重、思考计时、安全拒绝收尾（`ReplyAccumulatorTest`）。
  */
 class ReplyAccumulator : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** Null after [close]; never reused. */
+    private var core: ReplyAccumulatorCore? = null
     private var cached: ReplyAccumulatorSnapshotDto? = null
     private var dirty = true
 
     init {
-        check(NativeCore.enabled) {
-            "ReplyAccumulator requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). The streaming reply accumulator lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.replyAccumulatorNew(null)
-        check(created != 0L) {
-            "NativeCore.replyAccumulatorNew returned an invalid handle (0)"
-        }
-        handle = created
+        core = ReplyAccumulatorCore(null)
     }
 
     /** `true` once [close] has released the native handle. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { core == null }
 
     /** Current materialized blocks in arrival order (immutable snapshot). */
     val blocks: List<ReplyBlock>
@@ -106,8 +100,10 @@ class ReplyAccumulator : Closeable {
         }
         synchronized(lock) {
             val current = requireOpen("replyAccumulatorSeed")
-            if (!NativeCore.replyAccumulatorSeed(current, blocksJson)) {
-                throw IllegalStateException("NativeCore.replyAccumulatorSeed rejected the block list (count=${existing.size})")
+            try {
+                current.seed(blocksJson)
+            } catch (failure: CoreException) {
+                throw IllegalStateException("ReplyAccumulatorCore.seed rejected the block list (count=${existing.size})", failure)
             }
             dirty = true
         }
@@ -122,8 +118,13 @@ class ReplyAccumulator : Closeable {
         val eventJson = encodeEvent(event) ?: return
         synchronized(lock) {
             val current = requireOpen("replyAccumulatorConsume")
-            if (!NativeCore.replyAccumulatorConsume(current, eventJson, now)) {
-                throw IllegalStateException("NativeCore.replyAccumulatorConsume rejected event type=${event::class.simpleName} now=$now")
+            try {
+                current.consume(eventJson, now)
+            } catch (failure: CoreException) {
+                throw IllegalStateException(
+                    "ReplyAccumulatorCore.consume rejected event type=${event::class.simpleName} now=$now",
+                    failure,
+                )
             }
             dirty = true
         }
@@ -138,8 +139,10 @@ class ReplyAccumulator : Closeable {
     fun settle(now: Long) {
         synchronized(lock) {
             val current = requireOpen("replyAccumulatorSettle")
-            if (!NativeCore.replyAccumulatorSettle(current, now)) {
-                throw IllegalStateException("NativeCore.replyAccumulatorSettle was rejected for now=$now")
+            try {
+                current.settle(now)
+            } catch (failure: CoreException) {
+                throw IllegalStateException("ReplyAccumulatorCore.settle was rejected for now=$now", failure)
             }
             dirty = true
         }
@@ -147,21 +150,13 @@ class ReplyAccumulator : Closeable {
 
     /** 思考总用时（毫秒）。没有思考块时为 null。 */
     fun thinkingMillis(now: Long): Long? {
-        val raw = synchronized(lock) {
+        return synchronized(lock) {
             val current = requireOpen("replyAccumulatorThinkingMillis")
-            NativeCore.replyAccumulatorThinkingMillis(current, now)
-                ?: throw IllegalStateException("NativeCore.replyAccumulatorThinkingMillis returned null for now=$now")
-        }
-        val element = try {
-            ReplyAccumulatorJson.parseToJsonElement(raw)
-        } catch (failure: Exception) {
-            throw IllegalStateException("NativeCore.replyAccumulatorThinkingMillis returned unreadable JSON", failure)
-        }
-        return when {
-            element is JsonNull -> null
-            element is JsonPrimitive && !element.isString -> element.content.toLongOrNull()
-                ?: throw IllegalStateException("NativeCore.replyAccumulatorThinkingMillis returned a non-integer value")
-            else -> throw IllegalStateException("NativeCore.replyAccumulatorThinkingMillis returned an unexpected JSON shape")
+            try {
+                current.thinkingMillis(now)
+            } catch (failure: CoreException) {
+                throw IllegalStateException("ReplyAccumulatorCore.thinkingMillis failed for now=$now", failure)
+            }
         }
     }
 
@@ -171,19 +166,17 @@ class ReplyAccumulator : Closeable {
      */
     override fun close() {
         val previous = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+            val previous = core
+            core = null
             previous
         }
-        if (previous != 0L) {
-            NativeCore.replyAccumulatorFree(previous)
-        }
+        previous?.close()
     }
 
     /** Must be called with [lock] held. */
-    private fun requireOpen(operation: String): Long {
-        val current = handle
-        if (current == 0L) {
+    private fun requireOpen(operation: String): ReplyAccumulatorCore {
+        val current = core
+        if (current == null) {
             throw IllegalStateException("ReplyAccumulator is closed; $operation cannot be applied")
         }
         return current
@@ -192,8 +185,8 @@ class ReplyAccumulator : Closeable {
     private fun snapshot(): ReplyAccumulatorSnapshotDto = synchronized(lock) {
         val existing = cached
         if (existing != null && !dirty) return existing
-        val current = handle
-        if (current == 0L) {
+        val current = core
+        if (current == null) {
             // Closed: keep the last known snapshot rather than throwing from a
             // getter that a late background flush might still touch.
             val fallback = existing ?: ReplyAccumulatorSnapshotDto()
@@ -201,12 +194,15 @@ class ReplyAccumulator : Closeable {
             dirty = false
             return fallback
         }
-        val raw = NativeCore.replyAccumulatorSnapshot(current)
-            ?: throw IllegalStateException("NativeCore.replyAccumulatorSnapshot returned null for an open handle")
+        val raw = try {
+            current.snapshotJson()
+        } catch (failure: CoreException) {
+            throw IllegalStateException("ReplyAccumulatorCore.snapshotJson failed", failure)
+        }
         val decoded = try {
             ReplyAccumulatorJson.decodeFromString(ReplyAccumulatorSnapshotDto.serializer(), raw)
         } catch (failure: Exception) {
-            throw IllegalStateException("NativeCore.replyAccumulatorSnapshot returned an unreadable snapshot", failure)
+            throw IllegalStateException("ReplyAccumulatorCore.snapshotJson returned an unreadable snapshot", failure)
         }
         cached = decoded
         dirty = false

@@ -340,7 +340,6 @@ pub mod page_layers;
 pub mod path_scroll;
 pub mod scroll_follow;
 pub mod product;
-pub mod reply_accumulator;
 pub mod reply_timeline;
 pub(crate) mod reply_timeline_build;
 pub(crate) mod reply_timeline_text;
@@ -451,9 +450,6 @@ pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScr
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use ripple::{RippleFrame, RippleSpec};
 pub use row_menu_state::{RowMenuEvent, RowMenuState};
-pub use reply_accumulator::{
-    Citation, ReplyAccumulatorEvent, ReplyAccumulatorSnapshot, ReplyAccumulatorState,
-};
 pub use selection::{SelectionEvent, SelectionState};
 pub use service_form_state::{ServiceFormEvent, ServiceFormState, TestStatus};
 pub use settings_dialogs::{

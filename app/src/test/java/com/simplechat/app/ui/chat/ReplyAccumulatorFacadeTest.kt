@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.CoreException
+import com.simplechat.core.ReplyAccumulatorCore
 import com.simplechat.app.net.Citation
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
@@ -20,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Facade / JNI contract coverage for the Rust streaming reply accumulator
+ * Facade / UniFFI contract coverage for the Rust streaming reply accumulator
  * (`ReplyAccumulator`, backed by `chat_ui::reply_accumulator`).
  *
  * The original `ReplyAccumulatorTest` keeps its behavioural scenarios
@@ -33,67 +34,41 @@ class ReplyAccumulatorFacadeTest {
     private val wire = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun `native handle consumes raw event json and returns the documented snapshot shape`() {
-        val handle = NativeCore.replyAccumulatorNew(null)
-        assertTrue(handle > 0)
+    fun `uniffi object consumes raw event json and returns the documented snapshot shape`() {
+        val handle = ReplyAccumulatorCore(null)
         try {
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"blockStart","index":0,"block":{"type":"thinking","thinking":""}}""",
-                    1_000,
-                ),
+            handle.consume(
+                """{"type":"blockStart","index":0,"block":{"type":"thinking","thinking":""}}""",
+                1_000,
             )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"thinkingDelta","index":0,"text":"先想"}""",
-                    1_100,
-                ),
+            handle.consume(
+                """{"type":"thinkingDelta","index":0,"text":"先想"}""",
+                1_100,
             )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"signatureDelta","index":0,"signature":"abc"}""",
-                    1_200,
-                ),
+            handle.consume(
+                """{"type":"signatureDelta","index":0,"signature":"abc"}""",
+                1_200,
             )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(handle, """{"type":"blockStop","index":0}""", 2_000),
+            handle.consume("""{"type":"blockStop","index":0}""", 2_000)
+            handle.consume(
+                """{"type":"blockStart","index":1,"block":{"type":"text","text":""}}""",
+                2_100,
             )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"blockStart","index":1,"block":{"type":"text","text":""}}""",
-                    2_100,
-                ),
+            handle.consume(
+                """{"type":"textDelta","index":1,"text":"答"}""",
+                2_200,
             )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"textDelta","index":1,"text":"答"}""",
-                    2_200,
-                ),
+            handle.consume(
+                """{"type":"citationDelta","index":1,"citation":{"url":"https://a/1","title":"甲","citedText":"答"}}""",
+                2_300,
             )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"citationDelta","index":1,"citation":{"url":"https://a/1","title":"甲","citedText":"答"}}""",
-                    2_300,
-                ),
-            )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(handle, """{"type":"title","text":"标题"}""", 2_400),
-            )
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"stopped","reason":"end_turn"}""",
-                    2_500,
-                ),
+            handle.consume("""{"type":"title","text":"标题"}""", 2_400)
+            handle.consume(
+                """{"type":"stopped","reason":"end_turn"}""",
+                2_500,
             )
 
-            val snapshot = wire.parseToJsonElement(checkNotNull(NativeCore.replyAccumulatorSnapshot(handle))).jsonObject
+            val snapshot = wire.parseToJsonElement(handle.snapshotJson()).jsonObject
             assertEquals(
                 listOf("blocks", "title", "stopReason", "answer", "thinking"),
                 snapshot.keys.toList(),
@@ -118,31 +93,26 @@ class ReplyAccumulatorFacadeTest {
             assertEquals("答", snapshot.getValue("answer").jsonPrimitive.content)
             assertEquals("先想", snapshot.getValue("thinking").jsonPrimitive.content)
 
-            // `thinkingMillis` is JSON null (no contribution) or a number.
-            assertEquals("1000", NativeCore.replyAccumulatorThinkingMillis(handle, 9_000))
+            assertEquals(1_000L, handle.thinkingMillis(9_000))
         } finally {
-            NativeCore.replyAccumulatorFree(handle)
+            handle.close()
         }
-        assertNull(NativeCore.replyAccumulatorSnapshot(handle))
-        assertNull(NativeCore.replyAccumulatorThinkingMillis(handle, 9_000))
-        assertFalse(NativeCore.replyAccumulatorSettle(handle, 1))
-        assertFalse(NativeCore.replyAccumulatorConsume(handle, """{"type":"title","text":"x"}""", 1))
-        assertFalse(NativeCore.replyAccumulatorSeed(handle, "[]"))
+        assertThrows(IllegalStateException::class.java) { handle.snapshotJson() }
+        assertThrows(IllegalStateException::class.java) { handle.thinkingMillis(9_000) }
+        assertThrows(IllegalStateException::class.java) { handle.settle(1) }
+        assertThrows(IllegalStateException::class.java) { handle.consume("""{"type":"title","text":"x"}""", 1) }
+        assertThrows(IllegalStateException::class.java) { handle.seed("[]") }
     }
 
     @Test
-    fun `raw jni boundaries reject malformed input without touching state`() {
-        val handle = NativeCore.replyAccumulatorNew(null)
-        assertTrue(handle > 0)
+    fun `uniffi boundaries reject malformed input without touching state`() {
+        val handle = ReplyAccumulatorCore(null)
         try {
-            assertTrue(
-                NativeCore.replyAccumulatorConsume(
-                    handle,
-                    """{"type":"blockStart","index":0,"block":{"type":"text","text":"原"}}""",
-                    10,
-                ),
+            handle.consume(
+                """{"type":"blockStart","index":0,"block":{"type":"text","text":"原"}}""",
+                10,
             )
-            val before = checkNotNull(NativeCore.replyAccumulatorSnapshot(handle))
+            val before = handle.snapshotJson()
             for (bad in listOf(
                 "not json",
                 """{"type":"unknown"}""",
@@ -151,23 +121,21 @@ class ReplyAccumulatorFacadeTest {
                 """{"type":"blockStart","index":0,"block":{"type":"text","text":7}}""",
                 """{"type":"citationDelta","index":0,"citation":{"title":"no url"}}""",
             )) {
-                assertFalse("bad event accepted: $bad", NativeCore.replyAccumulatorConsume(handle, bad, 20))
-                assertEquals("state changed by: $bad", before, NativeCore.replyAccumulatorSnapshot(handle))
+                assertThrows("bad event accepted: $bad", CoreException::class.java) {
+                    handle.consume(bad, 20)
+                }
+                assertEquals("state changed by: $bad", before, handle.snapshotJson())
             }
-            assertFalse(NativeCore.replyAccumulatorSeed(handle, "not json"))
-            assertFalse(NativeCore.replyAccumulatorSeed(handle, """[{"type":"text","text":7}]"""))
-            assertEquals(before, checkNotNull(NativeCore.replyAccumulatorSnapshot(handle)))
-            // No contributing thinking block: JSON null, not an error.
-            assertEquals("null", NativeCore.replyAccumulatorThinkingMillis(handle, 20))
+            assertThrows(CoreException::class.java) { handle.seed("not json") }
+            assertThrows(CoreException::class.java) { handle.seed("""[{"type":"text","text":7}]""") }
+            assertEquals(before, handle.snapshotJson())
+            // No contributing thinking block: null, not an error.
+            assertNull(handle.thinkingMillis(20))
         } finally {
-            NativeCore.replyAccumulatorFree(handle)
+            handle.close()
         }
-        // 0 and unknown ids are rejected without dereferencing anything.
-        assertNull(NativeCore.replyAccumulatorSnapshot(0))
-        assertNull(NativeCore.replyAccumulatorSnapshot(987_654_321))
-        assertFalse(NativeCore.replyAccumulatorConsume(0, "{}", 0))
-        assertFalse(NativeCore.replyAccumulatorSeed(987_654_321, "[]"))
-        assertNull(NativeCore.replyAccumulatorThinkingMillis(987_654_321, 0))
+        // A closed UniFFI object rejects every further call.
+        assertThrows(IllegalStateException::class.java) { handle.snapshotJson() }
     }
 
     @Test
