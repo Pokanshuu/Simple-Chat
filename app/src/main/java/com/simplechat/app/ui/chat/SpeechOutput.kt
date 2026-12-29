@@ -8,7 +8,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -918,21 +917,6 @@ internal class PcmPlaybackGate(
 }
 
 /**
- * 一个可选的朗读音色（系统 TTS 引擎提供的）。
- *
- * 只收**与界面语言同语言**的音色：用户让模型念的正文多半就是界面语言，
- * 把几十种语言全列出来只会让选择变难。引擎里一个匹配的都没有时退回全量列表。
- */
-internal data class SpeechVoice(
-    /** 引擎里的机器标识，落库用它。 */
-    val name: String,
-    /** 给人看的名字（地区 + 是否需联网）。 */
-    val label: String,
-    /** 是否依赖网络合成（离线音色更稳、更快）。 */
-    val needsNetwork: Boolean,
-)
-
-/**
  * 读系统里可用的音色。
  *
  * 必须**临时起一个 TTS 引擎**：`Voice` 列表只能从引擎实例上拿，没有静态查询接口。
@@ -953,37 +937,6 @@ internal suspend fun loadSpeechVoices(context: Context): List<SpeechVoice> = wit
         }
         engineRef = engine
         continuation.invokeOnCancellation { runCatching { engine.shutdown() } }
-    }
-}
-
-/**
- * 音色 → 展示用的清单。纯函数，可单测。
- *
- * 排序：离线优先（更稳、更快）、其次按地区名 —— 用户不该为了选个音色去猜
- * `zh-cn-x-ccc-network` 和 `zh-cn-x-ccc-local` 有什么区别。
- */
-internal fun describeVoices(voices: Collection<Voice>): List<SpeechVoice> {
-    if (voices.isEmpty()) return emptyList()
-    val cjk = Res.bool(R.bool.ui_is_cjk)
-    val displayLocale = if (cjk) Locale.SIMPLIFIED_CHINESE else Locale.getDefault()
-    val wantedLanguage = if (cjk) "zh" else Locale.getDefault().language
-    val online = Res.get(R.string.tts_voice_online)
-
-    fun labelOf(voice: Voice): String {
-        val place = voice.locale.getDisplayName(displayLocale).ifBlank { voice.locale.toLanguageTag() }
-        return if (voice.isNetworkConnectionRequired) "$place · $online" else place
-    }
-
-    // 先按界面语言筛一层；引擎里没有对应语言的音色时才退回全量（总比"一个都没有"强）
-    val candidates = voices.filter { it.locale.language == wantedLanguage }.ifEmpty { voices.toList() }
-    val mapped = candidates
-        .map { SpeechVoice(name = it.name, label = labelOf(it), needsNetwork = it.isNetworkConnectionRequired) }
-        .sortedWith(compareBy({ it.needsNetwork }, { it.label }, { it.name }))
-
-    // 同一个地区可能有多个音色（本地/联网/不同音质）：撞名时补上机器标识，否则没法区分
-    val duplicated = mapped.groupingBy { it.label }.eachCount().filterValues { it > 1 }.keys
-    return mapped.map { voice ->
-        if (voice.label in duplicated) voice.copy(label = "${voice.label}（${voice.name}）") else voice
     }
 }
 
@@ -1031,5 +984,3 @@ fun rememberSpeechOutput(
     }
     return controller
 }
-
-

@@ -294,6 +294,7 @@ internal object NativeCore {
     external fun voiceMergeBuiltIns(
         adapter: String, voicesJson: String, customVoicesJson: String, labelsJson: String,
     ): String
+    external fun voiceDescribe(requestJson: String): String
     // ChatRepository text rules (chat-ui::repository_text_rules).
     external fun repositoryDraftForStorage(text: String, maxChars: Int): String?
     external fun repositoryTitleForStorage(title: String): String?

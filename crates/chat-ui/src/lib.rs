@@ -240,6 +240,7 @@ pub mod sync_plan;
 pub mod webdav_rules;
 pub mod chatbox_backup;
 pub mod voice_catalog;
+pub mod speech_voices;
 pub mod voice_rules;
 pub mod web_search_state;
 pub mod speech_drain;

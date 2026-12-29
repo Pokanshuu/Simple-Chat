@@ -10013,6 +10013,19 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceMergeBuiltIn
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_voiceDescribe(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let request_json = string(&env, &request_json).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::speech_voices::describe_voices(&request_json),
+    )
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_repositoryDraftForStorage(
     env: JNIEnv,
     _: JObject,
