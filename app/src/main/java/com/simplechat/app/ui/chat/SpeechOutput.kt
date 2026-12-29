@@ -1,44 +1,23 @@
 package com.simplechat.app.ui.chat
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Bundle
-import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.util.Log
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import com.simplechat.app.R
-import com.simplechat.app.data.NativeCore
-import com.simplechat.app.data.ApiKey
 import com.simplechat.app.data.Res
-import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.DeepSeekTts
-import com.simplechat.app.net.httpErrorText
-import java.io.IOException
-import java.util.Locale
 import java.util.UUID
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 
 /**
  * 朗读（TTS）。两条通道：
@@ -57,18 +36,18 @@ import kotlinx.coroutines.withContext
  * 围栏代码块、行内代码、表格行与链接语法 —— **纯文本替换，不改动消息本身**。
  * 官方通道把这份纯文本发过去，同时再带 `filter_markdown = true`（双保险）。
  */
-class SpeechOutputController(private val context: Context) {
+class SpeechOutputController(internal val context: Context) {
 
     /** 正在朗读哪条消息；null 表示没在念。 */
     var speakingId by mutableStateOf<String?>(null)
-        private set
+        internal set
 
     /** 引擎就绪与否。没就绪时按钮点了只会弹一句提示。 */
     var ready by mutableStateOf(false)
         private set
 
     var error by mutableStateOf<String?>(null)
-        private set
+        internal set
 
     /** 正在念试听样例（设置页据此把「试听」换成「停止」）。 */
     val previewing: Boolean get() = speakingId == PreviewUtteranceId
@@ -86,23 +65,23 @@ class SpeechOutputController(private val context: Context) {
     private var engine: TextToSpeech? = null
     private var pending: Pair<String, String>? = null
     private var utteranceId: String? = null
-    @Volatile private var playbackGeneration = 0L
+    @Volatile internal var playbackGeneration = 0L
 
     /** 官方 TTS 的接入参数；null = 当前服务商不支持（界面会隐藏朗读键）。 */
-    private var officialConfig: DeepSeekTts.Config? = null
+    internal var officialConfig: DeepSeekTts.Config? = null
 
     /**
      * 第三方声音模型配置；null / 未启用 = 不走第三方通道。
      * 由设置流推送过来（见 `ChatScreen` 调用 `updateThirdParty`）。
      */
-    private var thirdPartyConfig: com.simplechat.app.data.VoiceApiConfig? = null
-    private var thirdPartyChatKey: String = ""
-    private var thirdPartyChatBaseUrl: String = ""
+    internal var thirdPartyConfig: com.simplechat.app.data.VoiceApiConfig? = null
+    internal var thirdPartyChatKey: String = ""
+    internal var thirdPartyChatBaseUrl: String = ""
 
     /** 第三方通道的播放器（wav/mp3 都交给 MediaPlayer 解）。 */
-    private var mediaPlayer: android.media.MediaPlayer? = null
-    private var thirdPartyAudioFile: java.io.File? = null
-    private var thirdPartyJob: Job? = null
+    internal var mediaPlayer: android.media.MediaPlayer? = null
+    internal var thirdPartyAudioFile: java.io.File? = null
+    internal var thirdPartyJob: Job? = null
 
     fun updateThirdParty(
         config: com.simplechat.app.data.VoiceApiConfig?,
@@ -125,9 +104,9 @@ class SpeechOutputController(private val context: Context) {
     }
 
     /** 官方朗读任务与它自己的作用域（控制器不是 ViewModel，自己管生命周期）。 */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var officialJob: Job? = null
-    private var audioTrack: AudioTrack? = null
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal var officialJob: Job? = null
+    internal var audioTrack: AudioTrack? = null
 
     /**
      * 用户点了停止。
@@ -136,7 +115,7 @@ class SpeechOutputController(private val context: Context) {
      * 都是**阻塞调用**，取消协程不会立刻打断它们；下一次回调检查这个标记就能退出。
      */
     @Volatile
-    private var stopRequested = false
+    internal var stopRequested = false
 
     /**
      * 引擎**起不来**（设备没装 TTS / 引擎被禁用）。
@@ -347,346 +326,6 @@ class SpeechOutputController(private val context: Context) {
         }
     }
 
-    // ── DeepSeek 官方 TTS ─────────────────────────────────
-
-    /**
-     * 官方通道：逐块合成、边下边播。
-     *
-     * 主要逻辑在 IO 线程（网络读取 + `AudioTrack.write` 都是阻塞调用），
-     * 状态切回主线程 —— Compose 的状态读写在后台线程虽然也能工作，
-     * 但"在哪个线程改的"这种事不要靠运气。
-
-     */
-    private fun speakOfficial(id: String, text: String, voiceId: String) {
-        val generation = playbackGeneration
-        val config = officialConfig
-        if (config == null) {
-            error = Res.get(R.string.tts_official_unavailable)
-            return
-        }
-        // 与对话请求同一条底线：Key 里混进非 ASCII 时 OkHttp 只会报一个码点，
-        // 在这里提前说清楚（见 ApiKey）
-        if (!ApiKey.isHeaderSafe(config.apiKey)) {
-            error = Res.get(R.string.error_api_key_chars)
-            return
-        }
-        val chunks = DeepSeekTts.splitForSpeech(text)
-        if (chunks.isEmpty()) {
-            error = Res.get(R.string.tts_empty)
-            return
-        }
-        error = null
-        stopRequested = false
-        officialJob?.cancel()
-        speakingId = id
-        officialJob = scope.launch {
-            var failure: String? = null
-            withContext(Dispatchers.IO) {
-                var track: AudioTrack? = null
-                try {
-                    // 用 val 接住再给 var：`track.write` 在 lambda 里，对捕获的可变局部变量
-                    // 无法智能转换（编译期拿不到非空证明）
-                    val created = createAudioTrack()
-                    track = created
-                    if (generation != playbackGeneration || stopRequested) throw CancellationException("tts stopped")
-                    audioTrack = created
-                    /*
-                     * ★ **先攒够一段，再 `play()`。**
-                     *
-                     * 以前是建完轨道**立刻** `play()`，然后才去发请求。第一次朗读时
-                     * 这条请求要走 TLS 握手 + 服务端起合成，头一块音频往往 1 秒以上才到
-                     * （真机 logcat：`start()` 之后 1.2 秒才出现
-                     * `restartIfDisabled(2225): releaseBuffer() track ... disabled due to
-                     * previous underrun, restarting`）。空轨道在 `play()` 里等数据就是
-                     * **欠载**；这次真机（HyperOS / 高通）在欠载恢复的那一刻把数据通路
-                     * 重新拉起来，用户听到的就是"炸麦雪花杂音"。
-                     *
-                     * 第二次朗读之所以正常，是因为连接已经热了、头一块音频在几百毫秒内
-                     * 就到了，赶在缓冲耗尽之前 —— 这也解释了"只有第一次放会炸"。
-                     *
-                     * 所以改成：先往轨道里写够 [PreRollBytes]，再 `play()`。
-                     * `AudioTrack` 的文档也建议 MODE_STREAM 先 prime 再 play。
-                     */
-                    val gate = PcmPlaybackGate(
-                        preRollBytes = preRollBytesFor(bufferBytesOf(created)),
-                        start = {
-                            if (generation != playbackGeneration || stopRequested) throw CancellationException("tts stopped")
-                            created.play()
-                        },
-                        writeAll = { buffer, offset, length ->
-                            if (generation != playbackGeneration || stopRequested) throw CancellationException("tts stopped")
-                            writeFully(created, buffer, offset, length)
-                        },
-                    )
-                    val writer = PcmWriter { buffer, offset, length -> gate.write(buffer, offset, length) }
-                    val createdAt = SystemClock.elapsedRealtime()
-                    var firstPcmAt = 0L
-                    for (chunk in chunks) {
-                        if (generation != playbackGeneration || stopRequested) break
-                        DeepSeekTts.streamPcm(config, chunk, voiceId) { bytes, length ->
-                            // 回调在 IO 线程、且是阻塞写的：这里检查停止标记，
-                            // 用户点「停止」后下一次回调就会抛出去，不会把整段读完
-                            if (generation != playbackGeneration || stopRequested) throw CancellationException("tts stopped")
-                            if (firstPcmAt == 0L) firstPcmAt = SystemClock.elapsedRealtime()
-                            writer.write(bytes, length)
-                        }
-                    }
-                    // 短句可能连预滚量都凑不满：流结束时把剩下的放出来，别憋着不响。
-                    // 用户按了停止就不该再开嗓（否则停了还会冒出一截声音）。
-                    if (generation == playbackGeneration && !stopRequested) {
-                        gate.finish()
-                        /*
-                         * ★ **写完不等于播完。**
-                         *
-                         * `AudioTrack.write` 只是把数据塞进缓冲（这里整整 1 秒 / 48000 字节），
-                         * `finally` 里紧接着 `pause()` + `flush()` + `release()` 会把还没播出去的
-                         * 尾巴一起丢掉 —— 用户听到的就是"最后几个字读不到"。
-                         * 所以在收尾之前等播放头追上已写入的帧数（见 [awaitPlaybackEnd]）。
-                         */
-                        awaitPlaybackEnd(
-                            track = created,
-                            writtenFrames = writer.bytesWritten / DeepSeekTts.BYTES_PER_FRAME,
-                        )
-                    }
-                    logPlayback(created, createdAt, firstPcmAt)
-                } catch (cancelled: CancellationException) {
-                    // 用户停止 / 被新的朗读顶掉：不是错误
-                } catch (t: Throwable) {
-                    failure = officialErrorText(t)
-                    Log.w(TtsLogTag, "官方朗读失败", t)
-                } finally {
-                    if (audioTrack === track) audioTrack = null
-                    runCatching { track?.pause() }
-                    runCatching { track?.flush() }
-                    runCatching { track?.release() }
-                }
-            }
-            if (generation == playbackGeneration) {
-                if (speakingId == id) speakingId = null
-                failure?.let { error = it }
-            }
-        }
-    }
-    // ── 第三方 TTS（千问 MaaS / OpenAI 兼容）───────────────
-
-    /**
-     * 第三方通道：整段合成 → 落临时文件 → MediaPlayer 播放。
-     *
-     * 与官方通道（流式 PCM + AudioTrack）的区别：
-     * - 第三方返回的是**完整音频文件**（wav/mp3），不是裸 PCM；
-     * - 所以用 MediaPlayer 省去自己解 wav 头 / 处理采样率的麻烦，
-     *   代价是首包延迟更高（要等合成完）。文字朗读场景可以接受。
-     *
-     * 停止：`stopPlayback` 会 `release()` 播放器并删临时文件；这里每次
-     * 播放前都用新的 [playbackGeneration] 校验，避免"停了又响"。
-     */
-    private fun speakThirdParty(
-        id: String,
-        text: String,
-        config: com.simplechat.app.data.VoiceApiConfig,
-        voiceName: String,
-    ) {
-        val generation = playbackGeneration
-        error = null
-        speakingId = id
-        thirdPartyJob?.cancel()
-        thirdPartyJob = scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                com.simplechat.app.data.VoiceTtsClient.synthesize(
-                    config = config,
-                    chatKey = thirdPartyChatKey,
-                    chatBaseUrl = thirdPartyChatBaseUrl,
-                    text = text,
-                    voiceName = voiceName,
-                )
-            }
-            if (generation != playbackGeneration) return@launch
-            when (result) {
-                is com.simplechat.app.data.VoiceTtsClient.Result.Failed -> {
-                    com.simplechat.app.data.Diagnostics.log("TTS", "synth failed reason=${result.reason}")
-                    speakingId = null
-                    error = result.reason
-                }
-                is com.simplechat.app.data.VoiceTtsClient.Result.Ok -> {
-                    val file = runCatching {
-                        java.io.File(context.cacheDir, "tts-${java.util.UUID.randomUUID()}.wav")
-                    }.getOrNull()
-                    if (file == null) {
-                        speakingId = null
-                        error = Res.get(R.string.tts_failed)
-                        return@launch
-                    }
-                    thirdPartyAudioFile = file
-                    runCatching {
-                        file.writeBytes(result.bytes)
-                        val player = android.media.MediaPlayer()
-                        mediaPlayer = player
-                        player.setDataSource(file.absolutePath)
-                        player.setOnCompletionListener {
-                            if (generation == playbackGeneration) {
-                                speakingId = null
-                                releaseThirdPartyAudio()
-                            }
-                        }
-                        player.setOnErrorListener { _, _, _ ->
-                            if (generation == playbackGeneration) {
-                                speakingId = null
-                                error = Res.get(R.string.tts_failed)
-                                releaseThirdPartyAudio()
-                            }
-                            true
-                        }
-                        player.setOnPreparedListener {
-                            if (generation == playbackGeneration && mediaPlayer === player) {
-                                runCatching { player.start() }.onFailure {
-                                    speakingId = null
-                                    error = Res.get(R.string.tts_failed)
-                                    releaseThirdPartyAudio()
-                                }
-                            }
-                        }
-                        player.prepareAsync()
-                    }.onFailure {
-                        speakingId = null
-                        error = Res.get(R.string.tts_failed)
-                        releaseThirdPartyAudio()
-                    }
-                }
-            }
-        }
-    }
-
-
-    /**
-     * 等轨道把**缓冲区里剩下的音频**播完。
-     *
-     * ### 为什么要等
-     *
-     * `AudioTrack.write` 返回只代表"数据进了缓冲"，不代表"已经播出来"。
-     * 轨道缓冲是 1 秒（24 kHz × 2 B），流结束后立刻 `pause()` / `flush()` / `release()`
-     * 会把这段还没播的尾巴整段丢掉 —— 真机反馈的"朗读提前截断、最后几个字听不到"
-     * 就是这一处（一句话末尾一秒 ≈ 三四个汉字）。
-     *
-     * ### 判据
-     *
-     * `playbackHeadPosition` 是"已经播出去的帧数"，让它追上"已经交给轨道的帧数"
-     * 就说明缓冲空了。轮询间隔 20ms 足够细（人耳感知不到），也不会把 IO 线程占满。
-     *
-     * 超时兜底：设备欠载 / 调度异常时不能把 IO 线程永远挂在这里 —— 那时这一秒
-     * 本来也播不出来，记一行日志就好。用户按了停止则立即返回（停止就该立刻没声）。
-     */
-    private fun awaitPlaybackEnd(track: AudioTrack, writtenFrames: Long) {
-        var played = runCatching { track.playbackHeadPosition.toLong() and UnsignedIntMask }
-            .getOrNull() ?: return
-        var remaining = pendingPlaybackFrames(writtenFrames, played)
-        if (remaining <= 0L) return
-        val deadline = SystemClock.elapsedRealtime() + drainBudgetMs(remaining)
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (stopRequested) return
-            played = runCatching { track.playbackHeadPosition.toLong() and UnsignedIntMask }
-                .getOrNull() ?: return
-            remaining = pendingPlaybackFrames(writtenFrames, played)
-            if (remaining <= 0L) return
-            SystemClock.sleep(PlaybackPollMs)
-        }
-        Log.w(TtsLogTag, "官方朗读收尾超时：仍有 $remaining 帧（约 ${remaining * 1000 / DeepSeekTts.SAMPLE_RATE}ms）未播完")
-    }
-
-    /**
-     * 把 PCM **完整**写进轨道（阻塞写）。
-     *
-     * 阻塞模式下正常应当一次写满；写不动（轨道被 release / 参数非法）就报错 ——
-     * 静默丢字节同样会变成杂音。
-     */
-    private fun writeFully(track: AudioTrack, buffer: ByteArray, offset: Int, length: Int) {
-        var done = 0
-        while (done < length) {
-            val written = track.write(buffer, offset + done, length - done)
-            if (written <= 0) throw IOException("AudioTrack.write returned $written")
-            done += written
-        }
-    }
-
-    /**
-     * 一次朗读的播放诊断（真机排查用，用户看不到）。
-     *
-     * `AudioTrack.underrunCount` 是判断"炸麦"的硬证据：只要它不是 0，说明数据没跟上播放，
-     * 设备端就可能吐出杂音。正常应当是 0 —— 留一行日志，下次真机反馈时不用再猜。
-     */
-    private fun logPlayback(track: AudioTrack, createdAt: Long, firstPcmAt: Long) {
-        val underruns = runCatching { track.underrunCount }.getOrDefault(0)
-        val total = SystemClock.elapsedRealtime() - createdAt
-        val firstData = if (firstPcmAt == 0L) -1 else firstPcmAt - createdAt
-        val detail = "首块 ${firstData}ms / 共 ${total}ms / 缓冲 ${bufferBytesOf(track)}B / 欠载 $underruns 次"
-        if (underruns > 0) Log.w(TtsLogTag, "官方朗读播放欠载：$detail") else Log.d(TtsLogTag, "官方朗读播放正常：$detail")
-    }
-
-    /** 24 kHz / 单声道 / 16 bit 的流式播放器。 */
-    private fun createAudioTrack(): AudioTrack {
-        val minBuffer = AudioTrack.getMinBufferSize(
-            DeepSeekTts.SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-        )
-        /*
-         * 缓冲 1 秒（48000 字节）：跨分块请求的空档（重新建连 + 服务端重新起合成）
-         * 也吃得下，不至于每换一块就欠载一次。
-         */
-        val wanted = DeepSeekTts.SAMPLE_RATE * DeepSeekTts.BYTES_PER_FRAME
-        val bufferSize = maxOf(if (minBuffer > 0) minBuffer else 0, wanted)
-        return AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(DeepSeekTts.SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build(),
-            )
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(bufferSize)
-            .build()
-    }
-
-    /**
-     * 预滚字节数：攒够这么多才 `play()`（见 [speakOfficial] 的"先攒够再放"）。
-     *
-     * 必须给缓冲留出**至少一个网络读块**的空余：预滚阶段轨道还没 `play()`，写进去的
-     * 数据不会被消费，写超缓冲会直接阻塞到死（`AudioTrack.write` 在阻塞模式下等空间）。
-     */
-    private fun preRollBytesFor(trackBufferSize: Int): Int =
-        minOf(PreRollBytes, trackBufferSize - DeepSeekTts.STREAM_CHUNK_BYTES).coerceAtLeast(0)
-
-    /**
-     * 轨道缓冲的字节数。
-     *
-     * compileSdk 37 里 `getBufferSizeInBytes()` 已经没了，只剩帧数版本 —— 单声道
-     * 16 bit 每帧 [DeepSeekTts.BYTES_PER_FRAME] 字节，换算回来即可。
-     */
-    private fun bufferBytesOf(track: AudioTrack): Int =
-        runCatching { track.bufferSizeInFrames * DeepSeekTts.BYTES_PER_FRAME }
-            .getOrDefault(0)
-            .coerceAtLeast(0)
-
-    /** 官方通道的失败原因 → 人话（带状态码与原文，便于排查）。 */
-    private fun officialErrorText(error: Throwable): String = when (error) {
-        is DeepSeekTts.TtsException ->
-            // 400 通常是"没有可朗读的文本"（代码/表格被过滤空）或参数问题
-            if (error.code == 400) {
-                Res.get(R.string.tts_official_empty)
-            } else {
-                Res.get(R.string.tts_official_failed, httpErrorText(error.code, error.detail))
-            }
-
-        is IOException -> Res.get(R.string.tts_official_failed, error.userMessage())
-        else -> Res.get(R.string.tts_official_failed, error.message.orEmpty())
-    }
-
     fun stop() {
         stopPlayback(clearSpeaking = true)
         if (ActiveController === this) ActiveController = null
@@ -713,7 +352,7 @@ class SpeechOutputController(private val context: Context) {
         if (clearSpeaking) speakingId = null
     }
 
-    private fun releaseThirdPartyAudio() {
+    internal fun releaseThirdPartyAudio() {
         runCatching { mediaPlayer?.release() }
         mediaPlayer = null
         runCatching { thirdPartyAudioFile?.delete() }
@@ -749,14 +388,8 @@ class SpeechOutputController(private val context: Context) {
         speakingId = null
     }
 
-    private fun preferredLocale(): Locale =
-        if (Res.bool(R.bool.ui_is_cjk)) Locale.SIMPLIFIED_CHINESE else Locale.getDefault()
-
     private companion object {
         const val PreviewUtteranceId = "__preview__"
-
-        /** 官方朗读的诊断日志 tag（用户看不到，真机排查时要它）。 */
-        const val TtsLogTag = "SimpleChat/Tts"
 
         /**
          * 当前正在出声的控制器。
@@ -767,220 +400,5 @@ class SpeechOutputController(private val context: Context) {
          */
         @Volatile
         var ActiveController: SpeechOutputController? = null
-
-        /**
-         * 开嗓前先攒多少字节 = 0.5 秒（24 kHz × 2 B × 0.5）。
-         *
-         * 真机 logcat 实测：建轨道后立刻 `play()`，第一次朗读要等 1.2 秒才等到头一块
-         * 音频（TLS 握手 + 服务端起合成），空轨道欠载，恢复时数据通路被重新拉起，
-         * 出来就是"炸麦雪花杂音"。攒够半秒再 `play()`，轨道一开声就有数据。
-         */
-        const val PreRollBytes = 24_000
-
-        /** `playbackHeadPosition` 是 32 位无符号帧计数，读成 Long 时要按无符号解释。 */
-        const val UnsignedIntMask = 0xFFFF_FFFFL
-
-        /** 收尾轮询间隔：20ms 内播出的音频还不到人耳能分辨的一小段。 */
-        const val PlaybackPollMs = 20L
-
-        /** 收尾预算的余量：算出来的时长之外再给一点，避免临界值上误报超时。 */
-        const val DrainGraceMs = 1_000L
     }
-}
-
-/**
- * 缓冲里**还没播出去**的帧数。
- *
- * `writtenFrames` = 已经交给 `AudioTrack` 的帧数，`playedFrames` = 播放头位置。
- * 差值就是还在缓冲里排队的那一段 —— 朗读收尾要等的正是它（见 `awaitPlaybackEnd`）。
- * 纯函数，有单测（`SpeechDrainTest`）。
- */
-internal fun pendingPlaybackFrames(writtenFrames: Long, playedFrames: Long): Long =
-    NativeCore.speechPendingPlaybackFrames(writtenFrames, playedFrames)
-
-/**
- * 等这一小段播完最多要多久：按采样率换算，再给 1 秒余量。
- *
- * 只用于**收尾**（此时几乎全部音频已经播完），所以它是个几百毫秒到一秒级的数；
- * 用它去等整段朗读会等上几分钟 —— 那是 `AudioTrack.write` 的阻塞行为，不是这里的事。
- */
-internal fun drainBudgetMs(remainingFrames: Long): Long =
-    NativeCore.speechDrainBudgetMs(remainingFrames)
-
-/**
- * PCM 写入器：保证写进 `AudioTrack` 的永远是**完整的 16 bit 帧**。
- *
- * 网络 `InputStream.read` 返回的字节数不保证是偶数。直接把奇数字节写进 PCM16
- * 轨道，从那一刻起采样就错位了（每两字节被拆成"上一帧的高字节 + 下一帧的低字节"），
- * 听起来正是**炸麦雪花音**。真机反馈的"试听正常、读正文突然炸麦，过一会儿又正常"
- * 就是这个：每个分块是一条独立 HTTP 流，错位只发生在同一个分块内，下一块重新对齐。
- *
- * 顺手兼容"服务端返回 WAV"（协议参数被网关忽略时）：首个数据块带 `RIFF` 头就跳过。
- */
-@Serializable
-private data class PcmGateActions(val write: List<String> = emptyList(), val start: Boolean = false)
-
-private val PcmGateJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-
-private fun hexBytes(hex: String): ByteArray {
-    require(hex.length % 2 == 0) { "odd hex length" }
-    return ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
-}
-
-internal class PcmWriter(
-    /** 实际写入：返回写进去的字节数（`AudioTrack.write` 的语义）。 */
-    private val write: (buffer: ByteArray, offset: Int, length: Int) -> Int,
-) {
-    /** Frame alignment, WAV-header detection and carry/bytes accounting live in Rust. */
-    private val handle: Long = NativeCore.speechPcmWriterNew()
-
-    init { check(handle != 0L) { "NativeCore.speechPcmWriterNew returned 0" } }
-
-    /** 已交给 AudioTrack 的完整帧字节数（不含 carry / WAV 头）。 */
-    val bytesWritten: Long get() = NativeCore.speechPcmWriterBytesWritten(handle)
-
-    fun write(buffer: ByteArray, length: Int) {
-        val hex = NativeCore.speechPcmWriterFeed(handle, buffer, length)
-            ?: error("NativeCore.speechPcmWriterFeed returned null")
-        if (hex.isEmpty()) return
-        val ready = hexBytes(hex)
-        var done = 0
-        while (done < ready.size) {
-            val written = write(ready, done, ready.size - done)
-            if (written <= 0) throw IOException("AudioTrack.write returned $written")
-            done += written
-        }
-        NativeCore.speechPcmWriterCommit(handle, ready.size)
-    }
-
-    protected fun finalize() {
-        NativeCore.speechPcmWriterFree(handle)
-    }
-}
-
-/**
- * "先攒够，再开嗓"。
- *
- * `AudioTrack` 一 `play()` 就开始**按实时速率消费缓冲**。轨道还没数据就 `play()`，
- * 它立刻进入欠载（underrun）；恢复那一刻设备端会把数据通路重新拉起来 —— 真机
- * （HyperOS / 高通）实测这时会放出"炸麦雪花杂音"。第一次朗读必然踩到：头发一条
- * TTS 请求要走 TLS 握手 + 服务端起合成，1 秒以上才吐第一块音频；第二次连接热了，
- * 数据赶在缓冲耗尽前到，就不炸了 —— 这正是"只有第一次放会炸"的原因。
- *
- * 所以在 `write` 里先按 [preRollBytes] 攒着，攒够了再一次性写进去并 [start]。
- * 攒的字节数必须小于轨道缓冲（见 `preRollBytesFor`），否则写超会阻塞到死。
- *
- * 上游 [DeepSeekTts.streamPcm] 会复用同一个 `ByteArray`，所以攒的时候必须拷贝。
- * 纯逻辑，有单测（`PcmPlaybackGateTest`）。
- */
-internal class PcmPlaybackGate(
-    /** 攒到多少字节才开嗓。0 = 一有数据就放（缓冲太小、留不出预滚空间的兜底）。 */
-    preRollBytes: Int,
-    /** 开嗓：`AudioTrack.play()`。 */
-    private val start: () -> Unit,
-    /** 写满：把 `length` 字节**全部**写进轨道（阻塞写）。 */
-    private val writeAll: (buffer: ByteArray, offset: Int, length: Int) -> Unit,
-) {
-    /** Pre-roll buffering, copied chunks, drain order and start state live in Rust. */
-    private val handle: Long = NativeCore.speechPcmGateNew(preRollBytes)
-
-    init { check(handle != 0L) { "NativeCore.speechPcmGateNew returned 0" } }
-
-    /** 供界面/日志用：是否已经开嗓。 */
-    val isStarted: Boolean get() = NativeCore.speechPcmGateIsStarted(handle)
-
-    /** 收下一个（已对齐的）PCM 块；返回收到的字节数，语义同 `AudioTrack.write`。 */
-    fun write(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length <= 0) return 0
-        perform(NativeCore.speechPcmGateWrite(handle, buffer, offset, length))
-        return length
-    }
-
-    /** 流结束：不足预滚量也要把剩下的放出来；没有数据时绝不开嗓。 */
-    fun finish() {
-        perform(NativeCore.speechPcmGateFinish(handle))
-    }
-
-    private fun perform(reply: String?) {
-        val json = reply ?: error("NativeCore speech PCM gate returned null")
-        val actions = PcmGateJson.decodeFromString(PcmGateActions.serializer(), json)
-        for (hex in actions.write) {
-            val chunk = hexBytes(hex)
-            writeAll(chunk, 0, chunk.size)
-        }
-        if (actions.start) start()
-    }
-
-    protected fun finalize() {
-        NativeCore.speechPcmGateFree(handle)
-    }
-}
-
-/**
- * 读系统里可用的音色。
- *
- * 必须**临时起一个 TTS 引擎**：`Voice` 列表只能从引擎实例上拿，没有静态查询接口。
- * 拿完立刻 `shutdown()` —— 设置页只是来列个清单，不该常驻第二个引擎。
- * 引擎起不来（设备没有 TTS 服务）返回空列表，界面据此给出"装一个 TTS 引擎"的提示。
- */
-internal suspend fun loadSpeechVoices(context: Context): List<SpeechVoice> = withContext(Dispatchers.Main) {
-    suspendCancellableCoroutine { continuation ->
-        var engineRef: TextToSpeech? = null
-        var resumed = false
-        val engine = TextToSpeech(context) { status ->
-            val voices = if (status == TextToSpeech.SUCCESS) engineRef?.voices.orEmpty() else emptySet()
-            if (!resumed) {
-                resumed = true
-                continuation.resume(describeVoices(voices))
-            }
-            runCatching { engineRef?.shutdown() }
-        }
-        engineRef = engine
-        continuation.invokeOnCancellation { runCatching { engine.shutdown() } }
-    }
-}
-
-/**
- * 把一段 markdown 正文变成**适合念出来**的纯文本。
- *
- * 剥掉：围栏代码块（整块）、行内代码的反引号、表格行、图片、链接语法
- * （保留链接文字）、引用与列表的记号、强调星号、标题井号。
- *
- * 刻意不追求完美：念出来的内容只要**可听**就行，多剥一个字符远比
- * "把 `**` 念成星号星号"要好。纯函数，有单测（`SpeechTextTest`）。
- */
-internal fun prepareForSpeech(markdown: String): String {
-    return NativeCore.speechPrepareForSpeech(markdown)
-}
-
-/**
- * 朗读控制器。
- *
- * @param voiceName 用户选的音色（空 = 系统默认）。
- * @param officialConfig 官方 TTS 的接入参数；null = 当前服务商不支持官方朗读。
- *
- * 换音色/换服务商后立即生效，正在念的那一句不会被打断 —— 换音色不该像"点了停止"。
- */
-@Composable
-fun rememberSpeechOutput(
-    voiceName: String = "",
-    officialConfig: DeepSeekTts.Config? = null,
-    thirdPartyConfig: com.simplechat.app.data.VoiceApiConfig? = null,
-    chatKey: String = "",
-    chatBaseUrl: String = "",
-): SpeechOutputController {
-    val context = LocalContext.current
-    // 与语音输入同一个道理：TTS 引擎会持有 Context，别把 Activity 留在地基里
-    val appContext = remember(context) { context.applicationContext }
-    val controller = remember(appContext) { SpeechOutputController(appContext) }
-    DisposableEffect(controller) {
-        controller.initialize()
-        onDispose { controller.release() }
-    }
-    LaunchedEffect(controller, voiceName) { controller.applyVoice(voiceName) }
-    LaunchedEffect(controller, officialConfig) { controller.applyOfficialConfig(officialConfig) }
-    LaunchedEffect(controller, thirdPartyConfig, chatKey, chatBaseUrl) {
-        controller.updateThirdParty(thirdPartyConfig, chatKey, chatBaseUrl)
-    }
-    return controller
 }
