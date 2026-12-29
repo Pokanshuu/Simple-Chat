@@ -292,106 +292,75 @@ internal suspend fun compactInBatches(
 ): String = withTimeoutOrNull(deadlineMillis) {
     require(contextWindow > 0)
     if (checkpoint.outputExhausted && !(harnessBudget && checkpoint.requestWindow >= 524_288 && !checkpoint.triedHarnessBudget)) throw AppTextException(R.string.compact_output_exhausted)
-    // Older checkpoints also halved the chunk after a timeout or truncated response. Keep
-    // their accepted summaries, but only carry forward a size limit backed by a rejection.
-    val legacySize = !checkpoint.inputSizeRejected && checkpoint.requestWindow == contextWindow
-    var state = checkpoint.copy(
-        requestWindow = minOf(contextWindow, checkpoint.requestWindow),
-        chunkChars = if (legacySize) com.simplechat.app.data.MaxCompactionChunkChars else checkpoint.chunkChars,
-    )
-    val overhead = TokenEstimate.of(prompts.system) + 256L
-    var attempts = 0
-    while (state.level <= 12) {
-        currentCoroutineContext().ensureActive()
-        val source = if (state.level == 0) segments else state.sources.asSequence().flatMap { sequenceOf(it, "\n\n") }
-        val totalChars = source.sumOf { it.length.toLong() }
-        require(state.offset <= totalChars) { "Invalid compaction checkpoint offset" }
-        // Buffer only enough characters for one window even when the model is small.
-        val bufferSize = minOf(state.chunkChars.toLong(), (state.requestWindow * 4L).coerceAtLeast(2)).toInt()
-        val chunks = boundedCompactionChunks(skipCompactionChars(source, state.offset), bufferSize).iterator()
-        var pending = ""
-        var sizeRejections = 0
-        while (pending.isNotEmpty() || chunks.hasNext()) {
+    val session = CompactionBatchSession(checkpoint, contextWindow, prompts.system, harnessBudget)
+    try {
+        var state = session.checkpoint
+        var attempts = 0
+        while (state.level <= 12) {
             currentCoroutineContext().ensureActive()
-            if (attempts >= CompactionRequestLimit) throw AppTextException(R.string.compact_request_cap, CompactionRequestLimit)
-            if (pending.length < minOf(bufferSize, state.chunkChars) && chunks.hasNext()) pending += chunks.next()
-            val outputTokens = if (harnessBudget && state.requestWindow >= 524_288) {
-                // DeepSeek Harness compaction-basic reserves 65,536 output tokens on its large route.
-                65_536
-            } else if (state.moreOutput) minOf(8192, state.requestWindow / 8).coerceAtLeast(1)
-                else minOf(4096, TokenEstimate.of(pending).coerceAtLeast(256), state.requestWindow / 8).coerceAtLeast(1)
-            val inputBudget = state.requestWindow * 95L / 100 - overhead - outputTokens
-            val end = fittingCompactionPrefix(pending, state.chunkChars, inputBudget)
-            if (end <= 0) throw CompactionRequestFailure(CompactionFailureKind.INPUT_LIMIT)
-            val input = pending.substring(0, end)
-            val progress = CompactionProgress(state.level, state.summaries.size + 1, state.offset, totalChars, ++attempts, end, state.requestWindow, outputTokens)
-            onProgress(progress)
-            val summary = try {
-                val candidate = withTimeoutOrNull(if (outputTokens == 65_536) deadlineMillis else attemptTimeoutMillis(end)) {
-                    summarize(input, outputTokens, progress.batch)
-                }?.trim() ?: throw CompactionRequestFailure(CompactionFailureKind.TIMEOUT)
+            val source = if (state.level == 0) segments else state.sources.asSequence().flatMap { sequenceOf(it, "\n\n") }
+            val totalChars = source.sumOf { it.length.toLong() }
+            val bufferSize = session.beginLevel(totalChars)
+            val chunks = boundedCompactionChunks(skipCompactionChars(source, state.offset), bufferSize).iterator()
+            var pending = ""
+            while (pending.isNotEmpty() || chunks.hasNext()) {
                 currentCoroutineContext().ensureActive()
-                if (candidate.isEmpty()) throw CompactionRequestFailure(CompactionFailureKind.EMPTY)
-                if (candidate.length > com.simplechat.app.data.MaxCompactionSummaryChars || TokenEstimate.of(candidate) > state.requestWindow / 3) {
-                    throw CompactionRequestFailure(CompactionFailureKind.TRUNCATED)
+                if (attempts >= CompactionRequestLimit) throw AppTextException(R.string.compact_request_cap, CompactionRequestLimit)
+                if (pending.length < minOf(bufferSize, state.chunkChars) && chunks.hasNext()) pending += chunks.next()
+                val plan = session.nextRequest(pending)
+                if (plan.end <= 0) throw CompactionRequestFailure(CompactionFailureKind.INPUT_LIMIT)
+                val end = plan.end
+                val outputTokens = plan.outputTokens
+                val input = pending.substring(0, end)
+                val progress = CompactionProgress(state.level, state.summaries.size + 1, state.offset, totalChars, ++attempts, end, state.requestWindow, outputTokens)
+                onProgress(progress)
+                val accepted = try {
+                    val candidate = withTimeoutOrNull(if (outputTokens == 65_536) deadlineMillis else attemptTimeoutMillis(end)) {
+                        summarize(input, outputTokens, progress.batch)
+                    }?.trim() ?: throw CompactionRequestFailure(CompactionFailureKind.TIMEOUT)
+                    currentCoroutineContext().ensureActive()
+                    val result = session.accept(candidate)
+                    when (result.action) {
+                        "empty" -> throw CompactionRequestFailure(CompactionFailureKind.EMPTY)
+                        "truncated" -> throw CompactionRequestFailure(CompactionFailureKind.TRUNCATED)
+                        else -> result
+                    }
+                } catch (failure: CompactionRequestFailure) {
+                    // A timeout or a partial response may already be billed. Only an explicit input
+                    // rejection justifies using smaller requests.
+                    val recovery = session.fail(failure.kind.name, failure.inputLimit?.toLong() ?: 0L)
+                    recovery.checkpoint?.let { state = it }
+                    if (recovery.changed) onCheckpoint(state)
+                    onProgress(progress.copy(recovery = failure.kind))
+                    when (recovery.action) {
+                        "outputExhausted" -> throw AppTextException(R.string.compact_output_exhausted)
+                        "retry" -> continue
+                        else -> throw failure
+                    }
+                } catch (_: IOException) {
+                    throw CompactionRequestFailure(CompactionFailureKind.TRANSIENT)
                 }
-                candidate
-            } catch (failure: CompactionRequestFailure) {
-                // A timeout or a partial response may already be billed. Only an explicit input
-                // rejection justifies using smaller requests.
-                if (failure.kind == CompactionFailureKind.INPUT_LIMIT && end > 2) {
-                    state = state.copy(inputSizeRejected = true, chunkChars = minOf(state.chunkChars, end / 2).coerceAtLeast(2),
-                        requestWindow = minOf(state.requestWindow, failure.inputLimit ?: state.requestWindow))
-                    onCheckpoint(state)
-                }
-                if (failure.kind == CompactionFailureKind.TRUNCATED) {
-                    val canIncrease = outputTokens < minOf(8192, state.requestWindow / 8)
-                    state = state.copy(moreOutput = canIncrease, outputExhausted = !canIncrease, triedHarnessBudget = outputTokens == 65_536)
-                    onCheckpoint(state)
-                }
-                onProgress(progress.copy(recovery = failure.kind))
-                if (state.outputExhausted) throw AppTextException(R.string.compact_output_exhausted)
-                if (failure.kind != CompactionFailureKind.INPUT_LIMIT || end <= 2 || ++sizeRejections > 2) throw failure
-                continue
-            } catch (_: IOException) {
-                throw CompactionRequestFailure(CompactionFailureKind.TRANSIENT)
+                state = accepted.checkpoint ?: error("Compaction batch accepted without a checkpoint")
+                onCheckpoint(state)
+                pending = pending.substring(end)
             }
-            sizeRejections = 0
-            state = state.copy(outputExhausted = false, moreOutput = false, offset = state.offset + end, summaries = state.summaries + summary,
-                completedBatches = state.completedBatches + 1)
-            onCheckpoint(state)
-            pending = pending.substring(end)
+            val level = session.finishLevel()
+            level.checkpoint?.let { state = it }
+            when (level.action) {
+                "return" -> return@withTimeoutOrNull level.text.orEmpty()
+                "noProgress" -> {
+                    onCheckpoint(state)
+                    throw AppTextException(R.string.compact_no_progress)
+                }
+                "nextLevel" -> onCheckpoint(state)
+                else -> throw AppTextException(R.string.error_no_content)
+            }
         }
-        if (state.summaries.isEmpty()) throw AppTextException(R.string.error_no_content)
-        // Refuse an expanding merge instead of looping forever or truncating source text.
-        if ((state.summaries.size > 1 || totalChars > 1024) &&
-            state.summaries.sumOf { it.length.toLong() + 2 } >= totalChars) {
-            // Keep earlier levels, but regenerate this unusable level on a user retry.
-            onCheckpoint(state.copy(offset = 0, summaries = emptyList()))
-            throw AppTextException(R.string.compact_no_progress)
-        }
-        if (state.summaries.size == 1) return@withTimeoutOrNull state.summaries.single()
-        // Short, complete recaps already fit the final summary budget. Keep their chronological
-        // order locally rather than paying for another generation just to join them.
-        if (state.summaries.sumOf { it.length.toLong() + 2 } <= 64_000) {
-            val combined = state.summaries.joinToString("\n\n")
-            if (TokenEstimate.of(combined) <= minOf(4096, state.requestWindow / 8)) return@withTimeoutOrNull combined
-        }
-        state = state.copy(level = state.level + 1, offset = 0, sources = state.summaries, summaries = emptyList())
-        onCheckpoint(state)
+        throw AppTextException(R.string.compact_no_progress)
+    } finally {
+        session.close()
     }
-    throw AppTextException(R.string.compact_no_progress)
 } ?: throw AppTextException(R.string.compact_deadline, deadlineMillis / 1000)
-
-private fun fittingCompactionPrefix(text: String, maxChars: Int, tokenBudget: Long): Int {
-    val request = buildJsonObject {
-        put("op", "fittingPrefix")
-        put("text", text)
-        put("maxChars", maxChars)
-        put("tokenBudget", tokenBudget)
-    }
-    return compactionPlanCall(request).getValue("end").jsonPrimitive.int
-}
 
 private fun skipCompactionChars(segments: Sequence<String>, count: Long): Sequence<String> = sequence {
     var remaining = count

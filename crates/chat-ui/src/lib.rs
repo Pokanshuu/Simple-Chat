@@ -299,6 +299,7 @@ pub mod conversation_fork;
 pub mod request_ordering;
 pub mod tool_policy;
 pub mod compaction_plan;
+pub mod compaction_batch;
 pub mod anthropic_turns;
 pub mod anthropic_content;
 pub mod anthropic_sampling;

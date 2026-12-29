@@ -227,7 +227,7 @@ fn tokens_from_utf16_units(units: &[u16]) -> i64 {
     }
 }
 
-fn fitting_prefix(text: &str, max_chars: i64, token_budget: i64) -> usize {
+pub(crate) fn fitting_prefix(text: &str, max_chars: i64, token_budget: i64) -> usize {
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut low = 0usize;
     let mut high = units.len().min(max_chars.max(0) as usize);
