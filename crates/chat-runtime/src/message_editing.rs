@@ -117,6 +117,17 @@ pub fn mark_inherited_thinking(text: &str) -> String {
     }
 }
 
+/// Decode the persisted reply-blocks JSON dialect used by Kotlin's `ReplyBlock`
+/// serializer. Invalid JSON returns `None` so adapters can fail closed.
+pub fn decode_timeline_json(timeline_json: &str) -> Option<Vec<ReplyBlockData>> {
+    serde_json::from_str(timeline_json).ok()
+}
+
+/// Encode reply blocks back into the persisted timeline JSON dialect.
+pub fn encode_timeline_json(blocks: &[ReplyBlockData]) -> Option<String> {
+    serde_json::to_string(blocks).ok()
+}
+
 fn thinking_block(thinking: String, signature: Option<String>, started_at: Option<i64>, ended_at: Option<i64>, inherited: bool) -> ReplyBlockData {
     ReplyBlockData::Thinking { thinking, signature, started_at, ended_at, inherited }
 }

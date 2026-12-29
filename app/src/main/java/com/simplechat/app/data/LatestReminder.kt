@@ -1,5 +1,7 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.latestReminderFormat
+import com.simplechat.core.latestReminderNormalizeRegion
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -59,7 +61,7 @@ fun createLatestReminder(
     platform: String = LatestReminderPlatform,
     /** 语言名，随界面语言（`prompt_language_name`）。 */
     languageLabel: String,
-): String = NativeCore.latestReminderFormat(
+): String = latestReminderFormat(
     date = now.toLocalDate().format(DATE),
     weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, if (cjk) Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH),
     region = region,
@@ -90,7 +92,7 @@ const val LatestReminderPlatform = "App"
  * 纯函数，有单测。设置页存储时洗一遍，拼串时再洗一遍 ——
  * 前者防手滑，后者防"历史数据里已经存了带逗号的旧值"。
  */
-fun normalizeRegion(raw: String): String = NativeCore.latestReminderNormalizeRegion(raw)
+fun normalizeRegion(raw: String): String = latestReminderNormalizeRegion(raw)
 
 /** `yyyy-MM-dd`。刻意用 [LocalDate] 单独格式化，不复用 `toString()`。 */
 private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)

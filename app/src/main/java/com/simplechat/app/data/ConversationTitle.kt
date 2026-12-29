@@ -1,6 +1,10 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.R
+import com.simplechat.core.titleCleanGenerated
+import com.simplechat.core.titleDerived
+import com.simplechat.core.titleIsAuto
+import com.simplechat.core.titlePlan
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.boolean
@@ -31,7 +35,7 @@ fun titleSystemPrompt(): String = Res.get(R.string.prompt_title_system)
 val AUTO_TITLES = setOf("新对话", "New chat")
 
 /** 这个标题还只是兜底值吗？是 → AI 生成的结果可以覆盖上去。 */
-fun isAutoTitle(title: String): Boolean = NativeCore.titleIsAuto(title)
+fun isAutoTitle(title: String): Boolean = titleIsAuto(title)
 
 /** 生成标题的上限 token。标题很短，给多了纯属浪费。 */
 const val TITLE_MAX_TOKENS = 32
@@ -50,7 +54,7 @@ const val TITLE_MAX_TOKENS = 32
  * 这是纯函数，不碰 Android Resources —— 单测直接把字符串传进来。
  */
 fun derivedTitle(firstUserMessage: String, fallback: String): String =
-    NativeCore.titleDerived(firstUserMessage, fallback)
+    titleDerived(firstUserMessage, fallback)
 
 /**
  * 把模型吐出来的标题收拾干净。
@@ -60,7 +64,7 @@ fun derivedTitle(firstUserMessage: String, fallback: String): String =
  *
  * 返回 null 表示"这东西没法当标题"（空、或者只剩符号），调用方应当保留原名字。
  */
-fun cleanGeneratedTitle(raw: String): String? = NativeCore.titleCleanGenerated(raw)
+fun cleanGeneratedTitle(raw: String): String? = titleCleanGenerated(raw)
 
 enum class TitlePlanAction { SKIP, MARK, GENERATE }
 
@@ -104,7 +108,7 @@ private fun titlePlanJson(
         put("roleUserLabel", roleUserLabel)
         put("roleAssistantLabel", roleAssistantLabel)
     }
-    val raw = requireNotNull(NativeCore.titlePlan(request.toString())) {
+    val raw = requireNotNull(titlePlan(request.toString())) {
         "Native title plan returned null"
     }
     return apiProfileJson.parseToJsonElement(raw)

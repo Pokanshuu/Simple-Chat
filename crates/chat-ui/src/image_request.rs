@@ -6,7 +6,7 @@
 //! attachments. Network I/O, key access and URL download guards stay Kotlin.
 
 use chat_runtime::api_endpoint_rules::responses_url;
-use crate::api_image::legal_media_type;
+use chat_runtime::api_image::legal_media_type;
 use chat_runtime::image_route::uses_gemini_interactions;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

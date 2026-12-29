@@ -14,9 +14,6 @@ internal object NativeCore {
     external fun messageTrashPlanChange(requestJson: String): String?
     external fun messageTrashPlanDelete(requestJson: String): String?
     external fun conversationForkPlan(requestJson: String): String?
-    external fun requestOrderingPlan(requestJson: String): String?
-    external fun toolPolicyPlan(requestJson: String): String?
-    external fun toolContextPlan(requestJson: String): String?
     external fun compactionPlan(requestJson: String): String?
     external fun compactionBatchNew(requestJson: String): Long
     external fun compactionBatchCall(handle: Long, requestJson: String): String?
@@ -25,10 +22,6 @@ internal object NativeCore {
     external fun crossChatMemoryCall(handle: Long, requestJson: String): String?
     external fun crossChatMemoryFree(handle: Long)
     external fun crossChatMemoryPlan(requestJson: String): String?
-    external fun anthropicTurnsPlan(requestJson: String): String?
-    external fun anthropicContentPlan(requestJson: String): String?
-    external fun anthropicSamplingPlan(requestJson: String): String?
-    external fun anthropicRequestPlan(requestJson: String): String?
     external fun composerView(
         hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
         recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,
@@ -373,49 +366,6 @@ internal object NativeCore {
     // Selection copy-text formatting (chat-ui::selection_copy_text); input is
     // already normalizeHtml'ed Markdown.
     external fun markdownSelectionCopyText(normalizedMarkdown: String): String
-    // Message editing / inherited thinking (chat-ui::message_editing).
-    external fun messageMarkInheritedThinking(text: String): String
-    external fun messageEditableReasoning(reasoning: String, timelineJson: String): String?
-    external fun messageInheritedThinking(assistant: Boolean, timelineJson: String, reasoning: String, reasoningSeconds: Long): String?
-    external fun messageInheritedThinkingForEdit(assistant: Boolean, timelineJson: String, reasoning: String, reasoningSeconds: Long, hasEditedReasoning: Boolean, editedReasoning: String): String?
-    external fun messageRewriteTimelineReasoning(timelineJson: String, reasoning: String): String?
-    external fun messageRewriteTimelineText(timelineJson: String, text: String): String?
-    // Attachment token estimation and outgoing-message eligibility.
-    external fun attachmentTokenSummary(attachmentsJson: String): String?
-    external fun messageIsSendableOutgoing(content: String, attachmentsJson: String): Boolean
-    // User-message content JSON assembly (chat-ui::user_content).
-    external fun userContentJson(text: String, attachmentsJson: String): String?
-    // Generated-image follow-up rules (chat-ui::generated_image_reference).
-    external fun generatedImageRecentId(pathJson: String, latestUserId: String, explicitReference: Boolean): String?
-    external fun messageShouldAttachVisualFollowUp(roleUser: Boolean, id: String, hasLatestUser: Boolean, latestUserId: String, hasImageAttachment: Boolean, hasImage: Boolean): Boolean
-    external fun generatedImageHeadContext(mentionsGeneratedImage: Boolean): String
-    // Conversation title fallback / cleanup rules (chat-ui::conversation_title).
-    external fun titleDerived(firstUserMessage: String, fallback: String): String
-    external fun titleCleanGenerated(raw: String): String?
-    external fun titleIsAuto(title: String): Boolean
-    external fun titlePlan(requestJson: String): String?
-    // Time/location reminder formatting (chat-ui::latest_reminder).
-    external fun latestReminderNormalizeRegion(raw: String): String
-    external fun latestReminderFormat(date: String, weekday: String, region: String, platform: String, languageLabel: String): String
-    // Time-context tail note rules (chat-ui::time_context).
-    external fun timeContextIsTrustworthy(millis: Long, nowMillis: Long): Boolean
-    external fun timeContextSpanLabel(deltaMillis: Long, cjk: Boolean): String?
-    external fun timeContextBuildNote(
-        cjk: Boolean,
-        nowMillis: Long,
-        lastMessageAtMillis: Long,
-        conversationStartMillis: Long,
-        date: String,
-        weekdayCjk: String,
-        weekdayEn: String,
-        timeHhmm: String,
-        zoneId: String,
-        offsetLabel: String,
-        startDate: String,
-        includeDate: Boolean,
-        includeWeekday: Boolean,
-    ): String
-    external fun timeContextDateInstruction(date: String): String
     // Image header sniffing / media-type guard / dimension limit (chat-ui::api_image).
     external fun apiImageExceedsDimensionLimit(width: Int, height: Int): Boolean
     external fun apiImageDetect(bytes: ByteArray): String
@@ -672,9 +622,7 @@ internal object NativeCore {
     external fun sharePlainText(requestJson: String): String?
     external fun shareMarkdown(requestJson: String): String?
     external fun shareRenderPlan(requestJson: String): String?
-    external fun replyTimelinePlan(requestJson: String): String?
     external fun textLayoutPlan(requestJson: String): String?
-    external fun imageIntentPlan(requestJson: String): String?
     external fun imageResponse(adapter: String, body: String): Array<Any?>?
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?

@@ -735,6 +735,68 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_chat_core_ffi_checksum_func_parse_model_listing(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_anthropic_content_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_anthropic_request_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_anthropic_sampling_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_anthropic_turns_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_attachment_token_summary(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_generated_image_head_context(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_generated_image_recent_id(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_intent_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_latest_reminder_format(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_latest_reminder_normalize_region(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_editable_reasoning(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_inherited_thinking(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_inherited_thinking_for_edit(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_is_sendable_outgoing(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_mark_inherited_thinking(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_rewrite_timeline_reasoning(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_rewrite_timeline_text(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_should_attach_visual_follow_up(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_reply_timeline_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_request_ordering_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_time_context_build_note(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_time_context_date_instruction(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_time_context_is_trustworthy(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_time_context_span_label(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_title_clean_generated(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_title_derived(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_title_is_auto(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_title_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_tool_context_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_tool_policy_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_user_content_json(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_agent_session_encode(
@@ -825,6 +887,34 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_begin_turn(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_cancel_turn(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_checkpoint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_create_conversation(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_finish_turn(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_latest_cursor(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_load(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_messages(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_open_conversation(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_pending_event_count(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_poll_events(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_push_stream(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_decode(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_plan(
@@ -838,6 +928,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_settingscore_new(
     ): Int
@@ -878,6 +972,42 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_replyaccumulatorcore_thinking_millis(`ptr`: Long,`now`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_clone_conversationruntime(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_conversationruntime(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_conversationruntime_new(uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_constructor_conversationruntime_with_limits(`maxEvents`: Int,`maxBytes`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_active_conversation(`ptr`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_append_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`role`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,`reasoning`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_begin_turn(`ptr`: Long,`request`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_cancel_turn(`ptr`: Long,`turnId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_checkpoint(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_create_conversation(`ptr`: Long,`id`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_finish_turn(`ptr`: Long,`turnId`: RustBuffer.ByValue,`outcome`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_latest_cursor(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_load(`ptr`: Long,`checkpoint`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`offset`: Int,`limit`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_open_conversation(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_pending_event_count(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Int
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_poll_events(`ptr`: Long,`afterCursor`: Long,`max`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_conversationruntime_push_stream(`ptr`: Long,`turnId`: RustBuffer.ByValue,`seq`: Long,`nowMillis`: Long,`deltas`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_clone_settingscore(`handle`: Long,uniffi_out_err: Pointer,
     ): Long
     external fun uniffi_chat_core_ffi_fn_free_settingscore(`handle`: Long,uniffi_out_err: Pointer,
@@ -897,6 +1027,68 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_method_settingscore_stored_snapshot(`ptr`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_parse_model_listing(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_anthropic_content_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_anthropic_request_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_anthropic_sampling_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_anthropic_turns_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_attachment_token_summary(`attachments`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_generated_image_head_context(`mentionsGeneratedImage`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_generated_image_recent_id(`path`: RustBuffer.ByValue,`latestUserId`: RustBuffer.ByValue,`explicitReference`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_intent_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_latest_reminder_format(`date`: RustBuffer.ByValue,`weekday`: RustBuffer.ByValue,`region`: RustBuffer.ByValue,`platform`: RustBuffer.ByValue,`languageLabel`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_latest_reminder_normalize_region(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_editable_reasoning(`reasoning`: RustBuffer.ByValue,`timelineJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_inherited_thinking(`assistant`: Byte,`timelineJson`: RustBuffer.ByValue,`reasoning`: RustBuffer.ByValue,`reasoningSeconds`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_inherited_thinking_for_edit(`assistant`: Byte,`timelineJson`: RustBuffer.ByValue,`reasoning`: RustBuffer.ByValue,`reasoningSeconds`: Long,`hasEditedReasoning`: Byte,`editedReasoning`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_is_sendable_outgoing(`content`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_message_mark_inherited_thinking(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_rewrite_timeline_reasoning(`timelineJson`: RustBuffer.ByValue,`reasoning`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_rewrite_timeline_text(`timelineJson`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_should_attach_visual_follow_up(`roleUser`: Byte,`id`: RustBuffer.ByValue,`hasLatestUser`: Byte,`latestUserId`: RustBuffer.ByValue,`hasImageAttachment`: Byte,`hasImage`: Byte,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_reply_timeline_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_request_ordering_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_time_context_build_note(`pieces`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_time_context_date_instruction(`date`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_time_context_is_trustworthy(`millis`: Long,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_time_context_span_label(`deltaMillis`: Long,`cjk`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_title_clean_generated(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_title_derived(`firstUserMessage`: RustBuffer.ByValue,`fallback`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_title_is_auto(`title`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_title_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_tool_context_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_tool_policy_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_user_content_json(`text`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_agent_search_route_resolve(`baseUrl`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,`style`: RustBuffer.ByValue,`imageTool`: Byte,`independent`: Byte,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -1100,6 +1292,99 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_func_parse_model_listing() and 0xFFFF) != 47919) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_anthropic_content_plan() and 0xFFFF) != 62652) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_anthropic_request_plan() and 0xFFFF) != 30213) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_anthropic_sampling_plan() and 0xFFFF) != 6364) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_anthropic_turns_plan() and 0xFFFF) != 5022) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_attachment_token_summary() and 0xFFFF) != 31504) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_generated_image_head_context() and 0xFFFF) != 24496) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_generated_image_recent_id() and 0xFFFF) != 7821) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_intent_plan() and 0xFFFF) != 18300) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_latest_reminder_format() and 0xFFFF) != 16598) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_latest_reminder_normalize_region() and 0xFFFF) != 814) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_editable_reasoning() and 0xFFFF) != 38657) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_inherited_thinking() and 0xFFFF) != 39208) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_inherited_thinking_for_edit() and 0xFFFF) != 28387) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_is_sendable_outgoing() and 0xFFFF) != 32054) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_mark_inherited_thinking() and 0xFFFF) != 3160) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_rewrite_timeline_reasoning() and 0xFFFF) != 3016) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_rewrite_timeline_text() and 0xFFFF) != 1152) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_should_attach_visual_follow_up() and 0xFFFF) != 31768) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_reply_timeline_plan() and 0xFFFF) != 21480) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_request_ordering_plan() and 0xFFFF) != 53305) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_time_context_build_note() and 0xFFFF) != 6169) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_time_context_date_instruction() and 0xFFFF) != 12835) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_time_context_is_trustworthy() and 0xFFFF) != 43178) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_time_context_span_label() and 0xFFFF) != 20254) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_title_clean_generated() and 0xFFFF) != 26903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_title_derived() and 0xFFFF) != 35634) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_title_is_auto() and 0xFFFF) != 23893) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_title_plan() and 0xFFFF) != 22619) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_tool_context_plan() and 0xFFFF) != 14042) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_tool_policy_plan() and 0xFFFF) != 31486) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_user_content_json() and 0xFFFF) != 39616) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve() and 0xFFFF) != 48643) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1235,6 +1520,48 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_method_replyaccumulatorcore_thinking_millis() and 0xFFFF) != 20289) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() and 0xFFFF) != 38781) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message() and 0xFFFF) != 62135) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_begin_turn() and 0xFFFF) != 63620) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_cancel_turn() and 0xFFFF) != 2399) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_checkpoint() and 0xFFFF) != 31776) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_create_conversation() and 0xFFFF) != 34650) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_finish_turn() and 0xFFFF) != 31440) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_latest_cursor() and 0xFFFF) != 1645) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_load() and 0xFFFF) != 18660) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_messages() and 0xFFFF) != 37786) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_open_conversation() and 0xFFFF) != 48014) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_pending_event_count() and 0xFFFF) != 29649) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_poll_events() and 0xFFFF) != 15493) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_push_stream() and 0xFFFF) != 15333) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_decode() and 0xFFFF) != 61754) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1254,6 +1581,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_replyaccumulatorcore_new() and 0xFFFF) != 12270) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new() and 0xFFFF) != 29259) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits() and 0xFFFF) != 4981) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_settingscore_new() and 0xFFFF) != 45775) {
@@ -1419,6 +1752,29 @@ private class JavaLangRefCleanable(
 /**
  * @suppress
  */
+public object FfiConverterUInt: FfiConverter<UInt, Int> {
+    override fun lift(value: Int): UInt {
+        return value.toUInt()
+    }
+
+    override fun read(buf: ByteBuffer): UInt {
+        return lift(buf.getInt())
+    }
+
+    override fun lower(value: UInt): Int {
+        return value.toInt()
+    }
+
+    override fun allocationSize(value: UInt) = 4UL
+
+    override fun write(value: UInt, buf: ByteBuffer) {
+        buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterInt: FfiConverter<Int, Int> {
     override fun lift(value: Int): Int {
         return value
@@ -1562,6 +1918,632 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Host-driven conversation / message / turn runtime (P1-2).
+ *
+ * One `Mutex` guards the whole state; every method performs only short
+ * in-memory work. `cancel_turn` never waits for the network. The host drives
+ * the clock (`now_millis`), HTTP/SSE, persistence and UI.
+ */
+public interface ConversationRuntimeInterface {
+
+    /**
+     * Current active conversation descriptor, if any.
+     */
+    fun `activeConversation`(): ConversationInfo?
+
+    /**
+     * Append a committed message outside of a turn.
+     */
+    fun `appendMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `role`: MessageRole, `content`: kotlin.String, `reasoning`: kotlin.String, `nowMillis`: kotlin.Long): MessageSnapshot
+
+    /**
+     * Start an assistant turn (optionally appending the user message first).
+     */
+    fun `beginTurn`(`request`: TurnRequest): TurnStarted
+
+    /**
+     * Non-blocking cancel: flip the turn to `Cancelling`, emit `TurnChanged`,
+     * and return. Late `push_stream` batches are ignored; finish the turn with
+     * `finish_turn(Cancelled)` to commit the partial reply.
+     */
+    fun `cancelTurn`(`turnId`: kotlin.String)
+
+    /**
+     * Snapshot conversation + messages + cursor + in-flight turn.
+     */
+    fun `checkpoint`(`conversationId`: kotlin.String): ConversationCheckpoint
+
+    /**
+     * Create a conversation; it becomes active when none is active yet.
+     */
+    fun `createConversation`(`id`: kotlin.String, `title`: kotlin.String, `nowMillis`: kotlin.Long): ConversationInfo
+
+    /**
+     * Commit the turn. Idempotent for the same turn.
+     */
+    fun `finishTurn`(`turnId`: kotlin.String, `outcome`: TurnOutcome, `nowMillis`: kotlin.Long): TurnSummary
+
+    /**
+     * Latest assigned event cursor (0 when nothing has been emitted).
+     */
+    fun `latestCursor`(): kotlin.Long
+
+    /**
+     * Restore a checkpoint (see `checkpoint`). An in-flight turn is restored as
+     * `Cancelling`; call `finish_turn(Cancelled)` to commit its partial reply.
+     */
+    fun `load`(`checkpoint`: ConversationCheckpoint)
+
+    /**
+     * Canonical message window for first paint / `Resync`.
+     */
+    fun `messages`(`conversationId`: kotlin.String, `offset`: kotlin.Int, `limit`: kotlin.Int): MessageWindow
+
+    /**
+     * Switch the active conversation (refused while another has an active turn).
+     */
+    fun `openConversation`(`id`: kotlin.String): ConversationInfo
+
+    /**
+     * Number of events currently retained in the bounded queue.
+     */
+    fun `pendingEventCount`(): kotlin.Int
+
+    /**
+     * Pull queued events after `after_cursor` (exclusive), at most `max`.
+     * Idempotent for the same cursor while the window is retained; a stale or
+     * foreign cursor yields `Resync` first.
+     */
+    fun `pollEvents`(`afterCursor`: kotlin.Long, `max`: kotlin.Int): EventBatch
+
+    /**
+     * Feed one batch of typed deltas. `seq` is the batch sequence starting at
+     * 1; the batch consumes `deltas.len()` sequence numbers. `now_millis` is
+     * host time for thinking-block timings.
+     */
+    fun `pushStream`(`turnId`: kotlin.String, `seq`: kotlin.Long, `nowMillis`: kotlin.Long, `deltas`: List<StreamDelta>): PushAck
+
+    companion object
+}
+
+/**
+ * Host-driven conversation / message / turn runtime (P1-2).
+ *
+ * One `Mutex` guards the whole state; every method performs only short
+ * in-memory work. `cancel_turn` never waits for the network. The host drives
+ * the clock (`now_millis`), HTTP/SSE, persistence and UI.
+ */
+open class ConversationRuntime: Disposable, AutoCloseable, ConversationRuntimeInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * Empty runtime with the default event queue bounds (2,000 events / 1 MB).
+     */
+    constructor() :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_conversationruntime_new(
+
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_conversationruntime(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_conversationruntime(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * Current active conversation descriptor, if any.
+     */override fun `activeConversation`(): ConversationInfo? {
+            return FfiConverterOptionalTypeConversationInfo.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_active_conversation(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Append a committed message outside of a turn.
+     */
+    @Throws(RuntimeException::class)override fun `appendMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `role`: MessageRole, `content`: kotlin.String, `reasoning`: kotlin.String, `nowMillis`: kotlin.Long): MessageSnapshot {
+            return FfiConverterTypeMessageSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_append_message(
+        it,
+
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),
+        FfiConverterTypeMessageRole.lower(`role`),
+        FfiConverterString.lower(`content`),
+        FfiConverterString.lower(`reasoning`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Start an assistant turn (optionally appending the user message first).
+     */
+    @Throws(RuntimeException::class)override fun `beginTurn`(`request`: TurnRequest): TurnStarted {
+            return FfiConverterTypeTurnStarted.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_begin_turn(
+        it,
+
+        FfiConverterTypeTurnRequest.lower(`request`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Non-blocking cancel: flip the turn to `Cancelling`, emit `TurnChanged`,
+     * and return. Late `push_stream` batches are ignored; finish the turn with
+     * `finish_turn(Cancelled)` to commit the partial reply.
+     */
+    @Throws(RuntimeException::class)override fun `cancelTurn`(`turnId`: kotlin.String)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_cancel_turn(
+        it,
+
+        FfiConverterString.lower(`turnId`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Snapshot conversation + messages + cursor + in-flight turn.
+     */
+    @Throws(RuntimeException::class)override fun `checkpoint`(`conversationId`: kotlin.String): ConversationCheckpoint {
+            return FfiConverterTypeConversationCheckpoint.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_checkpoint(
+        it,
+
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Create a conversation; it becomes active when none is active yet.
+     */
+    @Throws(RuntimeException::class)override fun `createConversation`(`id`: kotlin.String, `title`: kotlin.String, `nowMillis`: kotlin.Long): ConversationInfo {
+            return FfiConverterTypeConversationInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_create_conversation(
+        it,
+
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`title`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Commit the turn. Idempotent for the same turn.
+     */
+    @Throws(RuntimeException::class)override fun `finishTurn`(`turnId`: kotlin.String, `outcome`: TurnOutcome, `nowMillis`: kotlin.Long): TurnSummary {
+            return FfiConverterTypeTurnSummary.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_finish_turn(
+        it,
+
+        FfiConverterString.lower(`turnId`),
+        FfiConverterTypeTurnOutcome.lower(`outcome`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Latest assigned event cursor (0 when nothing has been emitted).
+     */override fun `latestCursor`(): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_latest_cursor(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Restore a checkpoint (see `checkpoint`). An in-flight turn is restored as
+     * `Cancelling`; call `finish_turn(Cancelled)` to commit its partial reply.
+     */
+    @Throws(RuntimeException::class)override fun `load`(`checkpoint`: ConversationCheckpoint)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_load(
+        it,
+
+        FfiConverterTypeConversationCheckpoint.lower(`checkpoint`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Canonical message window for first paint / `Resync`.
+     */
+    @Throws(RuntimeException::class)override fun `messages`(`conversationId`: kotlin.String, `offset`: kotlin.Int, `limit`: kotlin.Int): MessageWindow {
+            return FfiConverterTypeMessageWindow.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_messages(
+        it,
+
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterInt.lower(`offset`),
+        FfiConverterInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Switch the active conversation (refused while another has an active turn).
+     */
+    @Throws(RuntimeException::class)override fun `openConversation`(`id`: kotlin.String): ConversationInfo {
+            return FfiConverterTypeConversationInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_open_conversation(
+        it,
+
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Number of events currently retained in the bounded queue.
+     */override fun `pendingEventCount`(): kotlin.Int {
+            return FfiConverterInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_pending_event_count(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Pull queued events after `after_cursor` (exclusive), at most `max`.
+     * Idempotent for the same cursor while the window is retained; a stale or
+     * foreign cursor yields `Resync` first.
+     */override fun `pollEvents`(`afterCursor`: kotlin.Long, `max`: kotlin.Int): EventBatch {
+            return FfiConverterTypeEventBatch.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_poll_events(
+        it,
+
+        FfiConverterLong.lower(`afterCursor`),
+        FfiConverterInt.lower(`max`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Feed one batch of typed deltas. `seq` is the batch sequence starting at
+     * 1; the batch consumes `deltas.len()` sequence numbers. `now_millis` is
+     * host time for thinking-block timings.
+     */
+    @Throws(RuntimeException::class)override fun `pushStream`(`turnId`: kotlin.String, `seq`: kotlin.Long, `nowMillis`: kotlin.Long, `deltas`: List<StreamDelta>): PushAck {
+            return FfiConverterTypePushAck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(RuntimeException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_conversationruntime_push_stream(
+        it,
+
+        FfiConverterString.lower(`turnId`),
+        FfiConverterLong.lower(`seq`),
+        FfiConverterLong.lower(`nowMillis`),
+        FfiConverterSequenceTypeStreamDelta.lower(`deltas`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+    companion object {
+
+    /**
+     * Empty runtime with explicit event queue bounds (tests / tuning).
+     */ fun `withLimits`(`maxEvents`: kotlin.Int, `maxBytes`: kotlin.Long): ConversationRuntime {
+            return FfiConverterTypeConversationRuntime.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_conversationruntime_with_limits(
+
+
+        FfiConverterInt.lower(`maxEvents`),
+        FfiConverterLong.lower(`maxBytes`),_status)
+}
+    )
+    }
+
+
+
+    }
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeConversationRuntime: FfiConverter<ConversationRuntime, Long> {
+    override fun lower(value: ConversationRuntime): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): ConversationRuntime {
+        return ConversationRuntime(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): ConversationRuntime {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: ConversationRuntime) = 8UL
+
+    override fun write(value: ConversationRuntime, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -2362,6 +3344,294 @@ public object FfiConverterTypeSettingsCore: FfiConverter<SettingsCore, Long> {
 
 
 /**
+ * Attachment token-estimation input (mirror of
+ * `chat_runtime::attachment_tokens::AttachmentTokenInput`).
+ */
+data class AttachmentTokenInput (
+    var `kind`: kotlin.String
+    ,
+    var `name`: kotlin.String
+    ,
+    var `mime`: kotlin.String
+    ,
+    var `data`: kotlin.String
+    ,
+    var `fileId`: kotlin.String?
+    ,
+    var `fileEndpoint`: kotlin.String?
+    ,
+    var `fileAccount`: kotlin.String?
+    ,
+    var `remoteImage`: kotlin.Boolean
+    ,
+    var `originalTextChars`: kotlin.Int
+    ,
+    var `originalBytes`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAttachmentTokenInput: FfiConverterRustBuffer<AttachmentTokenInput> {
+    override fun read(buf: ByteBuffer): AttachmentTokenInput {
+        return AttachmentTokenInput(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AttachmentTokenInput) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`mime`) +
+            FfiConverterString.allocationSize(value.`data`) +
+            FfiConverterOptionalString.allocationSize(value.`fileId`) +
+            FfiConverterOptionalString.allocationSize(value.`fileEndpoint`) +
+            FfiConverterOptionalString.allocationSize(value.`fileAccount`) +
+            FfiConverterBoolean.allocationSize(value.`remoteImage`) +
+            FfiConverterInt.allocationSize(value.`originalTextChars`) +
+            FfiConverterLong.allocationSize(value.`originalBytes`)
+    )
+
+    override fun write(value: AttachmentTokenInput, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`mime`, buf)
+            FfiConverterString.write(value.`data`, buf)
+            FfiConverterOptionalString.write(value.`fileId`, buf)
+            FfiConverterOptionalString.write(value.`fileEndpoint`, buf)
+            FfiConverterOptionalString.write(value.`fileAccount`, buf)
+            FfiConverterBoolean.write(value.`remoteImage`, buf)
+            FfiConverterInt.write(value.`originalTextChars`, buf)
+            FfiConverterLong.write(value.`originalBytes`, buf)
+    }
+}
+
+
+
+/**
+ * Token estimate for a set of attachments, plus the count whose byte size
+ * cannot be converted reliably.
+ */
+data class AttachmentTokenSummary (
+    var `tokens`: kotlin.Int
+    ,
+    var `unknownCount`: kotlin.Int
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAttachmentTokenSummary: FfiConverterRustBuffer<AttachmentTokenSummary> {
+    override fun read(buf: ByteBuffer): AttachmentTokenSummary {
+        return AttachmentTokenSummary(
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AttachmentTokenSummary) = (
+            FfiConverterInt.allocationSize(value.`tokens`) +
+            FfiConverterInt.allocationSize(value.`unknownCount`)
+    )
+
+    override fun write(value: AttachmentTokenSummary, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`tokens`, buf)
+            FfiConverterInt.write(value.`unknownCount`, buf)
+    }
+}
+
+
+
+/**
+ * Conversation checkpoint returned by `checkpoint` and restored by `load`.
+ */
+data class ConversationCheckpoint (
+    var `conversationId`: kotlin.String
+    ,
+    var `title`: kotlin.String
+    ,
+    var `messages`: List<MessageSnapshot>
+    ,
+    var `revision`: kotlin.Long
+    ,
+    /**
+     * Last event cursor at checkpoint time; `load` resumes after it.
+     */
+    var `cursor`: kotlin.Long
+    ,
+    var `turn`: TurnCheckpoint?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeConversationCheckpoint: FfiConverterRustBuffer<ConversationCheckpoint> {
+    override fun read(buf: ByteBuffer): ConversationCheckpoint {
+        return ConversationCheckpoint(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeMessageSnapshot.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalTypeTurnCheckpoint.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ConversationCheckpoint) = (
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterSequenceTypeMessageSnapshot.allocationSize(value.`messages`) +
+            FfiConverterLong.allocationSize(value.`revision`) +
+            FfiConverterLong.allocationSize(value.`cursor`) +
+            FfiConverterOptionalTypeTurnCheckpoint.allocationSize(value.`turn`)
+    )
+
+    override fun write(value: ConversationCheckpoint, buf: ByteBuffer) {
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterSequenceTypeMessageSnapshot.write(value.`messages`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
+            FfiConverterLong.write(value.`cursor`, buf)
+            FfiConverterOptionalTypeTurnCheckpoint.write(value.`turn`, buf)
+    }
+}
+
+
+
+/**
+ * Public conversation descriptor.
+ */
+data class ConversationInfo (
+    var `id`: kotlin.String
+    ,
+    var `title`: kotlin.String
+    ,
+    var `messageCount`: kotlin.Int
+    ,
+    var `revision`: kotlin.Long
+    ,
+    var `active`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeConversationInfo: FfiConverterRustBuffer<ConversationInfo> {
+    override fun read(buf: ByteBuffer): ConversationInfo {
+        return ConversationInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ConversationInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterInt.allocationSize(value.`messageCount`) +
+            FfiConverterLong.allocationSize(value.`revision`) +
+            FfiConverterBoolean.allocationSize(value.`active`)
+    )
+
+    override fun write(value: ConversationInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterInt.write(value.`messageCount`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
+            FfiConverterBoolean.write(value.`active`, buf)
+    }
+}
+
+
+
+/**
+ * One batch returned by `poll_events`.
+ */
+data class EventBatch (
+    var `events`: List<RuntimeEvent>
+    ,
+    /**
+     * Cursor to pass to the next `poll_events` call.
+     */
+    var `nextCursor`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEventBatch: FfiConverterRustBuffer<EventBatch> {
+    override fun read(buf: ByteBuffer): EventBatch {
+        return EventBatch(
+            FfiConverterSequenceTypeRuntimeEvent.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: EventBatch) = (
+            FfiConverterSequenceTypeRuntimeEvent.allocationSize(value.`events`) +
+            FfiConverterLong.allocationSize(value.`nextCursor`)
+    )
+
+    override fun write(value: EventBatch, buf: ByteBuffer) {
+            FfiConverterSequenceTypeRuntimeEvent.write(value.`events`, buf)
+            FfiConverterLong.write(value.`nextCursor`, buf)
+    }
+}
+
+
+
+/**
  * Result of validating the image API connection base.
  */
 data class ImageConnectionResult (
@@ -2402,6 +3672,150 @@ public object FfiConverterTypeImageConnectionResult: FfiConverterRustBuffer<Imag
             FfiConverterBoolean.write(value.`ok`, buf)
             FfiConverterOptionalString.write(value.`url`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
+ * Full canonical message snapshot (also the payload of `MessageCommitted`).
+ * `timeline_json` is the persisted reply-blocks blob and is `None` for plain
+ * text streams.
+ */
+data class MessageSnapshot (
+    var `id`: kotlin.String
+    ,
+    var `role`: MessageRole
+    ,
+    var `content`: kotlin.String
+    ,
+    var `reasoning`: kotlin.String
+    ,
+    var `status`: MessageStatus
+    ,
+    var `revision`: kotlin.Long
+    ,
+    var `createdAt`: kotlin.Long
+    ,
+    var `updatedAt`: kotlin.Long
+    ,
+    var `title`: kotlin.String?
+    ,
+    var `stopReason`: kotlin.String?
+    ,
+    var `errorMessage`: kotlin.String?
+    ,
+    var `usage`: TurnUsage?
+    ,
+    var `timelineJson`: kotlin.String?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageSnapshot: FfiConverterRustBuffer<MessageSnapshot> {
+    override fun read(buf: ByteBuffer): MessageSnapshot {
+        return MessageSnapshot(
+            FfiConverterString.read(buf),
+            FfiConverterTypeMessageRole.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeMessageStatus.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeTurnUsage.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MessageSnapshot) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeMessageRole.allocationSize(value.`role`) +
+            FfiConverterString.allocationSize(value.`content`) +
+            FfiConverterString.allocationSize(value.`reasoning`) +
+            FfiConverterTypeMessageStatus.allocationSize(value.`status`) +
+            FfiConverterLong.allocationSize(value.`revision`) +
+            FfiConverterLong.allocationSize(value.`createdAt`) +
+            FfiConverterLong.allocationSize(value.`updatedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`stopReason`) +
+            FfiConverterOptionalString.allocationSize(value.`errorMessage`) +
+            FfiConverterOptionalTypeTurnUsage.allocationSize(value.`usage`) +
+            FfiConverterOptionalString.allocationSize(value.`timelineJson`)
+    )
+
+    override fun write(value: MessageSnapshot, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeMessageRole.write(value.`role`, buf)
+            FfiConverterString.write(value.`content`, buf)
+            FfiConverterString.write(value.`reasoning`, buf)
+            FfiConverterTypeMessageStatus.write(value.`status`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
+            FfiConverterLong.write(value.`createdAt`, buf)
+            FfiConverterLong.write(value.`updatedAt`, buf)
+            FfiConverterOptionalString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`stopReason`, buf)
+            FfiConverterOptionalString.write(value.`errorMessage`, buf)
+            FfiConverterOptionalTypeTurnUsage.write(value.`usage`, buf)
+            FfiConverterOptionalString.write(value.`timelineJson`, buf)
+    }
+}
+
+
+
+/**
+ * A window of canonical messages.
+ */
+data class MessageWindow (
+    var `messages`: List<MessageSnapshot>
+    ,
+    var `total`: kotlin.Int
+    ,
+    var `revision`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageWindow: FfiConverterRustBuffer<MessageWindow> {
+    override fun read(buf: ByteBuffer): MessageWindow {
+        return MessageWindow(
+            FfiConverterSequenceTypeMessageSnapshot.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MessageWindow) = (
+            FfiConverterSequenceTypeMessageSnapshot.allocationSize(value.`messages`) +
+            FfiConverterInt.allocationSize(value.`total`) +
+            FfiConverterLong.allocationSize(value.`revision`)
+    )
+
+    override fun write(value: MessageWindow, buf: ByteBuffer) {
+            FfiConverterSequenceTypeMessageSnapshot.write(value.`messages`, buf)
+            FfiConverterInt.write(value.`total`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
     }
 }
 
@@ -2523,6 +3937,176 @@ public object FfiConverterTypeModelMetadata: FfiConverterRustBuffer<ModelMetadat
             FfiConverterOptionalSequenceString.write(value.`effortLevels`, buf)
             FfiConverterOptionalString.write(value.`reasoningWire`, buf)
             FfiConverterOptionalInt.write(value.`maxOutputTokens`, buf)
+    }
+}
+
+
+
+/**
+ * A message appended by `begin_turn`.
+ */
+data class NewMessage (
+    var `id`: kotlin.String
+    ,
+    var `content`: kotlin.String
+    ,
+    var `reasoning`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNewMessage: FfiConverterRustBuffer<NewMessage> {
+    override fun read(buf: ByteBuffer): NewMessage {
+        return NewMessage(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NewMessage) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`content`) +
+            FfiConverterString.allocationSize(value.`reasoning`)
+    )
+
+    override fun write(value: NewMessage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`content`, buf)
+            FfiConverterString.write(value.`reasoning`, buf)
+    }
+}
+
+
+
+/**
+ * One active-path row reference used by the generated-image look-back rule.
+ */
+data class PathMessageRef (
+    var `id`: kotlin.String
+    ,
+    var `role`: kotlin.String
+    ,
+    var `status`: kotlin.String
+    ,
+    var `imageGeneration`: kotlin.Boolean
+    ,
+    var `hasImage`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePathMessageRef: FfiConverterRustBuffer<PathMessageRef> {
+    override fun read(buf: ByteBuffer): PathMessageRef {
+        return PathMessageRef(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PathMessageRef) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`role`) +
+            FfiConverterString.allocationSize(value.`status`) +
+            FfiConverterBoolean.allocationSize(value.`imageGeneration`) +
+            FfiConverterBoolean.allocationSize(value.`hasImage`)
+    )
+
+    override fun write(value: PathMessageRef, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`role`, buf)
+            FfiConverterString.write(value.`status`, buf)
+            FfiConverterBoolean.write(value.`imageGeneration`, buf)
+            FfiConverterBoolean.write(value.`hasImage`, buf)
+    }
+}
+
+
+
+/**
+ * Acknowledgement of one `push_stream` batch.
+ */
+data class PushAck (
+    /**
+     * Number of deltas consumed (0 when ignored or empty).
+     */
+    var `accepted`: kotlin.Int
+    ,
+    /**
+     * `true` when the turn is cancelling/finished and the batch was dropped.
+     */
+    var `ignored`: kotlin.Boolean
+    ,
+    /**
+     * Next expected batch `seq`.
+     */
+    var `nextSeq`: kotlin.Long
+    ,
+    var `messageId`: kotlin.String
+    ,
+    /**
+     * Current committed message revision (unchanged by deltas).
+     */
+    var `revision`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePushAck: FfiConverterRustBuffer<PushAck> {
+    override fun read(buf: ByteBuffer): PushAck {
+        return PushAck(
+            FfiConverterInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PushAck) = (
+            FfiConverterInt.allocationSize(value.`accepted`) +
+            FfiConverterBoolean.allocationSize(value.`ignored`) +
+            FfiConverterLong.allocationSize(value.`nextSeq`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterLong.allocationSize(value.`revision`)
+    )
+
+    override fun write(value: PushAck, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`accepted`, buf)
+            FfiConverterBoolean.write(value.`ignored`, buf)
+            FfiConverterLong.write(value.`nextSeq`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
     }
 }
 
@@ -2673,6 +4257,459 @@ public object FfiConverterTypeThinkingPolicy: FfiConverterRustBuffer<ThinkingPol
             FfiConverterBoolean.write(value.`expand`, buf)
             FfiConverterString.write(value.`during`, buf)
             FfiConverterString.write(value.`after`, buf)
+    }
+}
+
+
+
+/**
+ * Localized time pieces resolved by the host (clock, IANA zone, language).
+ * Mirrors `chat_runtime::time_context::NotePieces` with owned strings.
+ */
+data class TimeContextNotePieces (
+    var `cjk`: kotlin.Boolean
+    ,
+    var `nowMillis`: kotlin.Long
+    ,
+    var `lastMessageAtMillis`: kotlin.Long
+    ,
+    var `conversationStartMillis`: kotlin.Long
+    ,
+    var `date`: kotlin.String
+    ,
+    var `weekdayCjk`: kotlin.String
+    ,
+    var `weekdayEn`: kotlin.String
+    ,
+    var `timeHhmm`: kotlin.String
+    ,
+    var `zoneId`: kotlin.String
+    ,
+    var `offsetLabel`: kotlin.String
+    ,
+    var `startDate`: kotlin.String
+    ,
+    var `includeDate`: kotlin.Boolean
+    ,
+    var `includeWeekday`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTimeContextNotePieces: FfiConverterRustBuffer<TimeContextNotePieces> {
+    override fun read(buf: ByteBuffer): TimeContextNotePieces {
+        return TimeContextNotePieces(
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TimeContextNotePieces) = (
+            FfiConverterBoolean.allocationSize(value.`cjk`) +
+            FfiConverterLong.allocationSize(value.`nowMillis`) +
+            FfiConverterLong.allocationSize(value.`lastMessageAtMillis`) +
+            FfiConverterLong.allocationSize(value.`conversationStartMillis`) +
+            FfiConverterString.allocationSize(value.`date`) +
+            FfiConverterString.allocationSize(value.`weekdayCjk`) +
+            FfiConverterString.allocationSize(value.`weekdayEn`) +
+            FfiConverterString.allocationSize(value.`timeHhmm`) +
+            FfiConverterString.allocationSize(value.`zoneId`) +
+            FfiConverterString.allocationSize(value.`offsetLabel`) +
+            FfiConverterString.allocationSize(value.`startDate`) +
+            FfiConverterBoolean.allocationSize(value.`includeDate`) +
+            FfiConverterBoolean.allocationSize(value.`includeWeekday`)
+    )
+
+    override fun write(value: TimeContextNotePieces, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`cjk`, buf)
+            FfiConverterLong.write(value.`nowMillis`, buf)
+            FfiConverterLong.write(value.`lastMessageAtMillis`, buf)
+            FfiConverterLong.write(value.`conversationStartMillis`, buf)
+            FfiConverterString.write(value.`date`, buf)
+            FfiConverterString.write(value.`weekdayCjk`, buf)
+            FfiConverterString.write(value.`weekdayEn`, buf)
+            FfiConverterString.write(value.`timeHhmm`, buf)
+            FfiConverterString.write(value.`zoneId`, buf)
+            FfiConverterString.write(value.`offsetLabel`, buf)
+            FfiConverterString.write(value.`startDate`, buf)
+            FfiConverterBoolean.write(value.`includeDate`, buf)
+            FfiConverterBoolean.write(value.`includeWeekday`, buf)
+    }
+}
+
+
+
+/**
+ * In-flight turn checkpoint.
+ */
+data class TurnCheckpoint (
+    var `turnId`: kotlin.String
+    ,
+    var `messageId`: kotlin.String
+    ,
+    var `phase`: TurnPhase
+    ,
+    var `nextSeq`: kotlin.Long
+    ,
+    var `startedAt`: kotlin.Long
+    ,
+    var `plainAnswer`: kotlin.String
+    ,
+    var `plainReasoning`: kotlin.String
+    ,
+    /**
+     * Full `ReplyAccumulatorSnapshot` JSON; the host treats it as an opaque
+     * persisted blob and passes it back to `load`.
+     */
+    var `accumulatorSnapshotJson`: kotlin.String?
+    ,
+    var `pendingTitle`: kotlin.String?
+    ,
+    var `stopReason`: kotlin.String?
+    ,
+    var `usage`: TurnUsage?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnCheckpoint: FfiConverterRustBuffer<TurnCheckpoint> {
+    override fun read(buf: ByteBuffer): TurnCheckpoint {
+        return TurnCheckpoint(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeTurnPhase.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeTurnUsage.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnCheckpoint) = (
+            FfiConverterString.allocationSize(value.`turnId`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterTypeTurnPhase.allocationSize(value.`phase`) +
+            FfiConverterLong.allocationSize(value.`nextSeq`) +
+            FfiConverterLong.allocationSize(value.`startedAt`) +
+            FfiConverterString.allocationSize(value.`plainAnswer`) +
+            FfiConverterString.allocationSize(value.`plainReasoning`) +
+            FfiConverterOptionalString.allocationSize(value.`accumulatorSnapshotJson`) +
+            FfiConverterOptionalString.allocationSize(value.`pendingTitle`) +
+            FfiConverterOptionalString.allocationSize(value.`stopReason`) +
+            FfiConverterOptionalTypeTurnUsage.allocationSize(value.`usage`)
+    )
+
+    override fun write(value: TurnCheckpoint, buf: ByteBuffer) {
+            FfiConverterString.write(value.`turnId`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterTypeTurnPhase.write(value.`phase`, buf)
+            FfiConverterLong.write(value.`nextSeq`, buf)
+            FfiConverterLong.write(value.`startedAt`, buf)
+            FfiConverterString.write(value.`plainAnswer`, buf)
+            FfiConverterString.write(value.`plainReasoning`, buf)
+            FfiConverterOptionalString.write(value.`accumulatorSnapshotJson`, buf)
+            FfiConverterOptionalString.write(value.`pendingTitle`, buf)
+            FfiConverterOptionalString.write(value.`stopReason`, buf)
+            FfiConverterOptionalTypeTurnUsage.write(value.`usage`, buf)
+    }
+}
+
+
+
+/**
+ * Public turn descriptor.
+ */
+data class TurnInfo (
+    var `turnId`: kotlin.String
+    ,
+    var `messageId`: kotlin.String
+    ,
+    var `phase`: TurnPhase
+    ,
+    var `nextSeq`: kotlin.Long
+    ,
+    var `startedAt`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnInfo: FfiConverterRustBuffer<TurnInfo> {
+    override fun read(buf: ByteBuffer): TurnInfo {
+        return TurnInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeTurnPhase.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnInfo) = (
+            FfiConverterString.allocationSize(value.`turnId`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterTypeTurnPhase.allocationSize(value.`phase`) +
+            FfiConverterLong.allocationSize(value.`nextSeq`) +
+            FfiConverterLong.allocationSize(value.`startedAt`)
+    )
+
+    override fun write(value: TurnInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`turnId`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterTypeTurnPhase.write(value.`phase`, buf)
+            FfiConverterLong.write(value.`nextSeq`, buf)
+            FfiConverterLong.write(value.`startedAt`, buf)
+    }
+}
+
+
+
+/**
+ * Request for `begin_turn`.
+ */
+data class TurnRequest (
+    var `turnId`: kotlin.String
+    ,
+    var `conversationId`: kotlin.String
+    ,
+    /**
+     * Assistant placeholder message id.
+     */
+    var `messageId`: kotlin.String
+    ,
+    /**
+     * Optional user message appended and committed before the placeholder.
+     */
+    var `userMessage`: NewMessage?
+    ,
+    var `nowMillis`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnRequest: FfiConverterRustBuffer<TurnRequest> {
+    override fun read(buf: ByteBuffer): TurnRequest {
+        return TurnRequest(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeNewMessage.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnRequest) = (
+            FfiConverterString.allocationSize(value.`turnId`) +
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterOptionalTypeNewMessage.allocationSize(value.`userMessage`) +
+            FfiConverterLong.allocationSize(value.`nowMillis`)
+    )
+
+    override fun write(value: TurnRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`turnId`, buf)
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterOptionalTypeNewMessage.write(value.`userMessage`, buf)
+            FfiConverterLong.write(value.`nowMillis`, buf)
+    }
+}
+
+
+
+/**
+ * Result of `begin_turn`.
+ */
+data class TurnStarted (
+    var `turn`: TurnInfo
+    ,
+    var `message`: MessageSnapshot
+    ,
+    var `revision`: kotlin.Long
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnStarted: FfiConverterRustBuffer<TurnStarted> {
+    override fun read(buf: ByteBuffer): TurnStarted {
+        return TurnStarted(
+            FfiConverterTypeTurnInfo.read(buf),
+            FfiConverterTypeMessageSnapshot.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnStarted) = (
+            FfiConverterTypeTurnInfo.allocationSize(value.`turn`) +
+            FfiConverterTypeMessageSnapshot.allocationSize(value.`message`) +
+            FfiConverterLong.allocationSize(value.`revision`)
+    )
+
+    override fun write(value: TurnStarted, buf: ByteBuffer) {
+            FfiConverterTypeTurnInfo.write(value.`turn`, buf)
+            FfiConverterTypeMessageSnapshot.write(value.`message`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
+    }
+}
+
+
+
+/**
+ * Result of `finish_turn` (idempotent for the same turn).
+ */
+data class TurnSummary (
+    var `turnId`: kotlin.String
+    ,
+    var `messageId`: kotlin.String
+    ,
+    var `status`: MessageStatus
+    ,
+    var `revision`: kotlin.Long
+    ,
+    var `snapshot`: MessageSnapshot
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnSummary: FfiConverterRustBuffer<TurnSummary> {
+    override fun read(buf: ByteBuffer): TurnSummary {
+        return TurnSummary(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeMessageStatus.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterTypeMessageSnapshot.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnSummary) = (
+            FfiConverterString.allocationSize(value.`turnId`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterTypeMessageStatus.allocationSize(value.`status`) +
+            FfiConverterLong.allocationSize(value.`revision`) +
+            FfiConverterTypeMessageSnapshot.allocationSize(value.`snapshot`)
+    )
+
+    override fun write(value: TurnSummary, buf: ByteBuffer) {
+            FfiConverterString.write(value.`turnId`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterTypeMessageStatus.write(value.`status`, buf)
+            FfiConverterLong.write(value.`revision`, buf)
+            FfiConverterTypeMessageSnapshot.write(value.`snapshot`, buf)
+    }
+}
+
+
+
+/**
+ * Token usage accumulated for a turn.
+ */
+data class TurnUsage (
+    var `promptTokens`: kotlin.Long
+    ,
+    var `completionTokens`: kotlin.Long
+    ,
+    var `cacheHitTokens`: kotlin.Long?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnUsage: FfiConverterRustBuffer<TurnUsage> {
+    override fun read(buf: ByteBuffer): TurnUsage {
+        return TurnUsage(
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnUsage) = (
+            FfiConverterLong.allocationSize(value.`promptTokens`) +
+            FfiConverterLong.allocationSize(value.`completionTokens`) +
+            FfiConverterOptionalLong.allocationSize(value.`cacheHitTokens`)
+    )
+
+    override fun write(value: TurnUsage, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`promptTokens`, buf)
+            FfiConverterLong.write(value.`completionTokens`, buf)
+            FfiConverterOptionalLong.write(value.`cacheHitTokens`, buf)
     }
 }
 
@@ -2883,6 +4920,804 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
             }
             is CoreException.Unavailable -> {
                 buf.putInt(2)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+/**
+ * Typed incremental payload inside `MessageDelta`. Never carries the whole
+ * accumulated message.
+ */
+sealed class MessageDelta {
+
+    data class Text(
+        val `text`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Reasoning(
+        val `text`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockStart(
+        val `index`: kotlin.UInt,
+        val `blockJson`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockText(
+        val `index`: kotlin.UInt,
+        val `text`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockThinking(
+        val `index`: kotlin.UInt,
+        val `text`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Signature(
+        val `index`: kotlin.UInt,
+        val `signature`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Citation(
+        val `index`: kotlin.UInt,
+        val `url`: kotlin.String,
+        val `title`: kotlin.String?,
+        val `citedText`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockStop(
+        val `index`: kotlin.UInt) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class ToolCallDelta(
+        val `index`: kotlin.UInt,
+        val `id`: kotlin.String?,
+        val `name`: kotlin.String?,
+        val `arguments`: kotlin.String?) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Title(
+        val `text`: kotlin.String) : MessageDelta()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageDelta : FfiConverterRustBuffer<MessageDelta>{
+    override fun read(buf: ByteBuffer): MessageDelta {
+        return when(buf.getInt()) {
+            1 -> MessageDelta.Text(
+                FfiConverterString.read(buf),
+                )
+            2 -> MessageDelta.Reasoning(
+                FfiConverterString.read(buf),
+                )
+            3 -> MessageDelta.BlockStart(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            4 -> MessageDelta.BlockText(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            5 -> MessageDelta.BlockThinking(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            6 -> MessageDelta.Signature(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            7 -> MessageDelta.Citation(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            8 -> MessageDelta.BlockStop(
+                FfiConverterUInt.read(buf),
+                )
+            9 -> MessageDelta.ToolCallDelta(
+                FfiConverterUInt.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            10 -> MessageDelta.Title(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: MessageDelta): ULong = when(value) {
+        is MessageDelta.Text -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is MessageDelta.Reasoning -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is MessageDelta.BlockStart -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`blockJson`)
+            )
+        }
+        is MessageDelta.BlockText -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is MessageDelta.BlockThinking -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is MessageDelta.Signature -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`signature`)
+            )
+        }
+        is MessageDelta.Citation -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`url`)
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`citedText`)
+            )
+        }
+        is MessageDelta.BlockStop -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+            )
+        }
+        is MessageDelta.ToolCallDelta -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterOptionalString.allocationSize(value.`id`)
+                + FfiConverterOptionalString.allocationSize(value.`name`)
+                + FfiConverterOptionalString.allocationSize(value.`arguments`)
+            )
+        }
+        is MessageDelta.Title -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+    }
+
+    override fun write(value: MessageDelta, buf: ByteBuffer) {
+        when(value) {
+            is MessageDelta.Text -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is MessageDelta.Reasoning -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is MessageDelta.BlockStart -> {
+                buf.putInt(3)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`blockJson`, buf)
+                Unit
+            }
+            is MessageDelta.BlockText -> {
+                buf.putInt(4)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is MessageDelta.BlockThinking -> {
+                buf.putInt(5)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is MessageDelta.Signature -> {
+                buf.putInt(6)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`signature`, buf)
+                Unit
+            }
+            is MessageDelta.Citation -> {
+                buf.putInt(7)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`url`, buf)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`citedText`, buf)
+                Unit
+            }
+            is MessageDelta.BlockStop -> {
+                buf.putInt(8)
+                FfiConverterUInt.write(value.`index`, buf)
+                Unit
+            }
+            is MessageDelta.ToolCallDelta -> {
+                buf.putInt(9)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterOptionalString.write(value.`id`, buf)
+                FfiConverterOptionalString.write(value.`name`, buf)
+                FfiConverterOptionalString.write(value.`arguments`, buf)
+                Unit
+            }
+            is MessageDelta.Title -> {
+                buf.putInt(10)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Message author role.
+ */
+
+enum class MessageRole {
+
+    USER,
+    ASSISTANT;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageRole: FfiConverterRustBuffer<MessageRole> {
+    override fun read(buf: ByteBuffer) = try {
+        MessageRole.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: MessageRole) = 4UL
+
+    override fun write(value: MessageRole, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Persisted message status.
+ */
+
+enum class MessageStatus {
+
+    DONE,
+    STREAMING,
+    ERROR,
+    STOPPED;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageStatus: FfiConverterRustBuffer<MessageStatus> {
+    override fun read(buf: ByteBuffer) = try {
+        MessageStatus.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: MessageStatus) = 4UL
+
+    override fun write(value: MessageStatus, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Host-visible runtime event.
+ */
+sealed class RuntimeEvent {
+
+    /**
+     * One incremental delta; `seq` is the per-delta sequence inside the turn.
+     */
+    data class MessageDelta(
+        val `messageId`: kotlin.String,
+        val `turnId`: kotlin.String,
+        val `seq`: kotlin.Long,
+        val `delta`: com.simplechat.core.MessageDelta) : RuntimeEvent()
+
+    {
+
+
+        companion object
+    }
+
+    /**
+     * Full canonical snapshot (placeholder at begin, commit at finish, or an
+     * appended message).
+     */
+    data class MessageCommitted(
+        val `messageId`: kotlin.String,
+        val `revision`: kotlin.Long,
+        val `snapshot`: com.simplechat.core.MessageSnapshot?) : RuntimeEvent()
+
+    {
+
+
+        companion object
+    }
+
+    /**
+     * Active turn appeared, changed phase, or ended (`None`).
+     */
+    data class TurnChanged(
+        val `turn`: com.simplechat.core.TurnInfo?) : RuntimeEvent()
+
+    {
+
+
+        companion object
+    }
+
+    /**
+     * Slice is dirty; fetch `messages()` / `checkpoint()` on demand.
+     */
+    data class SliceChanged(
+        val `slice`: com.simplechat.core.StateSlice,
+        val `revision`: kotlin.Long) : RuntimeEvent()
+
+    {
+
+
+        companion object
+    }
+
+    /**
+     * Cursor fell behind the retained window (or belonged to another runtime);
+     * resynchronise this slice with `messages()` / `checkpoint()`.
+     */
+    data class Resync(
+        val `slice`: com.simplechat.core.StateSlice,
+        val `revision`: kotlin.Long) : RuntimeEvent()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRuntimeEvent : FfiConverterRustBuffer<RuntimeEvent>{
+    override fun read(buf: ByteBuffer): RuntimeEvent {
+        return when(buf.getInt()) {
+            1 -> RuntimeEvent.MessageDelta(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterLong.read(buf),
+                FfiConverterTypeMessageDelta.read(buf),
+                )
+            2 -> RuntimeEvent.MessageCommitted(
+                FfiConverterString.read(buf),
+                FfiConverterLong.read(buf),
+                FfiConverterOptionalTypeMessageSnapshot.read(buf),
+                )
+            3 -> RuntimeEvent.TurnChanged(
+                FfiConverterOptionalTypeTurnInfo.read(buf),
+                )
+            4 -> RuntimeEvent.SliceChanged(
+                FfiConverterTypeStateSlice.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            5 -> RuntimeEvent.Resync(
+                FfiConverterTypeStateSlice.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: RuntimeEvent): ULong = when(value) {
+        is RuntimeEvent.MessageDelta -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`messageId`)
+                + FfiConverterString.allocationSize(value.`turnId`)
+                + FfiConverterLong.allocationSize(value.`seq`)
+                + FfiConverterTypeMessageDelta.allocationSize(value.`delta`)
+            )
+        }
+        is RuntimeEvent.MessageCommitted -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`messageId`)
+                + FfiConverterLong.allocationSize(value.`revision`)
+                + FfiConverterOptionalTypeMessageSnapshot.allocationSize(value.`snapshot`)
+            )
+        }
+        is RuntimeEvent.TurnChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalTypeTurnInfo.allocationSize(value.`turn`)
+            )
+        }
+        is RuntimeEvent.SliceChanged -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeStateSlice.allocationSize(value.`slice`)
+                + FfiConverterLong.allocationSize(value.`revision`)
+            )
+        }
+        is RuntimeEvent.Resync -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterTypeStateSlice.allocationSize(value.`slice`)
+                + FfiConverterLong.allocationSize(value.`revision`)
+            )
+        }
+    }
+
+    override fun write(value: RuntimeEvent, buf: ByteBuffer) {
+        when(value) {
+            is RuntimeEvent.MessageDelta -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`messageId`, buf)
+                FfiConverterString.write(value.`turnId`, buf)
+                FfiConverterLong.write(value.`seq`, buf)
+                FfiConverterTypeMessageDelta.write(value.`delta`, buf)
+                Unit
+            }
+            is RuntimeEvent.MessageCommitted -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`messageId`, buf)
+                FfiConverterLong.write(value.`revision`, buf)
+                FfiConverterOptionalTypeMessageSnapshot.write(value.`snapshot`, buf)
+                Unit
+            }
+            is RuntimeEvent.TurnChanged -> {
+                buf.putInt(3)
+                FfiConverterOptionalTypeTurnInfo.write(value.`turn`, buf)
+                Unit
+            }
+            is RuntimeEvent.SliceChanged -> {
+                buf.putInt(4)
+                FfiConverterTypeStateSlice.write(value.`slice`, buf)
+                FfiConverterLong.write(value.`revision`, buf)
+                Unit
+            }
+            is RuntimeEvent.Resync -> {
+                buf.putInt(5)
+                FfiConverterTypeStateSlice.write(value.`slice`, buf)
+                FfiConverterLong.write(value.`revision`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+
+/**
+ * Actionable runtime failures.
+ */
+sealed class RuntimeException: kotlin.Exception() {
+
+    class InvalidState(
+
+        val v1: kotlin.String
+        ) : RuntimeException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+    class NotFound(
+
+        val `entity`: kotlin.String,
+
+        val `id`: kotlin.String
+        ) : RuntimeException() {
+        override val message
+            get() = "entity=${ `entity` }, id=${ `id` }"
+    }
+
+    class StaleSequence(
+
+        val `expected`: kotlin.Long,
+
+        val `actual`: kotlin.Long
+        ) : RuntimeException() {
+        override val message
+            get() = "expected=${ `expected` }, actual=${ `actual` }"
+    }
+
+    class SequenceGap(
+
+        val `expected`: kotlin.Long,
+
+        val `actual`: kotlin.Long
+        ) : RuntimeException() {
+        override val message
+            get() = "expected=${ `expected` }, actual=${ `actual` }"
+    }
+
+    class InvalidInput(
+
+        val v1: kotlin.String
+        ) : RuntimeException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+    class Checkpoint(
+
+        val v1: kotlin.String
+        ) : RuntimeException() {
+        override val message
+            get() = "v1=${ v1 }"
+    }
+
+    class Unavailable(
+        ) : RuntimeException() {
+        override val message
+            get() = ""
+    }
+
+
+
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<RuntimeException> {
+        override fun lift(error_buf: RustBuffer.ByValue): RuntimeException = FfiConverterTypeRuntimeException.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRuntimeException : FfiConverterRustBuffer<RuntimeException> {
+    override fun read(buf: ByteBuffer): RuntimeException {
+
+
+        return when(buf.getInt()) {
+            1 -> RuntimeException.InvalidState(
+                FfiConverterString.read(buf),
+                )
+            2 -> RuntimeException.NotFound(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            3 -> RuntimeException.StaleSequence(
+                FfiConverterLong.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            4 -> RuntimeException.SequenceGap(
+                FfiConverterLong.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            5 -> RuntimeException.InvalidInput(
+                FfiConverterString.read(buf),
+                )
+            6 -> RuntimeException.Checkpoint(
+                FfiConverterString.read(buf),
+                )
+            7 -> RuntimeException.Unavailable()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: RuntimeException): ULong {
+        return when(value) {
+            is RuntimeException.InvalidState -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+            is RuntimeException.NotFound -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`entity`)
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+            is RuntimeException.StaleSequence -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterLong.allocationSize(value.`expected`)
+                + FfiConverterLong.allocationSize(value.`actual`)
+            )
+            is RuntimeException.SequenceGap -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterLong.allocationSize(value.`expected`)
+                + FfiConverterLong.allocationSize(value.`actual`)
+            )
+            is RuntimeException.InvalidInput -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+            is RuntimeException.Checkpoint -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.v1)
+            )
+            is RuntimeException.Unavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: RuntimeException, buf: ByteBuffer) {
+        when(value) {
+            is RuntimeException.InvalidState -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+            is RuntimeException.NotFound -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`entity`, buf)
+                FfiConverterString.write(value.`id`, buf)
+                Unit
+            }
+            is RuntimeException.StaleSequence -> {
+                buf.putInt(3)
+                FfiConverterLong.write(value.`expected`, buf)
+                FfiConverterLong.write(value.`actual`, buf)
+                Unit
+            }
+            is RuntimeException.SequenceGap -> {
+                buf.putInt(4)
+                FfiConverterLong.write(value.`expected`, buf)
+                FfiConverterLong.write(value.`actual`, buf)
+                Unit
+            }
+            is RuntimeException.InvalidInput -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+            is RuntimeException.Checkpoint -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.v1, buf)
+                Unit
+            }
+            is RuntimeException.Unavailable -> {
+                buf.putInt(7)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -3317,6 +6152,552 @@ public object FfiConverterTypeSettingsOutcome : FfiConverterRustBuffer<SettingsO
 
 
 
+/**
+ * State slices that can be marked dirty or resynchronised.
+ */
+
+enum class StateSlice {
+
+    CONVERSATIONS,
+    ACTIVE_CONVERSATION,
+    MESSAGES,
+    TURN;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStateSlice: FfiConverterRustBuffer<StateSlice> {
+    override fun read(buf: ByteBuffer) = try {
+        StateSlice.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: StateSlice) = 4UL
+
+    override fun write(value: StateSlice, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Typed incremental stream input for `push_stream`.
+ *
+ * `BlockStart` carries the block's existing reply-blocks wire JSON (one
+ * `ReplyBlock` object); `Text` / `Reasoning` are the OpenAI-compatible plain
+ * deltas. Title/Stopped/Usage carry metadata; the rest are Anthropic block
+ * deltas.
+ */
+sealed class StreamDelta {
+
+    data class Text(
+        val `text`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Reasoning(
+        val `text`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockStart(
+        val `index`: kotlin.UInt,
+        val `blockJson`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockText(
+        val `index`: kotlin.UInt,
+        val `text`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockThinking(
+        val `index`: kotlin.UInt,
+        val `text`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Signature(
+        val `index`: kotlin.UInt,
+        val `signature`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Citation(
+        val `index`: kotlin.UInt,
+        val `url`: kotlin.String,
+        val `title`: kotlin.String?,
+        val `citedText`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class BlockStop(
+        val `index`: kotlin.UInt) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class ToolCallDelta(
+        val `index`: kotlin.UInt,
+        val `id`: kotlin.String?,
+        val `name`: kotlin.String?,
+        val `arguments`: kotlin.String?) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Title(
+        val `text`: kotlin.String) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Stopped(
+        val `reason`: kotlin.String?) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+    data class Usage(
+        val `promptTokens`: kotlin.Long,
+        val `completionTokens`: kotlin.Long,
+        val `cacheHitTokens`: kotlin.Long?) : StreamDelta()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStreamDelta : FfiConverterRustBuffer<StreamDelta>{
+    override fun read(buf: ByteBuffer): StreamDelta {
+        return when(buf.getInt()) {
+            1 -> StreamDelta.Text(
+                FfiConverterString.read(buf),
+                )
+            2 -> StreamDelta.Reasoning(
+                FfiConverterString.read(buf),
+                )
+            3 -> StreamDelta.BlockStart(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            4 -> StreamDelta.BlockText(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            5 -> StreamDelta.BlockThinking(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            6 -> StreamDelta.Signature(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                )
+            7 -> StreamDelta.Citation(
+                FfiConverterUInt.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            8 -> StreamDelta.BlockStop(
+                FfiConverterUInt.read(buf),
+                )
+            9 -> StreamDelta.ToolCallDelta(
+                FfiConverterUInt.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                FfiConverterOptionalString.read(buf),
+                )
+            10 -> StreamDelta.Title(
+                FfiConverterString.read(buf),
+                )
+            11 -> StreamDelta.Stopped(
+                FfiConverterOptionalString.read(buf),
+                )
+            12 -> StreamDelta.Usage(
+                FfiConverterLong.read(buf),
+                FfiConverterLong.read(buf),
+                FfiConverterOptionalLong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: StreamDelta): ULong = when(value) {
+        is StreamDelta.Text -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is StreamDelta.Reasoning -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is StreamDelta.BlockStart -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`blockJson`)
+            )
+        }
+        is StreamDelta.BlockText -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is StreamDelta.BlockThinking -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is StreamDelta.Signature -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`signature`)
+            )
+        }
+        is StreamDelta.Citation -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterString.allocationSize(value.`url`)
+                + FfiConverterOptionalString.allocationSize(value.`title`)
+                + FfiConverterString.allocationSize(value.`citedText`)
+            )
+        }
+        is StreamDelta.BlockStop -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+            )
+        }
+        is StreamDelta.ToolCallDelta -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUInt.allocationSize(value.`index`)
+                + FfiConverterOptionalString.allocationSize(value.`id`)
+                + FfiConverterOptionalString.allocationSize(value.`name`)
+                + FfiConverterOptionalString.allocationSize(value.`arguments`)
+            )
+        }
+        is StreamDelta.Title -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is StreamDelta.Stopped -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterOptionalString.allocationSize(value.`reason`)
+            )
+        }
+        is StreamDelta.Usage -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`promptTokens`)
+                + FfiConverterLong.allocationSize(value.`completionTokens`)
+                + FfiConverterOptionalLong.allocationSize(value.`cacheHitTokens`)
+            )
+        }
+    }
+
+    override fun write(value: StreamDelta, buf: ByteBuffer) {
+        when(value) {
+            is StreamDelta.Text -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is StreamDelta.Reasoning -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is StreamDelta.BlockStart -> {
+                buf.putInt(3)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`blockJson`, buf)
+                Unit
+            }
+            is StreamDelta.BlockText -> {
+                buf.putInt(4)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is StreamDelta.BlockThinking -> {
+                buf.putInt(5)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is StreamDelta.Signature -> {
+                buf.putInt(6)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`signature`, buf)
+                Unit
+            }
+            is StreamDelta.Citation -> {
+                buf.putInt(7)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterString.write(value.`url`, buf)
+                FfiConverterOptionalString.write(value.`title`, buf)
+                FfiConverterString.write(value.`citedText`, buf)
+                Unit
+            }
+            is StreamDelta.BlockStop -> {
+                buf.putInt(8)
+                FfiConverterUInt.write(value.`index`, buf)
+                Unit
+            }
+            is StreamDelta.ToolCallDelta -> {
+                buf.putInt(9)
+                FfiConverterUInt.write(value.`index`, buf)
+                FfiConverterOptionalString.write(value.`id`, buf)
+                FfiConverterOptionalString.write(value.`name`, buf)
+                FfiConverterOptionalString.write(value.`arguments`, buf)
+                Unit
+            }
+            is StreamDelta.Title -> {
+                buf.putInt(10)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is StreamDelta.Stopped -> {
+                buf.putInt(11)
+                FfiConverterOptionalString.write(value.`reason`, buf)
+                Unit
+            }
+            is StreamDelta.Usage -> {
+                buf.putInt(12)
+                FfiConverterLong.write(value.`promptTokens`, buf)
+                FfiConverterLong.write(value.`completionTokens`, buf)
+                FfiConverterOptionalLong.write(value.`cacheHitTokens`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * How the host ended a turn.
+ */
+sealed class TurnOutcome {
+
+    object Completed : TurnOutcome()
+
+
+    object Cancelled : TurnOutcome()
+
+
+    data class Failed(
+        val `message`: kotlin.String) : TurnOutcome()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnOutcome : FfiConverterRustBuffer<TurnOutcome>{
+    override fun read(buf: ByteBuffer): TurnOutcome {
+        return when(buf.getInt()) {
+            1 -> TurnOutcome.Completed
+            2 -> TurnOutcome.Cancelled
+            3 -> TurnOutcome.Failed(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: TurnOutcome): ULong = when(value) {
+        is TurnOutcome.Completed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is TurnOutcome.Cancelled -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is TurnOutcome.Failed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`message`)
+            )
+        }
+    }
+
+    override fun write(value: TurnOutcome, buf: ByteBuffer) {
+        when(value) {
+            is TurnOutcome.Completed -> {
+                buf.putInt(1)
+                Unit
+            }
+            is TurnOutcome.Cancelled -> {
+                buf.putInt(2)
+                Unit
+            }
+            is TurnOutcome.Failed -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`message`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Turn phase.
+ */
+
+enum class TurnPhase {
+
+    STREAMING,
+    CANCELLING,
+    FINISHED;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnPhase: FfiConverterRustBuffer<TurnPhase> {
+    override fun read(buf: ByteBuffer) = try {
+        TurnPhase.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: TurnPhase) = 4UL
+
+    override fun write(value: TurnPhase, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -3481,6 +6862,198 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeConversationInfo: FfiConverterRustBuffer<ConversationInfo?> {
+    override fun read(buf: ByteBuffer): ConversationInfo? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeConversationInfo.read(buf)
+    }
+
+    override fun allocationSize(value: ConversationInfo?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeConversationInfo.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ConversationInfo?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeConversationInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMessageSnapshot: FfiConverterRustBuffer<MessageSnapshot?> {
+    override fun read(buf: ByteBuffer): MessageSnapshot? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMessageSnapshot.read(buf)
+    }
+
+    override fun allocationSize(value: MessageSnapshot?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMessageSnapshot.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MessageSnapshot?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMessageSnapshot.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeNewMessage: FfiConverterRustBuffer<NewMessage?> {
+    override fun read(buf: ByteBuffer): NewMessage? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeNewMessage.read(buf)
+    }
+
+    override fun allocationSize(value: NewMessage?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeNewMessage.allocationSize(value)
+        }
+    }
+
+    override fun write(value: NewMessage?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeNewMessage.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTurnCheckpoint: FfiConverterRustBuffer<TurnCheckpoint?> {
+    override fun read(buf: ByteBuffer): TurnCheckpoint? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTurnCheckpoint.read(buf)
+    }
+
+    override fun allocationSize(value: TurnCheckpoint?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTurnCheckpoint.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TurnCheckpoint?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTurnCheckpoint.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTurnInfo: FfiConverterRustBuffer<TurnInfo?> {
+    override fun read(buf: ByteBuffer): TurnInfo? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTurnInfo.read(buf)
+    }
+
+    override fun allocationSize(value: TurnInfo?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTurnInfo.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TurnInfo?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTurnInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTurnUsage: FfiConverterRustBuffer<TurnUsage?> {
+    override fun read(buf: ByteBuffer): TurnUsage? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTurnUsage.read(buf)
+    }
+
+    override fun allocationSize(value: TurnUsage?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTurnUsage.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TurnUsage?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTurnUsage.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalSequenceString: FfiConverterRustBuffer<List<kotlin.String>?> {
     override fun read(buf: ByteBuffer): List<kotlin.String>? {
         if (buf.get().toInt() == 0) {
@@ -3541,6 +7114,62 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeAttachmentTokenInput: FfiConverterRustBuffer<List<AttachmentTokenInput>> {
+    override fun read(buf: ByteBuffer): List<AttachmentTokenInput> {
+        val len = buf.getInt()
+        return List<AttachmentTokenInput>(len) {
+            FfiConverterTypeAttachmentTokenInput.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AttachmentTokenInput>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAttachmentTokenInput.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AttachmentTokenInput>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAttachmentTokenInput.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMessageSnapshot: FfiConverterRustBuffer<List<MessageSnapshot>> {
+    override fun read(buf: ByteBuffer): List<MessageSnapshot> {
+        val len = buf.getInt()
+        return List<MessageSnapshot>(len) {
+            FfiConverterTypeMessageSnapshot.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MessageSnapshot>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMessageSnapshot.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MessageSnapshot>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMessageSnapshot.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeModelMetadata: FfiConverterRustBuffer<List<ModelMetadata>> {
     override fun read(buf: ByteBuffer): List<ModelMetadata> {
         val len = buf.getInt()
@@ -3569,6 +7198,34 @@ public object FfiConverterSequenceTypeModelMetadata: FfiConverterRustBuffer<List
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePathMessageRef: FfiConverterRustBuffer<List<PathMessageRef>> {
+    override fun read(buf: ByteBuffer): List<PathMessageRef> {
+        val len = buf.getInt()
+        return List<PathMessageRef>(len) {
+            FfiConverterTypePathMessageRef.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PathMessageRef>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePathMessageRef.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PathMessageRef>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePathMessageRef.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSettingsPatch: FfiConverterRustBuffer<List<SettingsPatch>> {
     override fun read(buf: ByteBuffer): List<SettingsPatch> {
         val len = buf.getInt()
@@ -3587,6 +7244,62 @@ public object FfiConverterSequenceTypeSettingsPatch: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSettingsPatch.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRuntimeEvent: FfiConverterRustBuffer<List<RuntimeEvent>> {
+    override fun read(buf: ByteBuffer): List<RuntimeEvent> {
+        val len = buf.getInt()
+        return List<RuntimeEvent>(len) {
+            FfiConverterTypeRuntimeEvent.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RuntimeEvent>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRuntimeEvent.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RuntimeEvent>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRuntimeEvent.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeStreamDelta: FfiConverterRustBuffer<List<StreamDelta>> {
+    override fun read(buf: ByteBuffer): List<StreamDelta> {
+        val len = buf.getInt()
+        return List<StreamDelta>(len) {
+            FfiConverterTypeStreamDelta.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<StreamDelta>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeStreamDelta.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<StreamDelta>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeStreamDelta.write(it, buf)
         }
     }
 }
@@ -3641,6 +7354,478 @@ public object FfiConverterMapStringInt: FfiConverterRustBuffer<Map<kotlin.String
 
 
         FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Anthropic content-block construction plan (`chat_runtime::anthropic_content`).
+         */ fun `anthropicContentPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_anthropic_content_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Full Anthropic request assembly plan (`chat_runtime::anthropic_request`).
+         */ fun `anthropicRequestPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_anthropic_request_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Anthropic sampling-budget plan (`chat_runtime::anthropic_sampling`).
+         */ fun `anthropicSamplingPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_anthropic_sampling_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Anthropic turn sanitisation/grouping plan (`chat_runtime::anthropic_turns`).
+         */ fun `anthropicTurnsPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_anthropic_turns_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Estimate tokens for attachments; unknown binary sizes are counted, not
+         * guessed.
+         */ fun `attachmentTokenSummary`(`attachments`: List<AttachmentTokenInput>): AttachmentTokenSummary {
+            return FfiConverterTypeAttachmentTokenSummary.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_attachment_token_summary(
+
+
+        FfiConverterSequenceTypeAttachmentTokenInput.lower(`attachments`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Stable head-context explanation for a generated image reference.
+         */ fun `generatedImageHeadContext`(`mentionsGeneratedImage`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_generated_image_head_context(
+
+
+        FfiConverterBoolean.lower(`mentionsGeneratedImage`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Look back from the latest user turn for a generated image; explicit
+         * references may look back six messages, otherwise one.
+         */ fun `generatedImageRecentId`(`path`: List<PathMessageRef>, `latestUserId`: kotlin.String, `explicitReference`: kotlin.Boolean): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_generated_image_recent_id(
+
+
+        FfiConverterSequenceTypePathMessageRef.lower(`path`),
+        FfiConverterString.lower(`latestUserId`),
+        FfiConverterBoolean.lower(`explicitReference`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Classify image-generation intent and tool exposure.
+         */ fun `imageIntentPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_intent_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Build the `date,weekday,region,platform,language` reminder string.
+         */ fun `latestReminderFormat`(`date`: kotlin.String, `weekday`: kotlin.String, `region`: kotlin.String, `platform`: kotlin.String, `languageLabel`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_latest_reminder_format(
+
+
+        FfiConverterString.lower(`date`),
+        FfiConverterString.lower(`weekday`),
+        FfiConverterString.lower(`region`),
+        FfiConverterString.lower(`platform`),
+        FfiConverterString.lower(`languageLabel`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Normalize a free-text region so it cannot add comma-separated fields.
+         */ fun `latestReminderNormalizeRegion`(`raw`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_latest_reminder_normalize_region(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Initial value of the "thinking" field in the edit dialog; `None` when the
+         * reply has no editable reasoning.
+         */ fun `messageEditableReasoning`(`reasoning`: kotlin.String, `timelineJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_editable_reasoning(
+
+
+        FfiConverterString.lower(`reasoning`),
+        FfiConverterString.lower(`timelineJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Read-only inherited thinking blocks taken from an original assistant reply.
+         * Returns the reply-blocks JSON, or `None` when the timeline cannot be parsed.
+         */ fun `messageInheritedThinking`(`assistant`: kotlin.Boolean, `timelineJson`: kotlin.String, `reasoning`: kotlin.String, `reasoningSeconds`: kotlin.Long): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_inherited_thinking(
+
+
+        FfiConverterBoolean.lower(`assistant`),
+        FfiConverterString.lower(`timelineJson`),
+        FfiConverterString.lower(`reasoning`),
+        FfiConverterLong.lower(`reasoningSeconds`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Inherited thinking blocks for "edit and continue", honoring edited reasoning.
+         */ fun `messageInheritedThinkingForEdit`(`assistant`: kotlin.Boolean, `timelineJson`: kotlin.String, `reasoning`: kotlin.String, `reasoningSeconds`: kotlin.Long, `hasEditedReasoning`: kotlin.Boolean, `editedReasoning`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_inherited_thinking_for_edit(
+
+
+        FfiConverterBoolean.lower(`assistant`),
+        FfiConverterString.lower(`timelineJson`),
+        FfiConverterString.lower(`reasoning`),
+        FfiConverterLong.lower(`reasoningSeconds`),
+        FfiConverterBoolean.lower(`hasEditedReasoning`),
+        FfiConverterString.lower(`editedReasoning`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Whether an outgoing message has non-blank content, a file id, or inline
+         * text/image data.
+         */ fun `messageIsSendableOutgoing`(`content`: kotlin.String, `attachments`: List<AttachmentTokenInput>): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_is_sendable_outgoing(
+
+
+        FfiConverterString.lower(`content`),
+        FfiConverterSequenceTypeAttachmentTokenInput.lower(`attachments`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Append the inherited-thinking suffix once.
+         */ fun `messageMarkInheritedThinking`(`text`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_mark_inherited_thinking(
+
+
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Rewrite the thinking blocks of a timeline with the edited reasoning.
+         */ fun `messageRewriteTimelineReasoning`(`timelineJson`: kotlin.String, `reasoning`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_rewrite_timeline_reasoning(
+
+
+        FfiConverterString.lower(`timelineJson`),
+        FfiConverterString.lower(`reasoning`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Rewrite the answer text blocks of a timeline with the edited text.
+         */ fun `messageRewriteTimelineText`(`timelineJson`: kotlin.String, `text`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_rewrite_timeline_text(
+
+
+        FfiConverterString.lower(`timelineJson`),
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Only the latest user turn without an image attachment gets the visual
+         * follow-up attachment.
+         */ fun `messageShouldAttachVisualFollowUp`(`roleUser`: kotlin.Boolean, `id`: kotlin.String, `hasLatestUser`: kotlin.Boolean, `latestUserId`: kotlin.String, `hasImageAttachment`: kotlin.Boolean, `hasImage`: kotlin.Boolean): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_should_attach_visual_follow_up(
+
+
+        FfiConverterBoolean.lower(`roleUser`),
+        FfiConverterString.lower(`id`),
+        FfiConverterBoolean.lower(`hasLatestUser`),
+        FfiConverterString.lower(`latestUserId`),
+        FfiConverterBoolean.lower(`hasImageAttachment`),
+        FfiConverterBoolean.lower(`hasImage`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Derive timeline steps, answer markdown and sources from reply blocks.
+         */ fun `replyTimelinePlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_reply_timeline_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Which active-path messages are sent / which compaction applies.
+         */ fun `requestOrderingPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_request_ordering_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Assemble the full time-context tail note from host-resolved pieces.
+         */ fun `timeContextBuildNote`(`pieces`: TimeContextNotePieces): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_time_context_build_note(
+
+
+        FfiConverterTypeTimeContextNotePieces.lower(`pieces`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Date-only fallback instruction used when the clock is untrusted or time
+         * awareness is disabled.
+         */ fun `timeContextDateInstruction`(`date`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_time_context_date_instruction(
+
+
+        FfiConverterString.lower(`date`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Whether a timestamp is usable: non-zero and not more than five minutes in
+         * the future.
+         */ fun `timeContextIsTrustworthy`(`millis`: kotlin.Long, `nowMillis`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_time_context_is_trustworthy(
+
+
+        FfiConverterLong.lower(`millis`),
+        FfiConverterLong.lower(`nowMillis`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Relative time span label; negative deltas return `None`.
+         */ fun `timeContextSpanLabel`(`deltaMillis`: kotlin.Long, `cjk`: kotlin.Boolean): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_time_context_span_label(
+
+
+        FfiConverterLong.lower(`deltaMillis`),
+        FfiConverterBoolean.lower(`cjk`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Clean a model-generated title; `None` when nothing usable remains.
+         */ fun `titleCleanGenerated`(`raw`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_title_clean_generated(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Fallback title derived from the first user message.
+         */ fun `titleDerived`(`firstUserMessage`: kotlin.String, `fallback`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_title_derived(
+
+
+        FfiConverterString.lower(`firstUserMessage`),
+        FfiConverterString.lower(`fallback`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Whether a title is still one of the localized fallbacks.
+         */ fun `titleIsAuto`(`title`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_title_is_auto(
+
+
+        FfiConverterString.lower(`title`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Local title generation / server inline-title request plan (JSON request and
+         * response dialect; the `action` is `skip`, `mark` or `generate`).
+         */ fun `titlePlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_title_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Next-turn tool declaration/instruction token accounting.
+         */ fun `toolContextPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_tool_context_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Runtime tool gate + live tool-history token accounting.
+         */ fun `toolPolicyPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_tool_policy_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * OpenAI-compatible `user` content JSON (string or image/text block array).
+         * The result is the JSON wire value consumed by the Kotlin `JsonElement`
+         * mapper; this is one of the JSON-blob exceptions in the P1-2 typing rule.
+         */ fun `userContentJson`(`text`: kotlin.String, `attachments`: List<AttachmentTokenInput>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_user_content_json(
+
+
+        FfiConverterString.lower(`text`),
+        FfiConverterSequenceTypeAttachmentTokenInput.lower(`attachments`),_status)
 }
     )
     }

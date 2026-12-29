@@ -1,8 +1,9 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.StoredSettings
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.toolContextPlan
+import com.simplechat.core.toolPolicyPlan
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.FunctionDefinitionDto
 import com.simplechat.app.net.IndependentFetchName
@@ -100,7 +101,7 @@ internal fun estimateToolContext(
         put("serverSearchInstruction", serverSearchInstruction)
         put("webToolInstruction", webToolInstruction)
     }
-    val raw = NativeCore.toolContextPlan(request.toString())
+    val raw = toolContextPlan(request.toString())
         ?: error("Native tool context returned null")
     val response = apiProfileJson.parseToJsonElement(raw).jsonObject
     return ToolContextEstimate(
@@ -140,7 +141,7 @@ internal fun liveToolHistoryTokens(history: WebToolHistory?): Int {
         }))
         put("responses", JsonArray(history.responses.map { JsonPrimitive(it.toString()) }))
     }
-    val raw = NativeCore.toolPolicyPlan(request.toString())
+    val raw = toolPolicyPlan(request.toString())
         ?: error("Native tool policy returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("tokens").jsonPrimitive.int
 }

@@ -1,7 +1,7 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.imageIntentPlan
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -13,7 +13,7 @@ import kotlinx.serialization.json.put
 internal enum class ImageGenerationIntent { NONE, CAPABILITY, CREATE, EDIT }
 
 private fun plan(request: JsonObject): JsonElement {
-    val raw = requireNotNull(NativeCore.imageIntentPlan(request.toString())) {
+    val raw = requireNotNull(imageIntentPlan(request.toString())) {
         "Native image intent returned null"
     }
     return apiProfileJson.parseToJsonElement(raw)

@@ -413,51 +413,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_conversationForkP
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_requestOrderingPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::request_ordering::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_toolPolicyPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::tool_policy::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_toolContextPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::tool_context::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_compactionPlan(
     env: JNIEnv,
     _: JObject,
@@ -467,66 +422,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_compactionPlan(
         return null_mut();
     };
     match chat_ui::compaction_plan::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_anthropicTurnsPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::anthropic_turns::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_anthropicContentPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::anthropic_content::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_anthropicSamplingPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::anthropic_sampling::plan(&request_json) {
-        Some(json) => output(&env, &json),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_anthropicRequestPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    let Some(request_json) = string(&env, &request_json) else {
-        return null_mut();
-    };
-    match chat_ui::anthropic_request::plan(&request_json) {
         Some(json) => output(&env, &json),
         None => null_mut(),
     }
@@ -7481,24 +7376,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareRenderPlan(
     })
 }
 
-/// Stateless reply-timeline derivation (`chat-ui::reply_timeline`).
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_replyTimelinePlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    share_export::guarded(null_mut(), || {
-        let Some(request_json) = string(&env, &request_json) else {
-            return null_mut();
-        };
-        match chat_ui::reply_timeline::plan(&request_json) {
-            Some(json) => output(&env, &json),
-            None => null_mut(),
-        }
-    })
-}
-
 /// Stateless long-text layout operations (`chat-ui::text_layout`):
 /// chunking, message paging and TTS chunking.
 #[no_mangle]
@@ -7512,25 +7389,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textLayoutPlan(
             return null_mut();
         };
         match chat_ui::text_layout::plan(&request_json) {
-            Some(json) => output(&env, &json),
-            None => null_mut(),
-        }
-    })
-}
-
-/// Stateless image-intent classification and tool-exposure rules
-/// (`chat-ui::image_intent`).
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageIntentPlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    share_export::guarded(null_mut(), || {
-        let Some(request_json) = string(&env, &request_json) else {
-            return null_mut();
-        };
-        match chat_ui::image_intent::plan(&request_json) {
             Some(json) => output(&env, &json),
             None => null_mut(),
         }
@@ -10080,439 +9938,13 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_markdownSelection
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageMarkInheritedThinking(
-    env: JNIEnv,
-    _: JObject,
-    text: JString,
-) -> jstring {
-    let Some(text) = string(&env, &text) else {
-        return null_mut();
-    };
-    output(&env, &chat_ui::message_editing::mark_inherited_thinking(&text))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageEditableReasoning(
-    env: JNIEnv,
-    _: JObject,
-    reasoning: JString,
-    timeline_json: JString,
-) -> jstring {
-    let (Some(reasoning), Some(timeline_json)) = (string(&env, &reasoning), string(&env, &timeline_json)) else {
-        return null_mut();
-    };
-    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
-        return null_mut();
-    };
-    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
-    let value = chat_ui::message_editing::editable_reasoning_of(reasoning_opt, &timeline);
-    match serde_json::to_string(&value) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageInheritedThinking(
-    env: JNIEnv,
-    _: JObject,
-    assistant: jboolean,
-    timeline_json: JString,
-    reasoning: JString,
-    reasoning_seconds: jlong,
-) -> jstring {
-    let (Some(timeline_json), Some(reasoning)) = (string(&env, &timeline_json), string(&env, &reasoning)) else {
-        return null_mut();
-    };
-    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
-        return null_mut();
-    };
-    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
-    let seconds = if reasoning_seconds > 0 { Some(reasoning_seconds) } else { None };
-    let blocks = chat_ui::message_editing::inherited_thinking_from(
-        assistant != 0,
-        &timeline,
-        reasoning_opt,
-        seconds,
-    );
-    match serde_json::to_string(&blocks) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageInheritedThinkingForEdit(
-    env: JNIEnv,
-    _: JObject,
-    assistant: jboolean,
-    timeline_json: JString,
-    reasoning: JString,
-    reasoning_seconds: jlong,
-    has_edited_reasoning: jboolean,
-    edited_reasoning: JString,
-) -> jstring {
-    let (Some(timeline_json), Some(reasoning), Some(edited_reasoning)) =
-        (string(&env, &timeline_json), string(&env, &reasoning), string(&env, &edited_reasoning))
-    else {
-        return null_mut();
-    };
-    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
-        return null_mut();
-    };
-    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
-    let edited_opt = if has_edited_reasoning != 0 { Some(edited_reasoning.as_str()) } else { None };
-    let seconds = if reasoning_seconds > 0 { Some(reasoning_seconds) } else { None };
-    let blocks = chat_ui::message_editing::inherited_thinking_for_edit(
-        assistant != 0,
-        &timeline,
-        reasoning_opt,
-        seconds,
-        edited_opt,
-    );
-    match serde_json::to_string(&blocks) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageRewriteTimelineReasoning(
-    env: JNIEnv,
-    _: JObject,
-    timeline_json: JString,
-    reasoning: JString,
-) -> jstring {
-    let (Some(timeline_json), Some(reasoning)) = (string(&env, &timeline_json), string(&env, &reasoning)) else {
-        return null_mut();
-    };
-    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
-        return null_mut();
-    };
-    let reasoning_opt = if reasoning.trim().is_empty() { None } else { Some(reasoning.as_str()) };
-    let out = chat_ui::message_editing::rewrite_timeline_reasoning(&timeline, reasoning_opt);
-    match serde_json::to_string(&out) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageRewriteTimelineText(
-    env: JNIEnv,
-    _: JObject,
-    timeline_json: JString,
-    text: JString,
-) -> jstring {
-    let (Some(timeline_json), Some(text)) = (string(&env, &timeline_json), string(&env, &text)) else {
-        return null_mut();
-    };
-    let Ok(timeline) = serde_json::from_str::<Vec<chat_ui::message_editing::ReplyBlockData>>(&timeline_json) else {
-        return null_mut();
-    };
-    let out = chat_ui::message_editing::rewrite_timeline_text(&timeline, &text);
-    match serde_json::to_string(&out) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_attachmentTokenSummary(
-    env: JNIEnv,
-    _: JObject,
-    attachments_json: JString,
-) -> jstring {
-    let Some(attachments_json) = string(&env, &attachments_json) else {
-        return null_mut();
-    };
-    let Ok(attachments) = serde_json::from_str::<Vec<chat_ui::attachment_tokens::AttachmentTokenInput>>(&attachments_json) else {
-        return null_mut();
-    };
-    let summary = chat_ui::attachment_tokens::attachment_token_summary(&attachments);
-    match serde_json::to_string(&summary) {
-        Ok(json) => output(&env, &json),
-        Err(_) => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageIsSendableOutgoing(
-    env: JNIEnv,
-    _: JObject,
-    content: JString,
-    attachments_json: JString,
-) -> jboolean {
-    let (Some(content), Some(attachments_json)) = (string(&env, &content), string(&env, &attachments_json)) else {
-        return 0;
-    };
-    let Ok(attachments) = serde_json::from_str::<Vec<chat_ui::attachment_tokens::AttachmentTokenInput>>(&attachments_json) else {
-        return 0;
-    };
-    if chat_ui::attachment_tokens::is_sendable_outgoing(&content, &attachments) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_userContentJson(
-    env: JNIEnv,
-    _: JObject,
-    text: JString,
-    attachments_json: JString,
-) -> jstring {
-    let (Some(text), Some(attachments_json)) = (string(&env, &text), string(&env, &attachments_json)) else {
-        return null_mut();
-    };
-    let Ok(attachments) = serde_json::from_str::<Vec<chat_ui::attachment_tokens::AttachmentTokenInput>>(&attachments_json) else {
-        return null_mut();
-    };
-    output(&env, &chat_ui::user_content::user_content_json(&text, &attachments))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_generatedImageRecentId(
-    env: JNIEnv,
-    _: JObject,
-    path_json: JString,
-    latest_user_id: JString,
-    explicit_reference: jboolean,
-) -> jstring {
-    let (Some(path_json), Some(latest_user_id)) = (string(&env, &path_json), string(&env, &latest_user_id)) else {
-        return null_mut();
-    };
-    let Ok(path) = serde_json::from_str::<Vec<chat_ui::generated_image_reference::PathMessageRef>>(&path_json) else {
-        return null_mut();
-    };
-    match chat_ui::generated_image_reference::recent_generated_image_id(&path, &latest_user_id, explicit_reference != 0) {
-        Some(id) => output(&env, &id),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_messageShouldAttachVisualFollowUp(
-    env: JNIEnv,
-    _: JObject,
-    role_user: jboolean,
-    id: JString,
-    has_latest_user: jboolean,
-    latest_user_id: JString,
-    has_image_attachment: jboolean,
-    has_image: jboolean,
-) -> jboolean {
-    let (Some(id), Some(latest_user_id)) = (string(&env, &id), string(&env, &latest_user_id)) else {
-        return 0;
-    };
-    if chat_ui::generated_image_reference::should_attach_visual_follow_up(
-        role_user != 0,
-        &id,
-        has_latest_user != 0,
-        &latest_user_id,
-        has_image_attachment != 0,
-        has_image != 0,
-    ) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_generatedImageHeadContext(
-    env: JNIEnv,
-    _: JObject,
-    mentions_generated_image: jboolean,
-) -> jstring {
-    output(&env, &chat_ui::generated_image_reference::head_context_for_generated_image(mentions_generated_image != 0))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titlePlan(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    share_export::guarded(null_mut(), || {
-        let Some(request_json) = string(&env, &request_json) else {
-            return null_mut();
-        };
-        match chat_ui::conversation_title_plan::plan(&request_json) {
-            Some(json) => output(&env, &json),
-            None => null_mut(),
-        }
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleDerived(
-    env: JNIEnv,
-    _: JObject,
-    first_user_message: JString,
-    fallback: JString,
-) -> jstring {
-    let (Some(first_user_message), Some(fallback)) = (string(&env, &first_user_message), string(&env, &fallback)) else {
-        return null_mut();
-    };
-    output(&env, &chat_ui::conversation_title::derived_title(&first_user_message, &fallback))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleCleanGenerated(
-    env: JNIEnv,
-    _: JObject,
-    raw: JString,
-) -> jstring {
-    let Some(raw) = string(&env, &raw) else {
-        return null_mut();
-    };
-    match chat_ui::conversation_title::clean_generated_title(&raw) {
-        Some(title) => output(&env, &title),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_titleIsAuto(
-    env: JNIEnv,
-    _: JObject,
-    title: JString,
-) -> jboolean {
-    let Some(title) = string(&env, &title) else {
-        return 0;
-    };
-    if chat_ui::conversation_title::is_auto_title(&title) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderNormalizeRegion(
-    env: JNIEnv,
-    _: JObject,
-    raw: JString,
-) -> jstring {
-    let Some(raw) = string(&env, &raw) else {
-        return null_mut();
-    };
-    output(&env, &chat_runtime::latest_reminder::normalize_region(&raw))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_latestReminderFormat(
-    env: JNIEnv,
-    _: JObject,
-    date: JString,
-    weekday: JString,
-    region: JString,
-    platform: JString,
-    language_label: JString,
-) -> jstring {
-    let (Some(date), Some(weekday), Some(region), Some(platform), Some(language_label)) = (
-        string(&env, &date),
-        string(&env, &weekday),
-        string(&env, &region),
-        string(&env, &platform),
-        string(&env, &language_label),
-    ) else {
-        return null_mut();
-    };
-    output(
-        &env,
-        &chat_runtime::latest_reminder::format_latest_reminder(&date, &weekday, &region, &platform, &language_label),
-    )
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextIsTrustworthy(
-    _: JNIEnv,
-    _: JObject,
-    millis: jlong,
-    now_millis: jlong,
-) -> jboolean {
-    if chat_ui::time_context::is_trustworthy(millis, now_millis) { 1 } else { 0 }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextSpanLabel(
-    env: JNIEnv,
-    _: JObject,
-    delta_millis: jlong,
-    cjk: jboolean,
-) -> jstring {
-    match chat_ui::time_context::span_label(delta_millis, cjk != 0) {
-        Some(label) => output(&env, &label),
-        None => null_mut(),
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextBuildNote(
-    env: JNIEnv,
-    _: JObject,
-    cjk: jboolean,
-    now_millis: jlong,
-    last_message_at_millis: jlong,
-    conversation_start_millis: jlong,
-    date: JString,
-    weekday_cjk: JString,
-    weekday_en: JString,
-    time_hhmm: JString,
-    zone_id: JString,
-    offset_label: JString,
-    start_date: JString,
-    include_date: jboolean,
-    include_weekday: jboolean,
-) -> jstring {
-    let (
-        Some(date),
-        Some(weekday_cjk),
-        Some(weekday_en),
-        Some(time_hhmm),
-        Some(zone_id),
-        Some(offset_label),
-        Some(start_date),
-    ) = (
-        string(&env, &date),
-        string(&env, &weekday_cjk),
-        string(&env, &weekday_en),
-        string(&env, &time_hhmm),
-        string(&env, &zone_id),
-        string(&env, &offset_label),
-        string(&env, &start_date),
-    ) else {
-        return null_mut();
-    };
-    let pieces = chat_ui::time_context::NotePieces {
-        cjk: cjk != 0,
-        now_millis,
-        last_message_at_millis,
-        conversation_start_millis,
-        date: &date,
-        weekday_cjk: &weekday_cjk,
-        weekday_en: &weekday_en,
-        time_hhmm: &time_hhmm,
-        zone_id: &zone_id,
-        offset_label: &offset_label,
-        start_date: &start_date,
-        include_date: include_date != 0,
-        include_weekday: include_weekday != 0,
-    };
-    output(&env, &chat_ui::time_context::build_note(&pieces))
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_timeContextDateInstruction(
-    env: JNIEnv,
-    _: JObject,
-    date: JString,
-) -> jstring {
-    let Some(date) = string(&env, &date) else {
-        return null_mut();
-    };
-    output(&env, &chat_ui::time_context::date_instruction(&date))
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageExceedsDimensionLimit(
     _: JNIEnv,
     _: JObject,
     width: jint,
     height: jint,
 ) -> jboolean {
-    if chat_ui::api_image::exceeds_dimension_limit(width, height) { 1 } else { 0 }
+    if chat_runtime::api_image::exceeds_dimension_limit(width, height) { 1 } else { 0 }
 }
 
 #[no_mangle]
@@ -10524,7 +9956,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageDetect(
     let Ok(bytes) = env.convert_byte_array(&bytes) else {
         return null_mut();
     };
-    output(&env, chat_ui::api_image::detect(&bytes).name())
+    output(&env, chat_runtime::api_image::detect(&bytes).name())
 }
 
 #[no_mangle]
@@ -10538,7 +9970,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageMediaType
         return null_mut();
     };
     let declared = string(&env, &declared).unwrap_or_default();
-    output(&env, chat_ui::api_image::media_type_of(&bytes, &declared))
+    output(&env, chat_runtime::api_image::media_type_of(&bytes, &declared))
 }
 
 #[no_mangle]
@@ -10548,7 +9980,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_apiImageLegalMedi
     mime: JString,
 ) -> jstring {
     let mime = string(&env, &mime).unwrap_or_default();
-    output(&env, chat_ui::api_image::legal_media_type(&mime))
+    output(&env, chat_runtime::api_image::legal_media_type(&mime))
 }
 
 #[no_mangle]
@@ -16927,4 +16359,317 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rowMenuStateSnaps
         };
         output(&env, &snapshot)
     })
+}
+
+/// P1-2a concurrency contracts for the `ConversationRuntime` UniFFI object.
+///
+/// Thread usage is confined to the Android host bridge tests: pure-core sources
+/// (including `chat-runtime`/`chat-core-ffi`) are forbidden from naming threads
+/// by `scripts/check_core_boundaries.py`. The host is the single writer for
+/// `push_stream`, while `poll_events` / `cancel_turn` / `finish_turn` may run
+/// concurrently.
+#[cfg(test)]
+mod conversation_runtime_concurrency_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    use chat_core_ffi::conversation_runtime::{
+        ConversationRuntime, MessageDelta, MessageStatus, NewMessage, RuntimeEvent,
+        RuntimeException, StreamDelta, TurnOutcome, TurnRequest,
+    };
+
+    fn text(value: &str) -> StreamDelta {
+        StreamDelta::Text {
+            text: value.to_string(),
+        }
+    }
+
+    fn started_runtime() -> Arc<ConversationRuntime> {
+        let runtime = ConversationRuntime::new();
+        runtime
+            .create_conversation("c1".into(), "Chat".into(), 1_000)
+            .expect("create conversation");
+        runtime
+            .begin_turn(TurnRequest {
+                turn_id: "t1".into(),
+                conversation_id: "c1".into(),
+                message_id: "a1".into(),
+                user_message: Some(NewMessage {
+                    id: "u1".into(),
+                    content: "question".into(),
+                    reasoning: String::new(),
+                }),
+                now_millis: 1_000,
+            })
+            .expect("begin turn");
+        runtime
+    }
+
+    #[test]
+    fn cancel_returns_while_a_push_thread_is_still_running() {
+        let runtime = started_runtime();
+        let gate = Arc::new(Barrier::new(2));
+        let pusher = {
+            let runtime = runtime.clone();
+            let gate = gate.clone();
+            thread::spawn(move || {
+                let mut seq = 1i64;
+                for index in 0..5_000u64 {
+                    match runtime.push_stream(
+                        "t1".into(),
+                        seq,
+                        1_000 + index as i64,
+                        vec![text(&format!("{index},"))],
+                    ) {
+                        Ok(ack) => {
+                            if ack.ignored {
+                                return (seq, true);
+                            }
+                            assert_eq!(ack.accepted, 1);
+                            seq = ack.next_seq;
+                        }
+                        Err(
+                            RuntimeException::StaleSequence { .. }
+                            | RuntimeException::SequenceGap { .. },
+                        ) => return (seq, false),
+                        Err(other) => panic!("unexpected push error: {other:?}"),
+                    }
+                    if index == 0 {
+                        gate.wait();
+                    }
+                }
+                (seq, false)
+            })
+        };
+        gate.wait();
+        // cancel only flips the phase to Cancelling and returns; it never waits
+        // for the push loop or the network. The host would close its socket here.
+        runtime.cancel_turn("t1".into()).expect("cancel");
+        let summary = runtime
+            .finish_turn("t1".into(), TurnOutcome::Cancelled, 99_999)
+            .expect("finish cancelled");
+        assert_eq!(summary.status, MessageStatus::Stopped);
+        let (next_seq, _saw_ignored) = pusher.join().expect("pusher thread");
+        assert!(next_seq >= 2, "the first batch was accepted before cancel");
+        // Whatever prefix was accepted before cancel is committed; no delta that
+        // arrived after cancel (nor after finish) is present.
+        assert!(summary.snapshot.content.starts_with("0,"));
+        assert_eq!(
+            summary.snapshot.content.matches(',').count() as i64,
+            next_seq - 1,
+            "committed content is exactly the accepted prefix"
+        );
+        let late = runtime
+            .push_stream("t1".into(), next_seq + 100, 100_000, vec![text("late")])
+            .expect("late push after finish");
+        assert!(late.ignored);
+        assert_eq!(late.accepted, 0);
+        let window = runtime.messages("c1".into(), 0, 10).expect("messages");
+        assert_eq!(
+            window.messages.last().expect("assistant message").content,
+            summary.snapshot.content
+        );
+        // A second finish stays idempotent.
+        assert_eq!(
+            runtime
+                .finish_turn("t1".into(), TurnOutcome::Completed, 100_001)
+                .expect("second finish"),
+            summary
+        );
+    }
+
+    #[test]
+    fn concurrent_duplicate_batches_accept_exactly_one() {
+        let runtime = ConversationRuntime::new();
+        runtime
+            .create_conversation("c1".into(), "Chat".into(), 1_000)
+            .expect("create");
+        runtime
+            .begin_turn(TurnRequest {
+                turn_id: "t1".into(),
+                conversation_id: "c1".into(),
+                message_id: "a1".into(),
+                user_message: None,
+                now_millis: 1_000,
+            })
+            .expect("begin");
+
+        let gate = Arc::new(Barrier::new(3));
+        let spawn = |payload: &'static str, gate: Arc<Barrier>, runtime: Arc<ConversationRuntime>| {
+            thread::spawn(move || {
+                gate.wait();
+                runtime.push_stream("t1".into(), 1, 1_050, vec![text(payload)])
+            })
+        };
+        let first = spawn("A", gate.clone(), runtime.clone());
+        let second = spawn("B", gate.clone(), runtime.clone());
+        gate.wait();
+        let results = [first.join().expect("first"), second.join().expect("second")];
+        let mut accepted = 0usize;
+        let mut stale = 0usize;
+        let mut accepted_text = String::new();
+        for result in results {
+            match result {
+                Ok(ack) => {
+                    assert!(!ack.ignored);
+                    assert_eq!(ack.accepted, 1);
+                    assert_eq!(ack.next_seq, 2);
+                    accepted += 1;
+                }
+                Err(RuntimeException::StaleSequence {
+                    expected: 2,
+                    actual: 1,
+                }) => stale += 1,
+                Err(other) => panic!("unexpected concurrent push result: {other:?}"),
+            }
+        }
+        assert_eq!(accepted, 1, "exactly one duplicate batch is accepted");
+        assert_eq!(stale, 1, "the replay is rejected as stale");
+        // Recover which payload won from canonical state.
+        let window = runtime.messages("c1".into(), 0, 10).expect("messages");
+        accepted_text = window
+            .messages
+            .last()
+            .expect("assistant message")
+            .content
+            .clone();
+        assert!(
+            accepted_text == "A" || accepted_text == "B",
+            "content must match the winning batch, got {accepted_text:?}"
+        );
+        let summary = runtime
+            .finish_turn("t1".into(), TurnOutcome::Completed, 1_100)
+            .expect("finish");
+        assert_eq!(summary.snapshot.content, accepted_text);
+        assert_eq!(summary.snapshot.content.len(), 1);
+    }
+
+    #[test]
+    fn poller_observes_every_delta_once_in_order_while_pushing_and_cancelling() {
+        let runtime = started_runtime();
+        let done = Arc::new(AtomicBool::new(false));
+        let poller = {
+            let runtime = runtime.clone();
+            let done = done.clone();
+            thread::spawn(move || {
+                let mut cursor = 0i64;
+                let mut observed_text = String::new();
+                let mut seqs: Vec<i64> = Vec::new();
+                let mut commits = 0usize;
+                let mut resyncs = 0usize;
+                let mut last_commit_status = None;
+                loop {
+                    let batch = runtime.poll_events(cursor, 7);
+                    if batch.events.is_empty() {
+                        if done.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        std::thread::yield_now();
+                        continue;
+                    }
+                    assert!(
+                        batch.next_cursor > cursor,
+                        "a non-empty batch must advance the cursor"
+                    );
+                    assert!(batch.events.len() <= 7, "poll batch is bounded");
+                    cursor = batch.next_cursor;
+                    for event in batch.events {
+                        match event {
+                            RuntimeEvent::MessageDelta {
+                                turn_id, seq, delta, ..
+                            } => {
+                                assert_eq!(turn_id, "t1");
+                                seqs.push(seq);
+                                if let MessageDelta::Text { text } = delta {
+                                    observed_text.push_str(&text);
+                                }
+                            }
+                            RuntimeEvent::MessageCommitted {
+                                snapshot: Some(snapshot),
+                                ..
+                            } => {
+                                commits += 1;
+                                last_commit_status = Some(snapshot.status);
+                            }
+                            RuntimeEvent::Resync { .. } => resyncs += 1,
+                            _ => {}
+                        }
+                    }
+                }
+                (observed_text, seqs, commits, resyncs, last_commit_status)
+            })
+        };
+
+        let gate = Arc::new(Barrier::new(2));
+        let pusher = {
+            let runtime = runtime.clone();
+            let gate = gate.clone();
+            thread::spawn(move || {
+                let mut seq = 1i64;
+                for index in 0..200u64 {
+                    let payload = format!("{index}|");
+                    match runtime.push_stream("t1".into(), seq, 1_000 + index as i64, vec![text(&payload)]) {
+                        Ok(ack) => {
+                            if ack.ignored {
+                                return seq;
+                            }
+                            seq = ack.next_seq;
+                        }
+                        Err(
+                            RuntimeException::StaleSequence { .. }
+                            | RuntimeException::SequenceGap { .. },
+                        ) => return seq,
+                        Err(other) => panic!("unexpected push error: {other:?}"),
+                    }
+                    if index == 0 {
+                        gate.wait();
+                    }
+                }
+                seq
+            })
+        };
+        gate.wait();
+        runtime.cancel_turn("t1".into()).expect("cancel");
+        let next_seq = pusher.join().expect("pusher thread");
+        let summary = runtime
+            .finish_turn("t1".into(), TurnOutcome::Cancelled, 99_999)
+            .expect("finish");
+        done.store(true, Ordering::SeqCst);
+        let (observed_text, seqs, commits, resyncs, last_commit_status) =
+            poller.join().expect("poller thread");
+
+        assert_eq!(resyncs, 0, "the default queue did not overflow");
+        assert_eq!(commits, 3, "user + placeholder + final commit");
+        assert_eq!(last_commit_status, Some(MessageStatus::Stopped));
+        assert_eq!(summary.status, MessageStatus::Stopped);
+        // Every accepted batch is seen exactly once, in strict order, and the
+        // concatenation matches the committed reply byte for byte.
+        let accepted = next_seq - 1;
+        let expected_seqs: Vec<i64> = (1..=accepted).collect();
+        assert_eq!(seqs, expected_seqs);
+        assert_eq!(observed_text, summary.snapshot.content);
+        assert_eq!(
+            runtime
+                .messages("c1".into(), 0, 10)
+                .expect("messages")
+                .messages
+                .last()
+                .expect("assistant message")
+                .content,
+            observed_text
+        );
+
+        // Checkpoint after the race is consistent with what the poller saw.
+        let checkpoint = runtime.checkpoint("c1".into()).expect("checkpoint");
+        assert!(checkpoint.turn.is_none());
+        assert_eq!(
+            checkpoint.messages.last().expect("assistant message").content,
+            observed_text
+        );
+        assert_eq!(
+            checkpoint.messages.last().expect("assistant message").status,
+            MessageStatus::Stopped
+        );
+    }
 }

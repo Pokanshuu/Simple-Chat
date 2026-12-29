@@ -1,10 +1,11 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.net.anthropic.AnthropicMessageParam
+import com.simplechat.core.anthropicContentPlan
+import com.simplechat.core.anthropicTurnsPlan
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -53,7 +54,7 @@ internal fun userParam(message: UiMessage, includeAttachments: Boolean = true): 
             JsonArray(message.attachments.map { apiProfileJson.encodeToJsonElement(Attachment.serializer(), it) }),
         )
     }
-    val raw = NativeCore.anthropicContentPlan(request.toString())
+    val raw = anthropicContentPlan(request.toString())
         ?: error("Native anthropic content returned null")
     return apiProfileJson.decodeFromString(raw)
 }
@@ -92,7 +93,7 @@ internal fun assistantContent(
         put("keepThinking", keepThinking)
         put("deepSeekBlocks", deepSeekBlocks)
     }
-    val raw = NativeCore.anthropicContentPlan(request.toString())
+    val raw = anthropicContentPlan(request.toString())
         ?: error("Native anthropic content returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonArray
 }
@@ -102,7 +103,7 @@ internal fun textBlock(text: String): JsonElement? {
         put("op", "textBlock")
         put("text", text)
     }
-    val raw = NativeCore.anthropicContentPlan(request.toString())
+    val raw = anthropicContentPlan(request.toString())
         ?: error("Native anthropic content returned null")
     if (raw == "null") return null
     return apiProfileJson.parseToJsonElement(raw)
@@ -139,7 +140,7 @@ internal fun withCacheBreakpoint(content: JsonElement): JsonElement {
         put("op", "withCacheBreakpoint")
         put("value", content)
     }
-    val raw = NativeCore.anthropicContentPlan(request.toString())
+    val raw = anthropicContentPlan(request.toString())
         ?: error("Native anthropic content returned null")
     return apiProfileJson.parseToJsonElement(raw)
 }
@@ -158,13 +159,13 @@ internal fun sanitizeTurns(messages: List<AnthropicMessageParam>): List<Anthropi
             }),
         )
     }
-    val raw = NativeCore.anthropicTurnsPlan(request.toString())
+    val raw = anthropicTurnsPlan(request.toString())
         ?: error("Native anthropic turns returned null")
     return apiProfileJson.decodeFromString(raw)
 }
 
 private fun anthropicContentCall(request: JsonObject): JsonObject {
-    val raw = NativeCore.anthropicContentPlan(request.toString())
+    val raw = anthropicContentPlan(request.toString())
         ?: error("Native anthropic content returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonObject
 }

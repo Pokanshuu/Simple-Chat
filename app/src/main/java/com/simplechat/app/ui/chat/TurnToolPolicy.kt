@@ -1,8 +1,8 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.StoredSettings
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.toolPolicyPlan
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.AgentSearchRoute
@@ -90,7 +90,7 @@ internal data class TurnToolPolicy(
             put("textOnly", textOnly)
             put("imageRouteAvailable", imageRouteAvailable)
         }
-        val raw = NativeCore.toolPolicyPlan(request.toString())
+        val raw = toolPolicyPlan(request.toString())
             ?: error("Native tool policy returned null")
         val state = apiProfileJson.parseToJsonElement(raw).jsonObject
         return AgentRuntimeState(

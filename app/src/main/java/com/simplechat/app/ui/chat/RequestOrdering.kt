@@ -1,8 +1,8 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.db.CompactionEntity
+import com.simplechat.core.requestOrderingPlan
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,7 +17,7 @@ import kotlinx.serialization.json.put
 /*
  * Request-assembly ordering rules (Round 190).
  *
- * The rules live in Rust `chat_ui::request_ordering`. Kotlin sends only compact
+ * The rules live in Rust `chat_runtime::request_ordering` (via UniFFI). Kotlin sends only compact
  * per-row flags derived from UiMessage (never full content/attachments) and
  * maps returned ids back to its objects. Invalid Rust responses fail closed.
  */
@@ -56,7 +56,7 @@ private fun orderingCall(
         messageId?.let { put("messageId", it) }
         selectedModel?.let { put("selectedModel", it) }
     }
-    val raw = NativeCore.requestOrderingPlan(request.toString())
+    val raw = requestOrderingPlan(request.toString())
         ?: error("Native request ordering returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonObject
 }

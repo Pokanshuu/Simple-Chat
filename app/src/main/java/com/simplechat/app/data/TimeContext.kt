@@ -1,5 +1,10 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.TimeContextNotePieces
+import com.simplechat.core.timeContextBuildNote
+import com.simplechat.core.timeContextDateInstruction
+import com.simplechat.core.timeContextIsTrustworthy
+import com.simplechat.core.timeContextSpanLabel
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
@@ -17,7 +22,7 @@ import java.util.Locale
  * 这样系统提示词的前缀缓存逐字节稳定，失效点最多落在最后一段对话上。
  *
  * 规则（可信性、相对跨度分档、整段注记组装、权威声明、只含日期锚点）已迁入
- * Rust `chat_ui::time_context`；Kotlin 只负责把设备时钟 + IANA 时区解析成
+ * Rust `chat_runtime::time_context`（经 UniFFI）；Kotlin 只负责把设备时钟 + IANA 时区解析成
  * 本地化片段（日期/星期/时刻/时区偏移/会话起始日）。单测见 `TimeContextTest`。
  */
 data class TimeFacts(
@@ -42,11 +47,11 @@ object TimeContext {
 
     /** 时间戳是否可信：非 0、不晚于现在（含 5 分钟容差）。 */
     fun isTrustworthy(millis: Long?, nowMillis: Long): Boolean =
-        NativeCore.timeContextIsTrustworthy(millis ?: 0L, nowMillis)
+        timeContextIsTrustworthy(millis ?: 0L, nowMillis)
 
     /** 相对跨度文案（约 3 分钟 / 约 2 小时 / 约 8 天）；负数返回 null。 */
     fun spanLabel(deltaMillis: Long, cjk: Boolean): String? =
-        NativeCore.timeContextSpanLabel(deltaMillis, cjk)
+        timeContextSpanLabel(deltaMillis, cjk)
 
     /** 生成尾部注记（规则与组装在 Rust；此处只解析本地化时间片段）。 */
     fun buildNote(
@@ -70,26 +75,28 @@ object TimeContext {
                 }.getOrNull()
             }
             .orEmpty()
-        return NativeCore.timeContextBuildNote(
-            cjk = facts.cjk,
-            nowMillis = facts.nowMillis,
-            lastMessageAtMillis = facts.lastMessageAtMillis ?: -1L,
-            conversationStartMillis = facts.conversationStartMillis ?: -1L,
-            date = date,
-            weekdayCjk = weekday(now, cjk = true),
-            weekdayEn = weekday(now, cjk = false),
-            timeHhmm = time,
-            zoneId = zoneId,
-            offsetLabel = offset,
-            startDate = startDate,
-            includeDate = includeDate,
-            includeWeekday = includeWeekday,
+        return timeContextBuildNote(
+            TimeContextNotePieces(
+                cjk = facts.cjk,
+                nowMillis = facts.nowMillis,
+                lastMessageAtMillis = facts.lastMessageAtMillis ?: -1L,
+                conversationStartMillis = facts.conversationStartMillis ?: -1L,
+                date = date,
+                weekdayCjk = weekday(now, cjk = true),
+                weekdayEn = weekday(now, cjk = false),
+                timeHhmm = time,
+                zoneId = zoneId,
+                offsetLabel = offset,
+                startDate = startDate,
+                includeDate = includeDate,
+                includeWeekday = includeWeekday,
+            ),
         )
     }
 
     /** 只含日期的锚点句（时间感知关闭时的兜底，仍只进请求尾部）。 */
     fun dateInstruction(date: LocalDate): String =
-        NativeCore.timeContextDateInstruction(date.format(DATE))
+        timeContextDateInstruction(date.format(DATE))
 
     /** 本轮注记：优先完整时间上下文；拿不到（关闭/时钟不可信）时退回日期锚点句。 */
     fun tailNote(

@@ -1,8 +1,8 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.anthropicRequestPlan
 import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.net.claudeAdaptiveModel
 import com.simplechat.app.net.imageToolDefinition
@@ -121,7 +121,7 @@ internal fun buildAnthropicRequest(
         put("imageToolDescription", imageToolDefinition.description)
         put("imageToolSchema", imageToolDefinition.parameters)
     }
-    val raw = NativeCore.anthropicRequestPlan(request.toString())
+        val raw = anthropicRequestPlan(request.toString())
         ?: error("Native anthropic request returned null")
     return apiProfileJson.decodeFromString(raw)
 }

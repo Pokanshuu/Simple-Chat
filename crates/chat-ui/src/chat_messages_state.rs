@@ -12,7 +12,7 @@
 //! orchestration for now; this module owns list membership/ordering and the
 //! canonical contents of every visible message.
 
-use crate::message_editing::ReplyBlockData;
+use chat_runtime::message_editing::ReplyBlockData;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

@@ -1,7 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.anthropicContentPlan
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ReplyBlocks
 import kotlinx.serialization.json.JsonArray
@@ -97,7 +97,7 @@ internal fun outgoingToolHistoryTokens(
             }),
         )
     }
-    val raw = NativeCore.anthropicContentPlan(request.toString())
+    val raw = anthropicContentPlan(request.toString())
         ?: error("Native anthropic content returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("tokens").jsonPrimitive.int
 }

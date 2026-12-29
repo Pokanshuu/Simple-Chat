@@ -1,70 +1,39 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.net.ImageInput
 import com.simplechat.app.net.MessageContent
+import com.simplechat.core.AttachmentTokenInput
+import com.simplechat.core.PathMessageRef
+import com.simplechat.core.attachmentTokenSummary as rustAttachmentTokenSummary
+import com.simplechat.core.generatedImageHeadContext
+import com.simplechat.core.generatedImageRecentId
+import com.simplechat.core.messageIsSendableOutgoing
+import com.simplechat.core.messageShouldAttachVisualFollowUp
+import com.simplechat.core.userContentJson
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-@Serializable
-private data class AttachmentTokenDto(
-    val kind: String,
-    val name: String,
-    val mime: String = "",
-    val data: String = "",
-    val fileId: String? = null,
-    val fileEndpoint: String? = null,
-    val fileAccount: String? = null,
-    val remoteImage: Boolean = false,
-    val originalTextChars: Int = 0,
-    val originalBytes: Long = 0,
-)
-
-@Serializable
-private data class AttachmentTokenSummaryDto(val tokens: Int = 0, val unknownCount: Int = 0)
-
-@Serializable
-private data class PathMessageRefDto(
-    val id: String,
-    val role: String,
-    val status: String,
-    val imageGeneration: Boolean = false,
-    val hasImage: Boolean = false,
-)
-
-private val AttachmentTokenJson = Json {
-    encodeDefaults = true
-    explicitNulls = true
-    ignoreUnknownKeys = true
+/** Typed UniFFI record inputs; no JSON round-trip on the token-estimate path. */
+private fun List<Attachment>.encodeTokenInputs(): List<AttachmentTokenInput> = map {
+    AttachmentTokenInput(
+        kind = it.kind.name,
+        name = it.name,
+        mime = it.mime,
+        data = it.data,
+        fileId = it.fileId,
+        fileEndpoint = it.fileEndpoint,
+        fileAccount = it.fileAccount,
+        remoteImage = it.remoteImage,
+        originalTextChars = it.originalTextChars,
+        originalBytes = it.originalBytes,
+    )
 }
-
-private fun List<Attachment>.encodeTokenInputs(): String = AttachmentTokenJson.encodeToString(
-    map {
-        AttachmentTokenDto(
-            kind = it.kind.name,
-            name = it.name,
-            mime = it.mime,
-            data = it.data,
-            fileId = it.fileId,
-            fileEndpoint = it.fileEndpoint,
-            fileAccount = it.fileAccount,
-            remoteImage = it.remoteImage,
-            originalTextChars = it.originalTextChars,
-            originalBytes = it.originalBytes,
-        )
-    },
-)
 
 /** Request-only attachment, so the same generated image is not resent on unrelated turns. */
 internal fun UiMessage.withVisualFollowUp(latestUserId: String?, image: Attachment?): UiMessage =
-    if (image != null && NativeCore.messageShouldAttachVisualFollowUp(
+    if (image != null && messageShouldAttachVisualFollowUp(
             roleUser = role == MessageRole.USER,
             id = id,
             hasLatestUser = latestUserId != null,
@@ -78,18 +47,16 @@ internal fun UiMessage.withVisualFollowUp(latestUserId: String?, image: Attachme
 
 /** Only explicit image references may look past the immediately preceding message. */
 internal fun recentGeneratedImage(path: List<UiMessage>, latestUserId: String, explicitReference: Boolean): UiMessage? {
-    val refs = AttachmentTokenJson.encodeToString(
-        path.map {
-            PathMessageRefDto(
-                id = it.id,
-                role = it.role.name,
-                status = it.status.name,
-                imageGeneration = it.imageGeneration,
-                hasImage = it.attachments.any { attachment -> attachment.isImage },
-            )
-        },
-    )
-    val id = NativeCore.generatedImageRecentId(refs, latestUserId, explicitReference) ?: return null
+    val refs = path.map {
+        PathMessageRef(
+            id = it.id,
+            role = it.role.name,
+            status = it.status.name,
+            imageGeneration = it.imageGeneration,
+            hasImage = it.attachments.any { attachment -> attachment.isImage },
+        )
+    }
+    val id = generatedImageRecentId(refs, latestUserId, explicitReference) ?: return null
     return path.firstOrNull { it.id == id }
 }
 
@@ -105,7 +72,7 @@ internal fun recentGeneratedImage(path: List<UiMessage>, latestUserId: String, e
  * v1.2.5 曾把当天日期拼在这里，成为跨零点全量失配的直接原因。
  */
 internal fun headContextForGeneratedImage(mentionsGeneratedImage: Boolean): String =
-    NativeCore.generatedImageHeadContext(mentionsGeneratedImage)
+    generatedImageHeadContext(mentionsGeneratedImage)
 
 /**
  * 组装一条 **user** 消息的 `content`。
@@ -133,8 +100,7 @@ internal fun headContextForGeneratedImage(mentionsGeneratedImage: Boolean): Stri
  * 或者"请求直接 400"，从界面上完全看不出是哪一环。
  */
 fun userContent(text: String, attachments: List<Attachment>): JsonElement {
-    val raw = NativeCore.userContentJson(text, attachments.encodeTokenInputs())
-        ?: error("NativeCore.userContentJson returned null")
+    val raw = userContentJson(text, attachments.encodeTokenInputs())
     return Json.parseToJsonElement(raw)
 }
 
@@ -163,9 +129,7 @@ internal data class AttachmentTokenSummary(
  * 不编造 token 数；有原文字符数时仍可按字符量级估算。
  */
 internal fun attachmentTokenSummary(attachments: List<Attachment>): AttachmentTokenSummary {
-    val raw = NativeCore.attachmentTokenSummary(attachments.encodeTokenInputs())
-        ?: error("NativeCore.attachmentTokenSummary returned null")
-    val dto = AttachmentTokenJson.decodeFromString(AttachmentTokenSummaryDto.serializer(), raw)
+    val dto = rustAttachmentTokenSummary(attachments.encodeTokenInputs())
     return AttachmentTokenSummary(
         tokens = dto.tokens,
         unknownCount = dto.unknownCount,
@@ -190,7 +154,7 @@ internal fun referencedAttachmentTokenEstimate(attachments: List<Attachment>): I
  * 纯函数，有单测（`RequestContentTest`）。
  */
 internal fun isSendableOutgoing(message: UiMessage): Boolean =
-    NativeCore.messageIsSendableOutgoing(message.content, message.attachments.encodeTokenInputs())
+    messageIsSendableOutgoing(message.content, message.attachments.encodeTokenInputs())
 
 /** 官方 Vision 指南给出的单图 token 上限。 */
 const val ImageTokenUpperBound = 1024

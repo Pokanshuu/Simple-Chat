@@ -1,7 +1,7 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.anthropicRequestPlan
 import com.simplechat.app.net.anthropic.AnthropicMessageParam
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import kotlinx.coroutines.currentCoroutineContext
@@ -104,7 +104,7 @@ internal class WebToolHistory {
             put("serverSearchInstruction", serverSearchInstruction)
             put("imageToolName", imageToolDefinition.name)
         }
-        val raw = NativeCore.anthropicRequestPlan(input.toString())
+        val raw = anthropicRequestPlan(input.toString())
             ?: error("Native anthropic request returned null")
         return apiProfileJson.decodeFromString(raw)
     }

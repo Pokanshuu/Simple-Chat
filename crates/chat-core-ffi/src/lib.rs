@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use chat_core::model_catalog as core_catalog;
 use chat_core::reply_accumulator::ReplyAccumulatorState;
 
+pub mod conversation_rules;
+pub mod conversation_runtime;
 pub mod settings;
 
 /// Ordered model IDs plus their advertised capabilities.

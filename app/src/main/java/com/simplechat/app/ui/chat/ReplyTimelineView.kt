@@ -1,7 +1,7 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.replyTimelinePlan
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.ReplyBlocks
 import kotlinx.serialization.json.JsonArray
@@ -156,7 +156,7 @@ internal fun buildTimelineView(blocks: List<ReplyBlock>, streaming: Boolean): Ti
         put("blocks", timeline)
         put("streaming", streaming)
     }
-    val raw = NativeCore.replyTimelinePlan(request.toString())
+    val raw = replyTimelinePlan(request.toString())
         ?: error("Native reply timeline returned null")
     val response = apiProfileJson.parseToJsonElement(raw).jsonObject
     return TimelineView(
