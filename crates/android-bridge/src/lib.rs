@@ -7740,12 +7740,22 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageModelListing
     }
 }
 
+/// Keeps the UniFFI rlib linked into the single Android `.so`. The actual
+/// cross-platform entry points are the generated `uniffi_*` exports; referencing
+/// one Rust entry point prevents the linker from dropping the rlib while the
+/// frozen JNI bridge stays in place.
+#[inline(never)]
+fn anchor_core_ffi_symbols() {
+    let _ = std::hint::black_box(chat_core_ffi::parse_model_listing as *const ());
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelCatalogParse(
     env: JNIEnv,
     _: JObject,
     raw: JString,
 ) -> jstring {
+    anchor_core_ffi_symbols();
     let raw = string(&env, &raw).unwrap_or_default();
     output(&env, &chat_ui::model_catalog::parse_catalog(&raw))
 }

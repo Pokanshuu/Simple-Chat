@@ -71,7 +71,7 @@ class ModernModelCatalogTest {
 
     @Test
     fun `Claude metadata overrides fallback model capabilities`() {
-        val catalog = parseRemoteModelCatalog(ChatApi.defaultJson(), """{"data":[{
+        val catalog = parseRemoteModelCatalog("""{"data":[{
           "id":"claude-haiku-5-5","max_input_tokens":99000,"max_tokens":4096,
           "capabilities":{"image_input":{"supported":false},"thinking":{"supported":true},
             "effort":{"supported":true,"low":{"supported":true},"xhigh":{"supported":false}}}

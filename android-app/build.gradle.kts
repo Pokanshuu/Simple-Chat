@@ -60,6 +60,7 @@ android {
             getByName(kind).kotlin.srcDir("../app/src/$kind/java")
         }
         getByName("main") {
+            kotlin.srcDir("../bindings/kotlin")
             res.srcDir("../app/src/main/res")
             assets.srcDir("../app/src/main/assets")
             jniLibs.setSrcDirs(listOf(layout.buildDirectory.dir("generated/rustJni")))
@@ -192,6 +193,10 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
+    // UniFFI Kotlin bindings load the shared Rust core through JNA. The AAR
+    // contributes libjnidispatch.so for Android; unit tests use the desktop jar.
+    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    testImplementation(libs.jna)
 
     testImplementation(libs.junit)
 }
@@ -208,4 +213,7 @@ val hostBridge by tasks.registering(Exec::class) {
 tasks.withType<Test>().configureEach {
     dependsOn(hostBridge)
     systemProperty("java.library.path", nativeHostDir.absolutePath)
+    // JNA (UniFFI Kotlin binding) uses its own lookup path before falling back
+    // to java.library.path; both point at the single host bridge artifact.
+    systemProperty("jna.library.path", nativeHostDir.absolutePath)
 }

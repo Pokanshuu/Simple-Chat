@@ -69,6 +69,7 @@ class DeviceRegression : Instrumentation() {
     private var memoryTests = false
     private var promptPrefixTests = false
     private var pathScrollTests = false
+    private var uniffiSmoke = false
     override fun onCreate(arguments: Bundle?) {
         liquidTests = arguments?.getString("liquid") == "true"
         ui20Tests = arguments?.getString("ui20") == "true"
@@ -113,6 +114,7 @@ class DeviceRegression : Instrumentation() {
         memoryTests = arguments?.getString("crossChatMemory") == "true"
         promptPrefixTests = arguments?.getString("promptPrefix") == "true"
         pathScrollTests = arguments?.getString("pathScroll") == "true"
+        uniffiSmoke = arguments?.getString("uniffi") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -158,7 +160,8 @@ class DeviceRegression : Instrumentation() {
                     }
                 }
                 val source = realArchive
-                if (menuMotion) MenuMotionRegression.run(this@DeviceRegression, ::passed)
+                if (uniffiSmoke) UniffiBindingRegression.run(::passed)
+                else if (menuMotion) MenuMotionRegression.run(this@DeviceRegression, ::passed)
                 else if (liquidShellControls) LiquidShellControlsRegression.run(this@DeviceRegression, ::passed)
                 else if (rimReflection) LiquidRimRegression.run(this@DeviceRegression, ::passed)
                 else if (voiceGlass) VoiceGlassRegression.run(this@DeviceRegression, ::passed)

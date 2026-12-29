@@ -228,7 +228,7 @@ class ChatApi(
                         error("HTTP ${response.code}")
                     }
                     val text = response.body?.string().orEmpty()
-                    parseRemoteModelCatalog(json, text)
+                    parseRemoteModelCatalog(text)
                 }
             }
         }

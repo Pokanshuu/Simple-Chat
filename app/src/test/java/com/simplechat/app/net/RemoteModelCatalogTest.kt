@@ -12,7 +12,7 @@ class RemoteModelCatalogTest {
             {"id":"gemini-2.5-flash","context_length":{}},
             {"id":"unknown","context_length":-1}
         ]}"""
-        val catalog = parseRemoteModelCatalog(ChatApi.defaultJson(), raw)
+        val catalog = parseRemoteModelCatalog(raw)
         val models = ModelCatalog.pickerModels(ProviderKind.CUSTOM, catalog.ids, catalog.contextWindows)
         assertEquals(listOf(65_536, 1_048_576, 1_048_576, 128_000), models.map { it.contextWindow })
         val active = ModelCatalog.find(ProviderKind.CUSTOM, "gateway-alias", catalog.contextWindows)
@@ -23,7 +23,7 @@ class RemoteModelCatalogTest {
     @Test
     fun `native Gemini catalog reads the declared input limit`() {
         val raw = """{"models":[{"name":"models/gemini-2.5-pro","inputTokenLimit":1048576}]}"""
-        val catalog = parseRemoteModelCatalog(ChatApi.defaultJson(), raw)
+        val catalog = parseRemoteModelCatalog(raw)
         assertEquals(listOf("models/gemini-2.5-pro"), catalog.ids)
         assertEquals(mapOf("models/gemini-2.5-pro" to 1_048_576), catalog.contextWindows)
     }
@@ -38,7 +38,7 @@ class RemoteModelCatalogTest {
                 "supported_parameters":["reasoning"]},
             "catalog_version":2
         }}"""
-        val catalog = parseRemoteModelCatalog(ChatApi.defaultJson(), raw)
+        val catalog = parseRemoteModelCatalog(raw)
         val models = ModelCatalog.pickerModels(ProviderKind.CUSTOM, catalog.ids, catalog.contextWindows, catalog.metadata)
         assertEquals(listOf("deepseek-flash", "alias"), models.map { it.id })
         assertEquals("Gateway Flash", models.first().displayName)
@@ -54,7 +54,7 @@ class RemoteModelCatalogTest {
 
     @Test
     fun `manual overrides beat advertised metadata and leave unrelated fields intact`() {
-        val catalog = parseRemoteModelCatalog(ChatApi.defaultJson(), """{"data":[
+        val catalog = parseRemoteModelCatalog("""{"data":[
             null, {"id":42}, {"id":"deepseek-flash","input_modalities":["text","image"],
             "effort":{"supported_levels":["high","max"]},"context_window":65536,"maxTokens":2048}
         ],"models":{"ignored":{}}}""")

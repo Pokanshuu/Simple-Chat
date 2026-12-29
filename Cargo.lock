@@ -16,6 +16,7 @@ name = "android-bridge"
 version = "0.1.0"
 dependencies = [
  "chat-core",
+ "chat-core-ffi",
  "chat-markdown",
  "chat-net",
  "chat-ui",

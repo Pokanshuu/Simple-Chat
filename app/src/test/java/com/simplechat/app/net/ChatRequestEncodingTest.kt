@@ -42,7 +42,7 @@ class ChatRequestEncodingTest {
 
     @Test
     fun `the discovered image and reasoning route sends its own fields and caps output`() {
-        val catalog = parseRemoteModelCatalog(json, """{"models":{"vision-alias":{
+        val catalog = parseRemoteModelCatalog("""{"models":{"vision-alias":{
             "input_modalities":["text","image"],"supported_parameters":["reasoning"],"max_output_tokens":2048
         }}}""")
         val model = ModelCatalog.find(ProviderKind.CUSTOM, "vision-alias", catalog.contextWindows, catalog.metadata)

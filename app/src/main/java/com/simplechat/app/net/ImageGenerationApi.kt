@@ -98,7 +98,7 @@ class ImageGenerationApi(
                     val source = response.body.source()
                     val limit = 2 * 1024 * 1024L
                     if (source.request(limit + 1)) throw IOException("Model listing is too large")
-                    parseRemoteModelCatalog(json, source.readUtf8()).ids.map {
+                    parseRemoteModelCatalog(source.readUtf8()).ids.map {
                         if (config.adapter == "GEMINI") it.removePrefix("models/") else it
                     }.distinct()
                 }
