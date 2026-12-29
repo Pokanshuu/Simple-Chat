@@ -3,6 +3,7 @@ package com.simplechat.app.net
 import com.simplechat.app.data.ImageGenConfig
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ApiImage
+import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.OPENAI_DEFAULT_IMAGE_MODEL
 import com.simplechat.app.data.usesGeminiInteractions
 import java.io.ByteArrayOutputStream
@@ -89,14 +90,7 @@ class ImageGenerationApi(
             }
             request.url(endpoint.removeSuffix("/generations") + "/edits").post(editBody.build())
         }
-        return execute(request.build()) { root ->
-            val item = (root["data"] as? JsonArray)?.firstOrNull() as? JsonObject
-                ?: throw IOException(errorMessage(root) ?: "Image API returned no image")
-            val encoded = item.string("b64_json")
-            if (encoded != null) decodeImage(encoded, item.string("mime_type") ?: "image/png")
-            else item.string("url")?.let { downloadImage(it) }
-                ?: throw IOException("Image API returned no image data")
-        }
+        return execute("OPENAI_IMAGES", request.build())
     }
 
     private suspend fun generateDashScope(
@@ -121,15 +115,7 @@ class ImageGenerationApi(
         val request = Request.Builder().url(endpoint)
             .header("Authorization", "Bearer ${config.key(chatKey)}")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        return execute(request) { root ->
-            val output = root["output"] as? JsonObject
-            val choice = (output?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject
-            val message = choice?.get("message") as? JsonObject
-            val parts = message?.get("content") as? JsonArray
-            val image = parts?.firstNotNullOfOrNull { (it as? JsonObject)?.string("image") }
-                ?: throw IOException(errorMessage(root) ?: "DashScope returned no image")
-            if (image.startsWith("data:")) decodeImage(image, "image/png") else downloadImage(image)
-        }
+        return execute("DASHSCOPE", request)
     }
 
     internal suspend fun generateGemini(
@@ -179,20 +165,7 @@ class ImageGenerationApi(
         val request = Request.Builder().url(endpoint)
             .header("x-goog-api-key", config.key(chatKey))
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        return execute(request) { root ->
-            val candidates = root["candidates"] as? JsonArray ?: JsonArray(emptyList())
-            val parts = candidates.mapNotNull { it as? JsonObject }
-                .flatMap { (it["content"] as? JsonObject)?.get("parts") as? JsonArray ?: JsonArray(emptyList()) }
-                .mapNotNull { it as? JsonObject }
-            val image = parts.firstNotNullOfOrNull { part ->
-                if ((part["thought"] as? JsonPrimitive)?.booleanOrNull == true) return@firstNotNullOfOrNull null
-                val data = (part["inlineData"] as? JsonObject) ?: (part["inline_data"] as? JsonObject)
-                val encoded = data?.string("data") ?: return@firstNotNullOfOrNull null
-                decodeImage(encoded, data.string("mimeType") ?: data.string("mime_type") ?: "image/png")
-            }
-            image ?: throw IOException(parts.firstNotNullOfOrNull { it.string("text") }
-                ?: errorMessage(root) ?: "Gemini returned no image")
-        }
+        return execute("GEMINI", request)
     }
 
     private suspend fun generateGeminiInteraction(
@@ -225,14 +198,7 @@ class ImageGenerationApi(
             .header("x-goog-api-key", config.key(chatKey))
             .header("Api-Revision", "2026-05-20")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        return execute(request) { root ->
-            val image = (root["steps"] as? JsonArray).orEmpty().asSequence()
-                .filterIsInstance<JsonObject>().filter { it.string("type") == "model_output" }
-                .flatMap { (it["content"] as? JsonArray).orEmpty().asSequence().filterIsInstance<JsonObject>() }
-                .firstOrNull { it.string("type") == "image" && !it.string("data").isNullOrBlank() }
-            val data = image?.string("data") ?: throw IOException(errorMessage(root) ?: "Gemini returned no image")
-            decodeImage(data, image.string("mime_type") ?: "image/png")
-        }
+        return execute("GEMINI_INTERACTION", request)
     }
 
     suspend fun generateWithResponses(
@@ -267,31 +233,31 @@ class ImageGenerationApi(
         val request = Request.Builder().url(endpoint)
             .header("Authorization", "Bearer $apiKey")
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        return execute(request) { root ->
-            val output = root["output"] as? JsonArray ?: JsonArray(emptyList())
-            val call = output.mapNotNull { it as? JsonObject }.firstOrNull { it.string("type") == "image_generation_call" }
-                ?: throw IOException(errorMessage(root) ?: "Model returned no generated image")
-            val result = call.string("result") ?: throw IOException("Generated image result is empty")
-            decodeImage(result, "image/png")
+        return execute("RESPONSES", request)
+    }
+
+    private suspend fun execute(adapter: String, request: Request): GeneratedImage = withContext(Dispatchers.IO) {
+        val text = retryImageTransport { readImageResponse(request) }
+        val result = NativeCore.imageResponse(adapter, text)
+            ?: throw IOException("Invalid image response")
+        when (result[0] as? String) {
+            "bytes" -> GeneratedImage(result[1] as ByteArray, result[2] as String)
+            "url" -> downloadImage(result[1] as String)
+            else -> throw IOException(result[1] as? String ?: "Invalid image response")
         }
     }
 
-    private suspend fun <T> execute(request: Request, parse: suspend (JsonObject) -> T): T = withContext(Dispatchers.IO) {
-        val root = retryImageTransport { readImageResponse(request) }
-        parse(root)
-    }
-
-    private suspend fun readImageResponse(request: Request): JsonObject =
+    private suspend fun readImageResponse(request: Request): String =
         cancellableRequest(request) { response ->
             val source = response.body.source()
             val limit = if (response.isSuccessful) MaxImageBytes * 4L / 3 + 65_536 else 65_536L
             if (source.request(limit + 1) && response.isSuccessful) throw IOException("Image response is too large")
             val text = source.readUtf8(minOf(source.buffer.size, limit))
             if (!response.isSuccessful) {
-                val detail = runCatching { json.parseToJsonElement(text).jsonObject.let(::errorMessage) }.getOrNull()
+                val detail = NativeCore.imageHttpError(text)
                 throw IOException(detail ?: "Image request failed (HTTP ${response.code})")
             }
-            json.parseToJsonElement(text) as? JsonObject ?: throw IOException("Invalid image response")
+            text
         }
 
     private suspend fun downloadImage(url: String): GeneratedImage = withContext(Dispatchers.IO) {
@@ -349,20 +315,6 @@ class ImageGenerationApi(
             }
         }.build()
     }
-
-    private fun decodeImage(value: String, mime: String): GeneratedImage {
-        val encoded = value.substringAfter(',', value)
-        if (encoded.length > MaxImageBytes * 4L / 3 + 4) throw IOException("Generated image is too large")
-        val bytes = try { Base64.getDecoder().decode(encoded) }
-        catch (_: IllegalArgumentException) { throw IOException("Invalid base64 image") }
-        if (bytes.isEmpty() || bytes.size > MaxImageBytes) throw IOException("Generated image is empty or too large")
-        return GeneratedImage(bytes, mime.takeIf { it in setOf("image/png", "image/jpeg", "image/webp") } ?: "image/png")
-    }
-
-    private fun errorMessage(root: JsonObject): String? =
-        (root["error"] as? JsonObject)?.string("message") ?: root.string("message")
-
-    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     companion object { private const val MaxImageBytes = 20 * 1024 * 1024 }
 }

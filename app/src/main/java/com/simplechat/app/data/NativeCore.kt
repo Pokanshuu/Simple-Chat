@@ -760,6 +760,8 @@ internal object NativeCore {
     ): String?
     external fun imagePreviewAspectRatio(adapter: String, size: String, aspectRatio: String): Float
     external fun imageConnectionBase(chatBaseUrl: String, configuredBaseUrl: String, reuseChatKey: Boolean): String?
+    external fun imageResponse(adapter: String, body: String): Array<Any?>?
+    external fun imageHttpError(body: String): String?
     external fun textChunksNew(maxChars: Int): Long
     external fun textChunksCall(handle: Long, text: String): String?
     external fun textChunksFree(handle: Long)

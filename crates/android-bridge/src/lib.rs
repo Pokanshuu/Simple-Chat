@@ -1,7 +1,9 @@
 //! JNI only transfers values. No Activity, thread, credential or native handle is retained.
 use chat_ui::motion;
 use jni::objects::{JByteArray, JObject, JString};
-use jni::sys::{jboolean, jdouble, jfloat, jfloatArray, jint, jintArray, jlong, jstring};
+use jni::sys::{
+    jboolean, jbyte, jdouble, jfloat, jfloatArray, jint, jintArray, jlong, jobjectArray, jstring,
+};
 use jni::JNIEnv;
 use std::ptr::null_mut;
 
@@ -7610,6 +7612,100 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageConnectionBa
         Err(error) => serde_json::json!({"ok": false, "error": error.code()}),
     };
     output(&env, &value.to_string())
+}
+
+fn jni_image_outcome(
+    env: &mut JNIEnv,
+    outcome: chat_ui::image_response::ImageOutcome,
+) -> jobjectArray {
+    use chat_ui::image_response::ImageOutcome;
+    let Ok(array) = env.new_object_array(3, "java/lang/Object", JObject::null()) else {
+        return std::ptr::null_mut();
+    };
+    let kind = match &outcome {
+        ImageOutcome::Bytes { .. } => "bytes",
+        ImageOutcome::Url(_) => "url",
+        ImageOutcome::Error(_) => "error",
+    };
+    let Ok(kind_string) = env.new_string(kind) else {
+        return std::ptr::null_mut();
+    };
+    if env
+        .set_object_array_element(&array, 0, JObject::from(kind_string))
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    match outcome {
+        ImageOutcome::Bytes { bytes, mime } => {
+            let Ok(len) = jint::try_from(bytes.len()) else {
+                return std::ptr::null_mut();
+            };
+            let Ok(byte_array) = env.new_byte_array(len) else {
+                return std::ptr::null_mut();
+            };
+            let signed: Vec<jbyte> = bytes.iter().map(|byte| *byte as i8).collect();
+            if env
+                .set_byte_array_region(&byte_array, 0, &signed)
+                .is_err()
+            {
+                return std::ptr::null_mut();
+            }
+            if env
+                .set_object_array_element(&array, 1, JObject::from(byte_array))
+                .is_err()
+            {
+                return std::ptr::null_mut();
+            }
+            let Ok(mime_string) = env.new_string(&mime) else {
+                return std::ptr::null_mut();
+            };
+            if env
+                .set_object_array_element(&array, 2, JObject::from(mime_string))
+                .is_err()
+            {
+                return std::ptr::null_mut();
+            }
+        }
+        ImageOutcome::Url(url) | ImageOutcome::Error(url) => {
+            let Ok(value_string) = env.new_string(&url) else {
+                return std::ptr::null_mut();
+            };
+            if env
+                .set_object_array_element(&array, 1, JObject::from(value_string))
+                .is_err()
+            {
+                return std::ptr::null_mut();
+            }
+        }
+    }
+    array.into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageResponse(
+    mut env: JNIEnv,
+    _: JObject,
+    adapter: JString,
+    body: JString,
+) -> jobjectArray {
+    let adapter = string(&env, &adapter).unwrap_or_default();
+    let body = string(&env, &body).unwrap_or_default();
+    let outcome = chat_ui::image_response::respond(&adapter, &body);
+    jni_image_outcome(&mut env, outcome)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_imageHttpError(
+    env: JNIEnv,
+    _: JObject,
+    body: JString,
+) -> jstring {
+    let body = string(&env, &body).unwrap_or_default();
+    match chat_ui::image_response::http_error_message(&body) {
+        Some(message) => output(&env, &message),
+        None => null_mut(),
+    }
 }
 
 #[no_mangle]
