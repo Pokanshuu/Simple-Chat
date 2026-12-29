@@ -10172,6 +10172,86 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_effectiveModelId(
     )
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_officialChatRoot(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    match chat_ui::endpoint_rules::official_chat_root(&base_url) {
+        Some(root) => output(&env, &root),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_openAiVersionedBase(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::endpoint_rules::open_ai_versioned_base(&base_url),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatCompletionsUrl(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::endpoint_rules::chat_completions_url(&base_url),
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_modelsUrl(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jstring {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    output(&env, &chat_ui::endpoint_rules::models_url(&base_url))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_supportsAnthropicPromptCaching(
+    env: JNIEnv,
+    _: JObject,
+    base_url: JString,
+) -> jboolean {
+    let base_url = string(&env, &base_url).unwrap_or_default();
+    if chat_ui::endpoint_rules::supports_anthropic_prompt_caching(&base_url) {
+        1
+    } else {
+        0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_serviceApiEndpoint(
+    env: JNIEnv,
+    _: JObject,
+    chat_base_url: JString,
+    configured_base_url: JString,
+    path: JString,
+) -> jstring {
+    let chat_base_url = string(&env, &chat_base_url).unwrap_or_default();
+    let configured_base_url = string(&env, &configured_base_url).unwrap_or_default();
+    let path = string(&env, &path).unwrap_or_default();
+    match chat_ui::endpoint_rules::service_api_endpoint(&chat_base_url, &configured_base_url, &path) {
+        Some(endpoint) => output(&env, &endpoint),
+        None => null_mut(),
+    }
+}
+
 fn thinking_during(name: &str) -> chat_ui::thinking_display::ThinkingDuring {
     match name {
         "PARTIAL" => chat_ui::thinking_display::ThinkingDuring::Partial,

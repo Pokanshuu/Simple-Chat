@@ -343,6 +343,13 @@ internal object NativeCore {
     external fun isOfficialDeepSeekEndpoint(baseUrl: String): Boolean
     external fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean
     external fun effectiveModelId(baseUrl: String, modelId: String): String
+    // Endpoint URL assembly and Service API path validation (chat-ui::endpoint_rules).
+    external fun officialChatRoot(baseUrl: String): String?
+    external fun openAiVersionedBase(baseUrl: String): String
+    external fun chatCompletionsUrl(baseUrl: String): String
+    external fun modelsUrl(baseUrl: String): String
+    external fun supportsAnthropicPromptCaching(baseUrl: String): Boolean
+    external fun serviceApiEndpoint(chatBaseUrl: String, configuredBaseUrl: String, path: String): String?
     // Thinking display policy rules (chat-ui::thinking_display).
     external fun thinkingFromLegacyAutoCollapse(autoCollapse: Int): String?
     external fun thinkingEffectiveDuring(expand: Boolean, during: String): String

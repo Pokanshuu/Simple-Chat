@@ -5,7 +5,6 @@ import com.simplechat.app.R
 import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.Res
 import kotlinx.serialization.Serializable
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 服务商。三选一，见设计文档 §5.2。
@@ -314,7 +313,7 @@ internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
  * DeepSeek 的兼容端点走自动上下文缓存，发这个字段既无收益、多一个被网关拒绝的风险。
  */
 internal fun supportsAnthropicPromptCaching(baseUrl: String): Boolean =
-    baseUrl.trim().toHttpUrlOrNull()?.let { it.isHttps && it.host == "api.anthropic.com" } == true
+    NativeCore.supportsAnthropicPromptCaching(baseUrl)
 
 internal fun normalizedGeminiModel(id: String): String = id.lowercase().removePrefix("google/")
     .removePrefix("models/").replace(geminiPreviewSuffix, "")
@@ -331,15 +330,7 @@ internal fun effectiveModelId(baseUrl: String, id: String): String =
 
 /** Only strip known API routes on the official host. Preserve /beta and gateway prefixes. */
 internal fun officialChatRoot(baseUrl: String): String? {
-    val url = baseUrl.trim().toHttpUrlOrNull() ?: return null
-    if (!isOfficialDeepSeekEndpoint(baseUrl) || url.query != null || url.fragment != null) return null
-    val path = url.encodedPath.trimEnd('/')
-    val root = when (path) {
-        "/anthropic", "/anthropic/v1", "/anthropic/v1/messages", "/responses", "/models", "/chat/completions" -> ""
-        "/v1/chat/completions", "/v1/responses", "/v1/models" -> "/v1"
-        else -> path
-    }
-    return url.newBuilder().encodedPath(root.ifEmpty { "/" }).build().toString().trimEnd('/')
+    return NativeCore.officialChatRoot(baseUrl)
 }
 
 /** 服务商配置。 */
@@ -405,21 +396,11 @@ enum class ApiStyle {
 }
 
 /** 拼装 `/chat/completions` 地址，兼容用户填不填 `/v1`、末尾带不带斜杠。 */
-fun chatCompletionsUrl(baseUrl: String): String {
-    val base = officialChatRoot(baseUrl) ?: openAiVersionedBase(baseUrl)
-    return if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
-}
+fun chatCompletionsUrl(baseUrl: String): String = NativeCore.chatCompletionsUrl(baseUrl)
 
 /** 拼装 `/models` 地址。 */
-fun modelsUrl(baseUrl: String): String {
-    val base = openAiVersionedBase(baseUrl)
-    return if (base.endsWith("/models")) base else "${base.removeSuffix("/chat/completions").removeSuffix("/responses")}/models"
-}
-internal fun openAiVersionedBase(baseUrl: String): String {
-    val base = baseUrl.trim().trimEnd('/')
-    val url = base.toHttpUrlOrNull()
-    return if (url?.host == "api.openai.com" && url.encodedPath == "/") "$base/v1" else base
-}
+fun modelsUrl(baseUrl: String): String = NativeCore.modelsUrl(baseUrl)
+internal fun openAiVersionedBase(baseUrl: String): String = NativeCore.openAiVersionedBase(baseUrl)
 
 /**
  * Base URL 是否指向 **DeepSeek 官方域**。
