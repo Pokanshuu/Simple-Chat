@@ -1,7 +1,20 @@
 package com.simplechat.app.data.sync
 
+import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import java.io.File
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * 多端同步的本地基线与墓碑（docs/40 §50.7）。
@@ -129,7 +142,7 @@ internal data class SyncPlan(
 )
 
 /**
- * 三向比较生成同步计划（纯函数，JVM 可测）。
+ * 三向比较生成同步计划（计划与分片文件名归 Rust `sync_plan`，本地只做 JSON 适配）。
  *
  * 输入与远端无关：网络、文件、仓库都在协调器里；这里只回答"该做什么"。
  *
@@ -148,113 +161,111 @@ internal fun planSync(
     remoteTombstones: List<RemoteTombstone>,
     state: SyncState,
 ): SyncPlan {
-    val actions = mutableListOf<SyncAction>()
-    val conflicts = mutableListOf<SyncConflict>()
-    val activeById = active.associateBy { it.conversationId }
-
-    // ① 本机待上传的墓碑：上传墓碑 + 删除远端分片。
-    val pendingIds = state.pendingTombstones.mapTo(HashSet()) { it.conversationId }
-    state.pendingTombstones.forEach { tombstone ->
-        actions += SyncAction.PushTombstone(tombstone.conversationId, tombstone.remoteFile)
-        if (remote.any { it.fileName == tombstone.remoteFile }) {
-            actions += SyncAction.DeleteRemote(tombstone.remoteFile)
-        }
-    }
-
-    // ② 基线里在本机彻底消失（且不在回收站）的会话 → 传播删除。
-    state.baselines.forEach { (id, baseline) ->
-        if (id !in localIds && id !in pendingIds && id !in trashedIds) {
-            actions += SyncAction.PushTombstone(id, baseline.remoteFile)
-            if (remote.any { it.fileName == baseline.remoteFile }) {
-                actions += SyncAction.DeleteRemote(baseline.remoteFile)
+    val request = buildJsonObject {
+        put("active", buildJsonArray {
+            active.forEach { shard ->
+                add(buildJsonObject {
+                    put("conversationId", shard.conversationId)
+                    put("hash", shard.hash)
+                })
             }
-        }
-    }
-
-    // ③ 远端墓碑：删除让位于数据。
-    val tombstonedIds = remoteTombstones.mapNotNullTo(HashSet()) { it.conversationId }
-    for (id in tombstonedIds) {
-        val local = activeById[id] ?: continue
-        if (id in trashedIds) continue
-        val baseline = state.baselines[id]
-        val localChanged = baseline == null || local.hash != baseline.localHash
-        if (localChanged) {
-            // 本机有改动：保留本机内容并回传，冲突记一笔。
-            actions += SyncAction.Push(
-                conversationId = id,
-                remoteFile = davFileName(id),
-                ifMatch = baseline?.remoteEtag,
-                ifNoneMatch = false,
-                reason = PushReason.DELETE_WON,
-            )
-            conflicts += SyncConflict(id, SyncConflictKind.DELETED_REMOTE_KEPT_LOCAL)
-        } else {
-            actions += SyncAction.DeleteLocal(id)
-        }
-    }
-
-    // ④ 本地活动会话 vs 远端分片。
-    val remoteByFile = remote.associateBy { it.fileName }
-    val remoteByConversation = remote.mapNotNull { entry ->
-        entry.conversationId?.let { it to entry }
-    }.toMap()
-    active.filter { it.conversationId !in tombstonedIds }.forEach { local ->
-        val id = local.conversationId
-        if (id in pendingIds) return@forEach
-        val fileName = davFileName(id)
-        val baseline = state.baselines[id]
-        val remoteEntry = remoteByFile[fileName] ?: remoteByConversation[id]
-        if (remoteEntry == null) {
-            // 远端没有：新会话直接建；基线在但远端没了 → 视为"远端被删"仍回传本机。
-            actions += SyncAction.Push(
-                conversationId = id,
-                remoteFile = fileName,
-                ifMatch = baseline?.remoteEtag,
-                ifNoneMatch = baseline == null,
-                reason = if (baseline == null) PushReason.NEW else PushReason.LOCAL_CHANGED,
-            )
-            return@forEach
-        }
-        if (baseline == null) {
-            // 两边都有、从没同步过：先下载比内容；不覆盖任何一边，记冲突。
-            actions += SyncAction.PullCompare(id, remoteEntry.fileName, remoteEntry.etag)
-            conflicts += SyncConflict(id, SyncConflictKind.BOTH_CHANGED)
-            return@forEach
-        }
-        val localChanged = local.hash != baseline.localHash
-        val remoteChanged = remoteEntry.etag == null || remoteEntry.etag != baseline.remoteEtag
-        when {
-            !localChanged && !remoteChanged -> Unit
-            localChanged && !remoteChanged -> actions += SyncAction.Push(
-                conversationId = id,
-                remoteFile = remoteEntry.fileName,
-                ifMatch = baseline.remoteEtag,
-                ifNoneMatch = false,
-                reason = PushReason.LOCAL_CHANGED,
-            )
-            !localChanged && remoteChanged -> actions += SyncAction.Pull(
-                conversationId = id,
-                remoteFile = remoteEntry.fileName,
-                etag = remoteEntry.etag,
-            )
-            else -> {
-                actions += SyncAction.PullCompare(id, remoteEntry.fileName, remoteEntry.etag)
-                conflicts += SyncConflict(id, SyncConflictKind.BOTH_CHANGED)
+        })
+        put("localIds", buildJsonArray { localIds.forEach { add(it) } })
+        put("trashedIds", buildJsonArray { trashedIds.forEach { add(it) } })
+        put("remote", buildJsonArray {
+            remote.forEach { shard ->
+                add(buildJsonObject {
+                    put("fileName", shard.fileName)
+                    shard.etag?.let { put("etag", it) }
+                    shard.conversationId?.let { put("conversationId", it) }
+                    put("isDirectory", shard.isDirectory)
+                })
             }
-        }
+        })
+        put("remoteTombstones", buildJsonArray {
+            remoteTombstones.forEach { tombstone ->
+                add(buildJsonObject {
+                    put("fileName", tombstone.fileName)
+                    tombstone.etag?.let { put("etag", it) }
+                    tombstone.conversationId?.let { put("conversationId", it) }
+                })
+            }
+        })
+        put("state", buildJsonObject {
+            put("baselines", buildJsonArray {
+                state.baselines.forEach { (id, baseline) ->
+                    add(buildJsonObject {
+                        put("id", id)
+                        put("localHash", baseline.localHash)
+                        baseline.remoteEtag?.let { put("remoteEtag", it) }
+                        put("remoteFile", baseline.remoteFile)
+                    })
+                }
+            })
+            put("pendingTombstones", buildJsonArray {
+                state.pendingTombstones.forEach { tombstone ->
+                    add(buildJsonObject {
+                        put("conversationId", tombstone.conversationId)
+                        put("remoteFile", tombstone.remoteFile)
+                    })
+                }
+            })
+        })
     }
-
-    // ⑤ 本机从未见过的远端分片 → 新设备首次同步。
-    val baselineFiles = state.baselines.values.mapTo(HashSet()) { it.remoteFile }
-    val localFiles = active.mapTo(HashSet()) { davFileName(it.conversationId) }
-    remote.forEach { entry ->
-        if (entry.isDirectory) return@forEach
-        if (entry.fileName in baselineFiles || entry.fileName in localFiles) return@forEach
-        if (entry.conversationId != null && entry.conversationId in localIds) return@forEach
-        actions += SyncAction.PullUnknown(entry.fileName, entry.etag)
+    val raw = requireNotNull(NativeCore.syncPlan(request.toString())) {
+        "Native sync plan returned null"
     }
-
+    val root = apiProfileJson.parseToJsonElement(raw).jsonObject
+    val actions = root.getValue("actions").jsonArray.map(::decodeSyncAction)
+    val conflicts = root.getValue("conflicts").jsonArray.map { element ->
+        val conflict = element.jsonObject
+        SyncConflict(
+            conversationId = conflict.getValue("conversationId").jsonPrimitive.content,
+            kind = SyncConflictKind.valueOf(conflict.getValue("kind").jsonPrimitive.content),
+        )
+    }
     return SyncPlan(actions, conflicts)
+}
+
+private fun JsonObject.nullableString(key: String): String? =
+    this[key]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+
+private fun decodeSyncAction(element: JsonElement): SyncAction {
+    val action = element.jsonObject
+    return when (action.getValue("type").jsonPrimitive.content) {
+        "push" -> SyncAction.Push(
+            conversationId = action.getValue("conversationId").jsonPrimitive.content,
+            remoteFile = action.getValue("remoteFile").jsonPrimitive.content,
+            ifMatch = action.nullableString("ifMatch"),
+            ifNoneMatch = action.getValue("ifNoneMatch").jsonPrimitive.boolean,
+            reason = PushReason.valueOf(action.getValue("reason").jsonPrimitive.content),
+        )
+        "pull" -> SyncAction.Pull(
+            conversationId = action.getValue("conversationId").jsonPrimitive.content,
+            remoteFile = action.getValue("remoteFile").jsonPrimitive.content,
+            etag = action.nullableString("etag"),
+        )
+        "pullCompare" -> SyncAction.PullCompare(
+            conversationId = action.getValue("conversationId").jsonPrimitive.content,
+            remoteFile = action.getValue("remoteFile").jsonPrimitive.content,
+            etag = action.nullableString("etag"),
+        )
+        "pullUnknown" -> SyncAction.PullUnknown(
+            remoteFile = action.getValue("remoteFile").jsonPrimitive.content,
+            etag = action.nullableString("etag"),
+        )
+        "deleteLocal" -> SyncAction.DeleteLocal(
+            conversationId = action.getValue("conversationId").jsonPrimitive.content,
+        )
+        "pushTombstone" -> SyncAction.PushTombstone(
+            conversationId = action.getValue("conversationId").jsonPrimitive.content,
+            remoteFile = action.getValue("remoteFile").jsonPrimitive.content,
+        )
+        "deleteRemote" -> SyncAction.DeleteRemote(
+            remoteFile = action.getValue("remoteFile").jsonPrimitive.content,
+        )
+        else -> error("Unknown sync action: ${action.getValue("type").jsonPrimitive.content}")
+    }
 }
 
 /** 会话 id → 远端分片文件名（与 [com.simplechat.app.net.davShardFileName] 同一规则）。 */

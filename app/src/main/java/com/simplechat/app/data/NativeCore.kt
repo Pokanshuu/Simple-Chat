@@ -567,6 +567,8 @@ internal object NativeCore {
     external fun syncSettingsFree(handle: Long)
     external fun syncSettingsDispatch(handle: Long, eventJson: String): String?
     external fun syncSettingsSnapshot(handle: Long): String?
+    external fun syncPlan(requestJson: String): String?
+    external fun davShardFileName(conversationId: String): String
 
     // Rust-owned settings overlay targets (chat-ui::settings_overlays):
     // custom theme editor / icon-restart confirmation. Independent 27th registry.

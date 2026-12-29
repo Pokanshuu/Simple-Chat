@@ -15083,6 +15083,32 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_syncSettingsSnaps
     })
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_syncPlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let request_json = string(&env, &request_json).unwrap_or_default();
+    match chat_ui::sync_plan::plan(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_davShardFileName(
+    env: JNIEnv,
+    _: JObject,
+    conversation_id: JString,
+) -> jstring {
+    let conversation_id = string(&env, &conversation_id).unwrap_or_default();
+    output(
+        &env,
+        &chat_ui::sync_plan::dav_shard_file_name(&conversation_id),
+    )
+}
+
 mod settings_overlays {
     use chat_ui::SettingsOverlaysState;
     use std::collections::HashMap;

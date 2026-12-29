@@ -1,7 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.data.NativeCore
 import java.io.StringReader
-import java.security.MessageDigest
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Document
 import org.w3c.dom.Element
@@ -176,9 +176,7 @@ internal fun normalizeDavEtag(raw: String?): String? {
 
 /** 会话 id → 远端分片文件名：SHA-256 十六进制，避免中文/特殊字符路径。 */
 internal fun davShardFileName(conversationId: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(conversationId.toByteArray(Charsets.UTF_8))
-    // Byte 是带符号的：先 and 0xff 再格式化成两位十六进制。
-    return digest.joinToString("") { "%02x".format(it.toInt() and 0xff) } + ".json"
+    return NativeCore.davShardFileName(conversationId)
 }
 
 /** 远端分片文件名 → 会话 id 不可能（哈希不可逆）——同步状态里反向记录文件名。 */
