@@ -92,6 +92,7 @@ import com.simplechat.app.net.WebResearchSession
 import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.shouldRestartForSearchSwitch
 import com.simplechat.app.net.AgentSearchRoute
+import com.simplechat.app.net.webSearchPlan
 import com.simplechat.app.net.AgentToolOutcome
 import com.simplechat.app.net.AgentToolStatus
 import com.simplechat.app.net.diagnosticToken
@@ -464,22 +465,16 @@ class ChatViewModel(
 
     val apiStyle: ApiStyle get() = chatStored.apiStyle
 
-    private fun selectedSearchRoute(): AgentSearchRoute {
-        val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
-        return AgentSearchRoute.resolve(baseUrl, effectiveModelId(baseUrl, settings.model.id), apiStyle,
-            imageTool = false, independent = stored.hasConfiguredSearchApi)
-    }
-
-    /**
-     * 自动联网搜索（OpenAI 官方 `gpt-5-search-api` 一类）的**路由判定**，不含会话契约。
-     * 请求装配 `startStream` 用同一组入参（端点 / effectiveModelId / 实际协议）调用它。
-     */
-    private fun automaticSearchOnRoute(
-        baseUrl: String,
-        modelId: String,
-        style: ApiStyle,
-    ): Boolean = com.simplechat.app.net.isOfficialOpenAiEndpoint(baseUrl) &&
-        com.simplechat.app.net.usesAutomaticOpenAiSearch(modelId, style)
+    private fun webSearchState(routeProfileId: String = stored.activeApiProfileId) = webSearchPlan(
+        baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl },
+        modelId = settings.model.id,
+        apiStyle = apiStyle,
+        hasConfiguredSearchApi = stored.hasConfiguredSearchApi,
+        manualSwitch = webSearch,
+        activeProfileId = stored.activeApiProfileId,
+        routeProfileId = routeProfileId,
+        snapshotAllowsWebSearch = agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH),
+    )
 
     /**
      * 自动搜索对本会话是否实际生效。
@@ -487,14 +482,9 @@ class ChatViewModel(
      * 已冻结的会话只有快照允许 `web_search` 时才算数 —— 否则把当前 profile 切到自动搜索
      * 模型就会绕过冻结、把会话从未启用的搜索重新打开。旧会话（无快照）仍按路由判断。
      */
-    val automaticWebSearch: Boolean
-        get() {
-            if (agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH) == false) return false
-            val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
-            return automaticSearchOnRoute(baseUrl, effectiveModelId(baseUrl, settings.model.id), apiStyle)
-        }
+    val automaticWebSearch: Boolean get() = webSearchState().automatic
 
-    val supportsWebSearch: Boolean get() = selectedSearchRoute() != AgentSearchRoute.UNAVAILABLE
+    val supportsWebSearch: Boolean get() = webSearchState().supports
     val attachmentSettings: StoredSettings get() = stored.copy(modelId = settings.model.id)
 
     /** Keep the optimistic switch until DataStore acknowledges this write or the profile changes. */
@@ -520,8 +510,7 @@ class ChatViewModel(
      * 同源：已冻结的会话以快照为准；旧会话要求仍是发起请求时的 profile 才认当前开关。
      */
     private fun liveSearchSwitch(routeProfileId: String = stored.activeApiProfileId): Boolean =
-        agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH)
-            ?: (stored.activeApiProfileId == routeProfileId && webSearch)
+        webSearchState(routeProfileId).liveSwitch
 
     /**
      * 界面上应显示的联网搜索状态（含自动搜索），与请求此刻会不会联网同源。
@@ -531,14 +520,14 @@ class ChatViewModel(
      * UI 的输入栏激活态与思考面板开关状态都应读本属性（而不是 [webSearch] / 路由自动搜索）。
      */
     val effectiveWebSearch: Boolean
-        get() = automaticWebSearch || (supportsWebSearch && liveSearchSwitch())
+        get() = webSearchState().effective
 
     /**
      * 联网开关当前是否可拨动：通道支持、不是自动搜索、且该会话尚未冻结工具。
      * 与 [toggleWebSearch] 的守卫保持同一套判断；UI 的点击/开关 enabled 应读本属性。
      */
     val canToggleWebSearch: Boolean
-        get() = supportsWebSearch && !automaticWebSearch && !toolsFrozen
+        get() = webSearchState().canToggle
 
     /**
      * 思考过程展示策略（设置页「对话行为」）。

@@ -7739,6 +7739,19 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_agentSessionPlan(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_simplechat_app_data_NativeCore_webSearchStatePlan(
+    env: JNIEnv,
+    _: JObject,
+    request_json: JString,
+) -> jstring {
+    let request_json = string(&env, &request_json).unwrap_or_default();
+    match chat_ui::web_search_state::plan(&request_json) {
+        Some(json) => output(&env, &json),
+        None => null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksNew(
     _: JNIEnv,
     _: JObject,

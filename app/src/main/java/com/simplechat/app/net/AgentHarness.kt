@@ -1,7 +1,13 @@
 package com.simplechat.app.net
 
 import com.simplechat.app.data.NativeCore
+import com.simplechat.app.data.apiProfileJson
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 internal enum class AgentSearchRoute {
     UNAVAILABLE, INDEPENDENT, FLASH_NATIVE, FLASH_BRIDGE, RESPONSES_NATIVE, AUTOMATIC;
@@ -18,6 +24,48 @@ internal enum class AgentSearchRoute {
             )
         }
     }
+}
+
+/** 动态联网状态（Rust `chat_ui::web_search_state`）：自动搜索、手动开关、冻结快照的同源判定。 */
+internal data class WebSearchState(
+    val automatic: Boolean,
+    val supports: Boolean,
+    val liveSwitch: Boolean,
+    val effective: Boolean,
+    val canToggle: Boolean,
+)
+
+internal fun webSearchPlan(
+    baseUrl: String,
+    modelId: String,
+    apiStyle: ApiStyle,
+    hasConfiguredSearchApi: Boolean,
+    manualSwitch: Boolean,
+    activeProfileId: String,
+    routeProfileId: String,
+    snapshotAllowsWebSearch: Boolean?,
+): WebSearchState {
+    val request = buildJsonObject {
+        put("baseUrl", baseUrl)
+        put("modelId", modelId)
+        put("apiStyle", apiStyle.name)
+        put("hasConfiguredSearchApi", hasConfiguredSearchApi)
+        put("manualSwitch", manualSwitch)
+        put("activeProfileId", activeProfileId)
+        put("routeProfileId", routeProfileId)
+        snapshotAllowsWebSearch?.let { put("snapshotAllowsWebSearch", it) }
+    }
+    val raw = requireNotNull(NativeCore.webSearchStatePlan(request.toString())) {
+        "Native web search state returned null"
+    }
+    val value = apiProfileJson.parseToJsonElement(raw).jsonObject
+    return WebSearchState(
+        automatic = value.getValue("automatic").jsonPrimitive.boolean,
+        supports = value.getValue("supports").jsonPrimitive.boolean,
+        liveSwitch = value.getValue("liveSwitch").jsonPrimitive.boolean,
+        effective = value.getValue("effective").jsonPrimitive.boolean,
+        canToggle = value.getValue("canToggle").jsonPrimitive.boolean,
+    )
 }
 
 internal fun diagnosticToken(value: String?): String = value?.takeIf {

@@ -236,6 +236,7 @@ pub mod endpoint_rules;
 pub mod search_route;
 pub mod agent_session_plan;
 pub mod voice_rules;
+pub mod web_search_state;
 pub mod speech_drain;
 pub mod speech_text;
 pub mod repository_text_rules;
