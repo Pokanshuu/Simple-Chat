@@ -34,9 +34,6 @@ import androidx.compose.ui.res.vectorResource
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.*
-import com.simplechat.app.data.InterfaceControl
-import dev.simpleui.android.FusedIconPair
-import dev.simpleui.android.FusedAction
 import androidx.compose.ui.platform.testTag
 
 private val TopBarActionSize = 48.dp
@@ -116,9 +113,6 @@ fun ChatTopBar(
             val soundTint = if (autoReadAloud) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground
             val defaultTint = MaterialTheme.colorScheme.onBackground
             FusedIconPair(
-                color = floatingPanelSurface(InterfaceControl.INPUT_PANEL),
-                scene = null,
-                surfaceSize = TopBarActionSize,
                 first = FusedAction(onToggleAutoReadAloud, label) {
                     Icon(ImageVector.vectorResource(soundIcon), label, Modifier.size(iconSize), tint = soundTint)
                 },

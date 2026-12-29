@@ -25,7 +25,7 @@ import com.simplechat.app.ui.markdown.LocalSearchHighlight
 import com.simplechat.app.ui.markdown.LocalSearchViewport
 import com.simplechat.app.ui.markdown.SearchViewport
 import com.simplechat.app.ui.markdown.rememberSearchTextDecoration
-import dev.simpleui.android.SimpleDialogTextAction
+import com.simplechat.app.ui.common.SimpleDialogTextAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

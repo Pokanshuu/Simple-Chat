@@ -1,13 +1,6 @@
 package com.simplechat.app.ui.chat
 
-import dev.simpleui.android.restingSurfaceClip
-import dev.simpleui.android.SimpleBannerBar
-import dev.simpleui.android.SimpleDialogTextAction
 import com.simplechat.app.ui.common.VendorAwarePickMultipleVisualMedia
-import dev.simpleui.android.RevealScaffold
-import dev.simpleui.android.RevealSide
-import dev.simpleui.android.RevealState
-import dev.simpleui.android.rememberRevealState
 import com.simplechat.app.ui.theme.LocalInputStyle
 import com.simplechat.app.ui.theme.InputStylePreset
 import android.Manifest
@@ -85,6 +78,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -142,7 +136,8 @@ import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MotionEasing
-import dev.simpleui.android.dismissKeyboardOnTouch
+import com.simplechat.app.ui.common.SimpleDialogTextAction
+import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.drawWallpaper
@@ -2663,7 +2658,7 @@ internal fun BackToBottomButton(
                             spec = AppTheme.tokens.shadow.floating,
                             opacity = surface.alpha,
                         )
-                        .restingSurfaceClip(CircleShape, surface)
+                        .clip(CircleShape)
                         .floatingGlassBackground(colors.card, InterfaceControl.SCROLL_BUTTON, surface)
                         .border(1.dp, colors.outline, CircleShape)
                         .clickable(onClick = onClick),

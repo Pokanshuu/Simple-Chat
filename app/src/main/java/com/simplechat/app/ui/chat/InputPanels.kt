@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import dev.simpleui.android.restingSurfaceClip
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.vectorResource
@@ -87,6 +86,7 @@ import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.SegmentedSwitch
 import com.simplechat.app.ui.common.SoftShape
+import com.simplechat.app.ui.common.UiGrid
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.floatingPanelSurface
 import kotlin.math.roundToInt
@@ -107,7 +107,7 @@ internal val PanelOpenEasing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
 /** 输入栏与面板之间的间距；它属于容器，不属于面板投影。 */
 internal val PanelTopGap = 10.dp
 
-internal val InputPanelContentInset = dev.simpleui.android.UiGrid.spaceLg
+internal val InputPanelContentInset = UiGrid.spaceLg
 
 
 /**
@@ -185,7 +185,7 @@ fun InputPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .restingSurfaceClip(shape, surface)
+                            .clip(shape)
                             // 悬浮玻璃（docs/32 §32.3.3），与输入栏同一个值、同一套下限
                             .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface)
                             .border(

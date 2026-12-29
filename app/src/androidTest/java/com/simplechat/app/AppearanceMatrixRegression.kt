@@ -45,9 +45,9 @@ import com.simplechat.app.ui.theme.ApplySystemBarAppearance
 import com.simplechat.app.ui.theme.InputStylePreset
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
-import dev.simpleui.android.RevealSide
-import dev.simpleui.android.RevealState
-import dev.simpleui.android.rememberRevealState
+import com.simplechat.app.ui.chat.RevealSide
+import com.simplechat.app.ui.chat.RevealState
+import com.simplechat.app.ui.chat.rememberRevealState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

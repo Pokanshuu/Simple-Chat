@@ -37,8 +37,8 @@ import com.simplechat.app.ui.common.controlPalette
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SoftShape
-import dev.simpleui.android.SimpleCheckbox
-import dev.simpleui.android.SimpleSettingsRowDivider
+import com.simplechat.app.ui.common.SimpleCheckbox
+import com.simplechat.app.ui.common.SimpleSettingsRowDivider
 import com.simplechat.app.ui.theme.LocalChatColors
 
 @Composable

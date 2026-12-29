@@ -33,7 +33,7 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.ui.common.AppIcons
 import com.simplechat.app.ui.common.LocalUseSimpleCatIcon
 import com.simplechat.app.ui.common.PillShape
-import dev.simpleui.android.SimpleCatLoadingIndicator
+import com.simplechat.app.ui.common.SimpleCatLoadingIndicator
 import com.simplechat.app.ui.theme.LocalChatColors
 
 /**

@@ -32,7 +32,7 @@ import com.simplechat.app.data.Res
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 
-typealias InputStylePreset = dev.simpleui.android.ComposerStyle
+typealias InputStylePreset = com.simplechat.app.ui.chat.ComposerStyle
 
 
 /**

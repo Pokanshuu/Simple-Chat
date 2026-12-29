@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
-import dev.simpleui.android.simpleRowClick
+import com.simplechat.app.ui.common.simpleRowClick
 import com.simplechat.app.ui.theme.LocalChatColors
 
 /*

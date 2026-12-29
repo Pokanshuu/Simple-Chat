@@ -1,9 +1,9 @@
 package com.simplechat.app.ui
 
 import androidx.activity.compose.BackHandler
-import dev.simpleui.android.RevealSide
-import dev.simpleui.android.RevealState
-import dev.simpleui.android.rememberRevealState
+import com.simplechat.app.ui.chat.RevealSide
+import com.simplechat.app.ui.chat.RevealState
+import com.simplechat.app.ui.chat.rememberRevealState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState

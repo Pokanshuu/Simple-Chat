@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import dev.simpleui.android.restingSurfaceClip
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -70,7 +69,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.res.vectorResource
 import com.simplechat.app.R
 import com.simplechat.app.data.NativeCore
-import dev.simpleui.android.simpleRowClick
+import com.simplechat.app.ui.common.simpleRowClick
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
@@ -85,8 +84,6 @@ import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.ProgressRing
 import com.simplechat.app.ui.theme.LocalChatColors
-import dev.simpleui.android.PromptComposer
-import dev.simpleui.android.PromptComposerEditorDecoration
 import com.simplechat.app.ui.theme.LocalInputStyle
 import com.simplechat.app.ui.theme.InputStylePreset
 import com.simplechat.app.ui.theme.floatingGlassBackground
@@ -298,7 +295,7 @@ internal fun InputBar(
                             spec = AppTheme.tokens.shadow.panel,
                             opacity = background.alpha * shadowStrength,
                         )
-                        .restingSurfaceClip(shape, background)
+                        .clip(shape)
                         .then(
                             when {
                                 voiceState.active -> Modifier.background(background)
