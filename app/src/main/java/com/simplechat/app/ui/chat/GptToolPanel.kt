@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,15 +33,22 @@ import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 
 /**
- * GPT composer tool panel: one tile language for direct actions and tool pages.
+ * Concise (GPT) composer tool panel: one tile language for direct actions plus a
+ * horizontal list menu for the three tool pages.
  *
- * The GPT layout replaces the legacy attachment sheet's list rows with a
- * Compose-native grid. Rules:
- * - 8dp gaps, 16dp panel content inset, shared theme shape for every tile.
+ * Layout rules:
+ * - No drag handle, no section headings ("Add"/"Tools") and no divider: the
+ *   panel is a single floating card whose content leads with the actions.
  * - Direct actions use 4 columns when "Generate image" is offered, 3 otherwise.
- * - Tools always use 3 columns so Thinking / Settings / Context form one row.
- * - Every tile is the same height and renders icon above label. No control
- *   press glass, ripple shim or Simple_UI style context is involved.
+ * - Tools form ONE horizontal menu row, in this order: chat settings, thinking &
+ *   models, context. Each item is an equal-width soft pill with the icon and label
+ *   side by side (a list-menu row, not an icon-over-label tile). Labels wrap to two
+ *   lines instead of being squeezed; the 48dp row keeps every item easy to hit.
+ * - Every direct action still uses the same height and icon-over-label tile, with
+ *   no control press glass, ripple shim or Simple_UI style context involved.
+ *
+ * The footer tool labels are shared with the subpage headers through
+ * [gptPanelToolTitleRes], so the menu and the page header can never drift apart.
  */
 @Composable
 internal fun GptToolPanelContent(
@@ -58,21 +66,34 @@ internal fun GptToolPanelContent(
             add(GptToolSpec(stringResource(R.string.attach_generate_image), AppIcons.ImageEdit, onGenerateImage))
         }
     }
+    // Order is intentional: chat settings, thinking & models, context.
     val tools = listOf(
-        GptToolSpec(stringResource(R.string.input_thinking), AppIcons.Sparkles) { onNavigate(InputPanelState.THINKING) },
-        GptToolSpec(stringResource(R.string.input_settings), AppIcons.Settings) { onNavigate(InputPanelState.SETTINGS) },
-        GptToolSpec(stringResource(R.string.stats_context_usage), AppIcons.Info) { onNavigate(InputPanelState.STATS) },
+        GptToolSpec(stringResource(R.string.input_settings), AppIcons.Settings) {
+            onNavigate(InputPanelState.SETTINGS)
+        },
+        GptToolSpec(stringResource(R.string.input_tool_thinking), AppIcons.Sparkles) {
+            onNavigate(InputPanelState.THINKING)
+        },
+        GptToolSpec(stringResource(R.string.input_tool_context), AppIcons.Info) {
+            onNavigate(InputPanelState.STATS)
+        },
     )
 
-    PanelSectionTitle(stringResource(R.string.gpt_panel_add))
-    Spacer(Modifier.height(8.dp))
     GptToolGrid(actions, columns = if (actions.size >= 4) 4 else 3)
-    Spacer(Modifier.height(14.dp))
-    PanelDivider()
-    Spacer(Modifier.height(14.dp))
-    PanelSectionTitle(stringResource(R.string.gpt_panel_tools))
-    Spacer(Modifier.height(8.dp))
-    GptToolGrid(tools, columns = 3)
+    Spacer(Modifier.height(10.dp))
+    GptToolMenu(tools)
+}
+
+/**
+ * Page title for a concise subpage; `null` for the attachments root, which has no
+ * header. Shared by the horizontal tool menu above and [ConcisePanelHeader].
+ */
+@StringRes
+internal fun gptPanelToolTitleRes(page: InputPanelState): Int? = when (page) {
+    InputPanelState.SETTINGS -> R.string.input_settings
+    InputPanelState.THINKING -> R.string.input_tool_thinking
+    InputPanelState.STATS -> R.string.input_tool_context
+    else -> null
 }
 
 private data class GptToolSpec(
@@ -125,6 +146,60 @@ private fun GptToolTile(tool: GptToolSpec, modifier: Modifier = Modifier) {
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.height(6.dp))
+        Text(
+            text = tool.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** One horizontal row of equal-width menu items (3 destinations, 8dp gaps). */
+@Composable
+private fun GptToolMenu(tools: List<GptToolSpec>) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        tools.forEach { tool ->
+            GptToolMenuItem(tool, Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+}
+
+/**
+ * A compact horizontal list-menu item: icon + label side by side in a soft pill.
+ *
+ * At the 360dp reference width each of the three items is ~93dp wide. Keeping the
+ * horizontal padding at 4dp and the icon at 18dp leaves ~62dp for the label, so a
+ * five-character Chinese label fits on one line; the longer English labels
+ * ("Chat settings", "Thinking & models") wrap onto two lines rather than being
+ * squeezed or truncated. Content is centred, and the shared row uses
+ * [IntrinsicSize.Min] so all three pills keep the same height.
+ */
+@Composable
+private fun GptToolMenuItem(tool: GptToolSpec, modifier: Modifier = Modifier) {
+    val colors = LocalChatColors.current
+    val shape = AppTheme.tokens.shapes.softShape
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(colors.fieldBackground)
+            .clickable(role = Role.Button, onClick = tool.onClick)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(
+            imageVector = tool.icon,
+            contentDescription = null,
+            tint = colors.processText,
+            modifier = Modifier.size(18.dp),
+        )
         Text(
             text = tool.label,
             style = MaterialTheme.typography.labelMedium,

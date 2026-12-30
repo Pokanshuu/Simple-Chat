@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 一级：设置首页分组 -->
+    <string name="settings_group_models">模型与账户</string>
+    <string name="settings_group_dialogue">对话</string>
+    <string name="settings_group_appearance_display">外观与显示</string>
+    <string name="settings_group_data">数据</string>
+
+    <!-- 一级：入口名与右侧状态摘要 -->
+    <string name="settings_chat_experience">对话体验</string>
+    <string name="settings_voice_and_read_aloud">语音与朗读</string>
+    <string name="settings_voice_summary_on">已开启 · %1$s</string>
+    <string name="settings_data_entry">数据</string>
+    <string name="settings_data_summary_trash">导入 · 导出 · 回收站</string>
+
+    <!-- 通用状态值 -->
+    <string name="settings_state_on">已开启</string>
+    <string name="settings_state_off">已关闭</string>
+
+    <!-- 二级：对话体验 -->
+    <string name="settings_group_reply_thinking">回复与思考</string>
+    <string name="settings_group_search_memory">搜索与记忆</string>
+    <string name="settings_group_context">上下文</string>
+    <string name="settings_reasoning_style">思维链风格</string>
+    <string name="settings_auto_compact_row">自动压缩</string>
+    <string name="settings_auto_compact_value_short">%1$s%% · %2$s</string>
+
+    <!-- 二级：语音与朗读 -->
+    <string name="settings_voice_section_input">输入</string>
+    <string name="settings_voice_empty_short">未找到系统语音引擎，请先安装 TTS 引擎。</string>
+
+    <!-- 二级：外观 -->
+    <string name="settings_group_interface">界面</string>
+    <string name="settings_group_font_wallpaper">字体与壁纸</string>
+    <string name="settings_accent_color">主题色</string>
+
+    <!-- 二级：数据管理 -->
+    <string name="settings_group_export">导出</string>
+    <string name="settings_group_import">导入</string>
+    <string name="settings_import_hint_short">支持 SimpleChat、Chatbox 与 DeepSeek 备份</string>
+    <string name="settings_deepseek_share_hint_short">仅当前对话与思考；附件不可恢复</string>
+</resources>

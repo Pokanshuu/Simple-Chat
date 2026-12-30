@@ -77,7 +77,6 @@ internal fun ToolApisPage(stored: StoredSettings, onOpenSearch: () -> Unit, onOp
                 else -> stringResource(R.string.service_disabled)
             }, onOpenImage)
     }
-    ServiceNote(stringResource(R.string.service_shared_settings))
 }
 
 @Composable

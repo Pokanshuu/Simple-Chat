@@ -20,9 +20,15 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.WallpaperState
 import androidx.core.view.ViewCompat
@@ -47,6 +53,7 @@ import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.ThemeMode
 import com.simplechat.app.ui.chat.RevealSide
 import com.simplechat.app.ui.chat.RevealState
+import com.simplechat.app.ui.chat.RevealUnderlayOverhang
 import com.simplechat.app.ui.chat.rememberRevealState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -683,12 +690,12 @@ internal object AppearanceMatrixRegression {
                 }))
                 activate(named(tools))
                 if (gpt) {
-                    // The GPT panel is a pure Compose grid; every direct action
-                    // and tool tile must remain present with a clickable target.
+                    // The GPT panel is a pure Compose surface: the action grid and the
+                    // horizontal tool menu must both expose a clickable target per item.
                     for (id in listOf(
                         R.string.attach_camera, R.string.attach_gallery, R.string.attach_file,
-                        R.string.attach_generate_image, R.string.input_thinking,
-                        R.string.input_settings, R.string.stats_context_usage,
+                        R.string.attach_generate_image, R.string.input_tool_thinking,
+                        R.string.input_settings, R.string.input_tool_context,
                     )) {
                         val tile = named(id)
                         check(generateSequence(tile) { it.parent }.any { it.isClickable }) {
@@ -700,11 +707,11 @@ internal object AppearanceMatrixRegression {
                     named(R.string.action_back)
                     back()
                     named(R.string.attach_file)
-                    activate(named(R.string.input_thinking))
+                    activate(named(R.string.input_tool_thinking))
                     named(R.string.action_back)
                     activate(named(R.string.action_back))
                     named(R.string.attach_file)
-                    activate(named(R.string.stats_context_usage))
+                    activate(named(R.string.input_tool_context))
                     named(R.string.context_legend_expand)
                     shot("$prefix-context")
                     back()
@@ -842,16 +849,29 @@ internal object AppearanceMatrixRegression {
                         androidx.activity.compose.BackHandler(enabled = reveal.side == RevealSide.START) { reveal.close() }
                         CompositionLocalProvider(LocalWallpaper provides wallpaper.value) {
                         ChatScreen(vm, { reveal.open(RevealSide.START) }, {}, modifier = Modifier.semantics { testTagsAsResourceId = true }, reveal = reveal, historyUnderlay = {
-                            HistoryDrawerContent(
-                                conversations, id, manage.value, selected.value, pinnedOpen.value,
-                                onTogglePinnedGroup = { pinnedOpen.value = !pinnedOpen.value }, onSearchClick = {},
-                                onClick = { reveal.close() }, onEnterSelection = { manage.value = true },
-                                onToggleSelection = { key -> selected.value = if (key in selected.value) selected.value - key else selected.value + key },
-                                onRename = {}, onTogglePin = {}, onDelete = {},
-                                onExitSelection = { manage.value = false; selected.value = emptyList() },
-                                onPinSelected = {}, onDeleteSelected = {}, onOpenFavorites = {}, onOpenSettings = {},
-                                onManageSelection = { manage.value = true }, onNewConversation = { reveal.close(); vm.newConversation() },
-                            )
+                            /*
+                             * RevealScaffold widens the start underlay by one corner radius toward the
+                             * foreground (see RevealUnderlayOverhang) so the open sheet's rounded corner
+                             * can show the drawer's own backdrop. RootScreen's underlay lays its content
+                             * out at `container - overhang`; this fixture has no backdrop plate, so it
+                             * only needs to keep the drawer content at its normal width, anchored to the
+                             * outer edge like RootScreen does.
+                             */
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                HistoryDrawerContent(
+                                    conversations, id, manage.value, selected.value, pinnedOpen.value,
+                                    onTogglePinnedGroup = { pinnedOpen.value = !pinnedOpen.value }, onSearchClick = {},
+                                    onClick = { reveal.close() }, onEnterSelection = { manage.value = true },
+                                    onToggleSelection = { key -> selected.value = if (key in selected.value) selected.value - key else selected.value + key },
+                                    onRename = {}, onTogglePin = {}, onDelete = {},
+                                    onExitSelection = { manage.value = false; selected.value = emptyList() },
+                                    onPinSelected = {}, onDeleteSelected = {}, onOpenFavorites = {}, onOpenSettings = {},
+                                    onManageSelection = { manage.value = true }, onNewConversation = { reveal.close(); vm.newConversation() },
+                                    modifier = Modifier.align(Alignment.CenterStart)
+                                        .width((maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp))
+                                        .fillMaxHeight(),
+                                )
+                            }
                         })
                         }
                     }

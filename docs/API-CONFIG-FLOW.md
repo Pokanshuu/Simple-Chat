@@ -1,0 +1,198 @@
+# API 配置动线（循序渐进）
+
+> 对应需求：用户原话——“比如 api 配置可以参考这个动线，先填写名称，base url，api 协议之类的，再填写 api key，然后‘测试连接并获取模型列表’，再去选择模型，再去可以进一步地设置模型的参数能力等，循序渐进。”
+>
+> 参考截图（仅作动线参考，不照搬字段）：`artifacts/reference/api-config-ref-1.png`（第三方模型提供商）、`api-config-ref-2.png`（自定义模型 API）、`api-config-ref-3.png`（模型参数）。
+>
+> 同时执行全局 UI 原则：**界面少说话**——靠步骤顺序、分组、占位、按钮状态与折叠层级引导，不写教学段落；只保留必要的限制/风险提示，并尽量短。
+
+## 1. 结论
+
+`SettingsPage.API_PROFILE`（`ApiPage`）从“字段平铺、协议/联网/地区压在最后”改为：
+
+1. **1 · 基础信息**：配置名称 → 服务商 → API 协议 → Base URL（先定义“连什么”）；
+2. **2 · 认证**：API Key（只显示已加密保存 / 未配置）；
+3. **3 · 连接与模型**：主按钮“测试连接并获取模型列表” → 一行结果反馈 → “选择模型” →（选中后）“模型能力与参数”；
+4. **高级设置**：默认折叠，只放智能搜索（按原条件显示）与地区。
+
+关键取舍：
+
+- 数据模型里只有一个协议字段 `apiStyleId`。**可编辑入口只保留一个**，放在“基础信息”的“API 协议”，继续打开原有 `SettingsDialog.ApiStyle`（`AUTO` / `OPENAI` / `OPENAI_RESPONSES` / `ANTHROPIC` 原样保留）。高级设置里不再重复协议或放只读“API 通道”行——同一设置出现两处会让人误以为能分别修改；实际生效通道由该行的当前值表达。
+- 没有新增“保存 / 完成 / 取消”按钮：原有即时保存模型不变，顶部返回键即收尾。
+- 所有回调、持久化、协议解析与 API 路由均未改动；`SettingsNav` 状态机、页面枚举、`SettingsScreenPageBody.kt` 均未改动。
+- 未新增任何数据字段；参考图里本 App 数据模型不支持的部分（多模型集合、输入类型、推理档位编辑等）明确不做，详见 §5。
+
+## 2. 改动前的动线
+
+`ApiPage` 旧顺序（`SettingsScreenParts8.kt` 原 206–326 行）：
+
+| 顺序 | 区块 | 内容 |
+| --- | --- | --- |
+| 0 | 页面顶部 | `profileError` 红字 |
+| 1 | 单卡 | 重命名配置（值 = 配置名称） |
+| 2 | 服务 | 服务商 → Base URL → 模型 → 模型能力（仅已选模型时） |
+| 3 | 鉴权 | API Key → 测试连接 |
+| 4 | 卡片外 | 测试结果（`testResult`，灰色小字） |
+| 5 | 协议通道 | 协议通道 → 智能搜索开关 / 官方 Pro 提示 → 地区 |
+
+问题：
+
+- **协议在最后，但它是“连什么”的一部分**：测试连接、模型列表都依赖协议；切换协议还会清空已拉取的 `modelIds / modelContextWindows / modelMetadata`（现有行为）。用户被要求先看到“测试连接”，却到最后才能改协议。
+- **认证夹在模型中间**：服务 → 模型 → 模型能力 → API Key → 测试连接，基础信息、认证、模型三段交错。
+- **测试与选模型被高级项隔开**：测试结果下面不是“选择模型”，而是协议、联网、地区；模型能力入口又出现在测试之前。
+- **高级项与核心项同权平铺**：协议、搜索、地区占满首屏，和必填的地址/Key 混在一起。
+- **文案偏多**：模型空态提示两句、配置列表提示两句、Pro 提示两句，都在解释操作；地区行还保留着简短用途说明“用于时间地点提醒”（本次保留，它只有六个字且能避免“地区是干什么的”这一疑问）。
+
+## 3. 改动后的动线
+
+### 3.1 进入配置（新建 / 复制 / 编辑）
+
+`ApiProfilesPage` 的入口与逻辑保持原样；收尾时进一步去掉了顶部引导文案、新建/复制两行的副标题（配置行本身已足够表达）：
+
+- **新建配置**：`新建配置` → `SettingsDialog.ApiProfileName`（先填名称，占位“例如：DeepSeek 日常、自建服务器”）→ `createApiProfile` → 创建后直接进入 `ApiPage`（`openProfile`）。
+- **复制当前配置**：同样先确认名称（默认名带“副本”后缀）→ 创建后进入 `ApiPage`。
+- **编辑已有配置**：列表行点击编辑图标进入 `ApiPage`；顶部标题即配置名称，返回键回到配置列表。
+- 原顶部提示已删除（从“逐项枚举 + 自动保存 + 本机/备份说明”的长句，到一句短提示，最终按“少说话”原则整个去掉；列表本身由配置行、选中色/In use 状态和新建/复制两行组成）。
+
+### 3.2 `ApiPage` 主路径
+
+| 步骤 | 行 / 控件（实际文案） | 当前值展示 | 行为（原有回调，签名不变） |
+| --- | --- | --- | --- |
+| 1 基础信息 | **配置名称** | `profile.name` | `onRename` → `ApiProfileName(profile = …)`；重命名即时保存 |
+| 1 基础信息 | **服务商** | `provider.displayName` | `onPick(Provider)` → 切换服务商；现有行为：同时重置为该服务商默认 Base URL/默认模型并清空已拉取模型列表与覆盖（未改） |
+| 1 基础信息 | **API 协议** | `ApiStylePreference` 当前档位文案（如“自动（按端点选择）”） | `onPick(ApiStyle)` → 原有四档；切换后清空已拉取模型列表（未改） |
+| 1 基础信息 | **Base URL** | `stored.baseUrl`，空白时显示 `provider.defaultBaseUrl`；`CUSTOM` 且都为空时显示“未设置” | `onPick(BaseUrl)` → 原有输入框；改动后清空已拉取模型列表（未改） |
+| 2 认证 | **API Key** | “Key 已加密保存” / “未配置” | `onPick(ApiKey)` → 原有密文输入框（`secret = true` 的 `TextInputDialog`）；保存后清空已拉取模型列表（未改）。**任何状态下都不回显 Key 明文/密文** |
+| 3 连接与模型 | **测试连接并获取模型列表**（主按钮） | — | `onTest`（原有）：`fetchModelCatalog` → 成功后把 `ids / contextWindows / metadata` 写回当前配置 → `testResult` = `api_test_ok` 或 `api_test_failed`；`testing` 时按钮禁用并显示“正在测试并获取模型列表…” |
+| 3 连接与模型 | 测试结果（紧贴按钮下方、居中一行） | 成功：`连接成功，可用模型 N 个`；失败：`连接失败：<原因>`（红字） | 只读；不新增结果面板/说明。异常仍走 `profileError`（页面顶部红字），保持原逻辑 |
+| 3 连接与模型 | **选择模型** | `stored.modelId`，空白显示“未选择” | `onPick(Model)` → 原 `ChoiceDialog`：`ModelCatalog.pickerModels`（远端列表优先 + 内置目录补齐），底部有“手动填写模型”；空态提示缩短为“先测试连接，或手动填写模型” |
+| 3 连接与模型 | 模型为空且选择器无任何可选项时，行下一句短引导 | “先测试连接，或手动填写模型” | 仅 `modelId` 为空且 `modelIds` 无有效项、`knownModels(provider)` 为空（即 `CUSTOM` 尚未拉到列表）时显示；其余未选模型场景靠“选择模型 / 未选择”行本身引导，不再加字 |
+| 3 连接与模型 | **模型能力与参数**（仅已选模型时） | 标题 + 一行摘要：如 `上下文 1M · 视觉 · 思考`；有最大输出信息时再带 `最大输出 Nk`，拿不到的项省略 | 整行可点 → `onPick(ModelCapabilities)` → 原能力对话框（图像输入 / 深度思考 / 上下文上限，OpenAI 风格时还有思考请求格式）；未选模型时不显示该入口 |
+
+测试结果为什么能变红但不改 `SettingsScreenPageBody.kt`：失败消息由 `api_test_failed`（`连接失败：%1$s` / `Connection failed: %1$s`）拼出，`ApiPage` 取该模板 `%1$s` 之前的固定前缀，判断 `testResult.startsWith(prefix)` 即用 `colors.danger`；成功消息用 `colors.placeholder`（与现有服务页反馈一致）。这只是配色推断：消息本身及 `PageBody` 的组装逻辑未动，判不出时回落中性色，不会误改文案。
+
+能力摘要取值与“模型能力”对话框同源：`ModelCatalog.find(provider, modelId, stored.modelContextWindows, stored.modelMetadata, stored.modelOverrides)`（内置能力表 + 端点元数据 + 手动覆盖）。摘要包含：
+
+- 上下文窗口：有效值（手动覆盖优先 → 端点值 → 内置基线 → 未知模型默认 128k），用 `TokenEstimate.format` 压成 `128k` / `1M`；
+- 最大输出：仅当有效 `maxOutputTokens > 0` 时显示；数据取不到就省略；
+- 视觉 / 思考：仅当有效能力为支持时显示对应短词。
+
+摘要只读；要改能力仍进“模型能力与参数”对话框（上下文/视觉/思考/请求格式的原有覆盖逻辑不变）。摘要不可用时（理论上仍会有上下文默认值）退化为只显示标题入口，标题始终可见。
+
+### 3.3 高级设置（默认折叠）
+
+一张独立 `SettingsCard`，首行是 `SettingsValueRow` 可点 header：文案“高级设置”，右侧箭头随展开/收起在 `ChevronDown` / `ChevronUp` 间切换；下方 `AnimatedVisibility` 展开（`rememberSaveable(profile.id)` 记住状态，默认 `false`，切换配置会重置为折叠）。展开后：
+
+| 行 | 显示条件 | 内容 / 回调 |
+| --- | --- | --- |
+| 智能搜索 | `stored.supportsWebSearch` 为真（扩展通道 / 已配置独立搜索 API / 官方 Flash / OpenAI 搜索条件，沿用原判断） | `SettingsSwitchRow`，选中值 `stored.webSearch`，`onCheckedChange = onWebSearch`（原回调） |
+| Pro 短提示 | 不满足上一行，且 `isOfficialDeepSeekEndpoint(stored.baseUrl)` 且 `stored.modelId == DEEPSEEK_PRO` | 一行小字：**“Pro 需启用独立搜索 API；内置搜索请改用 Flash。”**（原两句提示的压缩版，保留限制条件） |
+| 地区 | 始终显示 | “地区”，值为 `stored.locationRegion`，空白时沿用“用于时间地点提醒”；`onPick(Location)` → 原输入框 |
+
+其余情况（非扩展通道且非官方 Pro）展开后只有“地区”一行。折叠时不占首屏，也不影响这些设置原来的保存行为。
+
+### 3.4 页面底部 / 收尾
+
+不加保存或完成按钮。`SettingsPageHost` 仍为每个页面统一追加 32dp 底部留白，并有 `navigationBarsPadding`；顶部返回键回到 `API_PROFILES`。所有字段仍是“改完即存”（下次进入/切页仍生效）。
+
+## 4. 渐进披露与文案克制
+
+具体做法：
+
+1. **主路径一步只问一类事**：基础信息（连什么）→ 认证（凭证）→ 连接与模型（测通、取列表、选模型）→ 高级（按需）。步骤标签写成“1 · 基础信息 / 2 · 认证 / 3 · 连接与模型”，仅用数字与短标题，不写步骤说明。
+2. **状态即引导**：
+   - API Key 行值 = “Key 已加密保存 / 未配置”；
+   - 测试按钮在 `testing` 时禁用 + 进行中文案；成功/失败反馈紧贴按钮；
+   - 模型行值 = 当前模型 / “未选择”；
+   - 地址为空时显示实际会用的默认地址或“未设置”；
+   - 能力摘要只在选中模型后才出现，避免空入口；
+   - 高级设置默认折叠；Pro 限制只在相关条件下出现在展开区。
+3. **空出口才提示**：只有“模型选择器里真的没有可选项”时，才在模型行下给一句最短出口提示；正常可选时不再解释“点此选择”。
+4. **删除/压缩的冗余文案**：
+
+| 位置 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 协议行与协议弹窗标题 | “协议通道” | “API 协议” |
+| 测试按钮 | “测试连接” / “正在测试…” | “测试连接并获取模型列表” / “正在测试并获取模型列表…” |
+| 模型行 | “模型” | “选择模型” |
+| 能力入口 / 能力弹窗标题 | “模型能力” | “模型能力与参数” |
+| 模型弹窗空态 | “还没有模型列表。先点「测试连接」拉取这个端点的模型，也可以手动填写。” | “先测试连接，或手动填写模型” |
+| Pro 提示 | 两句（启用独立搜索 API / 切到 Flash 使用内置搜索和读链接） | 一句：“Pro 需启用独立搜索 API；内置搜索请改用 Flash。” |
+| 配置列表顶部提示 | 两句（逐项枚举 + 自动保存 + 点按切换 + 本地/备份说明） | 移除；新建/复制副标题也移除 |
+
+没有新增任何步骤说明、教学句或“为什么”段落；最终保留的必要提示只有：Pro 搜索限制、模型列表为空时的出口、Base URL 缺失时的“未设置”状态。
+
+## 5. 参考图对照与现有数据模型限制
+
+参考图是别的产品的配置弹窗，字段不能直接映射到本 App。逐项对照如下（**不支持的不新增字段、不伪造 UI**）：
+
+| 参考图里的东西 | 本 App 现有数据/能力 | 本次处理 |
+| --- | --- | --- |
+| “第三方模型提供商 / 自定义模型 API”双 Tab、Provider ID、显示名称 | 一个配置档 = `name` + `providerId`（`DEEPSEEK / OPENCODE_GO / CUSTOM` 三档预设）+ `baseUrl` + `apiStyleId`；没有独立 Provider ID / 显示名称字段 | 不引入双 Tab 或 Provider ID；用“配置名称 + 服务商 + Base URL”表达同一件事 |
+| Provider 下拉（内置目录） | `ProviderKind` 三选一 | 保留原 Provider 对话框，顺序前移 |
+| API 协议（OpenAI Chat Completions 等） | `ApiStylePreference`：自动 / OpenAI 兼容 / OpenAI Responses / Anthropic 兼容 | 保留全部可选值，行名改“API 协议”，放在基础信息 |
+| API 地址 | `baseUrl`（空白回落到服务商默认值） | 保留 Base URL 行与输入框 |
+| API 密钥 | `apiKeyEncrypted`（加密保存；`TextInputDialog(secret = true)` 密文输入） | 保留，仅显示已保存/未配置；不回显 Key |
+| “获取可用模型” / “添加模型” | `onTest` 调 `fetchModelCatalog` 落库 `modelIds / contextWindows / metadata`；模型是单一 `modelId`，另有“手动填写模型” | 改成主按钮并前置到选模型之前；不新增多模型集合、不做“添加模型”卡片；手动填写保留 |
+| 模型 ID / 显示名称（可编辑） | 模型 ID 由选择器/手动填写；显示名来自远端 `metadata.name` 或内置基线（只读） | 不新增显示名编辑字段；选择器标签沿用 `ModelInfo.displayName` |
+| 上下文窗口（输入框） | 有：`ModelCapabilityOverride.contextWindow`，在“模型能力”对话框的“上下文上限（token）”里手动覆盖 | 保留；摘要显示生效值，实际修改仍走原对话框 |
+| 最大输出 tokens（输入框） | 远端 `RemoteModelMetadata.maxOutputTokens` 或内置基线推导值为只读；`ModelCapabilityOverride` **没有**该字段 | 只在摘要里只读展示；不新增可编辑字段（否则要改存储/请求预算，超出本次范围） |
+| 输入类型 文本 / 图片（复选） | 只有 `supportsVision` 布尔（覆盖字段 `vision`）；没有“文本/图片输入类型集合” | 摘要里以“视觉”表示支持图像输入；不新增输入类型字段。文本输入是固定能力，无需开关 |
+| 推理等级开关 + 档位 / API 参数值 / “添加档位” | `effortLevels` 由端点元数据或内置基线只读推导，没有“每模型可编辑档位表”的存储/界面；`ReasoningWire` 仅在 OpenAI 风格下可手动覆盖请求格式，与档位表无关 | **不改**：不显示无效的推理等级开关或档位编辑；不发明档位/参数值数据。若未来要支持，需先扩展 `ModelCapabilityOverride`/存储与请求映射，属于独立需求 |
+| 取消 / 保存按钮 | 无草稿态；所有行即时保存（切 provider / 协议 / 地址 / Key 会清空已拉取模型列表，这是既有规则） | 不加保存/取消；返回键即收尾。清空规则原样保留并写进 §3 |
+| “高级设置”折叠 | 原高级项 = 协议通道 + 智能搜索（或 Pro 提示）+ 地区 | 协议移到基础信息（唯一可编辑入口）；折叠区只留智能搜索（按原条件）+ Pro 短提示 + 地区 |
+
+补充：参考图里的“模型参数”卡片（gemini-4-hydrogen…）属于“添加多个模型并逐个调参”的形态；本 App 当前每个配置只维护一个 `modelId`，因此能力入口只对当前选中的这一个模型出现。
+
+## 6. 改动文件与边界
+
+| 文件 | 改动 |
+| --- | --- |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts8.kt` | 重写 `ApiPage` 的内容与顺序；新增私有 `ApiModelCapabilityRow`（两行摘要 + 箭头，复用设置行节奏与 `styledClickable`）；`ApiProfilesPage` 移除顶部提示与新建/复制副标题。函数签名、回调集合、逻辑不变 |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenDialogs.kt` | 仅四处 API 对话框文案：`Model` 标题 → “选择模型”、空态 → 短提示；`ModelCapabilities` 标题 → “模型能力与参数”；`ApiStyle` 标题 → “API 协议”。回调、校验、落库逻辑全未动 |
+| `app/src/main/res/values/strings_api_config.xml` | 新建；全部新 key 统一 `api_flow_` 前缀，未与既有 key 重名 |
+| `app/src/main/res/values-en/strings_api_config.xml` | 新建；英文一一对应 |
+| `docs/API-CONFIG-FLOW.md` | 本文件 |
+
+未改动（有意）：
+
+- `SettingsScreenPageBody.kt`、`SettingsScreen.kt`、`SettingsScreenParts1/2/3/6/7.kt`、`SettingsNav*` —— 属于 settings-ui 的并行工作，且本次无需改接线/状态机。测试结果、`profileError` 沿用原有生成方式。
+- `values/strings.xml`、`values-en/strings.xml` —— 旧 key 保留（`api_test_ok`、`api_test_failed`、`api_profile_key_saved`、`api_key_unset`、`api_model_unset`、`settings_web_search`、`settings_location`、`settings_location_hint_short` 等仍被复用）；`api_testing` 仍被服务 API 页复用所以不改；仅新增文件。
+- `ToolApisPage`（搜索/文件/生图 API 分区）结构与逻辑未改；lead 收尾移除了其下重复的“工具设置共享”说明行（`ServiceApiDialog.kt`）；settings-ui 负责的 ROOT/对话/语音/外观/数据页未改。
+- 持久化、加密存储、协议解析、API 路由、`ModelCapabilityOverride` 字段含义均未改。
+
+## 7. 验证
+
+### 7.1 自动化（本代理执行）
+
+```powershell
+$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
+.\gradlew.bat :android-app:compileDebugKotlin
+.\gradlew.bat :android-app:testDebugUnitTest --tests "com.simplechat.app.ui.settings.*"
+```
+
+- `compileDebugKotlin`：通过。期间其他代理并行构建，本代理命令常显示 `UP-TO-DATE`；核对 class 输出时间可知新代码确已由并发构建编译成功（末次源码写入 03:05:58 → `SettingsScreenParts8Kt.class` 03:06:40；首次 03:02:05 → 03:02:14）。单测运行也成功合并资源、编译主代码，确认新字符串与新 composable 可编译。
+- 单测首次运行遇到并行构建导致的 `bundleDebugClassesToRuntimeJar` / `bundleDebugClassesToCompileJar` 偶发失败（“Could not read path …/ui/chat/…class”，其他代理正在重写 chat 文件）；等待 20 秒重试后 **BUILD SUCCESSFUL**。
+- 结果：settings 包 14 个测试类、151 个用例全部通过（末次编译后的结果：`SettingsNavControllerTest` 39、`SettingsDialogsControllerTest` 12、`SettingsApiStateControllerTest` 11、`ServiceFormStateControllerTest` 11、`SettingsBackupStateControllerTest` 11、`SettingsFeedbackStateControllerTest` 9、`ThemeEditorStateControllerTest` 9、`SyncSettingsControllerTest` 11、`LoadingWordsSheetControllerTest` 11、`SettingsOverlaysControllerTest` 8、`WallpaperEditStateControllerTest` 8、`PlainNotesTest` 5、`UpdateFlowStateTest` 4、`TypographyEditorTest` 2；failures=0、errors=0、skipped=0）。
+- 本代理**没有**操作真机 `e98f2e5e` 或模拟器 `emulator-5554`（由 lead 统一截图验收）。
+
+### 7.2 手工截图验收清单（lead）
+
+中/英、浅/深色，至少 360dp 宽一档：
+
+1. 新建配置：配置列表 → 新建配置 → 名称输入 → 创建后自动进入配置页；顶部标题 = 配置名称；首屏顺序为“1 基础信息 → 2 认证 → 3 连接与模型 → 高级设置（折叠）”。
+2. 基础信息：配置名称 / 服务商 / API 协议 / Base URL 四行均可打开原对话框；协议弹窗标题“API 协议”且四档仍在；切换协议后已拉取模型列表被清空（既有行为）；`CUSTOM` 且地址为空时 Base URL 行显示“未设置”。
+3. 认证：Key 未配置显示“未配置”，保存后显示“Key 已加密保存”；弹窗为密文输入；页面任何位置不回显 Key。
+4. 连接：按钮为主色胶囊 + 刷新图标；点击后变“正在测试并获取模型列表…”且不可重复点；成功后按钮下一行居中显示“连接成功，可用模型 N 个”；失败为红字“连接失败：…”；`CUSTOM`/未知端点成功后“选择模型”弹窗能列出拉取结果并可手动填写。
+5. 模型：未选时行为“选择模型 / 未选择”；`CUSTOM` 无列表时下方有“先测试连接，或手动填写模型”；选中后出现“模型能力与参数”两行入口 + 摘要（上下文、最大输出、视觉、思考按有效信息出现），点开为原能力对话框；在能力对话框把上下文/视觉/思考改掉后，返回页面摘要同步变化。
+6. 高级：默认折叠；点 header 展开/收起有高度动画且箭头翻转；`supportsWebSearch` 为真时有“智能搜索”开关且切换回调生效；官方端点 + Pro 模型且非搜索通道时显示一行短 Pro 提示；始终有“地区”（未填时“用于时间地点提醒”，填写后显示值）；其余情况展开区只有地区；滚动/切页不异常，切到别的配置重新折叠。
+7. 无“保存/完成”按钮；返回键回到配置列表；所有修改即时生效。
+8. 英文界面：按钮“Test connection & fetch models”单行不截断；能力摘要（如“Context 1M · Vision · Thinking”，有最大输出时如“Max output 16k”）两行内可读。
+
+### 7.3 已知风险 / 限制
+
+- **测试失败反馈可能换行**：成功固定一行；失败保留“连接失败：<原因>”完整原因，原因较长时（如服务商鉴权失败的长提示）会折成两三行，未截断以保证可诊断性。若验收要求严格单行，可改为 `maxLines = 1 + Ellipsis` 或在 `PageBody` 里提供短原因（后者需另协调）。
+- **失败配色靠前缀推断**：依赖 `api_test_failed` 模板在 `%1$s` 之前有固定前缀（当前中英文均满足）；若未来改该句式，失败会回落中性色，消息仍正常显示，不影响功能。
+- **能力摘要的“上下文”**：对未知模型取的是 App 实际会使用的默认 128k（内置基线/默认值），与“模型能力”对话框显示的自动值一致，并非全部来自远端 metadata；最大输出无值时会缺省该段。
+- **并行构建噪声**：其他代理仍在同一工作树构建/改 chat 与 settings 其他文件；若复跑测试再遇 bundle 读文件失败，等待后重试即可，与本改动无关。
+- **未做设备截图**：按分工由 lead 统一验收；若截图发现字号/宽度问题（如大字体下主按钮文案被省略）可优先调 `CapsuleButton` 文案或字号，不必改数据结构。

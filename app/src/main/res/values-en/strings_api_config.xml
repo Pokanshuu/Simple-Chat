@@ -1,0 +1,20 @@
+<resources>
+    <!-- API profile page (ApiPage) progressive flow. Keys share the api_flow_ prefix; keep unique. -->
+    <string name="api_flow_section_basics">1 · Basics</string>
+    <string name="api_flow_section_auth">2 · Authentication</string>
+    <string name="api_flow_section_connection">3 · Connection &amp; model</string>
+    <string name="api_flow_profile_name">Profile name</string>
+    <string name="api_flow_protocol">API protocol</string>
+    <string name="api_flow_unset">Not set</string>
+    <string name="api_flow_test_models">Test connection &amp; fetch models</string>
+    <string name="api_flow_testing_models">Testing &amp; fetching models…</string>
+    <string name="api_flow_pick_model">Choose model</string>
+    <string name="api_flow_model_empty">Test the connection, or enter a model manually</string>
+    <string name="api_flow_model_params">Model capabilities &amp; parameters</string>
+    <string name="api_flow_summary_context">Context %1$s</string>
+    <string name="api_flow_summary_output">Max output %1$s</string>
+    <string name="api_flow_summary_vision">Vision</string>
+    <string name="api_flow_summary_thinking">Thinking</string>
+    <string name="api_flow_advanced">Advanced</string>
+    <string name="api_flow_pro_search_hint">Pro needs a separate Search API. Use Flash for built-in search.</string>
+</resources>

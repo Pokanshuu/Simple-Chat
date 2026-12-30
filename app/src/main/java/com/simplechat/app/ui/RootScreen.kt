@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,7 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -59,11 +65,15 @@ import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.drawWallpaper
+import com.simplechat.app.ui.theme.drawWallpaperImage
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
+import com.simplechat.app.ui.theme.WallpaperImage
+import com.simplechat.app.ui.theme.WallpaperState
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import android.graphics.RectF
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -75,9 +85,12 @@ import com.simplechat.app.R
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.ui.chat.ChatScreen
 import com.simplechat.app.ui.chat.ChatViewModel
+import com.simplechat.app.ui.chat.RevealUnderlayOverhang
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.history.ConversationSearchPage
+import com.simplechat.app.ui.history.FooterActionSize
+import com.simplechat.app.ui.history.FooterGap
 import com.simplechat.app.ui.history.HistoryDrawerContent
 import com.simplechat.app.ui.favorites.FavoritesScreen
 import com.simplechat.app.ui.favorites.FavoritesViewModel
@@ -527,12 +540,61 @@ internal fun ChatRootContent(
                                         val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
                                         val bitmap = rememberWallpaperBitmap(wallpaper)
                                         val source = rememberBackdropSource(sidebarBlur && bitmap != null)
-                                        Box(Modifier.fillMaxSize()) {
+                                        // 圆角缺口补片里复刻抽屉的底栏渐变：高度 = footerClearance + 28dp，
+                                        // 普通态 footerClearance = 导航栏 + FooterActionSize + 2*FooterGap。
+                                        // 多选态 SelectionActionBar 比普通底栏高 29dp（自身 77dp + 上下
+                                        // footerGap，再扣普通态的 FooterActionSize + 2*FooterGap），
+                                        // footerClearance 随之变高。与 HistoryDrawerContent 的底栏渐变
+                                        // 属于同一视觉层，改底栏几何时需同步。
+                                        val selectionMode = historyViewModel.selectionMode
+                                        val footerFadeHeight = with(LocalDensity.current) {
+                                            (FooterActionSize + FooterGap * 2 + 28.dp
+                                                + if (selectionMode) 29.dp else 0.dp).toPx()
+                                        } + WindowInsets.navigationBars.getBottom(LocalDensity.current)
+                                        // 搜索页/全宽搜索抽屉没有底栏渐变（HistoryDrawerContent 用
+                                        // AnimatedVisibility 淡出它）；补片里的渐变要同进同出，否则从
+                                        // 搜索结果左缘滑回搜索页时，最后一段圆角缺口会露出一条不属于
+                                        // 搜索页的底栏渐变。与抽屉用同一时长/缓动，读值放在绘制阶段。
+                                        val footerFade = animateFloatAsState(
+                                            targetValue = if (searchMode) 0f else 1f,
+                                            animationSpec = tween(MotionDurationMs, easing = MotionEasing),
+                                            label = "historyCornerFooterFade",
+                                        )
+                                        /*
+                                         * RevealScaffold 把 start underlay 的容器朝屏幕中间多量了一个圆角
+                                         * 半径，好让前景圆角缺口里仍是侧栏自己的表面（问题 7）。这里把
+                                         * 背景层铺满容器，而抽屉内容仍按原宽度布局（搜索展开时即全宽）；
+                                         * 多出的 28dp 只留给背景/玻璃/底栏渐变，不放任何抽屉内容。
+                                         */
+                                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                                            val contentWidth = (maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp)
                                             Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
                                                 drawRect(colors.pageBackground)
-                                                bitmap?.let { drawWallpaper(it, wallpaper, colors.pageBackground) }
+                                                bitmap?.let { drawSidebarWallpaper(it, wallpaper, colors.pageBackground) }
                                             })
-                                            Box(Modifier.fillMaxSize()) {
+                                            // 补片：与抽屉相同的玻璃（含壁纸源/亚克力）与底栏渐变，仅画在
+                                            // 朝向前景的一侧；RTL 时 Box 的 start/end 已自动镜像。画在
+                                            // 内容之前，让底栏按钮投影越出内容右缘的淡尾仍能落在补片上。
+                                            Box(Modifier.align(Alignment.CenterEnd).width(RevealUnderlayOverhang).fillMaxHeight()
+                                                .floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
+                                                .drawBehind {
+                                                    val top = size.height - footerFadeHeight
+                                                    if (top < size.height) {
+                                                        drawRect(
+                                                            brush = Brush.verticalGradient(
+                                                                colors = listOf(
+                                                                    Color.Transparent,
+                                                                    colors.card.copy(alpha = .94f * footerFade.value),
+                                                                ),
+                                                                startY = top,
+                                                                endY = size.height,
+                                                            ),
+                                                            topLeft = Offset(0f, top),
+                                                            size = Size(size.width, size.height - top),
+                                                        )
+                                                    }
+                                                })
+                                            Box(Modifier.align(Alignment.CenterStart).width(contentWidth).fillMaxHeight()) {
                                                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
                                                     CompositionLocalProvider(LocalBackdropSource provides source) {
                                                         drawer(false) {
@@ -625,4 +687,92 @@ internal fun ChatRootContent(
         historyOverlay = historyOverlay,
         conversations = conversations,
     )
+}
+
+/**
+ * 侧栏 underlay 的壁纸绘制（问题 7 的圆角缺口补片）。
+ *
+ * underlay 容器比抽屉内容多出 [RevealUnderlayOverhang]：基础区域仍用与原先完全
+ * 相同的 [drawWallpaper] 适配（area = 抽屉宽 × 高），多出的 28dp 只是把同一套
+ * 适配/缩放/偏移的绘制结果延续过去，而不是把壁纸按更宽的画布重新 fit——后者会让
+ * 整张侧栏壁纸相对原来位移，补片与侧栏主体反而错位。
+ *
+ * LTR 时基础区域在左、补片在右；RTL 镜像（基础区域在右、补片在左）。补片裁剪绘制，
+ * 基础区域逐像素保持旧实现。
+ */
+private fun DrawScope.drawSidebarWallpaper(
+    image: WallpaperImage,
+    wallpaper: WallpaperState,
+    baseColor: Color,
+) {
+    val overhang = RevealUnderlayOverhang.toPx()
+    val baseWidth = (size.width - overhang).coerceAtLeast(0f)
+    val height = size.height
+    if (baseWidth <= 0f) {
+        drawWallpaper(image, wallpaper, baseColor, area = Size(size.width, height))
+        return
+    }
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    val frameLeft = if (ltr) 0f else overhang
+    // 1) 基础区域：与旧实现一致，适配基准是抽屉自身宽度。
+    if (ltr) {
+        drawWallpaper(image, wallpaper, baseColor, area = Size(baseWidth, height))
+    } else {
+        clipRect(frameLeft, 0f, frameLeft + baseWidth, height) {
+            translate(frameLeft, 0f) {
+                drawWallpaper(image, wallpaper, baseColor, area = Size(baseWidth, height))
+            }
+        }
+    }
+    if (overhang <= 0f) return
+    // 2) 补片：沿用基础区域的 destination 映射，只画在补片区域。STRETCH 的图片本来
+    //    就止于基础区域边界，补片自然只剩底色/压暗，与更宽画布上的结果一致。
+    val source = wallpaperDestination(image, wallpaper, baseWidth, height)
+    val dest = if (wallpaper.flipH) {
+        RectF(frameLeft + baseWidth - source.right, source.top, frameLeft + baseWidth - source.left, source.bottom)
+    } else {
+        RectF(frameLeft + source.left, source.top, frameLeft + source.right, source.bottom)
+    }
+    // flipH 的镜像已在 dest 里完成；绘制时不再让 drawWallpaperImage 以画布中心翻转。
+    val paintState = if (wallpaper.flipH) wallpaper.copy(flipH = false) else wallpaper
+    val left = if (ltr) baseWidth else 0f
+    clipRect(left, 0f, left + overhang, height) {
+        drawWallpaperImage(image, paintState, dest, baseColor, compareOriginal = false, canvasWidth = baseWidth)
+        if (wallpaper.dim > 0f) {
+            drawRect(Color.Black.copy(alpha = wallpaper.dim.coerceIn(0f, 1f)), size = Size(overhang, height))
+        }
+    }
+}
+
+/**
+ * 与 [drawWallpaper] 相同的适配/缩放/偏移计算，返回壁纸在基础区域（[canvasW]×[canvasH]）
+ * 内的目标矩形；未应用 flipH（调用方按基础区域镜像）。仅用于把同一映射延续到圆角补片，
+ * 基础区域仍由 [drawWallpaper] 直接绘制，避免两处锚点在主画面内出现偏差。
+ * 修改 `WallpaperDraw.kt` 的 fit/scale/offset 规则时需同步这里。
+ */
+private fun wallpaperDestination(
+    image: WallpaperImage,
+    wallpaper: WallpaperState,
+    canvasW: Float,
+    canvasH: Float,
+): RectF {
+    val srcW = image.width.toFloat()
+    val srcH = image.height.toFloat()
+    val (fitW, fitH) = when (wallpaper.fit) {
+        "STRETCH" -> canvasW to canvasH
+        "FILL" -> {
+            val s = minOf(canvasW / srcW, canvasH / srcH)
+            srcW * s to srcH * s
+        }
+        "CENTER" -> srcW to srcH
+        else -> {
+            val s = maxOf(canvasW / srcW, canvasH / srcH)
+            srcW * s to srcH * s
+        }
+    }
+    val drawW = fitW * wallpaper.scale
+    val drawH = fitH * wallpaper.scale
+    val left = (canvasW - drawW) * wallpaper.offsetX
+    val top = (canvasH - drawH) * wallpaper.offsetY
+    return RectF(left, top, left + drawW, top + drawH)
 }

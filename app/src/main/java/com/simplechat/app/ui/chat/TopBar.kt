@@ -38,6 +38,14 @@ import androidx.compose.ui.platform.testTag
 
 private val TopBarActionSize = 48.dp
 
+/**
+ * 顶栏图标视觉尺寸：比 48dp 触控热区小一圈。
+ *
+ * 三个按钮（菜单 / 自动朗读 / 新对话）共用这一个值，避免图标大小不一；
+ * 热区 [TopBarActionSize] 与行高不变，所以工具栏高度不受影响。
+ */
+private val TopBarIconSize = 22.dp
+
 /** 顶栏：`☰` 标题 ｜ 自动朗读 · 新建对话。设置入口在抽屉底部。 */
 @Composable
 fun ChatTopBar(
@@ -52,7 +60,6 @@ fun ChatTopBar(
     onToggleAutoReadAloud: () -> Unit = {},
 ) {
     val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
-    val iconSize = 24.dp
     Row(
         modifier = modifier
             .pointerInput(Unit) {
@@ -114,11 +121,11 @@ fun ChatTopBar(
             val defaultTint = MaterialTheme.colorScheme.onBackground
             FusedIconPair(
                 first = FusedAction(onToggleAutoReadAloud, label) {
-                    Icon(ImageVector.vectorResource(soundIcon), label, Modifier.size(iconSize), tint = soundTint)
+                    Icon(ImageVector.vectorResource(soundIcon), label, Modifier.size(TopBarIconSize), tint = soundTint)
                 },
                 second = FusedAction(onNewChat) {
                     Icon(ImageVector.vectorResource(R.drawable.ic_lucide_message_square_plus), newChatLabel,
-                        Modifier.size(iconSize), tint = defaultTint)
+                        Modifier.size(TopBarIconSize), tint = defaultTint)
                 },
             )
         } else {
@@ -148,7 +155,7 @@ private fun TopBarAction(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(TopBarIconSize),
         )
     }
 }

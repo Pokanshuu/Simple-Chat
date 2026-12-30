@@ -1,93 +1,52 @@
 package com.simplechat.app.ui.chat
 
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.vectorResource
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import com.simplechat.app.R
-import com.simplechat.app.ui.common.ContainerShape
-import com.simplechat.app.ui.common.FoldAnimMs
-import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
-import com.simplechat.app.ui.common.MotionDurationMs
-import com.simplechat.app.ui.common.MotionEasing
-import com.simplechat.app.ui.common.surfaceShadow
+import com.simplechat.app.data.Pricing
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.db.CompactionEntity
-import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.ui.common.AppIcons
-import com.simplechat.app.ui.common.AppMenu
-import com.simplechat.app.ui.common.AppMenuItem
-import com.simplechat.app.ui.theme.tokens.AppTheme
-import com.simplechat.app.data.Pricing
-import com.simplechat.app.ui.common.AppSlider
-import com.simplechat.app.ui.common.AppSwitch
-import com.simplechat.app.ui.common.CapsuleButton
-import com.simplechat.app.ui.common.LoadingIndicator
+import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
-import com.simplechat.app.ui.common.SegmentedSwitch
-import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.floatingPanelSurface
 import kotlin.math.roundToInt
-
 
 @Composable
 fun ContextPanelContent(
@@ -112,10 +71,13 @@ fun ContextPanelContent(
     val legendExpanded = panelUi.legendExpanded
     val expandLabel = stringResource(R.string.context_legend_expand)
     val collapseLabel = stringResource(R.string.context_legend_collapse)
+    val accent = contextUsageAccent(stats)
+    // Latest provider-reported hit rate first; cumulative only when a hit was actually reported.
+    val cacheRatio = usage?.cacheHitRatio ?: stats.usageCacheHitRatio
 
     Column(modifier = modifier.fillMaxWidth()) {
 
-        // ── 占用 ──────────────────────────────────────────
+        // ── 总览：占用、余量、缓存命中 ─────────────────────
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,89 +90,86 @@ fun ContextPanelContent(
                 }
                 .padding(vertical = 3.dp),
         ) {
-            PanelSectionTitle(
-                text = stringResource(R.string.stats_context_usage),
-                trailing = {
-                    Text(
-                        text = "${stats.percent}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = when {
-                            stats.ratio >= stats.dangerRatio -> colors.danger
-                            stats.ratio >= stats.warningRatio -> colors.warning
-                            else -> MaterialTheme.colorScheme.primary
-                        },
-                    )
-                },
-            )
-
-            Spacer(Modifier.size(8.dp))
-
-            SegmentedUsageBar(stats = stats)
-
-            Spacer(Modifier.size(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.stats_context_usage),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.placeholder,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = formatUsagePercent(stats),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = accent,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = stringResource(
                             R.string.stats_tokens_estimate,
                             TokenEstimate.format(stats.usedTokens),
                             TokenEstimate.format(stats.windowTokens),
                         ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.placeholder,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-
-                    if (stats.unknownAttachmentCount > 0) {
-                        Spacer(Modifier.size(4.dp))
+                }
+                if (cacheRatio != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = stringResource(
-                                R.string.context_unknown_attachments,
-                                stats.unknownAttachmentCount,
-                            ),
+                            text = stringResource(R.string.context_stats_cache_hit),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.placeholder,
                         )
-                    }
-
-                    if (stats.ratio >= stats.warningRatio) {
-                        Spacer(Modifier.size(4.dp))
                         Text(
-                            text = stringResource(
-                                if (stats.usedTokens >= stats.windowTokens) {
-                                    R.string.context_usage_overflow
-                                } else {
-                                    R.string.context_usage_warning
-                                },
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (stats.usedTokens >= stats.windowTokens) colors.danger else colors.warning,
-                        )
-                    }
-
-                    if (stats.compactedTokenSaving > 0) {
-                        Spacer(Modifier.size(6.dp))
-                        Text(
-                            text = stringResource(
-                                R.string.stats_compacted_saving,
-                                TokenEstimate.format(stats.compactedTokenSaving),
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            text = formatCacheHitRatio(cacheRatio),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.width(4.dp))
                 Icon(
                     imageVector = if (legendExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
                     contentDescription = null,
                     tint = if (legendExpanded) MaterialTheme.colorScheme.primary else colors.placeholder,
-                    modifier = Modifier
-                        .padding(bottom = 1.dp)
-                        .size(16.dp),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            SegmentedUsageBar(stats)
+
+            if (stats.ratio >= stats.warningRatio) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(
+                        if (stats.usedTokens >= stats.windowTokens) {
+                            R.string.context_usage_overflow
+                        } else {
+                            R.string.context_usage_warning
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (stats.usedTokens >= stats.windowTokens) colors.danger else colors.warning,
+                )
+            }
+
+            if (stats.compactedTokenSaving > 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(
+                        R.string.stats_compacted_saving,
+                        TokenEstimate.format(stats.compactedTokenSaving),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -220,7 +179,20 @@ fun ContextPanelContent(
             enter = fadeIn(tween(160)) + expandVertically(tween(180, easing = MotionEasing)),
             exit = fadeOut(tween(120)) + shrinkVertically(tween(160, easing = MotionEasing)),
         ) {
-            ContextLegend(stats)
+            ContextBreakdownDetails(stats)
+        }
+
+        if (stats.unknownAttachmentCount > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(
+                    R.string.context_unknown_attachments,
+                    stats.unknownAttachmentCount,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.placeholder,
+                modifier = Modifier.padding(start = 2.dp),
+            )
         }
 
         Spacer(Modifier.size(16.dp))
@@ -296,12 +268,6 @@ fun ContextPanelContent(
                     label = stringResource(R.string.stats_usage_cost),
                     value = Pricing.format(stats.usageCost),
                 )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = stringResource(R.string.stats_usage_note),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.placeholder,
-                )
             }
         }
 
@@ -325,30 +291,26 @@ fun ContextPanelContent(
     }
 }
 
-
 /**
  * 分段占用条。
  *
- * 已占用类别按请求顺序排列，灰色预留和空闲空间排在后面。点击整条进度条展开图例；
- * 圆环与 `usedTokens` 仍然只看实际占用，不把预留算进去。
+ * 已占用类别按请求顺序排列，灰色预留和空闲空间排在后面。圆环与 `usedTokens`
+ * 仍然只看实际占用，不把预留算进去。
  */
-
 @Composable
-internal fun SegmentedUsageBar(
-    stats: ContextStats,
-) {
+internal fun SegmentedUsageBar(stats: ContextStats) {
     val colors = LocalChatColors.current
     val segments = stats.segments.filter { it.tokens > 0 }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(6.dp),
+            .height(7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(7.dp)
                 .clip(PillShape)
                 .background(colors.outline),
         ) {
@@ -365,81 +327,12 @@ internal fun SegmentedUsageBar(
     }
 }
 
-
-@Composable
-internal fun ContextLegend(stats: ContextStats) {
-    val colors = LocalChatColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.context_legend_title),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.placeholder,
-        )
-        Spacer(Modifier.size(4.dp))
-        stats.segments.filter { it.tokens > 0 }.forEach { segment ->
-            ContextLegendRow(
-                segment = segment,
-                windowTokens = stats.windowTokens,
-            )
-        }
-    }
-}
-
-
-@Composable
-internal fun ContextLegendRow(segment: ContextSegment, windowTokens: Int) {
-    val colors = LocalChatColors.current
-    val percent = if (windowTokens <= 0) 0f else segment.tokens.toFloat() / windowTokens * 100f
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(contextSegmentColor(segment.kind)),
-        )
-        Spacer(Modifier.size(9.dp))
-        Text(
-            text = contextSegmentLabel(segment.kind),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (segment.isUsed) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = TokenEstimate.format(segment.tokens),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (segment.isUsed) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(58.dp),
-        )
-        Text(
-            text = formatContextPercent(percent),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (segment.isUsed) MaterialTheme.colorScheme.onSurface else colors.placeholder,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(58.dp),
-        )
-    }
-}
-
-
 internal fun formatContextPercent(percent: Float): String = when {
     percent <= 0f -> "0%"
     percent < 0.1f -> "<0.1%"
     percent >= 10f -> "${percent.roundToInt()}%"
     else -> "${(percent * 10f).roundToInt() / 10f}%"
 }
-
 
 @Composable
 internal fun StatRow(label: String, value: String) {

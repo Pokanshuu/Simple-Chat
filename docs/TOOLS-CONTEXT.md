@@ -1,0 +1,291 @@
+# 工具开关、会话契约与上下文稳定性
+
+> 研究日期：2026-12-31（Asia/Hong_Kong）｜范围：本机 DeepSeek Harness（DSH）`0.4.0-rc.2`、DeepSeek 官方 API/chat-demo、本仓库 `D:\Codes\Simple_Chat_R` 工作树。只读研究，未改产品代码、未 commit。
+>
+> 约定：`P` = 本机 DSH 安装内 `app.asar/dsh/node_modules/@deepseek-ai/`（只读查看）；仓库路径相对仓库根；行号是 2026-12-31 工作树快照（UI 目录有并行改造，行号可能漂移）。标注「推断/未验证」的结论不要当作已证实事实。
+
+## 0. 结论摘要
+
+1. **API 允许中途换工具，但代价是缓存前缀和思考回放。** DeepSeek 官方文档明确：Chat Completions 的历史不记录工具定义，换工具就在下一次请求发完整的新 `tools` 数组；同时修改顶层非延迟工具会改变前导提示，可能导致旧缓存前缀失配。带 `tools` 且开启 thinking 时，Chat Completions 要求**所有历史轮次**的 `reasoning_content` 完整回传，否则 400。([Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)、[Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)，访问 2026-12-31)
+2. **官方 chat-demo 的做法是「逐条回答快照开关 + 历史只保留干净文本」**：`read_url` 恒定声明，`web_search` 随该条回答的搜索开关声明；历史不带既往思考、搜索块和客户端工具，仅按签名回放 `read_link`。它没有自定义 function 工具，也没有跨轮 tool_result 配对问题，不能直接当作「中途增删客户端工具」的官方范例。([chat-demo store.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/store.ts)、[reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts)，访问 2026-12-31)
+3. **DSH 的「模式」是 Agent preset，且只允许在会话开始前切换**；开始后切换会重新装配工具/提示，新旧请求没有共用缓存前缀。`plan` 不是 preset，而是只加提示、**保持工具目录不变**的软模式；会话内真正的硬切换通过按步冻结、`tool-addition/removal` 增量或整表重发处理，压缩时强制校验工具配对。([agent-preset-registry](P/dsh-agent-preset-registry/src/index.ts:411)、[standard.patch.yml](P/dsh-web-app/presets/standard.patch.yml:64)、[tools README](P/dsh-tools/README.md:85))
+4. **本仓库已经做对了最难的一半**：三个工具（`web_search`、`image_generation`、`cross_chat_memory`）在新会话冻结为持久化快照；快照缺失/损坏分别按 legacy / fail-closed 处理；每轮工具政策单一来源；轮内动态缩权、工具调用与结果始终配对、结果带签名约束、客户端工具历史不落库（仅官方 Flash 的签名 `read_link` 块随消息回放）、按轮指令放在最后一条 user 之前、缓存命中可观测。
+5. **当前主要缺口不在「有没有冻结」，而在边界不一致和请求不稳定**：冻结快照没有绑定路由/模型/协议；Anthropic 通道把工具说明拼进 `system`；图片工具按「本轮意图」暴露导致工具表逐轮变化；OpenAI 兼容通道跨轮不回传 `reasoning_content`（带 tools + thinking 会 400）；记忆有三重门控但 UI 只反映其一；被冻结的开关禁用时没有任何解释；legacy / 损坏快照没有修复出口。
+6. **推荐组合：A（会话级冻结 + 明确「新对话生效」+ 一键新开）立即落地；C（工具变更 = 显式新分段，下一条生效）作为产品化方向；B 的请求稳定化规则全部吸收进 A/C，不做无提示的纯逐条即时切换。** 详见 §5–§6。
+
+## 1. 证据地图
+
+| 来源 | 可复核位置 | 用途 |
+|---|---|---|
+| DSH 本机安装 | `P/dsh-web-app/presets/*.patch.yml`、`P/dsh-agent-preset-registry/src/index.ts`、`P/dsh-tools/README.md`、`P/dsh-compaction*/README*`、`P/dsh-plan-mode/README.zh.md`、`P/dsh-llm/src/content.ts` | 模式、切换、工具冻结、压缩配对 |
+| DeepSeek 官方文档 | [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)、[Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)、[Web Tools](https://api-docs.deepseek.com/guides/web_tools/)、[Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)、[Context Caching](https://api-docs.deepseek.com/guides/kv_cache/)、[Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing/) | 请求约束、配对、缓存、计费（均访问 2026-12-31） |
+| DeepSeek 官方参考实现 | [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)：`src/services/chat/store.ts`、`reply.ts`、`settings.ts` | 官方工具开关/历史回放做法 |
+| 本仓库 Kotlin | `app/src/main/java/com/simplechat/app/...`（下文相对此根） | 契约、请求、工具循环、UI |
+| 本仓库 Rust | `crates/chat-runtime/src/...`、`crates/chat-core-ffi/src/...` | 冻结计划、搜索状态、Anthropic 装配、排序/压缩 |
+
+方法说明：DSH 安装位于 `app.asar`，通过运行中的 Electron 以 Node 方式只读列目录/检索并用文件读取核对关键段落；`web_search` 当日返回 402，外部结论全部改用 `web_fetch` 直接抓官方页面/raw 文件核对；未改动任何 DSH 文件或 profile。
+
+## 2. DSH 的聊天模式与工具管理
+
+### 2.1 模式清单（本机默认 profile = `desktop`，未覆盖内置 preset，默认 `standard`）
+
+| 模式（preset） | 模型可见工具集 | 系统提示/行为 | 权限与说明 |
+|---|---|---|---|
+| `standard` 标准 | bash/pwsh、fs、fs-search、jobs、schedule、skill、goal、plan-mode、compaction、subagent/fork/control、ask_user、todo、web(search+fetch)、cordis_inspect、present、document、plugin-manager 等（`P/dsh-web-app/presets/standard.patch.yml:11-126`） | persona「You are a coding agent powered by the {{model}} model.」；进度更新、仓库指令、时间上下文 | 权限按宿主 sandbox/approval，不由 preset 决定 |
+| `ptc` PTC | 与 standard 基本相同的插件集，但用 `tool-registry-ptc` 替代原生注册，对模型只声明 `run_code` + SDK（`presets/ptc.patch.yml:50-126`；`P/dsh-tool-registry-ptc/README.md:28,69,111`） | 面向「批量调工具后筛选汇总」 | 同上；可经 run_code 使用同能力 |
+| `chat` 聊天 | 只读 web：`tool-registry-native allow: [web_search, web_fetch]` + tool-web（`presets/chat.patch.yml:23-31`）；无 fs/shell/skill/plan/subagent/goal | 中文 DeepSeek 身份、`complete: true`、`includeRuntimeContext: false`，可选工作目录上下文、latest-reminder（`chat.patch.yml:11-41`） | UI 描述「不读写文件，也不运行命令」；最接近纯聊天产品 |
+| `minimal` 极简 | 仅 `readImage` + 持久终端（terminal/persistent bash/pwsh）；无 web/skill/plan/todo/goal（`presets/minimal.patch.yml:11-78`） | helpful software engineer assistant | 终端仍受部署沙箱约束 |
+| `cordis`（Creator/创造） | 约等于 standard，另启用 plugin-market 相关技能，保留 cordis_inspect/dsh-doc（`presets/cordis.patch.yml:12-128`） | standard persona +「You help the user customize DeepSeek Harness itself.」 | 用于改 DSH 自身 |
+
+- **`plan` 不是聊天模式**：它是挂在 standard/ptc/cordis 上的 overlay（`/plan`、`/plan off`）。首次进入注入策略并追加 `plan/mode`；`exit_plan_mode` 首次进入后才注册；**不裁剪工具目录**，只做提示约束。`standard.patch.yml:64` 原文："The tool catalog stays the same across modes for request-cache stability."（`P/dsh-plan-mode/README.zh.md:12,32,85,136-150`）
+- **未找到 `ask` / `agent` 作为聊天模式的证据**（五个 preset、registry README、UI locale 均无）；`ask_user_question` 是工具。
+- **权限/审批与模式解耦**：preset 不配置 sandbox/approval；宿主 `dsh-base` 默认 `workspace-write` + `approval=ask`，三档 permission preset 为 read-only/ask、workspace-write/ask、danger-full-access/never（`P/dsh-base/cordis.patch.yml:272-316`；`P/dsh-permission-presets/README.md:12,32-64`）。
+
+### 2.2 切换模式时发生什么
+
+- **只在空会话允许**：`select()` 在「无运行中轮次，且没有轮次在已记录的 preset 下开始过」时才成功，否则抛 `agent-preset/locked`（`P/dsh-agent-preset-registry/src/index.ts:411-433`）；UI 也写「开始对话前可以切换模式」（`P/dsh-client-ui-agent-preset/src/client/locales.ts:105-107`）。无 preset 记录的旧日志例外。
+- 切换动作是 `recompose()` 重新装配插件树 + 追加 `agent-preset/selected` 事件（`:404-433`）。**未找到清空/裁剪历史或旧 tool_use/tool_result 的逻辑**；旧工具调用留在日志里，但在新 preset 下如何回放/展示**未实测**。
+- **缓存影响是确定的**：registry README 原文——为已有轮次的会话换 preset 会替换系统提示和工具 schema，因此下一次请求与此前请求没有共用缓存前缀（`P/dsh-agent-preset-registry/README.zh.md:95`）。
+- 同一 preset 内的软变化不走「换模式」：plan、Team 提示、审批策略变更都以追加/替换通知进入后续步骤；轮次进行中的变更 pending 到下个可接受的 pre-step（`P/dsh-plan-mode/README.zh.md:85,150,164,178`；`P/dsh-user-approval/README.md:49,114`；`P/dsh-agent-team/README.zh.md:28`）。
+
+### 2.3 工具声明、筛选、动态更新与配对
+
+- **按步冻结**：AgentLoop 每步从 registry 取一次 `ToolStep`，本步提示与本步允许调用只用这批定义；模型响应期间新增/替换的工具下一步才生效；调用已撤回的工具返回 `UNKNOWN_TOOL`；重试沿用本步工具（`P/dsh-tools/README.md:85`；system-prompt README:80）。
+- **过滤层级**：preset 的 native `allow` 白名单（省略=全部、空=全禁）；`ctx.tools.restrict({allow,deny})` 掩码；`guard()` 单调否决；`tools/pre-execute` 可 allow/deny/ask（`P/dsh-tool-registry-native/src/index.ts:14-43`；`P/dsh-tools/README.md:87,91,95`）。
+- **请求头快照与增量**：`buildRequest` 发现 config/tools 变化就记录 `request/header`，并把工具增删写成 mid-history `developer/message` 的 `tool-addition/tool-removal`；路由不支持或历史不完整时去掉增量、整表重发当前 tools（`P/dsh-agent-loop/src/agent.ts:660-710`；`P/dsh-llm/src/content.ts:357-395`）。`deferLoading` 使工具 schema 不进前导提示、加载时追加在历史后，从而保缓存（`P/dsh-llm/src/types.ts:452-461`；`D/subsystems/llm-streaming.md:73`）。
+- **工具 guidance 与 schema 同生共死**：guidance 仅当工具在作用域内可调用时进入系统提示；restrict 掉工具会同时隐藏 schema 和说明（`P/dsh-system-prompt/README.md:74,191`）。工具顺序（`toolOrder`/字典序）会改变 cache 形状（同前 `:54,199`）。
+- **压缩与配对**：压缩边界必须落在「累计 tool-call 数归零」的切点；出现无前置调用的孤立 tool/result 视为 corrupt surface；checkpoint 压缩保留未答复工具轮次原文，被摘要区间内的工具调用以降级文本引用（`P/dsh-compaction/src/tool-pairing.ts:9-38,104-126`；`P/dsh-compaction-basic/README.md:70-76,92-94`）。中断轮次由 closer 补 error `tool/result`（`TOOL_NOT_STARTED` / `TOOL_OUTCOME_UNKNOWN`），不自动重试（`P/dsh-session/README.md:136-146`）。
+
+### 2.4 可借鉴点
+
+1. **软约束不动工具目录**：plan 模式只改提示、保持工具 schema 不变以保缓存；真正的权限限制交给独立的 sandbox/approval。对应到本 App：**思考档位、记忆注入、预算提示等「软状态」应尽量走尾部提示/参数，不要动 `tools` 数组与 `system` 头部**；工具集合的增删才值得一个显式分段。
+2. **按步/按请求快照**：每步固定工具集与提示，运行中变化下一步生效；重试复用快照。
+3. **变化可解释、可回放**：所有请求配置落日志（header）、变化以追加消息表达（tool-addition/removal、system update），旧消息不改写。这比「每轮重算整份请求」更利于缓存、审计与恢复。
+4. **配对是一等约束**：压缩、中断恢复、历史投影都要校验/补齐 tool 配对；缺结果用 error 结果补齐，而不是删除调用或结果。
+
+## 3. DeepSeek 官方 API 与官方 chat-demo
+
+### 3.1 API 硬约束（官方文档，访问 2026-12-31）
+
+| 主题 | 官方规则 | 对本 App 的含义 |
+|---|---|---|
+| `tools` 变更 | Chat Completions：历史不记录工具定义；要换工具就在下一次发送完整新数组；模型只能调用顶层 `tools` 中的工具，插入历史调用不会加载工具。所有协议均支持中途 `system` 消息，但 system 不能夹在 tool call 与结果之间。([Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)) | 逐轮开关搜索在协议上可行；但**不能靠历史文本「教会」模型某个已撤下的工具**。 |
+| 配对 | Chat Completions：带 `tool_calls` 的 assistant 后必须紧跟每个 call 一条 `tool`（匹配 `tool_call_id`）；API 校验配对与重复 ID，但不校验调用是否由模型生成、工具是否仍在 `tools` 中。Anthropic：`tool_use` 后紧跟 `user` 且包含每个调用的 `tool_result`。([Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)、[Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)) | 历史里的旧工具调用即使本轮未声明也合法；**配对绝不能拆**。 |
+| 思考 + 工具（Chat Completions） | 请求携带 `tools` 时，**所有历史轮次**的 `reasoning_content` 必须完整回传（包括没调用工具的轮次），否则 400；不携带 `tools` 时忽略且不并入上下文。([Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)) | 打开 thinking + tools 时，跨轮历史必须能回放 reasoning；本仓库目前只在一轮内的工具循环回放。 |
+| 思考 + 工具（Anthropic 格式） | 继续工具调用时保留并回传 assistant 完整 `content`，含 thinking 与 tool_use；缺失时服务端「可能」用 tool_call_id 恢复，恢复失败 400，官方说不要依赖自动恢复。([Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)) | 同一轮工具循环里，assistant 的 thinking 块应与 tool_use 一起回传。 |
+| 历史思考/搜索块 | 后续轮次只并入回答文本；历史搜索、打开页面和思考不进入后续上下文；仅 `read_link` 靠 `signature` 恢复网页正文。含网页工具块的历史也可以发给未声明这些工具的请求。([Web Tools - Multi-turn](https://api-docs.deepseek.com/guides/web_tools/)) | 历史不必为了「工具已关闭」而清洗；`read_link` 按原样回放是官方行为。 |
+| 工具开关 | `tool_choice: none` 关闭全部工具（含 URL reading）；要仅保留读链就只声明 `deepseek_read_url`；`required`/具名工具在 thinking 下 400，且不能具名两个 web 工具。([Web Tools](https://api-docs.deepseek.com/guides/web_tools/)、[Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)) | 「保留声明 + `tool_choice:none`」可作为不变更前缀的关停手段，但**不能只关搜索而保留读链**。 |
+| 前缀缓存 | 只有完整匹配某个缓存前缀单元才命中；best-effort。修改顶层非延迟工具会改变前导提示，可能让旧缓存前缀失配；`defer_loading` 仅 flash 的 Anthropic/Responses 支持且**不能与 web tools 同用**。([Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)、[Context Caching](https://api-docs.deepseek.com/guides/kv_cache/)) | 会话内**任何** `tools`/头部 `system` 变化都可能让整段历史重新 prefill；工具能否缓存取决于请求前缀的实际组成，需实测。 |
+| 计费/容量 | 2026-12-31 口径：flash 缓存命中 vs 未命中约 50×（off-peak $0.003 vs $0.15 / 1M；peak $0.006 vs $0.30）；上下文 1M。服务端搜索/抓取不再单独计费，结果并入 token；独立 Search/Fetch API 每千次成功 $0.75。([Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing/)) | 长对话里一次「全前缀未命中」的边际成本远高于工具声明本身的 token；UI 应避免让用户无感地触发。 |
+
+### 3.2 官方 chat-demo 的实际做法（[deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)，MIT）
+
+- **接口与工具**：只用 DeepSeek Anthropic 兼容 Messages API（`deepseek-flash`）；每个请求都带系统身份句；`serverTools(search)` 恒定声明 `deepseek_read_url`，搜索开启时再追加 `deepseek_web_search`（`src/services/chat/store.ts`，`serverTools`）。**没有自定义 function 工具**，客户端 `tool_use` 块被丢弃（`reply.ts` 的 `applyEvent` 注释「客户端工具内容不保存」），因此 demo 不存在自定义工具结果配对/回放实现。
+- **开关粒度**：`createReply()` 在创建每条回答时把当前全局 `thinking`、`search` 快照写进该条 `AssistantMessage`；`streamReply` 发请求时用 `initial.thinking` / `serverTools(initial.search)`；`continueReply` 沿用旧回答快照（`store.ts` `createReply`、`streamReply`；`settings.ts` 存 localStorage）。**即「逐条回答可切换，但每条回答的请求配置固定」**。
+- **历史投影**：`toAssistantParam` 只回传文本 + `read_link` 的 `server_tool_use`/`web_fetch_tool_result`（带 signature）；历史 thinking 与签名、搜索/开页块、无签名 read_link、客户端工具一律省略；`toRequestMessages` 只保留「提问 + 可用回答」成对轮次，失败/无回答轮次不进上下文；`latest_reminder` 以独立角色插入（`reply.ts`）。
+- **官方产品开关**：未找到 chat.deepseek.com/App 的官方技术文档；[Build a Chatbot](https://api-docs.deepseek.com/guides/build_a_chatbot/) 把网页/App 的 Web search、Deep Thinking Search、URL reading 映射到上述三种声明方式；[DeepSeek-R1 README](https://github.com/deepseek-ai/DeepSeek-R1) 提到网页「DeepThink」按钮。demo 与官方文档可作为产品行为的代理证据。
+
+### 3.3 小结：官方是怎么「避免上下文污染」的
+
+1. demo **不把历史工具/思考块带进后续请求**，只留纯文本答案 + `read_link` 签名块；切换搜索只改当前请求的工具声明，不污染历史。
+2. demo 没有客户端工具，所以没有「历史 tool_use 需要当前声明」的问题；DeepSeek 文档也明确「历史工具调用 + 当前未声明」是合法的。
+3. 官方对缓存没有「保证」：它提供 `tool_choice:none`、延迟加载（不支持 web tools）等工具，但真正省缓存的做法是**保持前缀稳定、把变化放到尾部/增量**；demo 用「每条回答固定配置」保证单条回答内部（含多步服务端工具往返）请求稳定。
+
+## 4. 本仓库现状审计
+
+> 本仓库没有与 DSH preset 等价的「聊天模式」：`ConversationMode` 只剩 CREATIVE/ROLEPLAY 且切换 UI 已撤下（`ChatModels.kt:18-40`；`InputPanelsParts4.kt:163-167`）；用户感知的「模式」实际由模型/协议、思考档位、联网开关、会话级跨对话记忆与生图意图共同决定。以下审计围绕这些实际构成。
+
+### 4.1 已经做对的
+
+| # | 现状 | 证据 |
+|---|---|---|
+| A1 | **新会话冻结三项工具**：`web_search`、`image_generation`、`cross_chat_memory` 由 Rust 计划写入 `AgentSessionSnapshot`（schemaVersion=1、显式 `enabledToolIds`、provider/model/apiStyle/createdAt），编码/解析由 Rust 负责 | `data/AgentSession.kt:36-54,78-111,126-136`；`crates/chat-runtime/src/agent_session_plan.rs:62-103`；`ui/chat/ChatViewModelPartsConversation.kt:255-265,285-302` |
+| A2 | **legacy 与损坏严格区分**：空列=legacy（不冻结）；非空但解析失败/版本不认识=fail-closed（空工具集 + invalid 标记 + 诊断日志），不静默放开 | `AgentSession.kt:12-27,58-75,113-126`；`ChatViewModelPartsConversation.kt:57-83`；`crates/chat-runtime/src/p13_states/chat_agent_session_state.rs:100-123` |
+| A3 | **切换会话先 fail-closed**：加载目标契约前先冻结为空工具，读完再由 `restoreAgentSession` 覆盖，避免沿用上一会话快照 | `ChatViewModelPartsConversation.kt:100-107,196`；`ChatViewModel.kt:175-191` |
+| A4 | **每轮单一政策来源**：`resolveTurnToolPolicy` 统一算路由、图片意图、自动搜索、快照门控；真实请求与上下文/费用估算共用同一结果，避免统计与请求漂移 | `ui/chat/TurnToolPolicy.kt:33-43,116-167`；`ChatViewModelPartsStream.kt:136-148`；`ChatViewModelPartsContextStats.kt:58-67,319-334`；`ui/chat/RequestOverheadEstimate.kt:52-111` |
+| A5 | **轮内动态缩权且开关可中途生效**：每轮重算 runtime state；预算（最多 4 轮、2 次联网轮、1 次生图、每轮 4 次调用）与 textOnly 撤回工具；模型响应后再读一次开关，关闭后的调用以 `DISABLED` 结果答复而非执行；未吐正文前「关→开」搜索会作废重发 | `net/AgentHarness.kt:144-149,208-239,331-337`；`net/WebToolLoopParts1.kt:40-65,214-288,289-312`；`ChatViewModelPartsStreamAttempt.kt:130-138,366,493` |
+| A6 | **工具调用/结果严格配对**：每个 call 都生成一条结果（含未知工具/重复 ID/参数截断/预算耗尽）；空白或重放 ID 被修复，保证 assistant(tool_calls) 与 tool 一一对应；Anthropic 侧同样逐 call 回 tool_result；Responses 侧回 function_call_output | `net/WebToolLoop.kt:178-215`；`net/WebToolLoopParts1.kt:214-227,242-288`；`net/AgentHarness.kt:208-264` |
+| A7 | **历史工具上下文是「轮内临时」的**：本地只持久化 USER/ASSISTANT 两种角色；Chat Completions 的 tool 历史只在同轮多步循环里存在；下一轮历史重建为纯文本，不携带往日客户端 tool_calls/tool 消息 → 不存在「当前未声明却回放了自定义工具调用」的污染 | `MessageRole` 仅两项：`ChatModels.kt:43`；落库请求构造只生成 user/assistant：`ChatViewModelPartsRequest.kt:367-400`；轮内历史：`WebToolLoop.kt:45-65,205-215` |
+| A8 | **唯一跨轮的官方工具历史按官方规则处理**：DeepSeek 官方 Flash + Anthropic 扩展通道下，带 signature 的 `read_link` 调用/结果会回传；历史思考仅在该 Flash 扩展路径且 thinking 开启时回传，且 `model` 必须匹配当前模型；其它搜索块/无签名块丢弃；token 统计与之一致。官方允许含网页工具块的历史发给未声明工具的请求 | `crates/chat-runtime/src/anthropic_content.rs:238-327`；`anthropic_request.rs:352-375`；`ui/chat/ContextUsage.kt:111-140`；`ChatViewModelPartsContextStats.kt:367-372`；官方 [Web Tools - Multi-turn](https://api-docs.deepseek.com/guides/web_tools/) |
+| A9 | **请求头稳定性设计（OpenAI 通道）**：每轮变化的说明（运行时状态、联网阶段、生图结果说明、时间上下文）作为 `system` 消息插在**最新 user 之前**；`system` 头部只放不随时间变化的内容；时间/地点走尾部注记；历史前缀尽量不动 | `net/ChatApi.kt:120-145`；`ChatViewModelPartsRequest.kt:31-38,96-110`；`ChatApi.kt:101-108` |
+| A10 | **工具上下文可计量、缓存可观测**：工具声明/说明/轮内工具历史参与上下文估算与自动压缩；响应 `prompt_cache_hit_tokens`/`cached_tokens`/`cache_read_input_tokens` 落库并在 UI 展示命中率；本轮工具状态、工具结果按不可信材料处理并截断 | `RequestOverheadEstimate.kt:45-147`；`ChatViewModelPartsCompaction.kt:107-112`；`Entities.kt:174-175`；`ChatModels.kt:174-189`；`net/AgentHarness.kt:276-322`；`net/SearchAugmentation.kt:137-152` |
+| A11 | **工具结果/URL 安全边界**：客户端搜索/读链结果以有界 JSON 证据返回；读链只允许用户消息或搜索结果中的公网 URL，且只读候选中 URL；多轮/标题/提醒等官方扩展字段仅官方域发送 | `net/SearchAugmentation.kt:103-153`；`ChatViewModelPartsRequest.kt:166-197`；`net/Provider.kt:303-313` |
+
+### 4.2 缺口与风险（P = 优先级，高/中/低；「已确认」= 代码/文档可见）
+
+| # | 优先级 | 问题 | 证据与影响 |
+|---|---|---|---|
+| G1 | 高 | **冻结契约未绑定路由/模型/协议**。快照保存 `providerId/modelId/apiStyleId`，但全仓库检索只在序列化/测试里出现，运行期门控只读 `enabledToolIds`；协议、模型、端点、思考强度均可中途改。模型切换还会改 API style（官方 DeepSeek↔第三方/Responses）与搜索路由。 | 快照字段：`AgentSession.kt:38-45`；门控只读 `allows`：`ChatViewModelPartsStream.kt:145-146`、`ChatViewModelPartsContextStats.kt:66-67,332-333`；`apiStyle` 随当前配置：`ChatViewModel.kt:322-326`；模型切换直接改 profile 设置：`ChatViewModelPartsSettings.kt:253-265`；模型行无确认：`InputPanelsParts1.kt:247-254`。影响：同一会话的工具声明/系统提示/缓存前缀可在「已冻结」状态下改变；快照声称可联网但新路由不支持、或快照禁止联网但新路由是自动搜索模型时，UI/行为不一致。 |
+| G2 | 高 | **Anthropic 通道把工具说明拼进 `system`**，且随本轮工具集变化：声明了 `deepseek_web_search` 才追加搜索说明，声明了 `generate_image` 才追加生图说明。与非图片轮相比，图片轮既有工具表变化又有 system 头部变化；follow-up 只移除搜索说明，生图说明在生图工具撤回后仍留在 system。与「system 只放稳定内容」的设计注释相矛盾。 | `crates/chat-runtime/src/anthropic_request.rs:172-197,199-232,254-270,420-436`；对比 `ChatApi.kt:132-145` 的设计注释。影响：官方默认通道（DeepSeek 官方→Anthropic）在图片意图/搜索开关变化时整段缓存前缀失配；「新建对话后一切稳定」并不成立。 |
+| G3 | 高 | **图片工具按单轮意图暴露，导致工具表逐轮变化**：`imageToolEnabled` 由 `imageGenerationIntent(question, ...)` 决定；官方 Flash 在图片轮还会把搜索路由从 `FLASH_NATIVE` 切到 `FLASH_BRIDGE`；`generate_image` 仅在图片轮声明。官方文档称修改顶层非延迟工具会改前导提示、可能使缓存失配。 | `TurnToolPolicy.kt:132-146`；`crates/chat-runtime/src/search_route.rs:76-103`；`net/WebToolLoopParts1.kt:43-58`（`imageOffered`）；`ChatViewModelPartsStreamAttempt.kt:328,484`；`ChatApi.kt:110-115,162-167,174-194`。影响：普通提问与生图提问交替、带 URL/不带 URL 交替、图片工具预算耗尽，都可能打断前缀；具体命中损失需用现有 `cacheHitRatio` 实测。 |
+| G4 | 高 | **OpenAI 兼容通道跨轮不回传 `reasoning_content`**。官方要求带 `tools` 时所有历史轮次回传，否则 400；本仓库只在同一轮工具循环的 assistant(tool_calls) 里带 `reasoningContent`，落库历史构造只发 `role+content`。思考档位是 profile 级、可随时改，改完下一轮即带 tools+thinking。 | 官方 [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)；本仓库 `WebToolLoop.kt:207-213`（轮内带）；`ChatViewModelPartsRequest.kt:322-404`（历史不带）；`ChatModels.kt:117-132`；`Entities.kt:151` 注明 reasoning 仅本地展示、构造请求时不回传。影响：官方端点显式选 OpenAI 兼容通道、或网关强制该规则时 400；第三方网关行为不一，**需实测**。 |
+| G5 | 高 | **Anthropic 同一轮工具续写丢失 thinking 块**：官方要求 thinking 模式下继续工具调用保留 assistant 完整 content（thinking + tool_use）；适配器只用 tool_use 重建 assistant 消息，流里捕获的 thinking/signature 没有进入 `AgentModelTurn.blocks`（`contents` 从未写入）。 | 官方 [Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)；`WebToolLoop.kt:178-190`；`WebToolLoopParts1.kt:80-84,120-124,305-312`。影响：thinking + 客户端工具（生图工具、客户端搜索、读链桥）时可能触发服务端「恢复失败→400」；官方称可能恢复，**未实测**。 |
+| G6 | 中 | **官方 Flash 扩展路径的历史思考回传与官方 demo 相反，且让思考开关改动历史前缀**：`keep_thinking = deepSeekExtensions && thinkingEnabled`，而实际只有 Flash 扩展路径（`flash_extensions`）才会把历史里非 inherited 的 thinking 放进 assistant content（`deep_seek_blocks` 还要求消息 `model` 匹配当前模型）；关闭思考则全部消失。官方 demo 明确「历史思考及签名不回传」，Web Tools 文档称历史思考不进入后续上下文。 | `anthropic_request.rs:352-375`；`anthropic_content.rs:238-285`；[chat-demo reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts)；官方 [Web Tools](https://api-docs.deepseek.com/guides/web_tools/)。影响：Flash 会话切换思考档位会让历史内容变长/变短 → 全前缀失配；还可能增加无谓输入 token；是否被服务端忽略/计费**未验证**。 |
+| G7 | 中 | **思考档位可中途修改但无「下一条生效」提示**：滑块直接 `updateSettings` → 写 profile 级设置；本轮的 `options` 在 `startStream` 已快照，所以运行中改只影响下一轮；UI 未说明。 | `InputPanelsParts1.kt:183-198`；`ChatViewModelPartsSettings.kt:253-265`；`ChatViewModelPartsStream.kt:152`；文案只有「档位越高越慢越贵」(`res/values/strings.xml:677`)。影响：用户以为立即生效；与（legacy 会话）联网开关「吐正文前可重发」的语义也不一致。 |
+| G8 | 高 | **跨对话记忆的三重门控与 UI 不一致**：检索同时要求（快照允许 `cross_chat_memory`）∧（当前全局 `crossChatMemory`）∧（当前会话 `memoryEnabled`）。面板只在全局开时显示会话开关；若快照冻结为「否」（创建时全局关），之后全局打开且会话开关也开，检索仍被快照拒绝；若快照为「是」但全局关，同样不检索。 | `ChatViewModelPartsStreamAttempt.kt:319-322`；`ChatViewModelPartsAttachments.kt:202-207`；`ChatViewModel.kt:189-191`；`ChatScreen.kt:2080-2082`；`ChatDao.kt:51-52`。影响：用户拨动开关却无效；跨会话记忆的「会话级」语义混乱。 |
+| G9 | 中 | **联网开关对新会话被禁用且无任何解释**：`canToggle = supports && !automatic && !toolsFrozen`；所有新会话都有快照 → 开关永不可拨；`ThinkingPanelContent` 只禁用不解释，`strings.xml` 无「新对话生效/本会话已固定」类文案。结果反而是「用户无法在对话中切换联网」，与需求假设相反，但体验像坏了。 | `crates/chat-runtime/src/web_search_state.rs:36-61`；`ChatViewModelPartsSettings.kt:144-148`；`InputPanelsParts1.kt:139-165`；`ChatScreenParts3.kt:187-192`；`res/values/strings.xml` 检索无相关文案。 |
+| G10 | 中 | **记忆注入只改「最新一条 user」且不落库**：上一轮请求里 `u_n` 前带了记忆，下一轮重建历史时 `u_n` 恢复原文；前缀只能匹配到 `u_n` 之前（连同上一轮时间注记同理）。虽不污染落库内容、不追溯改写，但切换记忆/时间后上一轮交换也要重算，不能靠「记忆放尾部」完全保住上一轮缓存。 | 记忆：`ChatViewModelPartsRequest.kt:150-164,379-385`；Anthropic 同：`:150-164`；时间注记尾插：`net/ChatApi.kt:129-131`。影响：长对话 + 记忆开启时缓存命中低于预期；属成本/性能问题，不是正确性问题。 |
+| G11 | 中 | **生图存在绕过契约的路径**：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`（只经 `imageIntent`，而 `imageIntent` 不受该快照门控）；显式「生图模式」也不受快照门控，且入口只看图片 API 配置，不看快照；会话创建时未含 `image_generation`、之后改模型/开启图片 API 即可出现「面板可用/自动工具不可用」或反向不一致。 | `TurnToolPolicy.kt:132-146`；`ChatViewModelPartsStreamAttempt.kt:151-154`；`ChatScreen.kt:1796,2011-2020`；`ChatViewModelPartsImages.kt`（独立生图路径）。影响：会话契约只覆盖「自动模型工具」，未覆盖「原生直连/显式模式」；需产品明确边界。 |
+| G12 | 中 | **legacy / 损坏快照没有迁移或修复出口**：legacy（旧会话/外部导入）不冻结，联网可逐轮切换；损坏快照永久 fail-closed（工具全关），仅写诊断日志，UI 不提示、不提供重建按钮；快照 v1 无后续版本升级路径。 | `AgentSession.kt:19-27,113-136`；`ChatViewModelPartsConversation.kt:68-82`；`ChatViewModel.kt:181-188`；`externalBackupParsing` 将 `agentSession=null`（`data/import/ExternalBackupParsing.kt:218`）；备份/分叉/导入保留原串：`data/Backup.kt:110-111`、`ChatRepositoryMessages.kt:67-68`、`ChatRepositoryImportSessions.kt:355-360`。影响：旧会话成本/行为与新会话不同；坏数据用户只看到「工具都不能用」。 |
+| G13 | 中 | **legacy 历史与新契约的交叉**：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
+| G14 | 中 | **自动压缩不处理轮内工具历史，且会引入头部 system**：自动压缩只在发送前基于消息估算（含工具声明/历史 read_link token）；轮内多步工具结果最多约 12k 字符/次，若本轮把窗口撑满，无轮内压缩/降级兜底；压缩摘要作为 system 插在系统提示之后，必然改变前缀（预期行为但应有提示/命中率观测）。 | `ChatViewModelPartsContextStats.kt:314-365`；`ChatViewModelPartsCompaction.kt:100-127`；`ChatViewModelPartsRequest.kt:345-357`；`net/WebToolLoop.kt:130-134`、`SearchAugmentation.kt:137-152`。影响：极端长网页 + 大历史时可能触发上下文超限；压缩后的首轮费用上升。 |
+| G15 | 低 | **文案/注释陈旧**：`ChatViewModel.kt:68` 仍写「本期不带 tools…无需回传 reasoning_content」，与现行工具/思考逻辑矛盾，易误导后续维护与审计。 | `ChatViewModel.kt:62-69`。 |
+
+## 5. 策略选项与对比
+
+| 维度 | A 会话级冻结 + 明确「新对话生效」+ 一键新开（现状强化） | B 轮次级工具集合 + 上下文稳定化（无分段 UI） | C 显式分段/恢复点：工具状态变更即开新段 |
+|---|---|---|---|
+| 用户心智 | 最清晰：本对话工具「创建时定死」；想改就新开 | 「下一条用新设置」，但旧消息与当前工具的关系需解释 | 清晰且连续：从某条起是新工具设置，旧消息属于旧段 |
+| 中途开关 | 不允许原地改（搜索/生图等契约项）；思考/会话记忆例外，下一条生效 | 允许任意开关，下一条/下一轮生效；UI 需标注「本轮已发出的不算」 | 允许；开关动作产生分段边界与提示；旧段保持不变 |
+| 缓存/费用 | 段内最稳；换能力需新会话，代价是一次性的上下文丢失而非重复 prefill | 每次开关都改 `tools`/说明 → 当轮全前缀未命中；频繁切成本高；固定声明 + `tool_choice:none` 仅在部分场景可缓解 | 段内稳定；跨段首轮全前缀未命中一次，之后新前缀可继续命中；比 B 可控 |
+| 上下文正确性 | 高；但需修 G1–G6 才能兑现「同会话=同工具」 | 高（配对/历史合法），但 thinking/tools、`system` 注入、历史渲染必须一并修，否则仍 400/失配 | 高；最多「旧历史用了旧工具」，由段边界与运行时说明解释，配对不变 |
+| 实现成本 | 低：快照已有；补快照完整性、UI 文案、一键新开、迁移即可 | 中高：要动冻结门控、每轮历史渲染、reasoning 回放、缓存排序；仍需 UI 语义 | 中：A 的快照 + 分段表/消息段号 + 分段 UI + 分段迁移；请求链路基本复用 |
+| 迁移风险 | 低 | 中高（放开冻结会改变现有行为，长会话费用不可控） | 中（v1 快照升级、旧会话补段；可灰度） |
+| 适合阶段 | **P0 立即落地** | 不建议单独上线；其稳定化规则作为公共底座 | **P1 产品化方向**（尤其是想要「保留上下文又改工具」时） |
+
+**为什么不推荐纯 B 作为唯一方案**：协议上允许，但把「工具表变化 → 整段前缀失配」的成本完全暴露给用户，且 `thinking + tools` 要求历史 `reasoning_content` 完整回放、Anthropic 同轮要保留 thinking，任一处没修就会 400；用户也看不到「旧回答用了旧工具」的边界。纯 B 只有在这类平台（如官方 demo 的纯服务端工具、历史不带工具块）才简单，本 App 同时支持客户端工具、thinking、Anthropic/OpenAI 多协议，不适合。
+
+## 6. 推荐方案：A 为立即落地，C 为演进，B 的稳定化规则全程复用
+
+### 6.1 组合与阶段
+
+- **P0（保留冻结，补齐契约与反馈）**：
+  1. 新会话继续冻结；把快照升级为「契约 v2」：除三项工具能力外，记录**路由指纹**（provider、baseUrl 规范化后的 endpointId、wire model、api style）、**工具目录哈希**、`policy`（联网模式/生图是否按意图/记忆作用域）与 `origin`（created/migrated/segment）；运行期检测到路由/模型/协议变化时，要么把该会话视为「契约已过期」引导新开/新段，要么显式确认后再发（不得静默继续）。
+  2. 「新建/切换会话」和「一键新开并应用当前工具设置」做成显式入口；冻结的开关不只置灰，要点按弹出说明和动作。
+  3. 修复 G4（OpenAI 兼容通道在带 tools+thinking 时回放历史 `reasoning_content`；缺失且无法保证时本轮禁用工具并提示）、G5（Anthropic 同轮工具循环保留 thinking+signature+text+tool_use 完整内容）、G2（Anthropic 每轮工具说明改放尾部 / 或按段稳定，不再塞进 system）、G8（记忆门控单一真相，快照不允许时隐藏/禁用开关并给原因）、G11/G12（明确显式生图与自动工具边界；损坏快照提供「重建契约」按钮；legacy 首次打开时按当前设置生成契约）。
+- **P1（分段，满足「保留上下文又改工具」）**：工具设置变更（联网/生图能力、模型/协议）→ 在**下一条消息**处新建 segment，保存新契约与工具目录哈希；消息列表插入分隔线；旧段历史原样保留（只保留文本 + 已回传的 `read_link` 块）。工具声明只在 segment 内稳定；`read_url` 这类「随最新消息有无 URL」的声明也改为段级/能力级稳定（或接受其小范围失配并实测）。
+- **不做**：无提示的逐条即时切换；不删除/改写旧 tool 消息来「清理」上下文；不把历史 `tools` 声明塞进文本假装可用。
+
+### 6.2 数据模型（建议）
+
+```text
+AgentSessionSnapshotV2 {            // conversations.agentSession 或 segments 表
+  schemaVersion: 2
+  origin: "created" | "migrated" | "segment"
+  createdAt
+  route: { providerId, endpointId, wireModelId, apiStyleId }
+  enabledToolIds: ["web_search" | "image_generation" | "cross_chat_memory"]
+  policy: { webSearchMode: "manual" | "automatic" | "off",
+            imageToolExposure: "intent" | "always" | "off",
+            memoryScope: "conversation" | "off" }
+  toolCatalogHash: "<canonical JSON of tools per protocol, sorted stable>"
+}
+ConversationSegment { id, conversationId, index, startMessageId, agentSessionJson, createdAt }
+TurnToolSnapshot {                   // 每次用户发送一行；重试/多步循环复用
+  turnId, conversationId, segmentId, userMessageId, assistantMessageId,
+  routeFingerprint, protocol, thinkingEnabled, reasoningEffort, searchSwitchOn,
+  effectiveToolIds[], declaredToolNames[], toolCatalogHash,
+  memoryInjected: bool, memoryHash: string?, webOutcome?: string, createdAt
+}
+```
+
+- `enabledToolIds` 是「本段允许的能力」，`effectiveToolIds` 是「本段每个请求实际声明的工具」（受路由、意图、预算影响）；二者分开记录才可解释「快照说能联网，为什么这轮没搜」。
+- 不改变 `messages` 表角色（仍只有 user/assistant）；轮内工具调用不落消息历史，`TurnToolSnapshot` 只记录审计/复现所需的 ID 与哈希（如需回放完整轮内历史，可另存压缩日志，不入请求）。
+
+### 6.3 请求构造规则（与 DSH/官方约束逐条对齐）
+
+1. **一段一契约**：segment 内 `tools` 的集合与顺序、系统提示的稳定部分保持字节一致；所有每轮变化的说明（联网阶段、生图说明、运行时状态、时间注记、模型切换说明）作为尾部 `system`（OpenAI/DeepSeek Chat Completions 支持 mid-conversation system）或最新 user 的尾注（Anthropic 原生格式）追加，绝不进头部 system。删掉 Anthropic `with_tool_system` 把工具说明并入 system 的做法；如必须放 system，则固定在段首并随段变更。
+2. **工具声明稳定优先**：图片工具建议在「能力允许的段」内始终声明（`imageToolExposure:"always"`），由尾部说明 + 执行器按意图/预算 gate（非图片请求也声明会多花约 100–200 token，需实测与缓存收益比较）；或至少把生图轮的工具表变化纳入接受成本。`deepseek_read_url` 可随段稳定声明，避免「有没有 URL」导致工具表抖动。联网仍是段级开关：官方不允许只关搜索而保留读链又可缓存（要么改 tools，要么 `tool_choice:none` 连读链一起关），按段变更最干净。
+3. **配对不变式**（贯穿所有协议）：
+   - 每个 assistant tool call 必须紧跟对应结果；未知工具、重复 ID、参数截断、预算耗尽、用户中途关闭都生成配对的 error/blocked/disabled 结果（现状已满足，保持）；中断/取消也不删除已生成的调用，未完成的轮次不落请求历史。
+   - 撤回工具时**不删除**先前轮次的调用/结果；保留并追加尾注说明（当前 `runtimeInstruction` 已含 `webBudgetExhausted`、`configured_but_disabled_by_user` 等，可保留并细化）。
+4. **思考与工具**：
+   - OpenAI 兼容 + tools + thinking：历史中每个有 `reasoning_content` 的 assistant 都带上它（本地 `reasoning` 已落库）；历史上缺失 reasoning 且无法确认服务端接受时，本轮去掉 `tools`（纯文本/无工具）或要求新段/新对话，绝不带着 tools 硬发（官方会 400）。`toolChoice:none` 也可作为「声明不变但禁用调用」的降级，但需确认该模型/协议下的 thinking 兼容。
+   - Anthropic 同轮续写：assistant 消息按「thinking 块（带 signature）→ text → tool_use」原始顺序回传；至少保留本轮 thinking。历史轮次：对 DeepSeek 官方扩展通道按官方 demo **不回传历史 thinking/签名**（消除 G6 的开关失配与冗余 token）；原生 Anthropic 另按 Claude 规则处理（当前 `deepSeekExtensions=false` 已不保留，保持一致）。
+   - 思考档位为「下一请求生效」参数，不新建段；但若从「无 tools」段切到「有 tools」段，需确保历史 reasoning 回放能力已满足（G4）。
+5. **记忆**：把「本轮注入的记忆文本」按轮持久化（`memoryHash`/可选原文），下轮重建时**原样重放**，使上一轮请求的前缀也命中；关闭记忆只停止后续注入，不追溯改写旧消息、旧段。若产品要求「关闭即从上下文彻底移除」，则必须在关闭时开新段并接受重算，同时在 UI 明说。
+6. **缓存断点与观测**：保留每轮记录 `toolsHash`、`systemHash`、历史末尾 hash；命中率变化时可在诊断日志区分「工具变更 / system 变更 / 历史末尾变更 / 压缩 / 模型切换」。Anthropic 原生 `cache_control` 断点仍打在稳定历史末尾，尾部注记在断点之后。
+
+### 6.4 UI 与文案（具体到控件）
+
+- **工具状态面板/「本对话工具」摘要**（设置页或输入面板的 THINKING 页顶部）：显示「联网：开（本对话创建时已固定）」「生图：自动（图片请求时可用）」「跨对话记忆：可检索」；被冻结/不支持的开关显示不可拨 + 原因，不呈现可拨但无效的假开关。
+- **点击被冻结的开关**：不静默无反应；弹出选择：`新开对话并应用`（P0，默认）/ `从下一条起启用（新分段）`（P1）/ `取消`；说明「本对话已有的联网/不联网回答不会改变」。
+- **思考档位**：保留可调，说明文案改为「对下一条消息生效；已生成内容不变」；运行中改动不重发当前轮。模型行：P0 就弹确认「切换模型会改变工具与缓存，建议新开对话」，提供「新开对话并切换」；P1 改为新分段。
+- **分段分隔线**：在消息列表对应 user 上方显示「已开启联网搜索 · 从这条起生效」「已切换模型至 …」「思考档位：高（此后生效）」；同时保留旧段宽容说明。
+- **本轮工具徽标**（可选）：在用户消息/回答头部小字「本轮：联网 + 生图」，数据来自 `TurnToolSnapshot`；方便用户理解「为什么上一条能搜、这条不能」。
+- **记忆**：会话开关只在有效路径上展示；若快照或全局不允许，隐藏并显示「本对话创建于跨对话记忆关闭时，需新开对话启用」；文案补「关闭只影响后续消息，旧消息不追溯删除」。
+- **异常提示**：`agentSessionInvalid` 时显示 banner「本会话工具配置损坏，已切到纯文本；新开对话可恢复」+ 重建按钮；legacy 首次打开时后台迁移并提示一次。
+- **不要**在普通聊天流里常驻「缓存已失效/费用将上升」的警告；只在新段确认弹层用一句「会重新建立缓存，首条可能更慢/更贵」作为高级说明。
+
+### 6.5 迁移
+
+1. **DB**：新增 `conversation_segments` 与 `turn_tool_snapshots` 表（Room migration；新表可空/默认值，旧库无损）；`conversations.agentSession` 保留为「当前段契约」以兼容旧读取路径。
+2. **v1 → v2**：打开/发送时若解析到合法 v1：保留 `enabledToolIds` 与 origin 标记；`route` 用**创建时快照里的 provider/model/apiStyle + 当前匹配的 endpoint** 填充（v1 已存这三项）；`policy` 按 enabledToolIds 推导（`web_search`→manual/automatic 由当前路由决定但写入策略；`image_generation`→intent；`cross_chat_memory`→conversation）；创建 segment 0。
+3. **legacy（空列）**：首次打开或首次发送时按**当前**设置冻结为 segment 0 并写库（记 `origin:"migrated"`）；在旧会话里此刻的联网/生图/记忆状态被固化，发布说明写清「旧会话升级后工具设置将固定，如需更改请新开对话」；导入的备份同样在打开时迁移。
+4. **损坏快照**：继续 fail-closed，不自动解冻；UI 提供「重建工具契约」→ 以当前设置生成新段/新契约并记录审计；原串保留在备份中。
+5. **导出/备份/分叉/导入**：`Backup` 已带 `agentSession`（`data/Backup.kt:110-111`），补充导出 segments 与 turn snapshots（或按需只导出 contracts）；分叉复制当前段及之后段；外部导入的 `agentSession=null` 走第 3 条迁移。
+6. **回滚**：旧版本读新库时 `agentSession` 仍是旧格式字段可忽略；新字段仅在新表；若需要回滚开关，保留 v1 读取路径一个版本周期。
+
+### 6.6 测试与验收
+
+- **契约/计划单测**：v2 计划在三种工具 × 路由/模型/协议组合下的 `enabledToolIds`/`route`/`toolCatalogHash`；v1→v2、legacy→v2、损坏→fail-closed + 重建；分叉/导入/备份往返；快照过期检测（改模型/改协议/改 endpoint）。
+- **请求黄金测试**（序列化级）：同一段内两次请求的 `system`、`tools` 顺序与声明字节一致；生图意图切换只改变尾部说明/参数（若采用 always-declare）或只改变段首；记忆开/关只影响新段或新尾注；thinking 开关不改变 DeepSeek 官方扩展通道的历史思考（按推荐改为不回传）且原生 Anthropic 仍保留所需块。
+- **工具循环**：中途关联网 → 已发出的调用得到配对 disabled 结果，下一轮 tools 去掉且尾注准确；预算耗尽；重复/空白 ID；未知工具；生图后撤回；全部现有 `WebToolLoop`/`AgentHarness` 用例回归。
+- **思考/工具协议测试**：OpenAI 兼容带 tools+thinking、历史含 reasoning → 请求里每个 assistant 带 reasoning_content；历史缺 reasoning → 本轮工具被禁用并提示（或无 tools）；Anthropic 同轮续写 assistant 块顺序为 thinking→text→tool_use 且 signature 保留；模拟服务端 400 的降级路径。
+- **兼容实测（真机/模拟器需另行排期）**：官方 DeepSeek Anthropic 通道生图工具 + thinking 开启/关闭；官方 OpenAI 兼容通道带 tools + thinking 多轮；第三方网关；legacy read_link 回放。（本轮不操作设备。）
+- **缓存回归**：长对话（≥20 轮）分别做「无切换」「切一次思考」「切一次联网（新段）」「交替生图/普通提问」「开/关跨对话记忆」，对比 `prompt_cache_hit_tokens` 与 `cacheHitRatio`、首 token 延迟、费用；记录 `toolCatalogHash`/`systemHash` 变化点，验证「只有预期位置失配」。
+- **UI/无障碍**：被禁用开关均有说明与可执行替代路径；分段线可被读屏朗读；弹层焦点与返回键；记忆开关不出现「可拨但无效」。
+- **验收门槛**：同一段、无工具设置变化的连续两轮，`tools` 与 `system` 稳定部分字节一致；带 tools+thinking 的用例不再 400；损坏/legacy 有明确出口；任意开关变更都有「何时生效」的可见文案。
+
+### 6.7 建议实施顺序
+
+1. **P0-a**：修 G4、G5、G2（协议正确性与 Anthropic system 稳定化）——风险最高、改动局部。
+2. **P0-b**：契约 v2 + 路由指纹/过期检测 + 记忆门控统一 + 生图边界（G1、G8、G11）。
+3. **P0-c**：UI 解释 + 一键新开 + 记忆/思考/模型提示 + 异常 banner（G7、G9、G12）。
+4. **P1-a**：分段表、分段 UI、工具/模型变更开新段、记忆按轮持久化回放（C + G10）。
+5. **P1-b**：图片工具 always-declare / `tool_choice` 降级 / 工具目录稳定化的缓存实测与灰度（G3）；以命中率与 400 率作为发布门槛。
+
+## 7. 需要用户拍板的问题（3 个，附建议默认）
+
+1. **对话中途改工具（联网/生图能力、模型/协议）希望怎么生效？**
+   - 选项：① P0 不允许原地改，点击即引导「新开对话并应用」；P1 再允许「从下一条起新分段」；② 直接做新分段（C）；③ 逐条即时生效（B，不建段）。
+   - **建议默认：① → ②（P0 新开对话，P1 新分段），不做 ③**。理由：保住缓存与可控性，同时最终仍能给「保留上下文改工具」的体验。
+2. **思考档位与「OpenAI 兼容 + tools + thinking」怎么处理？**
+   - 选项：① 允许中途改档，下一条生效；同时修复历史 `reasoning_content` 回放，缺 reasoning 时本轮禁用工具并提示；② 思考档位随会话冻结，改档需新开；③ 允许改但该组合禁用工具（只发纯文本）。
+   - **建议默认：①**。若 P0 想快速止血，可先上 ③ 作为短期保护、并行做 ①。
+3. **「关闭跨对话记忆」和「显式生图」的语义边界？**
+   - 选项：① 关闭记忆只影响后续注入，不追溯删除旧消息/旧段；已注入的旧轮次照旧保留在历史（建议）；显式「生图模式」不算会话工具契约，始终可用，仅自动生图工具受契约约束；② 关闭即从下一轮起重建历史、移除旧记忆痕迹（缓存重算）；显式生图也纳入契约冻结。
+   - **建议默认：①**。理由：符合「历史不可变、只追加」的缓存/审计原则；显式生图是用户直接动作，与模型自主调用工具应分开管理。
+
+## 8. 未验证项与限制
+
+- **代码行号**：基于 2026-12-31 工作树；`ChatScreen.kt`、`InputPanels*`、`GptToolPanel.kt`、`ChatModels.kt`、`ContextStats*` 等正在被并行 UI 任务修改，合并后需按符号名重新定位。
+- **G4 实际触发面**：官方文档要求已确认、本仓库不带 `reasoning_content` 已确认；但官方 DeepSeek 默认走 Anthropic 通道，显式选 OpenAI 兼容或第三方网关是否严格 400 **未在本机实测**（本轮不操作设备/网络请求）。
+- **G5 服务端恢复**：DeepSeek 文档称缺 thinking 时可能按 tool_call_id 恢复；实际是否总能恢复、恢复是否影响内容/签名 **未实测**。
+- **G6 历史思考是否计费/影响缓存**：文档称历史思考不进入后续上下文，本仓库实际仍把它放在 assistant content 中发送；服务端是否忽略、是否计入输入 token/缓存前缀 **未验证**，以实测为准。
+- **G2/G3 缓存损失幅度**：只做规则推导（前导提示/工具变化 → 可能失配），未跑真实长对话 A/B；需按 §6.6 用 `prompt_cache_hit_tokens` 实测后再决定 always-declare 图片工具、`tool_choice` 降级等优化是否值得。
+- **DSH 旧工具回放**：preset 切换后旧工具调用在新 preset 下的实际回放/展示只做了源码与文档核对，未做 UI 实测；`ptc` 是否暴露 `cordis_inspect` 未在 patch 中找到。
+- **官方网页/App 开关**：未找到 chat.deepseek.com/App 的官方技术文档；demo 与官方文档只能作为代理证据；官方 FAQ 为 SPA，未抓到条目。
+- 外部链接与价格均为 **2026-12-31 访问口径**，模型名、价格、缓存规则可能随版本变化；引用时请保留访问日期。
+
+## 9. 参考
+
+**本仓库（相对 `D:\Codes\Simple_Chat_R`）**
+
+- `app/src/main/java/com/simplechat/app/data/AgentSession.kt`
+- `app/src/main/java/com/simplechat/app/ui/chat/TurnToolPolicy.kt`、`RequestOverheadEstimate.kt`、`AgentHarness.kt`（在 `net/`）、`WebToolLoop.kt`、`WebToolLoopParts1.kt`、`ChatApi.kt`、`AnthropicRequestBuilder.kt`、`RequestOrdering.kt`、`ContextUsage.kt`
+- `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModel*.kt`（`Conversation` / `Settings` / `Request` / `Stream` / `StreamAttempt` / `ContextStats` / `Compaction` / `Attachments` / `Images`）
+- `app/src/main/java/com/simplechat/app/net/SearchAugmentation.kt`、`net/Provider.kt`、`db/Entities.kt`
+- `crates/chat-runtime/src/agent_session_plan.rs`、`web_search_state.rs`、`tool_policy.rs`、`search_route.rs`、`anthropic_request.rs`、`anthropic_content.rs`、`request_ordering.rs`、`p13_states/chat_agent_session_state.rs`
+- `docs/ARCHITECTURE.md`（工具链与请求装配概览）
+
+**DeepSeek 官方（访问 2026-12-31）**
+
+- Thinking Mode — https://api-docs.deepseek.com/guides/thinking_mode/
+- Tool Calls — https://api-docs.deepseek.com/guides/tool_calls/
+- Web Tools — https://api-docs.deepseek.com/guides/web_tools/
+- Using the Anthropic API — https://api-docs.deepseek.com/guides/anthropic_api/
+- Context Caching — https://api-docs.deepseek.com/guides/kv_cache/
+- Models & Pricing — https://api-docs.deepseek.com/quick_start/pricing/
+- Build a Chatbot — https://api-docs.deepseek.com/guides/build_a_chatbot/
+- chat-demo 仓库 — https://github.com/deepseek-ai/chat-demo （`src/services/chat/store.ts`、`reply.ts`、`settings.ts`）
+- DeepSeek-R1 README（网页 DeepThink/搜索 prompt 的历史说明）— https://github.com/deepseek-ai/DeepSeek-R1
+
+**DSH 本机安装（只读）**
+
+- `P = C:\Users\陈岸\AppData\Local\Programs\DeepSeek Harness\resources\app.asar\dsh\node_modules\@deepseek-ai\`
+- `P/dsh-web-app/presets/{standard,ptc,chat,minimal,cordis}.patch.yml`、`P/dsh-web-app/README.md`
+- `P/dsh-agent-preset-registry/src/index.ts`、`README.zh.md`；`P/dsh-agent-preset/README.zh.md`
+- `P/dsh-tools/README.md`、`P/dsh-plan-mode/README.zh.md`、`P/dsh-compaction/src/tool-pairing.ts`、`P/dsh-compaction-basic/README.md`、`P/dsh-session/README.md`
+- `P/dsh-llm/src/content.ts`、`P/dsh-llm/src/types.ts`、`P/dsh-agent-loop/src/agent.ts`
+- 版本：`P/dsh/package.json` = `0.4.0-rc.2`；profile `C:\Users\陈岸\.dsh\profiles\desktop\cordis.patch.yml`（未覆盖内置 preset，默认 `standard`）

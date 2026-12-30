@@ -209,7 +209,15 @@ internal fun AppearancePage(
     onIconChange: (Boolean) -> Unit,
     onOpenCustomTheme: () -> Unit,
 ) {
-    SettingsSectionLabel(stringResource(R.string.settings_theme_mode))
+    /*
+     * 外观按「改什么」分三节，每张卡只回答一个问题：
+     *   主题 —— 显示模式（三选一平铺）+ 主题色色块；
+     *   界面 —— 输入框风格、图标风格；
+     *   字体与壁纸 —— 自定义主题编辑器入口（主题 / 字体 / 壁纸都在里面）。
+     * 旧版把主题色、输入框、图标、编辑器四件事塞在「主题」一张卡里，
+     * 想换输入框风格得先扫过七个色块；拆开后入口各归其位。
+     */
+    SettingsSectionLabel(stringResource(R.string.settings_accent))
     SettingsCard {
         listOf(
             ThemeMode.SYSTEM to AppIcons.Monitor,
@@ -219,15 +227,19 @@ internal fun AppearancePage(
             if (index > 0) RowDivider()
             SettingsChoiceRow(icon, themeModeLabel(mode), mode == themeMode) { onThemeChange(mode) }
         }
-    }
 
-    SettingsSectionLabel(stringResource(R.string.settings_accent))
-
-    SettingsCard {
+        RowDivider(inset = Space.Screen)
+        // 色块本身没有文字，紧跟「深色」一行会认不出是什么；一句小标题足够，不写说明。
+        Text(
+            text = stringResource(R.string.settings_accent_color),
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalChatColors.current.placeholder,
+            modifier = Modifier.padding(start = Space.Screen, top = Space.RowPadY, bottom = 4.dp),
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
+                .padding(horizontal = Space.Screen, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -239,7 +251,10 @@ internal fun AppearancePage(
                 )
             }
         }
-        RowDivider(inset = Space.Screen)
+    }
+
+    SettingsSectionLabel(stringResource(R.string.settings_group_interface))
+    SettingsCard {
         SettingsDropdownRow(
             icon = AppIcons.Edit,
             title = stringResource(R.string.settings_input_style),
@@ -258,7 +273,10 @@ internal fun AppearancePage(
             optionIcon = { if (it) AppIcons.SimpleCat else AppIcons.ClassicMessageSquare },
             onSelect = onIconChange,
         )
-        RowDivider(inset = Space.Screen)
+    }
+
+    SettingsSectionLabel(stringResource(R.string.settings_group_font_wallpaper))
+    SettingsCard {
         SettingsNavRow(
             icon = AppIcons.Image,
             label = stringResource(R.string.settings_custom_theme),
@@ -314,7 +332,7 @@ internal fun inputStyleLabel(style: InputStylePreset): String = when (style) {
 
 
 // ══════════════════════════════════════════════════════════
-//  二级：对话行为
+//  二级：对话体验（原对话行为）
 // ══════════════════════════════════════════════════════════
 
 @Composable
@@ -325,11 +343,17 @@ internal fun ChatBehaviorPage(
     onOpenThinking: () -> Unit,
     onOpenAutoCompact: () -> Unit,
     onOpenSearch: () -> Unit,
-    onToggleHoldToTalk: (Boolean) -> Unit,
+    onOpenMemory: () -> Unit,
     onOpenLoadingWords: () -> Unit,
 ) {
-    SettingsSectionLabel(stringResource(R.string.settings_group_display))
-
+    /*
+     * 对话体验（原「对话行为」）：把 8 项平铺按「改什么」收成三节。
+     *   回复与思考 —— 思考怎么显示、思维链风格、何时自动压缩、等待时显示什么词；
+     *   搜索与记忆 —— 搜索范围、跨对话记忆；
+     *   上下文 —— 时间感知（本页唯一保留的开关，附一句短说明）。
+     * 「长按说话」已迁去「语音与朗读」：它决定输入方式，不属于回复行为。
+     */
+    SettingsSectionLabel(stringResource(R.string.settings_group_reply_thinking))
     SettingsCard {
         SettingsNavRow(
             icon = AppIcons.Sparkles,
@@ -347,17 +371,17 @@ internal fun ChatBehaviorPage(
         )
         RowDivider()
         SettingsNavRow(
-            icon = AppIcons.Collapse,
-            label = stringResource(R.string.settings_auto_compact),
-            value = autoCompactThresholdSummary(stored),
-            onClick = onOpenAutoCompact,
+            icon = AppIcons.Feather,
+            label = stringResource(R.string.settings_reasoning_style),
+            value = null,
+            onClick = onOpenCotStyle,
         )
         RowDivider()
-        SettingsSwitchRow(
-            icon = AppIcons.Mic,
-            label = stringResource(R.string.settings_hold_to_talk),
-            checked = stored.holdToTalk,
-            onCheckedChange = onToggleHoldToTalk,
+        SettingsNavRow(
+            icon = AppIcons.Collapse,
+            label = stringResource(R.string.settings_auto_compact_row),
+            value = autoCompactThresholdShortSummary(stored),
+            onClick = onOpenAutoCompact,
         )
         RowDivider()
         SettingsNavRow(
@@ -368,17 +392,27 @@ internal fun ChatBehaviorPage(
             onClick = onOpenLoadingWords,
         )
     }
-    SettingsSectionLabel(stringResource(R.string.settings_group_conversation_style))
+
+    SettingsSectionLabel(stringResource(R.string.settings_group_search_memory))
     SettingsCard {
         SettingsNavRow(
-            icon = AppIcons.Sparkles,
-            label = stringResource(R.string.settings_cot_style_experimental),
+            icon = AppIcons.Search,
+            label = stringResource(R.string.settings_search_options),
             value = null,
-            onClick = onOpenCotStyle,
+            onClick = onOpenSearch,
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Brain,
+            label = stringResource(R.string.settings_cross_chat_memory),
+            value = stringResource(
+                if (stored.crossChatMemory) R.string.settings_state_on else R.string.settings_state_off,
+            ),
+            onClick = onOpenMemory,
         )
     }
 
-    SettingsSectionLabel(stringResource(R.string.settings_group_time))
+    SettingsSectionLabel(stringResource(R.string.settings_group_context))
     SettingsCard {
         SettingsSwitchRow(
             icon = AppIcons.Clock,
@@ -386,18 +420,6 @@ internal fun ChatBehaviorPage(
             checked = stored.timeAwareness,
             onCheckedChange = onToggleTimeAwareness,
         )
-    }
-    // 说明文字跟设置页其它说明同一个位置：卡片外、左对齐缩进 4dp 的次级灰小字
-    Text(
-        text = stringResource(R.string.settings_time_awareness_hint),
-        style = MaterialTheme.typography.bodySmall,
-        color = LocalChatColors.current.placeholder,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-    )
-
-    SettingsSectionLabel(stringResource(R.string.settings_group_search))
-    SettingsCard {
-        SettingsNavRow(AppIcons.Search, stringResource(R.string.settings_search_options), null, onOpenSearch)
     }
 }
 
@@ -416,7 +438,7 @@ internal fun autoCompactModelWindow(stored: StoredSettings): Int {
 
 
 @Composable
-internal fun autoCompactThresholdSummary(stored: StoredSettings): String {
+internal fun autoCompactThresholdShortSummary(stored: StoredSettings): String {
     val modelWindow = autoCompactModelWindow(stored)
     val percent = autoCompactThresholdPercent(
         modelWindow,
@@ -424,7 +446,7 @@ internal fun autoCompactThresholdSummary(stored: StoredSettings): String {
     )
     val tokens = autoCompactThresholdTokensForSetting(modelWindow, stored.autoCompactThresholdPercent)
     return stringResource(
-        R.string.settings_auto_compact_value,
+        R.string.settings_auto_compact_value_short,
         formatAutoCompactPercent(percent),
         TokenEstimate.format(tokens),
     )

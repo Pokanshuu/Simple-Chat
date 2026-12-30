@@ -19,10 +19,12 @@ import kotlinx.serialization.json.put
  */
 enum class ContextSegmentKind {
     SYSTEM_PROMPT,
+    PRESETS,
     COMPACTED_HISTORY,
     MESSAGES,
     ATTACHMENTS,
-    TOOL_CALLS,
+    TOOL_DECLARATIONS,
+    TOOL_HISTORY,
     MEMORY,
     MEMORY_RESERVE,
     AUTO_COMPACT_RESERVE,
@@ -39,12 +41,40 @@ data class ContextSegment(
 
 internal val UsedContextSegmentKinds = setOf(
     ContextSegmentKind.SYSTEM_PROMPT,
+    ContextSegmentKind.PRESETS,
     ContextSegmentKind.COMPACTED_HISTORY,
     ContextSegmentKind.MESSAGES,
     ContextSegmentKind.ATTACHMENTS,
-    ContextSegmentKind.TOOL_CALLS,
+    ContextSegmentKind.TOOL_DECLARATIONS,
+    ContextSegmentKind.TOOL_HISTORY,
     ContextSegmentKind.MEMORY,
 )
+
+/**
+ * Where a used-context bucket shows up in the breakdown.
+ *
+ * Mirrors the reference panel's split: configuration that is the same (or nearly
+ * the same) on every request, versus content accumulated by this conversation.
+ * Reserves and free space belong to neither group.
+ */
+enum class ContextSegmentGroup {
+    CONFIG,
+    SESSION,
+}
+
+internal fun ContextSegmentKind.contextGroup(): ContextSegmentGroup? = when (this) {
+    ContextSegmentKind.SYSTEM_PROMPT,
+    ContextSegmentKind.PRESETS,
+    ContextSegmentKind.TOOL_DECLARATIONS -> ContextSegmentGroup.CONFIG
+    ContextSegmentKind.COMPACTED_HISTORY,
+    ContextSegmentKind.MESSAGES,
+    ContextSegmentKind.ATTACHMENTS,
+    ContextSegmentKind.TOOL_HISTORY,
+    ContextSegmentKind.MEMORY -> ContextSegmentGroup.SESSION
+    ContextSegmentKind.MEMORY_RESERVE,
+    ContextSegmentKind.AUTO_COMPACT_RESERVE,
+    ContextSegmentKind.FREE_SPACE -> null
+}
 
 /** 上下文进入警告 / 危险态的已用比例。警告提前到 60%，给自动压缩留出反应时间。 */
 const val ContextWarningRatio = 0.6f
@@ -56,16 +86,23 @@ internal fun usedContextSegments(
     compactedTokens: Int,
     messageTokens: Int,
     attachmentTokens: Int,
-    toolTokens: Int,
+    toolDeclarationTokens: Int = 0,
+    toolHistoryTokens: Int = 0,
+    presetTokens: Int = 0,
     memoryTokens: Int = 0,
     runtimeTokens: Int = 0,
 ): List<ContextSegment> = listOf(
-    // 逐轮动态上下文随系统提示词注入，统一归入系统提示词统计。
+    // 系统 = 自定义/内置系统提示、禁英文思考、模型切换/生图头注、时间与元数据等
+    // 逐轮动态上下文。启用预设单独成类，请求构造与统计共用同一份拆分规则。
     ContextSegmentKind.SYSTEM_PROMPT to (systemPromptTokens + runtimeTokens),
+    ContextSegmentKind.PRESETS to presetTokens,
     ContextSegmentKind.COMPACTED_HISTORY to compactedTokens,
     ContextSegmentKind.MESSAGES to messageTokens,
     ContextSegmentKind.ATTACHMENTS to attachmentTokens,
-    ContextSegmentKind.TOOL_CALLS to toolTokens,
+    // 工具声明/说明每轮随请求发送；工具调用结果只有会回传的部分（带签名的
+    // read-link 历史与本轮临时工具循环）才占用下一轮上下文。
+    ContextSegmentKind.TOOL_DECLARATIONS to toolDeclarationTokens,
+    ContextSegmentKind.TOOL_HISTORY to toolHistoryTokens,
     ContextSegmentKind.MEMORY to memoryTokens,
 ).mapNotNull { (kind, tokens) ->
     ContextSegment(kind, tokens).takeIf { tokens > 0 }

@@ -201,12 +201,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal fun VoicePage(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
+    holdToTalk: Boolean,
+    onToggleHoldToTalk: (Boolean) -> Unit,
     onOpenVoice: () -> Unit,
     selectedName: String,
     voices: List<SpeechVoice>?,
     /** DeepSeek 官方音色；空 = 当前服务商不支持官方朗读（整块不显示）。 */
     officialVoices: List<SpeechVoice>,
-    officialAvailable: Boolean,
     previewing: Boolean,
     error: String?,
     onSelect: (SpeechVoice?) -> Unit,
@@ -218,6 +219,24 @@ internal fun VoicePage(
     /** 第三方服务提供的音色（服务端清单 + 手填，已带上显示名）。 */
     thirdPartyVoices: List<SpeechVoice> = emptyList(),
 ) {
+    /*
+     * 语音与朗读 = 声音的「进」与「出」，按顺序分三节：
+     *   输入 —— 长按输入框说话（从「对话行为」迁来：它决定怎么说，不属于回复行为）；
+     *   朗读 —— 总开关 + 第三方声音 API 入口；
+     *   朗读音色（开启后）—— 默认/系统音色、官方音色、第三方音色。
+     * 音色名大多分不出差别，要听了才知道，所以保留列表 + 试听。
+     */
+    SettingsSectionLabel(stringResource(R.string.settings_voice_section_input))
+    SettingsCard {
+        SettingsSwitchRow(
+            icon = AppIcons.Mic,
+            label = stringResource(R.string.settings_hold_to_talk),
+            checked = holdToTalk,
+            onCheckedChange = onToggleHoldToTalk,
+        )
+    }
+
+    SettingsSectionLabel(stringResource(R.string.settings_read_aloud))
     SettingsCard {
         SettingsSwitchRow(stringResource(R.string.tts_enabled), enabled, onToggle)
         RowDivider(inset = Space.Screen)
@@ -295,27 +314,25 @@ internal fun VoicePage(
     }
 
     val colors = LocalChatColors.current
-    val hint = when {
+    /*
+     * 只保留「非说不可」的状态文案：报错、读取中、没有任何引擎、正在试听。
+     * 音色由什么引擎提供、离线能不能读，属于教学式说明 —— 交给列表与试听本身，
+     * 不再常驻一段解释（见 docs/SETTINGS-IA.md 的「少说话」原则）。
+     */
+    val hint: String? = when {
         // 报错优先：引擎缺失 / 合成失败时，"正在试听"之类的说明就是误导
         error != null -> error
         voices == null -> stringResource(R.string.tts_voice_loading)
-        voices.isEmpty() && officialVoices.isEmpty() && thirdPartyVoices.isEmpty() -> stringResource(R.string.tts_voice_empty)
+        voices.isEmpty() && officialVoices.isEmpty() && thirdPartyVoices.isEmpty() -> stringResource(R.string.settings_voice_empty_short)
         previewing -> stringResource(R.string.tts_voice_preview_running)
-        else -> stringResource(R.string.tts_voice_hint)
+        else -> null
     }
-    Text(
-        text = hint,
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.placeholder,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
-    )
-    // 官方音色没出现时说明原因与条件，而不是让用户以为"这个 App 只有系统音色"
-    if (!officialAvailable) {
+    hint?.let {
         Text(
-            text = stringResource(R.string.tts_voice_official_hint),
+            text = it,
             style = MaterialTheme.typography.bodySmall,
             color = colors.placeholder,
-            modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 12.dp),
         )
     }
 }

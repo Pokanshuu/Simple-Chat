@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="context_segment_presets">预设</string>
+    <string name="context_segment_tool_declarations">工具声明</string>
+    <string name="context_segment_tool_history">工具调用</string>
+    <string name="context_stats_session">会话内容</string>
+    <string name="context_stats_config">配置与规则</string>
+    <string name="context_stats_reserved">预留与可用</string>
+    <string name="context_stats_cache_hit">缓存命中</string>
+</resources>

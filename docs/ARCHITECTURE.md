@@ -1,6 +1,8 @@
 # 架构与边界（2.0.0-r）
 
-> 更新：2026-12-30 最终收尾。旧迁移台账、W1–W9 计划、Simple_UI/Liquid 方案等历史文档已删除；需要追溯可看 git 历史。
+> 更新：2026-12-31（交互/设置/输入面板/上下文统计改造后）。旧迁移台账、W1–W9 计划、Simple_UI/Liquid 方案等历史文档已删除；需要追溯可看 git 历史。
+>
+> 专题文档：[SETTINGS-IA.md](SETTINGS-IA.md)（设置信息架构）、[API-CONFIG-FLOW.md](API-CONFIG-FLOW.md)（API 配置动线）、[CONTEXT-STATS.md](CONTEXT-STATS.md)（上下文统计口径）、[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)（工具开关与上下文稳定性研究）、[IOS.md](IOS.md)（iOS 开发）。
 
 ## 1. 总览
 
@@ -29,13 +31,13 @@
 
 Rust **只做共享核心与 host 驱动运行时**；UI、导航、权限、生命周期、数据库、网络传输、密钥库、TTS/通知等全部留在平台层（Kotlin/Swift）。
 
-## 2. Rust crates（实测：127 个 `.rs` / 35,249 非空行）
+## 2. Rust crates（实测：127 个 `.rs` / 35,255 非空行）
 
 | crate | 文件 | 非空行 | 测试 | 职责与约束 |
 | --- | ---: | ---: | ---: | --- |
 | `chat-core` | 5 | 4,286 | 92 | 纯业务核心：领域类型、`message_tree`、token 估算、`model_catalog` 解析等；无时间/IO/网络/线程/随机 |
-| `chat-runtime` | 110 | 24,924 | 340 | host 驱动状态机与协议/领域规则：设置/路由、会话/消息运行时、流式投影、请求装配、压缩、备份/同步、图片/语音规则等；时间/事件/输入由适配层传入 |
-| `chat-core-ffi` | 10 | 6,033 | 68（60 单测 + 8 集成） | 唯一 UniFFI 出口；`crate-type = ["lib","staticlib","cdylib"]`；Record/Error/对象句柄 + 190 个公开函数 |
+| `chat-runtime` | 110 | 24,931 | 340 | host 驱动状态机与协议/领域规则：设置/路由、会话/消息运行时、流式投影、请求装配、压缩、备份/同步、图片/语音规则等；时间/事件/输入由适配层传入 |
+| `chat-core-ffi` | 10 | 6,032 | 68（60 单测 + 8 集成） | 唯一 UniFFI 出口；`crate-type = ["lib","staticlib","cdylib"]`；Record/Error/对象句柄 + 190 个公开函数 |
 | `uniffi-bindgen` | 2 | 6 | 0 | 绑定生成辅助二进制（`uniffi-bindgen` / `uniffi-bindgen-swift`） |
 
 依赖关系：`chat-core-ffi → chat-core + chat-runtime + thiserror + uniffi`；`chat-runtime → chat-core`。`chat-core-ffi` 的依赖图由 `scripts/check_core_boundaries.py` 检查，禁止网络/JNI/异步运行时 crate。

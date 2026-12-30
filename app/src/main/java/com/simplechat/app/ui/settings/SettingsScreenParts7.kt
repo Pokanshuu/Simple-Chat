@@ -221,7 +221,14 @@ internal fun DataPage(
     onOpenSync: () -> Unit,
 ) {
     var backupMenu by remember { mutableStateOf(false) }
-    SettingsSectionLabel(stringResource(R.string.settings_group_backup))
+
+    /*
+     * 数据管理按「出去 → 进来 → 同步 → 找回 → 销毁」排列：
+     *   导出 / 导入 / 云同步(flag) / 回收站 / 重置。
+     * 每行下面不再挂教学式长说明：菜单项自己会说清 JSON 与 ZIP 的差别，
+     * 只保留两条真正影响预期的边界（收哪些备份、分享链接丢什么）和危险提示「不可恢复」。
+     */
+    SettingsSectionLabel(stringResource(R.string.settings_group_export))
 
     SettingsCard {
         /*
@@ -232,7 +239,7 @@ internal fun DataPage(
         Box {
             SettingsActionRow(
                 label = stringResource(R.string.settings_export_backup),
-                hint = stringResource(R.string.settings_export_backup_summary),
+                hint = null,
                 onClick = { backupMenu = true },
                 enabled = !reading && progress == null && exportProgress == null,
             )
@@ -261,17 +268,17 @@ internal fun DataPage(
         RowDivider()
         SettingsActionRow(
             label = stringResource(R.string.settings_export_deepseek),
-            hint = stringResource(R.string.settings_export_deepseek_hint),
+            hint = null,
             onClick = onExportDeepSeek,
             enabled = !reading && progress == null && exportProgress == null,
         )
     }
 
-    SettingsSectionLabel(stringResource(R.string.settings_import_all))
+    SettingsSectionLabel(stringResource(R.string.settings_group_import))
     SettingsCard {
         SettingsActionRow(
             label = stringResource(R.string.settings_import_all),
-            hint = stringResource(R.string.settings_import_all_summary),
+            hint = stringResource(R.string.settings_import_hint_short),
             onClick = onImport,
             icon = AppIcons.Import,
             enabled = !reading && progress == null && exportProgress == null,
@@ -279,7 +286,7 @@ internal fun DataPage(
         RowDivider()
         SettingsActionRow(
             label = stringResource(R.string.deepseek_share_import),
-            hint = stringResource(R.string.deepseek_share_hint),
+            hint = stringResource(R.string.settings_deepseek_share_hint_short),
             onClick = onImportDeepSeekShare,
             icon = AppIcons.Link,
             enabled = !reading && progress == null && exportProgress == null,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -41,13 +42,17 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.simplechat.app.data.InterfaceControl
+import com.simplechat.app.ui.theme.floatingGlassBackground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -66,11 +71,66 @@ import kotlin.math.roundToInt
  * - underlay 隐藏时 `hideFromAccessibility()` 并移出指针视口（只做变换、不重测）。
  *
  * 已删除 Liquid-only：OpticalFrame / LocalOpticalFrame、Offscreen 纹理缓存键、
- * LiquidShape 圆角。Simple 路径的圆角恒为 18dp，合成策略保持默认 Auto。
+ * LiquidShape 圆角。Simple 路径的圆角为 [RevealCornerRadius]（28dp，与简洁输入框
+ * 一致），合成策略保持默认 Auto。
+ *
+ * 圆角缺口：前景被 [RevealCornerRadius] 裁掉后，缺口落在侧栏正常宽度之外；若那里
+ * 只有 scaffold 的 backdropColor，就会露出与侧栏不连续的底色/纯色（问题 7）。因此
+ * START underlay 的容器向屏幕中间多量出一个 [RevealUnderlayOverhang]，`start` 槽位
+ * 自己把背景（壁纸/玻璃/底栏渐变）画满这 28dp、内容仍按抽屉原宽度布局；END 槽位的
+ * 底部板由 [RevealEndCornerBackdrop] 复刻。见 [revealCornerOverhangPx] 的几何证明。
  */
 
 /** Reveal an underlay at logical start or end; a captured gesture owns one side until release. */
 enum class RevealSide { START, END }
+
+/**
+ * 聊天页在揭示手势中的圆角半径（此前 18dp，问题 7 反馈偏小）。
+ *
+ * 28dp 与简洁输入框的圆角一致；shape、hairline 与缺口补片的延伸量共用这一个值。
+ */
+internal val RevealCornerRadius = 28.dp
+
+/**
+ * 侧栏 underlay 在朝向前景的一侧额外绘制的背景宽度。
+ *
+ * 取最大可能值（= 圆角半径）：拖动中视差会让 underlay 的后退量小于缺口所需，最坏
+ * 情况是打开完成（fraction = 1）时整段圆角都在侧栏原宽度之外。多出的部分始终被
+ * 前景盖住或落在屏幕外，不会改变侧栏内容的布局宽度。
+ */
+internal val RevealUnderlayOverhang = RevealCornerRadius
+
+/**
+ * underlay 容器宽度 = 抽屉内容宽度 + 补片宽度。
+ *
+ * 容器可能比屏幕宽（搜索页把 startFraction 动画到 1 时）；scaffold 根节点
+ * `clipToBounds()` 负责裁掉屏幕外的补片，内容仍保持全宽。
+ */
+internal fun revealUnderlayWidthPx(baseWidthPx: Int, overhangPx: Int): Int = baseWidthPx + overhangPx
+
+/**
+ * 视差行程仍按抽屉自身宽度算：容器多出的补片不参与平移，否则拖动中侧栏内容会比
+ * 修复前多退 [RevealParallax]·补片 的距离（约 4–6dp），改变既有手势观感。
+ */
+internal fun revealUnderlayParallaxBasePx(containerWidthPx: Float, overhangPx: Float): Float =
+    (containerWidthPx - overhangPx).coerceAtLeast(0f)
+
+/**
+ * 在揭示进度 [fraction] 时，侧栏原宽度之外还差多少背景才能填满前景的圆角缺口。
+ *
+ * 几何（LTR，START）：抽屉宽 W、圆角 r、underlay 视差 [RevealParallax]。
+ * - 前景左缘：W·f（前景平移量正好是一个抽屉宽）
+ * - 前景左下圆角缺口：x ∈ [W·f, W·f + r]
+ * - 侧栏内容右缘（含视差）：W − [RevealParallax]·W·(1−f)
+ * 所以缺口超出侧栏内容的部分为 r − (1 − [RevealParallax])·W·(1−f)，夹在 [0, r]。
+ * 最大值出现在 f = 1，恰为 r，即 [RevealUnderlayOverhang] 对任意 f 都足够；
+ * RTL 与 END 只是镜像，距离不变。
+ */
+internal fun revealCornerOverhangPx(drawerWidthPx: Float, cornerPx: Float, fraction: Float): Float {
+    val f = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+    val needed = cornerPx - (1f - RevealParallax) * drawerWidthPx * (1f - f)
+    return needed.coerceIn(0f, cornerPx)
+}
 
 @Stable
 class RevealState internal constructor(private val scope: CoroutineScope) {
@@ -167,8 +227,10 @@ fun RevealScaffold(
         withFrameNanos { }
         prepared = true
     }
-    val corner = 18.dp
+    val corner = RevealCornerRadius
     val revealShape = remember { RoundedCornerShape(corner) }
+    // Pixels the underlay container adds toward the foreground for its corner backdrop.
+    val overhangPx = with(LocalDensity.current) { RevealUnderlayOverhang.roundToPx().toFloat() }
     // The foreground sheet is the only element that owns the corner: a soft
     // drop shadow plus a hairline rim follows its rounded contour over the
     // square sidebar, so the corner stays readable on both light and dark
@@ -264,10 +326,26 @@ fun RevealScaffold(
         if (start != null && canStart && (prepared || state.side == RevealSide.START)) {
             RevealUnderlay(state, RevealSide.START, sign,
                 Modifier.align(Alignment.CenterStart).fillMaxHeight().layout { measurable, constraints ->
-                    val width = (constraints.maxWidth * startPart()).roundToInt().coerceIn(0, constraints.maxWidth)
+                    val base = (constraints.maxWidth * startPart()).roundToInt().coerceIn(0, constraints.maxWidth)
+                    // One extra corner radius toward the foreground; the start slot lays its
+                    // drawer content out at `base` and paints its own background into the strip.
+                    val width = revealUnderlayWidthPx(base, RevealUnderlayOverhang.roundToPx())
                     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                     layout(width, placeable.height) { placeable.placeRelative(0, 0) }
-                }, start)
+                }, start, overhangPx)
+        }
+        if (end != null && canEnd && (prepared || state.side == RevealSide.END)) {
+            // The end panel keeps its normal layout width; this strip only fills the
+            // foreground's corner cut-out with the same plate the panel draws.
+            RevealEndCornerBackdrop(
+                state = state,
+                sideSign = -sign,
+                panelWidth = endWidth,
+                pageColor = pageColor,
+                backdropColor = backdropColor,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                    .padding(end = endWidth).width(RevealUnderlayOverhang),
+            )
         }
         if (end != null && canEnd && (prepared || state.side == RevealSide.END)) {
             RevealUnderlay(state, RevealSide.END, -sign,
@@ -354,9 +432,51 @@ private fun RevealDismissLayer(state: RevealState, closeLabel: String) {
 private const val RevealParallax = .22f
 private const val RevealShade = .30f
 
+/**
+ * Fills the strip behind the foreground's rounded corner on the END side.
+ *
+ * The END underlay keeps its normal layout width (the message index panel is not
+ * resized), so the corner cut-out sits just outside it. This strip mirrors the
+ * panel's own plate — page colour plus the same sidebar glass, with no blur source —
+ * and rides the end underlay's parallax and drag shade, so the corner reveals the
+ * panel surface instead of the scaffold backdrop even when the panel is translucent.
+ * (At the default opaque panel opacity both are the sidebar colour already, so this
+ * is a no-op visually; it matters once opacity/acrylic is lowered.)
+ *
+ * Keep in sync with `ChatMessageIndexPanel` in ChatScreenParts3.kt.
+ */
+@Composable
+private fun RevealEndCornerBackdrop(
+    state: RevealState,
+    sideSign: Float,
+    panelWidth: Dp,
+    pageColor: Color,
+    backdropColor: Color,
+    modifier: Modifier,
+) {
+    Box(modifier.graphicsLayer {
+        val showing = state.side == RevealSide.END
+        translationX = -sideSign * if (showing) {
+            panelWidth.toPx() * RevealParallax * (1f - state.fraction)
+        } else {
+            // Offscreen while hidden; alpha is zero as well so it can never be seen.
+            (panelWidth.toPx() + size.width) * 2f
+        }
+        alpha = if (showing) 1f else 0f
+    }.drawWithContent {
+        drawContent()
+        val shade = if (state.side == RevealSide.END) RevealShade * (1f - state.fraction) else 0f
+        if (shade > 0f) drawRect(Color.Black.copy(alpha = shade))
+    }.background(pageColor)
+        .floatingGlassBackground(backdropColor, InterfaceControl.MESSAGE_INDEX, source = null))
+}
+
 @Composable
 private fun RevealUnderlay(
     state: RevealState, side: RevealSide, sideSign: Float, modifier: Modifier, content: @Composable () -> Unit,
+    /** Extra background width at the end of the container; parallax stays based on the
+     *  drawer's own width so the reveal keeps its old travel (START carries the overhang). */
+    parallaxInsetPx: Float = 0f,
 ) {
     val visible = state.side == side
     Box(modifier.then(if (visible) Modifier else Modifier.semantics { hideFromAccessibility() })) {
@@ -364,7 +484,8 @@ private fun RevealUnderlay(
             val showing = state.side == side
             // An invisible prepared branch must be outside the pointer viewport as
             // well as the accessibility tree. Transform only, never remeasure it.
-            translationX = -sideSign * if (showing) size.width * RevealParallax * (1f - state.fraction) else size.width * 2f
+            val baseWidth = revealUnderlayParallaxBasePx(size.width, parallaxInsetPx)
+            translationX = -sideSign * if (showing) baseWidth * RevealParallax * (1f - state.fraction) else size.width * 2f
             alpha = if (showing) 1f else 0f
         }.drawWithContent {
             drawContent()

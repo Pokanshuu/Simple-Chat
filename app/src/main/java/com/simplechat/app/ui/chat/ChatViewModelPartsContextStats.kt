@@ -147,9 +147,16 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
     val modelSwitchContext = modelSwitchedFrom(messages, wireModelId)?.let {
         Res.get(R.string.model_switch_context, it, wireModelId)
     }
+    // 系统与预设分开计量：真实请求里启用的预设排在最前，其余系统指令在后。
+    // 从完整系统文本的权重中扣掉预设部分（含连接词），保证总数与旧口径一致。
+    val presetPromptText = settings.enabledPresetContents(presets).joinToString("\n\n")
+    val presetTokens = TokenEstimate.of(presetPromptText)
     val systemPromptWeight = TokenEstimate.weight(systemText) +
         TokenEstimate.weight(headContext) +
         (modelSwitchContext?.let { TokenEstimate.weight(it) } ?: 0L)
+    val systemOnlyTokens = TokenEstimate.fromWeight(systemPromptWeight)
+        .minus(presetTokens)
+        .coerceAtLeast(0)
 
     val nowMillis = System.currentTimeMillis()
     val zone = java.time.ZoneId.systemDefault()
@@ -213,13 +220,16 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
         webSearchAllowed = input.webSearchAllowed,
         imageGenerationAllowed = input.imageGenerationAllowed,
     )
-    val toolTokens = toolEstimate.totalTokens + toolHistoryTokens + input.contextUsage.liveToolHistoryTokens
+    val toolDeclarationTokens = toolEstimate.totalTokens
+    val returnedToolHistoryTokens = toolHistoryTokens + input.contextUsage.liveToolHistoryTokens
     val breakdown = usedContextSegments(
-        systemPromptTokens = TokenEstimate.fromWeight(systemPromptWeight),
+        systemPromptTokens = systemOnlyTokens,
         compactedTokens = TokenEstimate.fromWeight(summaryWeight),
         messageTokens = TokenEstimate.fromWeight(messageWeight) + outgoing.size * 8,
         attachmentTokens = attachmentTokens,
-        toolTokens = toolTokens,
+        toolDeclarationTokens = toolDeclarationTokens,
+        toolHistoryTokens = returnedToolHistoryTokens,
+        presetTokens = presetTokens,
         memoryTokens = memoryTokens,
         runtimeTokens = runtimeTokens,
     )

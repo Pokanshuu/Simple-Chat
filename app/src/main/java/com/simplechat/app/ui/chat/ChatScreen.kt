@@ -1987,7 +1987,6 @@ fun ChatScreen(
                     panel = panel,
                     gpt = gptTools,
                     onNavigate = ::openPanel,
-                    onDismiss = { composerUi.closePanel() },
                 ) { page ->
                     when (page) {
                         InputPanelState.NONE -> Unit

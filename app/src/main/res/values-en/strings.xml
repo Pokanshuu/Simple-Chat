@@ -187,6 +187,8 @@
     <string name="settings_chat_behavior">Conversation</string>
     <string name="settings_ui_style">Interface style</string>
     <string name="settings_input_style">Composer style</string>
+    <string name="input_style_simple">Classic</string>
+    <string name="input_style_chatgpt">Concise</string>
     <string name="gpt_panel_add">Add</string>
     <string name="gpt_panel_tools">Tools</string>
     <string name="settings_theme_mode">Display mode</string>
@@ -656,6 +658,9 @@
     <string name="input_cancel_edit">Cancel editing</string>
     <string name="input_settings">Chat settings</string>
     <string name="input_thinking">Thinking level</string>
+    <!-- Concise composer tool menu + subpage headers (fixed order: settings, thinking, context) -->
+    <string name="input_tool_thinking">Thinking &amp; models</string>
+    <string name="input_tool_context">Context</string>
     <string name="input_stop">Stop generating</string>
     <string name="input_send">Send</string>
     <string name="input_attach_collapse">Collapse the attachment menu</string>
@@ -678,7 +683,7 @@
     <string name="context_legend_title">Context composition</string>
     <string name="context_legend_expand">Expand context composition</string>
     <string name="context_legend_collapse">Collapse context composition</string>
-    <string name="context_segment_system_prompt">System prompt</string>
+    <string name="context_segment_system_prompt">System</string>
     <string name="context_segment_compacted">Compacted history</string>
     <string name="context_segment_messages">Messages</string>
     <string name="context_segment_attachments">Attachments</string>

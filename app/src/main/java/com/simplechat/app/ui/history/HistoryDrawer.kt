@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,7 +80,10 @@ import com.simplechat.app.ui.common.SelectionCheckIcon
 import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
+import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import com.simplechat.app.ui.theme.tokens.AppTheme
 
 
 
@@ -95,6 +99,24 @@ internal val DrawerInset = Space.Screen
 internal val FooterActionSize = 48.dp
 
 internal val FooterGap = 8.dp
+
+/**
+ * 深色模式下底栏按钮底色在 `colors.card` 上混入的白量。
+ *
+ * 只提亮一档（7%）：与抽屉底色（设置页同款 #151517）拉开层次。默认深色
+ * `card`（#1A1A1C）按 Oklab 混白 7% 后约为 #272729，`onSurface`（#E8E8EA）
+ * 压在它上面仍有约 12.2:1 的对比度（原卡片上约 14.2:1）。
+ */
+internal const val DrawerFooterDarkLift = 0.07f
+
+/**
+ * 抽屉底栏按钮（设置 / 收藏胶囊、新对话圆钮）的底色。
+ *
+ * 浅色沿用卡片白（不做任何偏移）；深色在卡片色里混入少量白，让按钮比
+ * 抽屉底色略亮一档，配合投影形成「浮起」的层次。抽成纯函数便于单测。
+ */
+internal fun drawerFooterTint(card: Color, dark: Boolean): Color =
+    if (dark) lerp(card, Color.White, DrawerFooterDarkLift) else card
 
 
 /** 块内文字的左边界（搜索框占位符、分组标题、会话标题共用，保证一条竖线对齐）。 */
@@ -145,6 +167,24 @@ fun HistoryDrawerContent(
     search: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
+    val dark = LocalIsDarkTheme.current
+    /*
+     * 底栏按钮底色：浅色 card（白），深色 card 混 7% 白略微提亮。
+     * 普通态胶囊 / 圆钮与多选态卡片共用同一个颜色，切换时底部视觉重量一致。
+     */
+    val footerTint = drawerFooterTint(colors.card, dark)
+    /*
+     * 与输入栏同一个投影族（shadow.panel：16dp 大范围、5%/8% 淡黑 + 2dp 贴边层）。
+     * 顺序必须是 surfaceShadow → clip → background：投影挂在形状外侧，先画影子再
+     * 画不透明的按钮底色，才不会从按钮内部透出来。投影分别挂在胶囊、圆钮、多选
+     * 卡片上，不挂到整条 Row / Column（否则会连底栏留白一起投影）。
+     *
+     * 底栏的 AnimatedVisibility / Column / Row 都不裁剪绘制，所以影子可以从
+     * 按钮下缘越出 8dp 的 footerGap 落到导航栏区域和渐变层之上（底栏渐变 Box
+     * 在 Column 之前绘制，位于阴影下层）。左右两侧最多约 19dp 的半影，只有
+     * 靠屏幕左缘的胶囊最外侧淡尾会被窗口裁掉。
+     */
+    val footerShadow = AppTheme.tokens.shadow.panel
     // 会话行长按菜单目标归页面级 RowMenuStateController 所有（单句柄）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
@@ -284,6 +324,24 @@ fun HistoryDrawerContent(
                     .navigationBarsPadding()) {
                     if (selectionMode) {
                         SelectionActionBar(
+                            /*
+                             * 多选底栏原先直接铺在顶部渐变 + 列表上，三格操作没有底色。
+                             * 现在给它和普通态一致的卡片胶囊：左右与普通态同为
+                             * footerInset，上下留 footerGap；圆角 + 卡片底色 + 同样的柔和
+                             * 投影。SelectionActionBar 内部还会再套 8dp 内边距
+                             * （fillMaxWidth → padding），所以三格落在卡片内部，可点区域
+                             * 不受影响；收藏页的调用处不传这些 modifier，外观不变。
+                             */
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = footerInset, vertical = footerGap)
+                                .surfaceShadow(
+                                    shape = PillShape,
+                                    spec = footerShadow,
+                                    opacity = footerTint.alpha,
+                                )
+                                .clip(PillShape)
+                                .background(footerTint),
                             actions = listOf(
                                 SelectionAction(
                                     label = stringResource(R.string.action_pin),
@@ -310,15 +368,25 @@ fun HistoryDrawerContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             // Mode-owned neutral surface, same as the header actions:
-                            // dark card + light icon in dark mode, white card + dark icon in light mode.
-                            val footerTint = colors.card
+                            // dark card (lifted by 7% white) + light icon in dark mode,
+                            // white card + dark icon in light mode.
                             Row(Modifier.height(footerSize)
+                                .surfaceShadow(
+                                    shape = PillShape,
+                                    spec = footerShadow,
+                                    opacity = footerTint.alpha,
+                                )
                                 .clip(PillShape)
                                 .background(footerTint)) {
                                 DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
                                 DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
                             }
                             Box(Modifier.size(footerSize)
+                                .surfaceShadow(
+                                    shape = CircleShape,
+                                    spec = footerShadow,
+                                    opacity = footerTint.alpha,
+                                )
                                 .clip(CircleShape)
                                 .background(footerTint)
                                 .styledClickable(footerTint, onClick = onNewConversation),

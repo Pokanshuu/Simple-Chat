@@ -131,11 +131,20 @@ data class ConversationSettings(
     val reasoningEffort: String?
         get() = if (thinkingEnabled) reasoningLevel.apiValue ?: model.minimumRequiredEffort() else null
 
+    /**
+     * Enabled preset contents, in preset-list order, with blanks removed.
+     *
+     * Both the real system prompt and the context breakdown call this so a preset
+     * that costs tokens in the request is never silently attributed to "system".
+     */
+    fun enabledPresetContents(presets: List<Preset>): List<String> =
+        presets.filter { it.id in enabledPresetIds && it.content.isNotBlank() }
+            .map { it.content.trim() }
+
     /** 最终系统提示词：预设按序拼接 + 会话补充。用于预览，避免黑盒。 */
     fun composedSystemPrompt(presets: List<Preset>): String {
         val parts = buildList {
-            presets.filter { it.id in enabledPresetIds && it.content.isNotBlank() }
-                .forEach { add(it.content.trim()) }
+            addAll(enabledPresetContents(presets))
             if (systemPrompt.isNotBlank()) add(systemPrompt.trim())
             if (banEnglishThinking) add(BAN_ENGLISH_THINKING_PROMPT)
         }
@@ -294,6 +303,19 @@ data class ContextStats(
             completionTokens = usageCompletionTokens,
             cacheHitTokens = usageCacheHitTokens.takeIf { it > 0 },
         )
+
+    /**
+     * Cumulative cache-hit share across the reported requests of this conversation.
+     *
+     * Only meaningful when at least one hit was actually reported; providers that
+     * omit cache fields leave [usageCacheHitTokens] at zero and must not show 0%.
+     */
+    val usageCacheHitRatio: Float?
+        get() = if (usagePromptTokens > 0 && usageCacheHitTokens > 0) {
+            (usageCacheHitTokens.toFloat() / usagePromptTokens).coerceIn(0f, 1f)
+        } else {
+            null
+        }
 }
 
 /** 展示模型；M4 接入 Room 后由实体映射而来。 */

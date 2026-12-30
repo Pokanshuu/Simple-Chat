@@ -127,10 +127,10 @@ internal fun SettingsDialogs(
             val models = ModelCatalog.pickerModels(provider, profileSettings.modelIds, profileSettings.modelContextWindows,
                 profileSettings.modelMetadata, profileSettings.modelOverrides)
             ChoiceDialog(
-                title = stringResource(R.string.label_model),
+                title = stringResource(R.string.api_flow_pick_model),
                 options = models.map { it to it.displayName },
                 selected = models.firstOrNull { it.id == profileSettings.modelId },
-                emptyHint = stringResource(R.string.api_model_empty_hint),
+                emptyHint = stringResource(R.string.api_flow_model_empty),
                 extraAction = stringResource(R.string.api_model_manual) to {
                     dialog = SettingsDialog.ModelManual
                 },
@@ -170,7 +170,7 @@ internal fun SettingsDialogs(
                 listOf(ModelCapabilityField.WIRE to "${stringResource(R.string.api_model_wire)} · ${manual.reasoningWire?.let(::reasoningWireLabel) ?: auto}")
             } else emptyList()
             ChoiceDialog(
-                title = stringResource(R.string.api_model_capabilities),
+                title = stringResource(R.string.api_flow_model_params),
                 options = fields,
                 selected = null,
                 onDismiss = { dialog = null },
@@ -258,7 +258,7 @@ internal fun SettingsDialogs(
         )
 
         SettingsDialog.ApiStyle -> ChoiceDialog(
-            title = stringResource(R.string.settings_api_style),
+            title = stringResource(R.string.api_flow_protocol),
             options = ApiStylePreference.entries.map { it to stringResource(it.labelRes) },
             selected = ApiStylePreference.fromId(profileSettings.apiStyleId),
             onDismiss = { dialog = null },

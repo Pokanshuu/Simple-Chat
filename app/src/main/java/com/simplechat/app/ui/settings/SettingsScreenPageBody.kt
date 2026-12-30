@@ -174,9 +174,7 @@ internal fun ColumnScope.SettingsPageHost(
                             onOpenThinking = { nav.open(SettingsPage.THINKING) },
                             onOpenAutoCompact = { nav.open(SettingsPage.AUTO_COMPACT) },
                             onOpenSearch = { nav.open(SettingsPage.SEARCH_SETTINGS) },
-                            onToggleHoldToTalk = {
-                                scope.launch { store.setHoldToTalk(it) }
-                            },
+                            onOpenMemory = { nav.open(SettingsPage.MEMORY) },
                             onOpenLoadingWords = { nav.open(SettingsPage.LOADING_WORDS) },
                         )
 
@@ -380,11 +378,14 @@ internal fun ColumnScope.SettingsPageHost(
                                 if (!enabled) speech.speaker.stop()
                                 scope.launch { store.setReadAloudEnabled(enabled) }
                             },
+                            holdToTalk = stored.holdToTalk,
+                            onToggleHoldToTalk = { enabled ->
+                                scope.launch { store.setHoldToTalk(enabled) }
+                            },
                             onOpenVoice = { nav.open(SettingsPage.VOICE_API) },
                             selectedName = stored.ttsVoiceName,
                             voices = speech.voices,
                             officialVoices = speech.officialVoices,
-                            officialAvailable = speech.officialConfig != null,
                             previewing = speech.speaker.previewing,
                             previewingVoice = speech.speaker.previewingVoice,
                             error = feedback.speechError,

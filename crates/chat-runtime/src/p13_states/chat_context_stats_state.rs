@@ -15,9 +15,13 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ContextSegmentKind {
     SystemPrompt,
+    Presets,
     CompactedHistory,
     Messages,
     Attachments,
+    ToolDeclarations,
+    ToolHistory,
+    /// Legacy combined tool bucket kept so older persisted snapshots still restore.
     ToolCalls,
     Memory,
     MemoryReserve,
@@ -116,7 +120,7 @@ mod tests {
     #[test]
     fn set_updates_all_fields_and_breakdown_kinds() {
         let state = ChatContextStatsState::default().apply(&event(
-            r#"{"type":"set","stats":{"usedTokens":1234,"windowTokens":128000,"messageCount":5,"totalTokens":2000,"compactedTokenSaving":300,"avgTtftMs":420,"avgTps":37.5,"totalThinkingSeconds":12,"hasCompaction":true,"usageReplies":3,"usagePromptTokens":900,"usageCompletionTokens":300,"usageCacheHitTokens":200,"breakdown":[{"kind":"SYSTEM_PROMPT","tokens":100},{"kind":"AUTO_COMPACT_RESERVE","tokens":500}],"memoryReserveTokens":0,"autoCompactReserveTokens":500,"unknownAttachmentCount":1}}"#,
+            r#"{"type":"set","stats":{"usedTokens":1234,"windowTokens":128000,"messageCount":5,"totalTokens":2000,"compactedTokenSaving":300,"avgTtftMs":420,"avgTps":37.5,"totalThinkingSeconds":12,"hasCompaction":true,"usageReplies":3,"usagePromptTokens":900,"usageCompletionTokens":300,"usageCacheHitTokens":200,"breakdown":[{"kind":"SYSTEM_PROMPT","tokens":100},{"kind":"PRESETS","tokens":30},{"kind":"TOOL_DECLARATIONS","tokens":40},{"kind":"TOOL_HISTORY","tokens":20},{"kind":"AUTO_COMPACT_RESERVE","tokens":500}],"memoryReserveTokens":0,"autoCompactReserveTokens":500,"unknownAttachmentCount":1}}"#,
         ));
         let s = &state.stats;
         assert_eq!(s.used_tokens, 1234);
@@ -124,9 +128,12 @@ mod tests {
         assert_eq!(s.avg_ttft_ms, Some(420));
         assert!((s.avg_tps.unwrap() - 37.5).abs() < 1e-6);
         assert!(s.has_compaction);
-        assert_eq!(s.breakdown.len(), 2);
+        assert_eq!(s.breakdown.len(), 5);
         assert_eq!(s.breakdown[0].kind, ContextSegmentKind::SystemPrompt);
-        assert_eq!(s.breakdown[1].kind, ContextSegmentKind::AutoCompactReserve);
+        assert_eq!(s.breakdown[1].kind, ContextSegmentKind::Presets);
+        assert_eq!(s.breakdown[2].kind, ContextSegmentKind::ToolDeclarations);
+        assert_eq!(s.breakdown[3].kind, ContextSegmentKind::ToolHistory);
+        assert_eq!(s.breakdown[4].kind, ContextSegmentKind::AutoCompactReserve);
         assert_eq!(s.auto_compact_reserve_tokens, 500);
         assert_eq!(s.unknown_attachment_count, 1);
         // Round-trip through JSON (Kotlin snapshot decode path).

@@ -238,16 +238,15 @@ internal fun RootPage(
         }
     }
 
-    SettingsSectionLabel(stringResource(R.string.settings_group_account))
+    /*
+     * 一级只放「主题级入口 + 少量即时选择」，按改设置的意图收成 5 组、9 行：
+     *   模型与账户 → 对话 → 外观与显示 → 数据 → 关于。
+     * 具体开关（思考、自动压缩、跨对话记忆、长按说话、朗读音色……）一律收进二级页；
+     * 每行右侧只留一句当前状态，避免把不同主题的入口交错堆在同一张卡里。
+     */
+    SettingsSectionLabel(stringResource(R.string.settings_group_models))
 
     SettingsCard {
-        SettingsNavRow(
-            icon = AppIcons.Database,
-            label = stringResource(R.string.settings_data),
-            value = stringResource(R.string.settings_data_summary),
-            onClick = { onOpen(SettingsPage.DATA) },
-        )
-        RowDivider()
         SettingsNavRow(
             icon = AppIcons.Server,
             label = stringResource(R.string.settings_api),
@@ -267,12 +266,34 @@ internal fun RootPage(
         }
     }
 
-    /*
-     * 个性化只放「界面看起来怎样」：外观（主题模式 / 主题色 / 字号收进二级页）与语言。
-     * 原来八行挤在一张卡里 —— 主题、语言、主题色、预设、字号、两个对话开关、朗读音色 ——
-     * 「改界面」和「改对话」交错排列，找一项要从头扫到尾。
-     */
-    SettingsSectionLabel(stringResource(R.string.settings_group_personal))
+    // 对话：三个「做什么」的入口。具体怎么回复/怎么输入/怎么读，都在二级页里。
+    SettingsSectionLabel(stringResource(R.string.settings_group_dialogue))
+
+    SettingsCard {
+        SettingsNavRow(
+            icon = AppIcons.Sliders,
+            label = stringResource(R.string.settings_chat_experience),
+            value = null,
+            onClick = { onOpen(SettingsPage.CHAT) },
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Volume,
+            label = stringResource(R.string.settings_voice_and_read_aloud),
+            value = rootVoiceSummary(stored),
+            onClick = { onOpen(SettingsPage.VOICE) },
+        )
+        RowDivider()
+        SettingsNavRow(
+            icon = AppIcons.Prompt,
+            label = stringResource(R.string.settings_presets),
+            value = if (presetCount == 0) stringResource(R.string.preset_count_empty) else stringResource(R.string.preset_count, presetCount),
+            onClick = { onOpen(SettingsPage.PRESETS) },
+        )
+    }
+
+    // 外观与显示：外观是二级 hub；语言是三个互斥选项，留在行内菜单即时切换。
+    SettingsSectionLabel(stringResource(R.string.settings_group_appearance_display))
 
     SettingsCard {
         SettingsNavRow(
@@ -317,40 +338,17 @@ internal fun RootPage(
                 }
             }
         }
+    }
 
-        RowDivider()
-        SettingsNavRow(
-            icon = AppIcons.Prompt,
-            label = stringResource(R.string.settings_presets),
-            value = if (presetCount == 0) stringResource(R.string.preset_count_empty) else stringResource(R.string.preset_count, presetCount),
-            onClick = { onOpen(SettingsPage.PRESETS) },
-        )
+    // 数据：只留一个「数据管理」入口。回收站、云同步(flag)、清空历史都在二级页，根页不堆开关。
+    SettingsSectionLabel(stringResource(R.string.settings_group_data))
 
-        RowDivider()
+    SettingsCard {
         SettingsNavRow(
-            icon = AppIcons.Brain,
-            label = stringResource(R.string.settings_group_memory),
-            value = stringResource(
-                if (stored.crossChatMemory) R.string.settings_memory_status_basic
-                else R.string.settings_memory_status_closed,
-            ),
-            onClick = { onOpen(SettingsPage.MEMORY) },
-        )
-        RowDivider()
-        SettingsNavRow(
-            icon = AppIcons.Volume,
-            label = stringResource(R.string.settings_read_aloud),
-            value = if (stored.readAloudEnabled) {
-                stored.ttsVoiceLabel.ifBlank { stringResource(R.string.tts_voice_default) }
-            } else stringResource(R.string.settings_read_aloud_off),
-            onClick = { onOpen(SettingsPage.VOICE) },
-        )
-        RowDivider()
-        SettingsNavRow(
-            icon = AppIcons.Sliders,
-            label = stringResource(R.string.settings_chat_behavior),
-            value = null,
-            onClick = { onOpen(SettingsPage.CHAT) },
+            icon = AppIcons.Database,
+            label = stringResource(R.string.settings_data_entry),
+            value = stringResource(R.string.settings_data_summary_trash),
+            onClick = { onOpen(SettingsPage.DATA) },
         )
     }
 
@@ -360,10 +358,23 @@ internal fun RootPage(
         SettingsNavRow(
             icon = AppIcons.Info,
             label = stringResource(R.string.settings_about_title),
-            value = null,
+            // 版本号是「点进去能确认什么」的最短摘要；许可与诊断仍在关于页内。
+            value = "v${BuildConfig.VERSION_NAME}",
             onClick = { onOpen(SettingsPage.ABOUT) },
         )
     }
+}
+
+
+/** 一级「语音与朗读」行右侧：朗读开关状态 + 当前音色。 */
+@Composable
+private fun rootVoiceSummary(stored: StoredSettings): String = if (stored.readAloudEnabled) {
+    stringResource(
+        R.string.settings_voice_summary_on,
+        stored.ttsVoiceLabel.ifBlank { stringResource(R.string.tts_voice_default) },
+    )
+} else {
+    stringResource(R.string.settings_state_off)
 }
 
 

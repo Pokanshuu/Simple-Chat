@@ -1,0 +1,20 @@
+<resources>
+    <!-- API 配置页（ApiPage）循序渐进动线。键名统一 api_flow_ 前缀，勿与 strings.xml 重名。 -->
+    <string name="api_flow_section_basics">1 · 基础信息</string>
+    <string name="api_flow_section_auth">2 · 认证</string>
+    <string name="api_flow_section_connection">3 · 连接与模型</string>
+    <string name="api_flow_profile_name">配置名称</string>
+    <string name="api_flow_protocol">API 协议</string>
+    <string name="api_flow_unset">未设置</string>
+    <string name="api_flow_test_models">测试连接并获取模型列表</string>
+    <string name="api_flow_testing_models">正在测试并获取模型列表…</string>
+    <string name="api_flow_pick_model">选择模型</string>
+    <string name="api_flow_model_empty">先测试连接，或手动填写模型</string>
+    <string name="api_flow_model_params">模型能力与参数</string>
+    <string name="api_flow_summary_context">上下文 %1$s</string>
+    <string name="api_flow_summary_output">最大输出 %1$s</string>
+    <string name="api_flow_summary_vision">视觉</string>
+    <string name="api_flow_summary_thinking">思考</string>
+    <string name="api_flow_advanced">高级设置</string>
+    <string name="api_flow_pro_search_hint">Pro 需启用独立搜索 API；内置搜索请改用 Flash。</string>
+</resources>

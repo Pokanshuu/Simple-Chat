@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Level 1: settings root groups -->
+    <string name="settings_group_models">Models &amp; account</string>
+    <string name="settings_group_dialogue">Conversation</string>
+    <string name="settings_group_appearance_display">Appearance &amp; display</string>
+    <string name="settings_group_data">Data</string>
+
+    <!-- Level 1: entry titles and right-hand status summaries -->
+    <string name="settings_chat_experience">Chat experience</string>
+    <string name="settings_voice_and_read_aloud">Voice</string>
+    <string name="settings_voice_summary_on">On · %1$s</string>
+    <string name="settings_data_entry">Data</string>
+    <string name="settings_data_summary_trash">Import · Export · Trash</string>
+
+    <!-- Shared state values -->
+    <string name="settings_state_on">On</string>
+    <string name="settings_state_off">Off</string>
+
+    <!-- Level 2: Chat experience -->
+    <string name="settings_group_reply_thinking">Replies &amp; reasoning</string>
+    <string name="settings_group_search_memory">Search &amp; memory</string>
+    <string name="settings_group_context">Context</string>
+    <string name="settings_reasoning_style">Reasoning style</string>
+    <string name="settings_auto_compact_row">Auto-compact</string>
+    <string name="settings_auto_compact_value_short">%1$s%% · %2$s</string>
+
+    <!-- Level 2: Voice &amp; read aloud -->
+    <string name="settings_voice_section_input">Input</string>
+    <string name="settings_voice_empty_short">No system TTS engine found. Install one to use voices.</string>
+
+    <!-- Level 2: Appearance -->
+    <string name="settings_group_interface">Interface</string>
+    <string name="settings_group_font_wallpaper">Fonts &amp; wallpaper</string>
+    <string name="settings_accent_color">Accent color</string>
+
+    <!-- Level 2: Data management -->
+    <string name="settings_group_export">Export</string>
+    <string name="settings_group_import">Import</string>
+    <string name="settings_import_hint_short">SimpleChat, Chatbox &amp; DeepSeek backups</string>
+    <string name="settings_deepseek_share_hint_short">Current chat and thinking only; attachments cannot be restored</string>
+</resources>

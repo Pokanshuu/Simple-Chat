@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
@@ -147,6 +148,8 @@ import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
 import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
+import com.simplechat.app.ui.common.CapsuleButton
+import com.simplechat.app.ui.common.styledClickable
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.SpeechVoice
 import com.simplechat.app.ui.chat.autoCompactDefaultThresholdPercent
@@ -202,6 +205,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 //  二级：API 配置
 // ══════════════════════════════════════════════════════════
 
+/**
+ * 二级：单个 API 配置档。
+ *
+ * 动线按「先定义连什么，再认证，再连接取模型，最后按需调参」排：
+ * 1 基础信息（名称 / 服务商 / API 协议 / Base URL）→ 2 认证（API Key）→
+ * 3 连接与模型（测试连接并获取模型列表 → 选择模型 → 模型能力与参数）。
+ * 协议通道、智能搜索、地区等按需项收进默认折叠的「高级设置」。
+ *
+ * 持久化仍是即时保存：所有行只发原有回调，没有新增保存/完成按钮。
+ */
 @Composable
 internal fun ApiPage(
     stored: StoredSettings,
@@ -216,15 +229,54 @@ internal fun ApiPage(
     onWebSearch: (Boolean) -> Unit,
 ) {
     val colors = LocalChatColors.current
+    var advancedExpanded by rememberSaveable(profile.id) { mutableStateOf(false) }
 
-    profileError?.let { Text(it, color = colors.danger, style = MaterialTheme.typography.labelMedium) }
-    SettingsCard {
-        SettingsNavRow(null, stringResource(R.string.api_profile_rename), profile.name, onRename)
+    /*
+     * 测试失败时 PageBody 用 `api_test_failed`（"连接失败：<原因>"）拼 testResult；
+     * 成功则用 `api_test_ok`。这里只取失败模板 %1$s 之前的固定前缀做颜色判定，
+     * 不改 PageBody、也不依赖成功文案的具体措辞；异常仍走 profileError。
+     */
+    val failurePrefix = stringResource(R.string.api_test_failed, "\u0000").substringBefore('\u0000')
+
+    // 能力摘要与 ModelCapabilities 对话框同源：内置能力表 + 端点元数据 + 手动覆盖。
+    val modelInfo = stored.modelId.takeIf { it.isNotBlank() }?.let { id ->
+        ModelCatalog.find(provider, id, stored.modelContextWindows, stored.modelMetadata, stored.modelOverrides)
+    }
+    val capabilitySummary = modelInfo?.let { info ->
+        val parts = mutableListOf<String>()
+        parts += stringResource(R.string.api_flow_summary_context, TokenEstimate.format(info.contextWindow))
+        info.maxOutputTokens?.takeIf { it > 0 }?.let {
+            parts += stringResource(R.string.api_flow_summary_output, TokenEstimate.format(it))
+        }
+        if (info.supportsVision) parts += stringResource(R.string.api_flow_summary_vision)
+        if (info.supportsThinking) parts += stringResource(R.string.api_flow_summary_thinking)
+        parts.joinToString(" · ")
+    }
+    /*
+     * 与「选择模型」对话框（ModelCatalog.pickerModels）同口径：
+     * 远端列表或内置目录任一非空，选择器里就有可选项。
+     */
+    val hasPickableModels = stored.modelIds.any { it.isNotBlank() } || ModelCatalog.knownModels(provider).isNotEmpty()
+
+    profileError?.let {
+        Text(
+            it,
+            color = colors.danger,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        )
     }
 
-    SettingsSectionLabel(stringResource(R.string.settings_group_service))
-
+    // ── 1 基础信息：先定义「连什么」──────────────────────────
+    SettingsSectionLabel(stringResource(R.string.api_flow_section_basics))
     SettingsCard {
+        SettingsNavRow(
+            icon = null,
+            label = stringResource(R.string.api_flow_profile_name),
+            value = profile.name,
+            onClick = onRename,
+        )
+        RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
             label = stringResource(R.string.label_provider),
@@ -234,93 +286,176 @@ internal fun ApiPage(
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
-            label = "Base URL",
-            value = stored.baseUrl.ifBlank { provider.defaultBaseUrl },
-            onClick = { onPick(SettingsDialog.BaseUrl) },
+            label = stringResource(R.string.api_flow_protocol),
+            value = stringResource(ApiStylePreference.fromId(stored.apiStyleId).labelRes),
+            onClick = { onPick(SettingsDialog.ApiStyle) },
         )
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
-            label = stringResource(R.string.label_model),
-            // 自定义服务商初始没有模型，空串不该显示成一行空白
-            value = stored.modelId.ifBlank { stringResource(R.string.api_model_unset) },
-            onClick = { onPick(SettingsDialog.Model) },
+            label = "Base URL",
+            // 空白时显示该服务商实际会用的默认地址；CUSTOM 没有默认值才显示「未设置」。
+            value = stored.baseUrl.ifBlank { provider.defaultBaseUrl }
+                .ifBlank { stringResource(R.string.api_flow_unset) },
+            onClick = { onPick(SettingsDialog.BaseUrl) },
         )
-        if (stored.modelId.isNotBlank()) {
-            RowDivider(inset = 16.dp)
-            SettingsNavRow(null, stringResource(R.string.api_model_capabilities), null) {
-                onPick(SettingsDialog.ModelCapabilities)
-            }
-        }
     }
 
-    SettingsSectionLabel(stringResource(R.string.settings_group_auth))
-
+    // ── 2 认证 ──────────────────────────────────────────────
+    SettingsSectionLabel(stringResource(R.string.api_flow_section_auth))
     SettingsCard {
         SettingsNavRow(
             icon = null,
             label = "API Key",
+            // 只展示「有没有」，不回显任何明文/密文。
             value = stringResource(if (profile.apiKeyEncrypted.isNotBlank()) R.string.api_profile_key_saved else R.string.api_key_unset),
             onClick = { onPick(SettingsDialog.ApiKey) },
         )
-        RowDivider(inset = 16.dp)
-        SettingsActionRow(
-            label = if (testing) stringResource(R.string.api_testing) else stringResource(R.string.api_test),
-            hint = null,
-            onClick = onTest,
-        )
     }
 
-    testResult?.let {
-        Spacer(Modifier.size(12.dp))
-        Text(
-            text = it,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.placeholder,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-    }
-
-    /*
-     * 通道与联网。
-     *
-     * 这一组是「扩展能力」的开关：协议通道决定走哪条端到端路径，
-     * 智能搜索决定本轮要不要向服务端声明搜索工具，地区只进时间地点提醒。
-     * 三者都不是必填项 —— 不碰它们，原来的行为一点不变。
-     */
-    SettingsSectionLabel(stringResource(R.string.settings_api_style))
-
+    // ── 3 连接与模型：先测通拿到列表，再选模型，最后才调能力 ──
+    SettingsSectionLabel(stringResource(R.string.api_flow_section_connection))
     SettingsCard {
-        SettingsNavRow(
-            icon = null,
-            label = stringResource(R.string.settings_api_style),
-            value = stringResource(ApiStylePreference.fromId(stored.apiStyleId).labelRes),
-            onClick = { onPick(SettingsDialog.ApiStyle) },
-        )
-        /*
-         * 联网搜索只在扩展通道上有意义（`deepseek_web_search` 是那套协议里的工具），
-         * OpenAI 兼容通道没有对应入口 —— 那就**不显示**这一行，而不是显示一个
-         * 打开了也没用的开关。
-         */
-        if (stored.supportsWebSearch) {
-            RowDivider(inset = 16.dp)
-            SettingsSwitchRow(
-                icon = null,
-                label = stringResource(R.string.settings_web_search),
-                checked = stored.webSearch,
-                onCheckedChange = onWebSearch,
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // 主操作：唯一一个主色胶囊按钮；testing 时禁用并切换为进行中文案。
+            CapsuleButton(
+                text = if (testing) stringResource(R.string.api_flow_testing_models)
+                    else stringResource(R.string.api_flow_test_models),
+                onClick = onTest,
+                selected = true,
+                enabled = !testing,
+                leadingIcon = AppIcons.Refresh,
+                modifier = Modifier.heightIn(min = 48.dp),
             )
-        } else if (com.simplechat.app.net.isOfficialDeepSeekEndpoint(stored.baseUrl) && stored.modelId == com.simplechat.app.net.DEEPSEEK_PRO) {
-            Text(stringResource(R.string.deepseek_pro_search_hint), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+            testResult?.let { result ->
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = result,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (failurePrefix.isNotEmpty() && result.startsWith(failurePrefix)) colors.danger else colors.placeholder,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Screen),
+                )
+            }
         }
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
-            label = stringResource(R.string.settings_location),
-            value = stored.locationRegion.ifBlank {
-                stringResource(R.string.settings_location_hint_short)
-            },
-            onClick = { onPick(SettingsDialog.Location) },
+            label = stringResource(R.string.api_flow_pick_model),
+            // 自定义服务商初始没有模型，空串不该显示成一行空白
+            value = stored.modelId.ifBlank { stringResource(R.string.api_model_unset) },
+            onClick = { onPick(SettingsDialog.Model) },
+        )
+        if (stored.modelId.isBlank() && !hasPickableModels) {
+            // 列表为空时模型选择器里没有可选项，只留一句最短的出口提示。
+            Text(
+                text = stringResource(R.string.api_flow_model_empty),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.placeholder,
+                modifier = Modifier.padding(start = Space.Screen, end = Space.Screen, bottom = 12.dp),
+            )
+        }
+        if (modelInfo != null) {
+            RowDivider(inset = 16.dp)
+            ApiModelCapabilityRow(summary = capabilitySummary) { onPick(SettingsDialog.ModelCapabilities) }
+        }
+    }
+
+    Spacer(Modifier.size(16.dp))
+
+    /*
+     * 高级设置（默认折叠）。
+     *
+     * 协议已在「基础信息」里可选，这里只放按需调整的联网与地区 ——
+     * 不重复展示同一设置，折叠也让首屏只保留主路径。
+     * 联网搜索的显示条件与回调保持原样：只有扩展通道才有意义，
+     * OpenAI 兼容通道不显示一个打开了也没用的开关。
+     */
+    SettingsCard {
+        SettingsValueRow(
+            icon = null,
+            label = stringResource(R.string.api_flow_advanced),
+            value = null,
+            trailingIcon = if (advancedExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
+            onClick = { advancedExpanded = !advancedExpanded },
+        )
+        Column(Modifier.fillMaxWidth()) {
+            AnimatedVisibility(visible = advancedExpanded) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (stored.supportsWebSearch) {
+                        RowDivider(inset = 16.dp)
+                        SettingsSwitchRow(
+                            icon = null,
+                            label = stringResource(R.string.settings_web_search),
+                            checked = stored.webSearch,
+                            onCheckedChange = onWebSearch,
+                        )
+                    } else if (isOfficialDeepSeekEndpoint(stored.baseUrl) && stored.modelId == com.simplechat.app.net.DEEPSEEK_PRO) {
+                        RowDivider(inset = 16.dp)
+                        Text(
+                            text = stringResource(R.string.api_flow_pro_search_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.placeholder,
+                            modifier = Modifier.padding(horizontal = Space.Screen, vertical = Space.RowPadY),
+                        )
+                    }
+                    RowDivider(inset = 16.dp)
+                    SettingsNavRow(
+                        icon = null,
+                        label = stringResource(R.string.settings_location),
+                        value = stored.locationRegion.ifBlank {
+                            stringResource(R.string.settings_location_hint_short)
+                        },
+                        onClick = { onPick(SettingsDialog.Location) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+/**
+ * 选中模型后的次级入口：标题 + 一行能力摘要 + 右箭头。
+ *
+ * 摘要来自与「模型能力」对话框同源的有效 [com.simplechat.app.net.ModelInfo]
+ * （上下文窗口 / 最大输出 / 视觉 / 思考）；最大输出拿不到就省略该项。
+ * 行高、内边距与按下反馈沿用设置行节奏，外观与 SettingsNavRow 对齐。
+ */
+@Composable
+private fun ApiModelCapabilityRow(summary: String?, onClick: () -> Unit) {
+    val colors = LocalChatColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .styledClickable(MaterialTheme.colorScheme.onSurface, neutralFeedback = true, onClick = onClick)
+            .heightIn(min = Space.Row)
+            .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.IconGap),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                text = stringResource(R.string.api_flow_model_params),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!summary.isNullOrBlank()) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.placeholder,
+                )
+            }
+        }
+        Icon(
+            imageVector = AppIcons.ChevronRight,
+            contentDescription = null,
+            tint = colors.placeholder,
+            modifier = Modifier.size(16.dp),
         )
     }
 }
@@ -333,8 +468,6 @@ internal fun ApiProfilesPage(
 ) {
     val colors = LocalChatColors.current
     SettingsSectionLabel(stringResource(R.string.api_profiles_title))
-    Text(stringResource(R.string.api_profiles_hint), style = MaterialTheme.typography.bodySmall,
-        color = colors.placeholder, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
     error?.let { Text(it, color = colors.danger) }
     SettingsCard {
         stored.apiProfiles.forEachIndexed { index, profile ->
@@ -362,9 +495,9 @@ internal fun ApiProfilesPage(
     }
     Spacer(Modifier.size(16.dp))
     SettingsCard {
-        SettingsActionRow(stringResource(R.string.api_profile_new), stringResource(R.string.api_profile_new_hint), onNew, icon = AppIcons.PlusCircle)
+        SettingsActionRow(stringResource(R.string.api_profile_new), null, onNew, icon = AppIcons.PlusCircle)
         RowDivider(inset = 16.dp)
-        SettingsActionRow(stringResource(R.string.api_profile_copy), stringResource(R.string.api_profile_copy_hint), onCopy)
+        SettingsActionRow(stringResource(R.string.api_profile_copy), null, onCopy)
     }
 }
 

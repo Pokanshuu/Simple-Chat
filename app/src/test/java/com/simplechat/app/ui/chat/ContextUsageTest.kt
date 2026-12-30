@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.data.Attachment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +17,7 @@ class ContextUsageTest {
             compactedTokens = 0,
             messageTokens = 900,
             attachmentTokens = 200,
-            toolTokens = 40,
+            toolDeclarationTokens = 40,
         )
 
         assertEquals(
@@ -24,7 +25,7 @@ class ContextUsageTest {
                 ContextSegmentKind.SYSTEM_PROMPT,
                 ContextSegmentKind.MESSAGES,
                 ContextSegmentKind.ATTACHMENTS,
-                ContextSegmentKind.TOOL_CALLS,
+                ContextSegmentKind.TOOL_DECLARATIONS,
             ),
             segments.map { it.kind },
         )
@@ -38,7 +39,7 @@ class ContextUsageTest {
             compactedTokens = 0,
             messageTokens = 20,
             attachmentTokens = 0,
-            toolTokens = 30,
+            toolDeclarationTokens = 30,
             memoryTokens = 40,
             runtimeTokens = 5,
         )
@@ -47,7 +48,7 @@ class ContextUsageTest {
             listOf(
                 ContextSegmentKind.SYSTEM_PROMPT,
                 ContextSegmentKind.MESSAGES,
-                ContextSegmentKind.TOOL_CALLS,
+                ContextSegmentKind.TOOL_DECLARATIONS,
                 ContextSegmentKind.MEMORY,
             ),
             segments.map { it.kind },
@@ -55,6 +56,117 @@ class ContextUsageTest {
         assertTrue(segments.all { it.isUsed })
         assertEquals(15, segments.first().tokens)
         assertEquals(105, segments.sumOf { it.tokens })
+    }
+
+    @Test
+    fun `system presets tools and history are separate buckets with one stable total`() {
+        val segments = usedContextSegments(
+            systemPromptTokens = 10,
+            presetTokens = 25,
+            compactedTokens = 5,
+            messageTokens = 20,
+            attachmentTokens = 7,
+            toolDeclarationTokens = 3,
+            toolHistoryTokens = 4,
+            memoryTokens = 2,
+            runtimeTokens = 5,
+        )
+
+        assertEquals(
+            listOf(
+                ContextSegmentKind.SYSTEM_PROMPT,
+                ContextSegmentKind.PRESETS,
+                ContextSegmentKind.COMPACTED_HISTORY,
+                ContextSegmentKind.MESSAGES,
+                ContextSegmentKind.ATTACHMENTS,
+                ContextSegmentKind.TOOL_DECLARATIONS,
+                ContextSegmentKind.TOOL_HISTORY,
+                ContextSegmentKind.MEMORY,
+            ),
+            segments.map { it.kind },
+        )
+        assertTrue(segments.all { it.isUsed })
+        assertEquals(81, segments.sumOf { it.tokens })
+        assertEquals(15, segments.first { it.kind == ContextSegmentKind.SYSTEM_PROMPT }.tokens)
+        assertEquals(25, segments.first { it.kind == ContextSegmentKind.PRESETS }.tokens)
+        assertEquals(
+            listOf(
+                ContextSegmentKind.SYSTEM_PROMPT,
+                ContextSegmentKind.PRESETS,
+                ContextSegmentKind.TOOL_DECLARATIONS,
+            ),
+            segments.filter { it.kind.contextGroup() == ContextSegmentGroup.CONFIG }.map { it.kind },
+        )
+        assertEquals(
+            listOf(
+                ContextSegmentKind.COMPACTED_HISTORY,
+                ContextSegmentKind.MESSAGES,
+                ContextSegmentKind.ATTACHMENTS,
+                ContextSegmentKind.TOOL_HISTORY,
+                ContextSegmentKind.MEMORY,
+            ),
+            segments.filter { it.kind.contextGroup() == ContextSegmentGroup.SESSION }.map { it.kind },
+        )
+    }
+
+    @Test
+    fun `presets are split out of the composed system prompt using the same rule as requests`() {
+        val presets = listOf(
+            Preset("p1", "Fiction", "You are a fiction writer."),
+            Preset("p2", "Prose", "You are a prose writer."),
+            Preset("p3", "Blank", "  "),
+            Preset("p4", "Unused", "This one is off."),
+        )
+        val settings = ConversationSettings(
+            systemPrompt = "Stay in character.",
+            enabledPresetIds = listOf("p1", "p2", "p3"),
+            banEnglishThinking = true,
+            model = ModelInfo(id = "test-model"),
+        )
+
+        assertEquals(
+            listOf("You are a fiction writer.", "You are a prose writer."),
+            settings.enabledPresetContents(presets),
+        )
+        val composed = settings.composedSystemPrompt(presets)
+        assertTrue(composed.startsWith("You are a fiction writer.\n\nYou are a prose writer."))
+        assertTrue(composed.contains("Stay in character."))
+        assertTrue(composed.contains(BAN_ENGLISH_THINKING_PROMPT))
+        assertFalse(composed.contains("This one is off."))
+    }
+
+    @Test
+    fun `grouped breakdown sorts each group by tokens and keeps reserves out`() {
+        val stats = ContextStats(
+            usedTokens = 100,
+            windowTokens = 1_000,
+            messageCount = 1,
+            totalTokens = 100,
+            compactedTokenSaving = 0,
+            avgTtftMs = null,
+            avgTps = null,
+            totalThinkingSeconds = null,
+            hasCompaction = false,
+            breakdown = usedContextSegments(
+                systemPromptTokens = 30,
+                presetTokens = 20,
+                compactedTokens = 0,
+                messageTokens = 40,
+                attachmentTokens = 10,
+                toolDeclarationTokens = 15,
+                toolHistoryTokens = 0,
+            ),
+            autoCompactReserveTokens = 100,
+        )
+
+        assertEquals(
+            listOf(ContextSegmentKind.SYSTEM_PROMPT, ContextSegmentKind.PRESETS, ContextSegmentKind.TOOL_DECLARATIONS),
+            stats.usedForGroup(ContextSegmentGroup.CONFIG).map { it.kind },
+        )
+        assertEquals(
+            listOf(ContextSegmentKind.MESSAGES, ContextSegmentKind.ATTACHMENTS),
+            stats.usedForGroup(ContextSegmentGroup.SESSION).map { it.kind },
+        )
     }
 
     @Test

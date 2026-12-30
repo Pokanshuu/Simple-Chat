@@ -4,6 +4,7 @@ import com.simplechat.app.ui.theme.LocalBackdropSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
 import com.simplechat.app.R
@@ -161,6 +164,27 @@ internal fun InputBar(
     val gpt = inputStyle == InputStylePreset.CHATGPT
     val metrics = inputStyle.metrics
     val occupied = text.isNotEmpty() || expanded || pendingCount > 0 || attachmentContent != null || editingLabel != null
+    /*
+     * Mirrors PromptComposer's "stacked" spring (same target + same spec), so the
+     * concise "+" target can follow the action row as it moves from the top of the
+     * card (empty) to the bottom (occupied) and stay concentric with the corner.
+     */
+    val attachStacked by animateFloatAsState(
+        targetValue = if (occupied) 1f else 0f,
+        animationSpec = spring(dampingRatio = 1f, stiffness = 540f),
+        label = "attachStacked",
+    )
+    // 简洁 "+" 的圆角同圆心位移（dp）；经典风格不做位移。
+    val gptPlusShift = if (gpt) {
+        gptPlusCornerShift(
+            stacked = attachStacked,
+            inset = metrics.inset,
+            vertical = metrics.vertical,
+            row = metrics.row,
+        )
+    } else {
+        0f to 0f
+    }
     val shape = RoundedCornerShape(if (gpt) GptComposerRadius else AppTheme.tokens.shapes.container)
     val editorMin = metrics.editorMin.dp
     val editorMax = metrics.editorMax.dp
@@ -494,11 +518,22 @@ internal fun InputBar(
                                         ToolbarAction.Spacer -> Spacer(Modifier.weight(1f))
                                         // 编辑已发送用户消息时也要能挂/换附件；main cfd0aa5。
                                         ToolbarAction.Attach -> if (canShowAttachmentEntry(canAttach, editingUserMessage) || gpt) {
-                                            AttachToolbarButton(
-                                                gpt = gpt,
-                                                attachPanelOpen = attachPanelOpen,
-                                                onClick = onAttachClick,
-                                            )
+                                            Box(
+                                                modifier = if (gpt) {
+                                                    Modifier.offset {
+                                                        IntOffset(
+                                                            x = gptPlusShift.first.dp.roundToPx(),
+                                                            y = gptPlusShift.second.dp.roundToPx(),
+                                                        )
+                                                    }
+                                                } else Modifier,
+                                            ) {
+                                                AttachToolbarButton(
+                                                    gpt = gpt,
+                                                    attachPanelOpen = attachPanelOpen,
+                                                    onClick = onAttachClick,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -542,5 +577,47 @@ private val EditToolbar = listOf(ToolbarAction.Spacer)
 
 private const val ComposerRevealDelayMs = 40
 
-/** GPT 输入框的面板圆角（28dp，与 Simple 的容器圆角区分）。 */
-private val GptComposerRadius = 28.dp
+/** 简洁（GPT）输入框的面板圆角（28dp，与经典的容器圆角区分）。 */
+private val GptComposerRadius = GptComposerRadiusDp.dp
+
+/** AttachToolbarButton 在简洁风格下的热区边长（与 InputBarParts1 的 44dp 一致）。 */
+private const val GptAttachHitSizeDp = 44
+private const val GptComposerRadiusDp = 28
+
+/**
+ * 简洁输入框的 ⊕ 与外框圆角同圆心：返回 ⊕ 热区相对其原始位置的位移（dp）。
+ *
+ * 布局事实（InputBar / PromptComposer / AttachToolbarButton）：
+ * - 卡片内容相对外框内缩 `(inset, vertical)` = (8dp, 4dp)；⊕ 的 44dp 热区是动作行第一个子项；
+ * - 空态（stacked = 0）：动作行就是整块内容，热区圆心 = `(inset + 22, vertical + 22)` = (30, 26)；
+ * - 叠起（stacked = 1）：动作行贴在内容底部，热区圆心 = `(inset + 22, 卡片高 - vertical - 22)`
+ *   = (30, 卡片高 - 26)；
+ * - 外框名义圆角 28dp，但圆角半径会被卡片高度裁半：空态卡片高 = `2 * vertical + row` = 52dp
+ *   → 实际画出来的是 26dp 圆角，左端是一个半径 26dp 的半圆，圆心在 (26, 26)；
+ *   叠起后卡片高 ≥ `8 + 10 + 26 + 6 + 44` = 94dp，28dp 圆角不再被裁，左下圆心在 (28, 卡片高 - 28)。
+ *
+ * 因此：
+ * - 空态：目标 (26, 26) − 原始 (30, 26) = **(-4, 0)**；
+ * - 叠起：目标 (28, 卡片高 - 28) − 原始 (30, 卡片高 - 26) = **(-2, -2)**；
+ * - 中途按 `stacked` 线性插值（InputBar 里用与 PromptComposer 同参数的弹簧驱动，两处同步）。
+ *
+ * 注意：若只按名义 28dp 把空态 ⊕ 放到 (28, 28)，它会相对 52dp 高卡片的实际圆角圆心
+ * (26, 26) 偏右/偏下各 2dp —— 所以这里以实际圆角半径为准。44dp 热区大小不变，只移动位置。
+ */
+internal fun gptPlusCornerShift(
+    stacked: Float,
+    inset: Int,
+    vertical: Int,
+    row: Int,
+    hitSize: Int = GptAttachHitSizeDp,
+    cornerRadius: Int = GptComposerRadiusDp,
+): Pair<Float, Float> {
+    val s = stacked.coerceIn(0f, 1f)
+    val baseX = inset + hitSize / 2f
+    val baseY = vertical + hitSize / 2f
+    // 空态卡片只有 52dp 高，28dp 的圆角会被裁到 26dp —— 用实际半径算圆心。
+    val collapsedRadius = minOf(cornerRadius.toFloat(), (vertical * 2 + row) / 2f)
+    val empty = (collapsedRadius - baseX) to (collapsedRadius - baseY)
+    val stackedShift = (cornerRadius - baseX) to (baseY - cornerRadius)
+    return lerp(empty.first, stackedShift.first, s) to lerp(empty.second, stackedShift.second, s)
+}
