@@ -139,18 +139,30 @@ internal object SearchRenderingRegression {
                     File(instrumentation.targetContext.cacheDir, "search-${theme.name.lowercase()}-$name-finished.png").outputStream().use {
                         bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
                     }
-                    var minY = bitmap.height
-                    var maxY = 0
-                    var changed = 0
-                    for (y in 120 until bitmap.height - obstruction) for (x in 8 until bitmap.width - 8) {
-                        val a = highlighted.getPixel(x, y)
-                        val b = bitmap.getPixel(x, y)
-                        val difference = maxOf(kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)),
-                            kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)),
-                            kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b)))
-                        if (difference > 14) { minY = minOf(minY, y); maxY = maxOf(maxY, y); changed++ }
+                    // 高亮带本身每行有密集的像素变化；正文/操作栏抗锯齿在淡出后也会
+                    // 产生少量稀疏差异，不能把它们计入关键词的上下边界。
+                    val rowChanges = IntArray(bitmap.height)
+                    for (y in 120 until bitmap.height - obstruction) {
+                        var count = 0
+                        for (x in 8 until bitmap.width - 8) {
+                            val a = highlighted.getPixel(x, y)
+                            val b = bitmap.getPixel(x, y)
+                            val difference = maxOf(kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)),
+                                kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)),
+                                kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b)))
+                            if (difference > 14) count++
+                        }
+                        rowChanges[y] = count
                     }
+                    val changed = rowChanges.sum()
                     check(changed > 100) { "No visible keyword highlight: $theme/$name" }
+                    val peakRow = rowChanges.indices.maxByOrNull { rowChanges[it] } ?: 120
+                    val threshold = maxOf(120, rowChanges[peakRow] / 3)
+                    var minY = peakRow
+                    while (minY > 120 && rowChanges[minY - 1] >= threshold) minY--
+                    var maxY = peakRow
+                    val lastRow = bitmap.height - obstruction - 1
+                    while (maxY < lastRow && rowChanges[maxY + 1] >= threshold) maxY++
                     val fraction = (minY + maxY) / 2f / (bitmap.height - obstruction)
                     check(fraction in 0.31f..0.45f) { "Keyword is not in upper center: $theme/$name fraction=$fraction bounds=$minY..$maxY" }
                     highlighted.recycle()

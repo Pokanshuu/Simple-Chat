@@ -41,6 +41,10 @@ android {
         versionName = appVersionName
         testInstrumentationRunner = "com.simplechat.app.DeviceRegression"
         testBuildType = if (benchmarkTestBuild) "benchmark" else "debug"
+        // The Rust core only ships arm64-v8a and x86_64. Restrict JNA's AAR
+        // transitive libjnidispatch.so ABIs to the same set so no 32-bit/legacy
+        // ABI can install a JNA runtime without libchat_core_ffi.so.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         vectorDrawables { useSupportLibrary = true }
     }
 
