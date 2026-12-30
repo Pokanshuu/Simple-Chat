@@ -28,8 +28,8 @@ UniFFI 0.33 shared business core for Simple Chat 2.0.0-r.
   `std::env`, network, threads or RNG. Any future API that needs those inputs
   must accept them as parameters (or an injected port); the platform adapter
   owns the clock, filesystem, network and secure randomness.
-- **Storage / network crates**: `chat-storage` and `chat-net` are not
-  dependencies of this crate and must not be added here.
+- **Storage / network / UI**: filesystem snapshots, HTTP, Compose/SwiftUI and
+  platform SDKs stay in the Kotlin/Swift adapters and must not be added here.
 - **Legacy Kotlin semantics**: the parser lowercases effort levels with Unicode
   semantics and preserves provider map ordering via an ordered JSON tree. This
   slice does not use regex or UTF-16 length cuts. Any future rule that depends on

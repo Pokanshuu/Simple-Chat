@@ -7,9 +7,8 @@
 //! - JSON facades keep their camelCase wire contracts and their `Option`
 //!   results (`None` was the old JNI `null`: malformed JSON, missing required
 //!   field, wrong field type or an unknown op).
-//! - `token_weight`, `decode_payload` and `render_ranges` replace the old JNI
-//!   wrappers over `chat-core` / `chat-net` / `chat-markdown`; `api_image_*`
-//!   keeps the runtime `api_image` module that already existed.
+//! - `token_weight`, `decode_payload` and `render_ranges` wrap the pure rules
+//!   in `chat-core` / `chat-runtime`; `api_image_*` wraps `runtime::api_image`.
 //! - The stateful compaction-batch and cross-chat-memory sessions are
 //!   [`uniffi::Object`]s guarded by a `Mutex` instead of opaque `i64` handles.
 //!   `*_new` returns `None` for an invalid session request (the old handle `0`);

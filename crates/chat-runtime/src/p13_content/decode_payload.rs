@@ -1,8 +1,8 @@
-//! SSE data-payload decoding behind the old `decodePayload` JNI entry point.
+//! SSE data-payload decoding used by the UniFFI surface.
 //!
-//! The pure parser was hosted in `chat-net::stream`; it is copied here so the
-//! UniFFI surface no longer needs the frozen network crate (the host still owns
-//! HTTP, line splitting and `[DONE]`). The JSON wire is unchanged: adjacently
+//! The pure parser lives here; the host still owns HTTP, line splitting and
+//! `[DONE]` (the former `chat-net` crate has been removed). The JSON wire is
+//! unchanged: adjacently
 //! tagged events (`{"kind": ..., "value": ...}`, snake_case kinds, `usage`
 //! fields in snake_case because the Kotlin mapper reads them verbatim).
 

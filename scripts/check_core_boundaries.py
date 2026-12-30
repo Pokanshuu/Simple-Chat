@@ -6,7 +6,7 @@ Checks:
    (the `cdylib` is the single Android `libchat_core_ffi.so`).
 2. Its direct dependencies stay limited to `chat-core`, `chat-runtime`,
    `thiserror`, `uniffi`.
-3. Its normal dependency graph excludes storage/network/UI/legacy bridge crates.
+3. Its normal dependency graph excludes network, JNI and async-runtime crates.
 4. Pure-core sources (`chat-core`, the host-driven `chat-runtime` state machines
    and `chat-core-ffi`) contain no filesystem, environment, network, thread,
    clock or random APIs. Host-driven runtime slices receive time/events/inputs
@@ -28,11 +28,6 @@ CORE_SOURCE_DIRS = [
 ]
 ALLOWED_DIRECT_DEPS = {"chat-core", "chat-runtime", "thiserror", "uniffi"}
 FORBIDDEN_GRAPH_CRATES = {
-    "chat-storage",
-    "chat-net",
-    "chat-ui",
-    "chat-markdown",
-    "android-bridge",
     "reqwest",
     "jni",
     "tokio",
@@ -125,7 +120,7 @@ def check_dependency_graph() -> None:
         fail(f"forbidden runtime dependencies in chat-core-ffi graph: {forbidden}")
     print(
         f"dependency graph: {len(packages)} normal packages, "
-        f"no storage/network/UI/JNI/runtime crates"
+        f"no network/JNI/async-runtime crates"
     )
 
 

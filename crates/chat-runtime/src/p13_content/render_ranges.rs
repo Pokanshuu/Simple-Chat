@@ -1,9 +1,8 @@
-//! Markdown render-range rules behind the old `renderRanges` JNI entry point.
+//! Markdown render-range rules used by the UniFFI surface.
 //!
 //! These pairs index the original Kotlin string in UTF-16 code units (the
-//! host applies its own inline Markdown engine per range). The logic is the
-//! same as `chat_markdown::render_ranges`, moved here so the UniFFI surface no
-//! longer has to route through the frozen `chat-ui`/`chat-markdown` crates.
+//! host applies its own inline Markdown engine per range). The parser logic
+//! was moved here from the retired `chat-markdown` crate.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Family {

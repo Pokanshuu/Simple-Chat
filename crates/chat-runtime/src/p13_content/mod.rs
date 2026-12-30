@@ -1,16 +1,13 @@
-//! P1-3 package C: message/archive/compaction/image/favorite content rules
-//! moved out of `chat-ui`, `chat-net` and `chat-markdown`.
+//! Pure message/archive/compaction/image/favorite content rules hosted in
+//! `chat-runtime` for the UniFFI surface.
 //!
-//! The modules below are the pure business rules behind the 39 JNI entry points
-//! of the content package. They keep the original JSON wire contracts, error /
-//! null results, UTF-16 unit accounting, byte sniffing and Rust unit tests; the
-//! host (Kotlin) still owns Room persistence, HTTP, ZIP/image bytes and
-//! coroutine orchestration. `chat-core-ffi::p13_content` widens them into
-//! UniFFI functions and objects.
+//! They keep the original JSON wire contracts, error/null results, UTF-16 unit
+//! accounting, byte sniffing and Rust unit tests. The host (Kotlin/Swift) owns
+//! persistence, HTTP, ZIP/image bytes and coroutine orchestration;
+//! `chat-core-ffi::p13_content` exposes them through UniFFI.
 //!
-//! - `token_weight`, `decode_payload`, `render_ranges`: thin pure rules that
-//!   used to live in `chat-core`, `chat-net::stream`, `chat-markdown` (copied
-//!   here so the UniFFI crate does not depend on the frozen crates).
+//! - `token_weight`, `decode_payload`, `render_ranges`: thin pure rules once
+//!   hosted in the retired `chat-ui`/`chat-net`/`chat-markdown` crates.
 //! - `message_tree_query`, `message_trash`, `conversation_fork`: message-tree
 //!   topology / trash / fork planning over `chat-core::message_tree`.
 //! - `compaction_plan`, `compaction_batch`, `cross_chat_memory`: context
