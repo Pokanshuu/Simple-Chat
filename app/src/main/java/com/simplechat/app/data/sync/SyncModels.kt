@@ -1,7 +1,7 @@
 package com.simplechat.app.data.sync
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.syncPlan
 import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -212,7 +212,7 @@ internal fun planSync(
             })
         })
     }
-    val raw = requireNotNull(NativeCore.syncPlan(request.toString())) {
+    val raw = requireNotNull(syncPlan(request.toString())) {
         "Native sync plan returned null"
     }
     val root = apiProfileJson.parseToJsonElement(raw).jsonObject

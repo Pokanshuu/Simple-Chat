@@ -3,9 +3,10 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ReasoningWire
+import com.simplechat.core.chatModelsDispatch
+import com.simplechat.core.chatModelsRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -33,9 +34,13 @@ data class ChatModelsStateDto(val models: List<ModelInfoDto> = emptyList())
 private data class SetModelsEvent(val type: String = "setModels", val models: List<ModelInfoDto>)
 
 /**
- * Available model catalog snapshot owned by Rust (`chat_ui::chat_models_state`).
+ * Available model catalog snapshot owned by Rust (`chat_runtime::p13_states::chat_models_state`).
  * Kotlin still builds catalogs from settings; Rust owns the list and
  * normalizes display names/blank ids.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatModelsRestore` /
+ * `chatModelsDispatch`); the snapshot is held locally with no legacy native gate.
  */
 internal val ChatModelsJson: Json = Json {
     encodeDefaults = true
@@ -48,26 +53,15 @@ class ChatModelsStateController(
     initial: List<ModelInfo>? = null,
 ) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatModelsStateDto by mutableStateOf(ChatModelsStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatModelsStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatModelsNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatModelsNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatModelsSnapshot(created)
-                ?: error("NativeCore.chatModelsSnapshot returned null for a fresh handle")
-            state = ChatModelsJson.decodeFromString(ChatModelsStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatModelsFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatModelsRestore(restoreJson)
+        state = ChatModelsJson.decodeFromString(ChatModelsStateDto.serializer(), restored)
+        snapshotJson = restored
         if (restoreJson == null && initial != null) setModels(initial)
     }
 
@@ -87,12 +81,12 @@ class ChatModelsStateController(
         }
 
     private fun dispatch(eventJson: String): ChatModelsStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatModelsDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatModelsJson.decodeFromString(ChatModelsStateDto.serializer(), snapshot)
-        state = next
-        next
+        val current = snapshotJson ?: return@synchronized null
+        val next = chatModelsDispatch(current, eventJson) ?: return@synchronized null
+        val decoded = ChatModelsJson.decodeFromString(ChatModelsStateDto.serializer(), next)
+        snapshotJson = next
+        state = decoded
+        decoded
     }
 
     fun setModels(value: List<ModelInfo>) {
@@ -117,11 +111,6 @@ class ChatModelsStateController(
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatModelsFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

@@ -10,8 +10,11 @@ import com.simplechat.app.data.BackupFile
 import com.simplechat.app.data.BackupMessage
 import com.simplechat.app.data.BackupPreset
 import com.simplechat.app.data.ImportFailure
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.chatboxImageKeys
+import com.simplechat.core.chatboxIndexResources
+import com.simplechat.core.chatboxParseCopilots
+import com.simplechat.core.chatboxParseSession
 import java.util.Base64
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -66,7 +69,7 @@ internal data class ChatboxSessionPlan(
 internal fun indexResources(manifest: JsonObject): Map<String, ResourceRef> {
     val resources = runCatching {
         apiProfileJson.decodeFromString<Map<String, ResourceDto>>(
-            NativeCore.chatboxIndexResources(manifest.toString()),
+            chatboxIndexResources(manifest.toString()),
         )
     }.getOrDefault(emptyMap())
     return resources.mapValues { (_, resource) -> ResourceRef(resource.path, resource.mime) }
@@ -75,7 +78,7 @@ internal fun indexResources(manifest: JsonObject): Map<String, ResourceRef> {
 /** 一条会话里所有被引用到的图片 key（去重、保持首次出现顺序）。 */
 internal fun imageKeysOf(sessionJson: String): Set<String> =
     runCatching {
-        apiProfileJson.decodeFromString<List<String>>(NativeCore.chatboxImageKeys(sessionJson))
+        apiProfileJson.decodeFromString<List<String>>(chatboxImageKeys(sessionJson))
     }.getOrDefault(emptyList()).toSet()
 
 internal fun buildImageAttachment(
@@ -152,7 +155,7 @@ internal fun buildParsed(
 }
 
 internal fun parseSessionPlan(sessionJson: String, now: Long): ChatboxSessionPlan? {
-    val raw = NativeCore.chatboxParseSession(sessionJson, now) ?: return null
+    val raw = chatboxParseSession(sessionJson, now) ?: return null
     return runCatching { apiProfileJson.decodeFromString<ChatboxSessionPlan>(raw) }.getOrNull()
 }
 
@@ -233,7 +236,7 @@ internal fun parseCopilots(
 ): List<BackupPreset> =
     runCatching {
         apiProfileJson.decodeFromString<List<BackupPreset>>(
-            NativeCore.chatboxParseCopilots(manifest.toString(), now),
+            chatboxParseCopilots(manifest.toString(), now),
         )
     }.getOrDefault(emptyList())
 

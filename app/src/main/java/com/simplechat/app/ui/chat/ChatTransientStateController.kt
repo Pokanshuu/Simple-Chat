@@ -3,7 +3,8 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.chatTransientDispatch
+import com.simplechat.core.chatTransientRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -13,9 +14,13 @@ import java.io.Closeable
 
 /**
  * ChatViewModel transient usage/optimistic-search state owned by Rust
- * (`chat_ui::chat_transient_state`): last request usage numbers and the
+ * (`chat_runtime::p13_states::chat_transient_state`): last request usage numbers and the
  * pending web-search switch intent. Kotlin still computes merges and writes
  * DataStore; Rust owns the stored snapshot.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatTransientRestore` /
+ * `chatTransientDispatch`); the snapshot is held locally with no legacy native gate.
  */
 @Serializable
 data class ChatTransientStateDto(
@@ -35,26 +40,15 @@ internal val ChatTransientJson: Json = Json {
 
 class ChatTransientStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatTransientStateDto by mutableStateOf(ChatTransientStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatTransientStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatTransientNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatTransientNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatTransientSnapshot(created)
-                ?: error("NativeCore.chatTransientSnapshot returned null for a fresh handle")
-            state = ChatTransientJson.decodeFromString(ChatTransientStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatTransientFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatTransientRestore(restoreJson)
+        state = ChatTransientJson.decodeFromString(ChatTransientStateDto.serializer(), restored)
+        snapshotJson = restored
     }
 
     val usagePromptTokens: Int? get() = state.usagePromptTokens
@@ -65,12 +59,12 @@ class ChatTransientStateController(restoreJson: String? = null) : Closeable {
     val pendingSearchSwitchWriteId: String? get() = state.pendingSearchSwitchWriteId
 
     private fun dispatch(eventJson: String): ChatTransientStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatTransientDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatTransientJson.decodeFromString(ChatTransientStateDto.serializer(), snapshot)
-        state = next
-        next
+        val current = snapshotJson ?: return@synchronized null
+        val next = chatTransientDispatch(current, eventJson) ?: return@synchronized null
+        val decoded = ChatTransientJson.decodeFromString(ChatTransientStateDto.serializer(), next)
+        snapshotJson = next
+        state = decoded
+        decoded
     }
 
     fun setUsage(promptTokens: Int, completionTokens: Int, cacheHitTokens: Int?) {
@@ -103,11 +97,6 @@ class ChatTransientStateController(restoreJson: String? = null) : Closeable {
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatTransientFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

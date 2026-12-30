@@ -3,7 +3,8 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.chatContextStatsDispatch
+import com.simplechat.core.chatContextStatsRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -43,35 +44,28 @@ internal val ChatContextStatsJson: Json = Json {
 }
 
 /**
- * Rust-owned `contextStats` snapshot (`chat_ui::chat_context_stats_state`).
+ * Rust-owned `contextStats` snapshot (`chat_runtime::p13_states::chat_context_stats_state`).
  * Token estimation remains a debounced background compute in Kotlin; the
  * completed snapshot and its segment-kind validation live in Rust.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatContextStatsRestore` /
+ * `chatContextStatsDispatch`); the snapshot is held locally with no legacy native gate.
  */
 class ChatContextStatsStateController(
     restoreJson: String? = null,
     initial: ContextStats? = null,
 ) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ContextStatsDto by mutableStateOf(ContextStatsDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatContextStatsStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatContextStatsNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatContextStatsNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatContextStatsSnapshot(created)
-                ?: error("NativeCore.chatContextStatsSnapshot returned null for a fresh handle")
-            state = ChatContextStatsJson.decodeFromString(ContextStatsDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatContextStatsFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatContextStatsRestore(restoreJson)
+        state = ChatContextStatsJson.decodeFromString(ContextStatsDto.serializer(), restored)
+        snapshotJson = restored
         if (restoreJson == null && initial != null) set(initial)
     }
 
@@ -107,10 +101,11 @@ class ChatContextStatsStateController(
 
     private fun dispatch(eventJson: String) {
         synchronized(lock) {
-            val current = handle
-            if (current == 0L) return
-            val snapshot = NativeCore.chatContextStatsDispatch(current, eventJson) ?: return
-            state = ChatContextStatsJson.decodeFromString(ContextStatsDto.serializer(), snapshot)
+            val current = snapshotJson ?: return
+            val next = chatContextStatsDispatch(current, eventJson) ?: return
+            val decoded = ChatContextStatsJson.decodeFromString(ContextStatsDto.serializer(), next)
+            snapshotJson = next
+            state = decoded
         }
     }
 
@@ -142,11 +137,6 @@ class ChatContextStatsStateController(
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatContextStatsFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

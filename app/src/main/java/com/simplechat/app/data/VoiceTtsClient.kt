@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.*
 import java.util.concurrent.TimeUnit
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -89,7 +90,7 @@ object VoiceTtsClient {
         text: String,
         voiceName: String,
     ): Result {
-        val payload = NativeCore.voiceSpeechPayload(config.adapter, text, voiceName, config.model)
+        val payload = voiceSpeechPayload(config.adapter, text, voiceName, config.model)
         val request = Request.Builder()
             .url(endpoint)
             .header("Authorization", "Bearer $key")
@@ -99,7 +100,7 @@ object VoiceTtsClient {
         val audioUrl = request.readResponse { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
-                val reason = NativeCore.voiceFailureReason(config.adapter, response.code, body)
+                val reason = voiceFailureReason(config.adapter, response.code, body)
                 Diagnostics.log("TTS", "dashscope failed http=${response.code} reason=$reason")
                 throw IOException(reason)
             }
@@ -107,7 +108,7 @@ object VoiceTtsClient {
              * 服务端给的音频地址是 **http**（阿里云 OSS）；Android 9+ 默认禁明文，
              * 直接下载会抛 UnknownServiceException 而不是"没声音"。见 [secureUrl]。
              */
-            NativeCore.voiceDashScopeAudioUrl(body) ?: throw IOException("响应里没有音频地址")
+            voiceDashScopeAudioUrl(body) ?: throw IOException("响应里没有音频地址")
         }
         val bytes = download(audioUrl) ?: return Result.Failed("音频下载失败")
         Diagnostics.log("TTS", "dashscope ok bytes=${bytes.size} model=${config.model}")
@@ -122,7 +123,7 @@ object VoiceTtsClient {
         text: String,
         voiceName: String,
     ): Result {
-        val payload = NativeCore.voiceSpeechPayload(config.adapter, text, voiceName, config.model)
+        val payload = voiceSpeechPayload(config.adapter, text, voiceName, config.model)
         val request = Request.Builder()
             .url(endpoint)
             .header("Authorization", "Bearer $key")
@@ -131,7 +132,7 @@ object VoiceTtsClient {
             .build()
         return request.readResponse { response ->
             if (!response.isSuccessful) {
-                val reason = NativeCore.voiceFailureReason(
+                val reason = voiceFailureReason(
                     config.adapter, response.code, response.body.string(),
                 )
                 return@readResponse Result.Failed(reason)
@@ -152,7 +153,7 @@ object VoiceTtsClient {
      * 表现就是"合成成功、没有任何声音、也看不到明显报错"。
      * OSS 签名只覆盖 path + query、不含 scheme，同一个对象 https 也能下载。
      */
-    private fun secureUrl(url: String): String = NativeCore.voiceSecureUrl(url)
+    private fun secureUrl(url: String): String = voiceSecureUrl(url)
 
     private suspend fun download(url: String): ByteArray? = try {
         Request.Builder().url(secureUrl(url)).get().build().readResponse { response ->

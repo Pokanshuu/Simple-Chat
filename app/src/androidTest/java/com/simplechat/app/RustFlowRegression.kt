@@ -12,6 +12,8 @@ import com.simplechat.app.net.SseClient
 import com.simplechat.app.net.anthropic.AnthropicApi
 import com.simplechat.app.ui.chat.*
 import com.simplechat.app.ui.markdown.splitMarkdownBlocks
+import com.simplechat.core.renderRanges
+import com.simplechat.core.tokenWeight
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -24,11 +26,10 @@ import okio.source
 /** No user profile, remote endpoint, real key or production database is used. */
 internal object RustFlowRegression {
     suspend fun run(context: Context, passed: (String) -> Unit) = coroutineScope {
-        check(NativeCore.enabled)
-        check(NativeCore.tokenWeight("🦀中")==14L)
-        check(NativeCore.tokenWeight("🦀中\u0000")==17L)
+        check(tokenWeight("🦀中")==14L)
+        check(tokenWeight("🦀中\u0000")==17L)
         check(preview("## 🦀中\u0000A",4)=="🦀中\u0000A")
-        check(NativeCore.renderRanges("🦀中\u0000\n\nA")!!.contentEquals(intArrayOf(0,4,6,7)))
+        check(renderRanges("🦀中\u0000\n\nA")==listOf(0,4,6,7))
         check(composerView(false,false,1,true,false,false,false,false,false,0,false,false).primary==ComposerPrimaryAction.Send)
         check(composerView(false,false,0,false,true,false,false,false,false,0,false,false).primary==ComposerPrimaryAction.Stop)
         val id = UUID.randomUUID().toString()

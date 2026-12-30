@@ -1,23 +1,14 @@
 package com.simplechat.app.db
 
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for the Rust-planned delete/trash transactions
- * (`chat_ui::message_trash`, Round 182).
+ * UniFFI contract for the Rust-planned delete/trash transactions
+ * (`chat-runtime::p13_content::message_trash`, Round 182).
  */
 class MessageTrashPlannerTest {
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; message trash tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
-
     private fun light(
         id: String,
         parentId: String = "",
@@ -43,7 +34,6 @@ class MessageTrashPlannerTest {
 
     @Test
     fun deletePlanExpandsVersionsAndInvalidatesCompactions() {
-        requireNative()
         val tree = listOf(
             light("u1", active = true),
             light("a1", "u1", "assistant", active = true),
@@ -62,7 +52,6 @@ class MessageTrashPlannerTest {
 
     @Test
     fun purgeRepairsNavigationAndRestoreKeepsTombstoneRules() {
-        requireNative()
         val purgeTree = listOf(
             light("u1", active = true),
             light(

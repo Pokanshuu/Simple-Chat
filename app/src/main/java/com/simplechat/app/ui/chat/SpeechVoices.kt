@@ -2,9 +2,9 @@ package com.simplechat.app.ui.chat
 
 import android.speech.tts.Voice
 import com.simplechat.app.R
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.*
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
@@ -63,7 +63,7 @@ internal fun describeVoices(voices: Collection<Voice>): List<SpeechVoice> {
     )
     return runCatching {
         apiProfileJson.decodeFromString<List<SpeechVoice>>(
-            NativeCore.voiceDescribe(apiProfileJson.encodeToString(request)),
+            voiceDescribe(apiProfileJson.encodeToString(request)),
         )
     }.getOrDefault(emptyList())
 }

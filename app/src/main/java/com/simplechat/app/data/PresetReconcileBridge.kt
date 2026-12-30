@@ -2,6 +2,7 @@ package com.simplechat.app.data
 
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.ui.chat.Preset
+import com.simplechat.core.presetReconcilePlan
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -61,8 +62,8 @@ internal fun rustPlanBuiltInPresetReconcile(
         removedIds = removedIds.toList(),
         now = now,
     )
-    val response = NativeCore.presetReconcilePlan(PresetReconcileJson.encodeToString(request))
-        ?: error("NativeCore.presetReconcilePlan returned null")
+    val response = presetReconcilePlan(PresetReconcileJson.encodeToString(request))
+        ?: error("presetReconcilePlan returned null")
     val plan = PresetReconcileJson.decodeFromString(PresetReconcilePlanDto.serializer(), response)
     return BuiltInPresetReconcilePlan(
         upserts = plan.upserts.map {

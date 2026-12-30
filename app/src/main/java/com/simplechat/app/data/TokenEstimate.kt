@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.tokenWeight
 import kotlin.math.roundToInt
 
 /**
@@ -19,11 +20,10 @@ import kotlin.math.roundToInt
 object TokenEstimate {
 
     // Use twelfths to combine cached text weights without rounding each message separately.
+    // The UTF-16 weighting rule lives in Rust (`chat-runtime::p13_content::token_weight`)
+    // and is reached through the generated UniFFI binding; there is no Kotlin fallback.
     internal fun weight(text: String): Long {
-        if (NativeCore.enabled) return NativeCore.tokenWeight(text).also { check(it >= 0) }
-        var cjk = 0
-        for (ch in text) if (isCjk(ch)) cjk++
-        return 8L * cjk + 3L * (text.length - cjk)
+        return tokenWeight(text).also { check(it >= 0) }
     }
 
     internal fun fromWeight(weight: Long): Int = if (weight == 0L) 0
@@ -58,18 +58,4 @@ object TokenEstimate {
         return if (rounded % 1.0 == 0.0) rounded.toInt().toString() else rounded.toString()
     }
 
-    /**
-     * CJK 判定：汉字、平假名、片假名、谚文。
-     *
-     * 只作为加权依据，不求完备 —— 判错的代价是估算偏差几十个百分点，
-     * 而本来就是个估算。
-     */
-    private fun isCjk(ch: Char): Boolean {
-        val code = ch.code
-        return code in 0x4E00..0x9FFF ||   // 中日韩统一表意
-            code in 0x3400..0x4DBF ||      // 扩展 A
-            code in 0x3040..0x30FF ||      // 平假名 / 片假名
-            code in 0xAC00..0xD7AF        // 谚文
-    }
 }
-

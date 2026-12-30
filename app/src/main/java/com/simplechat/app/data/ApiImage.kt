@@ -2,6 +2,10 @@ package com.simplechat.app.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.simplechat.core.apiImageDetect
+import com.simplechat.core.apiImageExceedsDimensionLimit
+import com.simplechat.core.apiImageLegalMediaType
+import com.simplechat.core.apiImageMediaTypeOf
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.Base64
@@ -52,7 +56,7 @@ object ApiImage {
      * （`BitmapFactory` 的实际解码由 Android 设备测试覆盖）。
      */
     fun exceedsDimensionLimit(width: Int, height: Int): Boolean {
-        return NativeCore.apiImageExceedsDimensionLimit(width, height)
+        return apiImageExceedsDimensionLimit(width, height)
     }
 
     /**
@@ -86,7 +90,7 @@ object ApiImage {
      * （图片格式判断错一次，就是"用户所有带图会话都发不出去"）。
      */
     fun detect(bytes: ByteArray): Format {
-        return Format.valueOf(NativeCore.apiImageDetect(bytes))
+        return Format.valueOf(apiImageDetect(bytes))
     }
 
     /**
@@ -96,7 +100,7 @@ object ApiImage {
      * 而真正发送前一定会过 [prepare]（认不出来就会被转码）。
      */
     fun mediaTypeOf(bytes: ByteArray, declared: String?): String {
-        return NativeCore.apiImageMediaTypeOf(bytes, declared.orEmpty())
+        return apiImageMediaTypeOf(bytes, declared.orEmpty())
     }
 
     /**
@@ -106,7 +110,7 @@ object ApiImage {
      * 这类值把整轮请求打成 400。
      */
     fun legalMediaType(mime: String?): String =
-        NativeCore.apiImageLegalMediaType(mime.orEmpty())
+        apiImageLegalMediaType(mime.orEmpty())
 
     fun prepare(bytes: ByteArray): Prepared? = prepare(open = { bytes.inputStream() })
 

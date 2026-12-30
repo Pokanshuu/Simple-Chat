@@ -54,3 +54,10 @@ pub mod tool_context;
 pub mod tool_policy;
 pub mod user_content;
 pub mod web_search_state;
+
+// P1-3: remaining pure domain rules migrated from chat-ui. Each directory is
+// owned by one migration package; the final bridge cleanup removes chat-ui.
+pub mod p13_states;
+pub mod p13_voice;
+pub mod p13_content;
+pub mod p13_sync;

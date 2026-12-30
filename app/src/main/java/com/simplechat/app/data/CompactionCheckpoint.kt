@@ -1,10 +1,10 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.compactionFingerprint as nativeCompactionFingerprint
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 internal const val MaxCompactionSummaryChars = 262_144
@@ -29,10 +29,8 @@ internal data class CompactionCheckpoint(
 
 /** Hash incrementally, including segment boundaries; never copy an entire conversation. */
 internal fun compactionFingerprint(parts: Sequence<String>): String {
-    return NativeCore.compactionFingerprint(FingerprintJson.encodeToString(parts.toList()))
+    return nativeCompactionFingerprint(parts.toList())
 }
-
-private val FingerprintJson = Json { encodeDefaults = false }
 
 /** Private, disposable checkpoints. Corruption or a changed source starts a fresh operation. */
 internal class CompactionCheckpointStore(private val directory: File) {

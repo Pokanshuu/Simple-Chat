@@ -1,6 +1,8 @@
 package com.simplechat.app.data.import
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.chatboxImageKeys
+import com.simplechat.core.chatboxIndexResources
+import com.simplechat.core.chatboxParseSession
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -11,7 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract and edge semantics for Rust `chatbox_backup` (Round 220). */
+/** UniFFI contract and edge semantics for Rust `chatbox_backup` (Round 220). */
 class ChatboxBackupRulesTest {
 
     @Test
@@ -24,7 +26,7 @@ class ChatboxBackupRulesTest {
               {"kind":"image","path":"resources/b.bin","originalStorageKeys":["k3"]}
             ]}
         """.trimIndent()
-        val parsed = Json.parseToJsonElement(NativeCore.chatboxIndexResources(manifest)).jsonObject
+        val parsed = Json.parseToJsonElement(chatboxIndexResources(manifest)).jsonObject
         assertEquals(
             Json.parseToJsonElement("""{"path":"resources/a.png","mime":"image/png"}"""),
             parsed["k1"],
@@ -43,7 +45,7 @@ class ChatboxBackupRulesTest {
               {"contentParts":[{"type":"image","storageKey":"k2"},{"type":"image","storageKey":"k3"}]}
             ]}
         """.trimIndent()
-        val keys = Json.parseToJsonElement(NativeCore.chatboxImageKeys(session)).jsonArray
+        val keys = Json.parseToJsonElement(chatboxImageKeys(session)).jsonArray
             .map { it.jsonPrimitive.content }
         assertEquals(listOf("k2", "k1", "k3"), keys)
     }
@@ -78,14 +80,14 @@ class ChatboxBackupRulesTest {
             ]}
         """.trimIndent()
         val plan = Json.parseToJsonElement(
-            NativeCore.chatboxParseSession(session, 4242)!!,
+            chatboxParseSession(session, 4242)!!,
         ).jsonObject
         val messages = plan["messages"]!!.jsonArray.map { it.jsonObject }
         assertEquals(
             listOf(1_704_164_645_678L, 1_704_164_645_000L, 4242L, 4242L),
             messages.map { it["timestamp"]!!.jsonPrimitive.content.toLong() },
         )
-        assertNull(NativeCore.chatboxParseSession("not json", 4242))
+        assertNull(chatboxParseSession("not json", 4242))
     }
 
     @Test

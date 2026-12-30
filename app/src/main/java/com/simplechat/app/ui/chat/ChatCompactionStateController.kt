@@ -3,8 +3,9 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.CompactionEntity
+import com.simplechat.core.chatCompactionDispatch
+import com.simplechat.core.chatCompactionRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -30,8 +31,12 @@ private data class SetCompactionEvent(val type: String = "setCompaction", val co
 
 /**
  * Active conversation compaction summary owned by Rust
- * (`chat_ui::chat_compaction_state`). Kotlin still runs compaction jobs and
+ * (`chat_runtime::p13_states::chat_compaction_state`). Kotlin still runs compaction jobs and
  * persistence; Rust owns the structured snapshot and validates ids.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatCompactionRestore` /
+ * `chatCompactionDispatch`); the snapshot is held locally with no legacy native gate.
  */
 internal val ChatCompactionJson: Json = Json {
     encodeDefaults = true
@@ -41,26 +46,15 @@ internal val ChatCompactionJson: Json = Json {
 
 class ChatCompactionStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatCompactionStateDto by mutableStateOf(ChatCompactionStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatCompactionStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatCompactionNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatCompactionNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatCompactionSnapshot(created)
-                ?: error("NativeCore.chatCompactionSnapshot returned null for a fresh handle")
-            state = ChatCompactionJson.decodeFromString(ChatCompactionStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatCompactionFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatCompactionRestore(restoreJson)
+        state = ChatCompactionJson.decodeFromString(ChatCompactionStateDto.serializer(), restored)
+        snapshotJson = restored
     }
 
     val compaction: CompactionEntity?
@@ -76,12 +70,12 @@ class ChatCompactionStateController(restoreJson: String? = null) : Closeable {
         }
 
     private fun dispatch(eventJson: String): ChatCompactionStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatCompactionDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatCompactionJson.decodeFromString(ChatCompactionStateDto.serializer(), snapshot)
-        state = next
-        next
+        val current = snapshotJson ?: return@synchronized null
+        val next = chatCompactionDispatch(current, eventJson) ?: return@synchronized null
+        val decoded = ChatCompactionJson.decodeFromString(ChatCompactionStateDto.serializer(), next)
+        snapshotJson = next
+        state = decoded
+        decoded
     }
 
     fun setCompaction(value: CompactionEntity?) {
@@ -101,11 +95,6 @@ class ChatCompactionStateController(restoreJson: String? = null) : Closeable {
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatCompactionFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

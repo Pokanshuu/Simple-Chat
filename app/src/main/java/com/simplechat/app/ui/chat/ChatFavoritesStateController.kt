@@ -1,10 +1,11 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.ChatRepository
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.FavoriteEntity
 import com.simplechat.app.db.FavoriteFolderEntity
 import com.simplechat.app.db.FavoriteMembershipEntity
+import com.simplechat.core.chatFavoritesDispatch
+import com.simplechat.core.chatFavoritesRestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,20 +64,25 @@ internal val ChatFavoritesJson: Json = Json {
 }
 
 /**
- * Rust-owned favorites observation state (`chat_ui::chat_favorites_state`).
+ * Rust-owned favorites observation state (`chat_runtime::p13_states::chat_favorites_state`).
  *
  * Room is still the source of truth and emits rows through the repository.
  * The controller forwards each list to Rust; Rust stores favorites/folders/
  * memberships and derives `messageIds` / `idByMessage`. The four StateFlows
  * here are the Compose observation mirrors of Rust snapshots (the old
- * `.map{...}.stateIn(...)` derivations in ChatViewModel are gone).
+ * `.map{...}.stateIn(...)` derivations in ChatViewModel are gone). The
+ * controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatFavoritesRestore` /
+ * `chatFavoritesDispatch`); the snapshot is held locally with no legacy native
+ * gate. Folder and membership timestamps still come from the Room rows in the
+ * event payloads.
  */
 class ChatFavoritesStateController(
     scope: CoroutineScope,
     repository: ChatRepository,
 ) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
     private val jobs = ArrayList<Job>()
 
     private val _messageIds = MutableStateFlow<Set<String>>(emptySet())
@@ -90,20 +96,9 @@ class ChatFavoritesStateController(
     val memberships: StateFlow<List<FavoriteMembershipEntity>> = _memberships.asStateFlow()
 
     init {
-        check(NativeCore.enabled) {
-            "ChatFavoritesStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatFavoritesNew(null)
-        check(created != 0L) { "NativeCore.chatFavoritesNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatFavoritesSnapshot(created)
-                ?: error("NativeCore.chatFavoritesSnapshot returned null for a fresh handle")
-            applySnapshot(snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatFavoritesFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatFavoritesRestore(null)
+        applySnapshot(restored)
+        snapshotJson = restored
         jobs += scope.launch {
             repository.observeFavorites().collect { rows ->
                 dispatchJson(
@@ -139,10 +134,10 @@ class ChatFavoritesStateController(
 
     private fun dispatchJson(eventJson: String) {
         synchronized(lock) {
-            val current = handle
-            if (current == 0L) return
-            val snapshot = NativeCore.chatFavoritesDispatch(current, eventJson) ?: return
-            applySnapshot(snapshot)
+            val current = snapshotJson ?: return
+            val next = chatFavoritesDispatch(current, eventJson) ?: return
+            applySnapshot(next)
+            snapshotJson = next
         }
     }
 
@@ -157,11 +152,6 @@ class ChatFavoritesStateController(
     override fun close() {
         jobs.forEach { it.cancel() }
         jobs.clear()
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatFavoritesFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

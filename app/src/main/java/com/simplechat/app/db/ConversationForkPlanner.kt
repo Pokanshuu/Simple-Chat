@@ -1,7 +1,7 @@
 package com.simplechat.app.db
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.conversationForkPlan
 import kotlinx.serialization.Serializable
 
 /**
@@ -76,7 +76,7 @@ internal object ConversationForkPlanner {
             forkSuffixN = forkSuffixN,
             newMessageIds = newMessageIds,
         )
-        val raw = NativeCore.conversationForkPlan(
+        val raw = conversationForkPlan(
             apiProfileJson.encodeToString(Request.serializer(), request),
         ) ?: return null
         return apiProfileJson.decodeFromString(Plan.serializer(), raw)

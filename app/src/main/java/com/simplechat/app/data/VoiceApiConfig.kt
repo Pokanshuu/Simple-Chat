@@ -1,6 +1,7 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.R
+import com.simplechat.core.*
 import kotlinx.serialization.Serializable
 
 /**
@@ -46,13 +47,13 @@ data class VoiceApiConfig(
 
     /** Local readiness only; displaying a voice does not make a network request. */
     internal fun isConfigured(chatBaseUrl: String, chatKey: String): Boolean =
-        NativeCore.voiceIsConfigured(
+        voiceIsConfigured(
             enabled, baseUrl, chatBaseUrl, reuseChatKey, chatKey, apiKeyEncrypted,
         )
 
     /** 端点到音频合成接口。各协议路径不同，按 [adapter] 分支。 */
     fun speechEndpoint(chatBaseUrl: String): String {
-        return NativeCore.voiceSpeechEndpoint(adapter, baseUrl, chatBaseUrl)
+        return voiceSpeechEndpoint(adapter, baseUrl, chatBaseUrl)
     }
 
     companion object {
@@ -67,14 +68,14 @@ data class VoiceApiConfig(
         @Suppress("UNUSED_PARAMETER")
         fun qwenDashScopePreset(chatKey: String? = null): VoiceApiConfig =
             runCatching {
-                apiProfileJson.decodeFromString<VoiceApiConfig>(NativeCore.voiceQwenPreset())
+                apiProfileJson.decodeFromString<VoiceApiConfig>(voiceQwenPreset())
             }.getOrDefault(VoiceApiConfig())
 
         /** 把某个协议的内置音色一次性并进来（保留用户已有的自定义音色）。 */
         fun withBuiltInVoices(config: VoiceApiConfig): VoiceApiConfig {
             val patch = runCatching {
                 apiProfileJson.decodeFromString<VoiceMergePatch>(
-                    NativeCore.voiceMergeBuiltIns(
+                    voiceMergeBuiltIns(
                         config.adapter,
                         apiProfileJson.encodeToString(config.voices),
                         apiProfileJson.encodeToString(config.customVoices),
@@ -93,7 +94,7 @@ data class VoiceApiConfig(
      * 显示原 id 总比显示空白强。
      */
     fun labelOf(id: String): String =
-        NativeCore.voiceLabelOf(adapter, id, apiProfileJson.encodeToString(voiceLabels))
+        voiceLabelOf(adapter, id, apiProfileJson.encodeToString(voiceLabels))
 
     fun key(chatKey: String): String {
         val key = if (reuseChatKey) chatKey else SecretBox.decrypt(apiKeyEncrypted)

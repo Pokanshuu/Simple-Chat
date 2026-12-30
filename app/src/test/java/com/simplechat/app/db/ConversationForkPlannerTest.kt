@@ -1,23 +1,15 @@
 package com.simplechat.app.db
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.conversationForkPlan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for Rust-planned conversation forks
- * (`chat_ui::conversation_fork`, Round 186).
+ * UniFFI contract for Rust-planned conversation forks
+ * (`chat-runtime::p13_content::conversation_fork`, Round 186).
  */
 class ConversationForkPlannerTest {
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; fork plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
-
     private fun light(
         id: String,
         parentId: String = "",
@@ -57,7 +49,6 @@ class ConversationForkPlannerTest {
 
     @Test
     fun planSelectsActivePrefixAndDropsTrashOrTombstones() {
-        requireNative()
         val rows = listOf(
             light("u1", active = true),
             light("a1", parentId = "u1", active = true),
@@ -86,7 +77,6 @@ class ConversationForkPlannerTest {
 
     @Test
     fun planStripsBundledSuffixesAndNumbersCopies() {
-        requireNative()
         val rows = listOf(light("u1", active = true), light("u2", parentId = "u1", active = true))
         val taken = listOf("周末计划", "周末计划（副本）", "周末计划（副本 2）")
         assertEquals(
@@ -118,7 +108,6 @@ class ConversationForkPlannerTest {
 
     @Test
     fun planRejectsShortIdBatchEmptyPathAndMalformedJson() {
-        requireNative()
         val rows = listOf(
             light("u1", active = true),
             light("a1", parentId = "u1", active = true),
@@ -126,7 +115,7 @@ class ConversationForkPlannerTest {
         )
         assertNull(plan(rows, newIds = listOf("n1", "n2")))
         assertNull(plan(emptyList()))
-        assertNull(NativeCore.conversationForkPlan("not json"))
-        assertNull(NativeCore.conversationForkPlan("""{"fromMessageId":"u2"}"""))
+        assertNull(conversationForkPlan("not json"))
+        assertNull(conversationForkPlan("""{"fromMessageId":"u2"}"""))
     }
 }

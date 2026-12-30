@@ -1,6 +1,7 @@
 package com.simplechat.app.db
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.messageTreeQuery
+import com.simplechat.core.treeIndices
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -17,7 +18,8 @@ import kotlinx.serialization.json.put
 
 /**
  * Thin adapter for the Rust-owned message-tree rules (`chat-core::message_tree`
- * + `chat-ui::message_tree_query`, Round 177).
+ * + `chat-runtime::p13_content::message_tree_query`, Round 177), reached through
+ * the generated UniFFI bindings (`com.simplechat.core`).
  *
  * Only skeleton metadata crosses the bridge: no message body, timeline or
  * attachment bytes. Kotlin has no tree-walking fallback; if the native call
@@ -96,7 +98,7 @@ internal object NativeTree {
     fun query(rows: List<MessageLight>, op: Int, selected: Set<String> = emptySet()): List<String> {
         if (rows.isEmpty()) return emptyList()
         val payload = "[${json.encodeToString(rows.map(::row))},${json.encodeToString(selected)}]"
-        return checkNotNull(NativeCore.treeIndices(payload, op)) { "Invalid native tree response" }
+        return checkNotNull(treeIndices(payload, op)) { "Invalid native tree response" }
             .map { rows[it].id }
     }
 
@@ -111,7 +113,7 @@ internal object NativeTree {
     }
 
     private fun call(request: JsonObject): JsonObject {
-        val raw = NativeCore.messageTreeQuery(request.toString())
+        val raw = messageTreeQuery(request.toString())
             ?: error("Invalid native message-tree response")
         return json.parseToJsonElement(raw).jsonObject
     }

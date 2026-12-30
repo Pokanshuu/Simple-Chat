@@ -1,11 +1,15 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.davJoinPath
+import com.simplechat.core.davNormalizeEtag
+import com.simplechat.core.davNormalizePath
+import com.simplechat.core.davParseHttpDate
+import com.simplechat.core.davParseMultistatus
+import com.simplechat.core.davRelativePath
+import com.simplechat.core.davShardFileName as nativeDavShardFileName
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -15,7 +19,7 @@ import kotlinx.serialization.json.long
  * WebDAV 协议里的纯规则（docs/40 §50.8.1）。
  *
  * PROPFIND 解析、远端路径/ETag/HTTP 日期归 Rust `webdav_rules`；
- * 这里保留 DTO、异常与 JNI 适配。协议细节错在这里只会表现为"同步莫名其妙不生效"。
+ * 这里保留 DTO、异常与 UniFFI 适配。协议细节错在这里只会表现为"同步莫名其妙不生效"。
  */
 internal data class DavEntry(
     /** 相对同步根目录的路径（不含前导 `/`）。 */
@@ -36,7 +40,7 @@ internal class DavParseException(message: String, cause: Throwable? = null) : Ex
  */
 internal fun parseDavMultistatus(xml: String, basePath: String): List<DavEntry> {
     if (xml.isBlank()) throw DavParseException("empty response")
-    val raw = NativeCore.davParseMultistatus(xml, basePath)
+    val raw = davParseMultistatus(xml, basePath)
         ?: throw DavParseException("invalid multistatus xml")
     return apiProfileJson.parseToJsonElement(raw).jsonArray.map { element ->
         val value = element.jsonObject
@@ -53,22 +57,21 @@ internal fun parseDavMultistatus(xml: String, basePath: String): List<DavEntry> 
 
 /** 把 href（绝对 URL / `/SimpleChat/x` / 已编码路径）换算成相对 basePath 的路径；不在 base 下返回 null。 */
 internal fun relativeDavPath(href: String, basePath: String): String? =
-    NativeCore.davRelativePath(href, basePath)
+    davRelativePath(href, basePath)
 
 /** 归一化远端路径：剥协议/主机、合并连续 `/`、去首尾 `/`。 */
-internal fun normalizeDavPath(raw: String): String = NativeCore.davNormalizePath(raw)
+internal fun normalizeDavPath(raw: String): String = davNormalizePath(raw)
 
 /** 拼远端路径：每段去首尾 `/` 后拼接（首段可能是绝对 URL）。 */
 internal fun joinDavPath(vararg segments: String): String =
-    NativeCore.davJoinPath(buildJsonArray { segments.forEach { add(it) } }.toString())
+    davJoinPath(segments.toList())
 
 /** 归一化 ETag：去弱校验前缀与双引号、统一小写；空值返回 null。 */
-internal fun normalizeDavEtag(raw: String?): String? = raw?.let { NativeCore.davNormalizeEtag(it) }
+internal fun normalizeDavEtag(raw: String?): String? = raw?.let { davNormalizeEtag(it) }
 
 /** 会话 id → SHA-256 十六进制 `.json` 文件名。 */
 internal fun davShardFileName(conversationId: String): String =
-    NativeCore.davShardFileName(conversationId)
+    nativeDavShardFileName(conversationId)
 
 /** HTTP 日期（RFC 1123，GMT/UTC）→ epoch 毫秒；解析失败返回 null。 */
-internal fun parseHttpDateMillis(raw: String): Long? =
-    NativeCore.davParseHttpDate(raw).takeIf { it != Long.MIN_VALUE }
+internal fun parseHttpDateMillis(raw: String): Long? = davParseHttpDate(raw)

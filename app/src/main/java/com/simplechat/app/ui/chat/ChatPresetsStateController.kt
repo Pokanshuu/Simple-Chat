@@ -3,7 +3,8 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.chatPresetsDispatch
+import com.simplechat.core.chatPresetsRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -21,8 +22,12 @@ data class ChatPresetsStateDto(val presets: List<PresetDto> = emptyList())
 private data class SetPresetsEvent(val type: String = "setPresets", val presets: List<PresetDto>)
 
 /**
- * Preset prompt list snapshot owned by Rust (`chat_ui::chat_presets_state`).
+ * Preset prompt list snapshot owned by Rust (`chat_runtime::p13_states::chat_presets_state`).
  * Room remains the source of truth; Kotlin observes and publishes the list.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatPresetsRestore` /
+ * `chatPresetsDispatch`); the snapshot is held locally with no legacy native gate.
  */
 internal val ChatPresetsJson: Json = Json {
     encodeDefaults = true
@@ -32,38 +37,27 @@ internal val ChatPresetsJson: Json = Json {
 
 class ChatPresetsStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatPresetsStateDto by mutableStateOf(ChatPresetsStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatPresetsStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatPresetsNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatPresetsNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatPresetsSnapshot(created)
-                ?: error("NativeCore.chatPresetsSnapshot returned null for a fresh handle")
-            state = ChatPresetsJson.decodeFromString(ChatPresetsStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatPresetsFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatPresetsRestore(restoreJson)
+        state = ChatPresetsJson.decodeFromString(ChatPresetsStateDto.serializer(), restored)
+        snapshotJson = restored
     }
 
     val presets: List<Preset>
         get() = state.presets.map { Preset(id = it.id, name = it.name, content = it.content) }
 
     private fun dispatch(eventJson: String): ChatPresetsStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatPresetsDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatPresetsJson.decodeFromString(ChatPresetsStateDto.serializer(), snapshot)
-        state = next
-        next
+        val current = snapshotJson ?: return@synchronized null
+        val next = chatPresetsDispatch(current, eventJson) ?: return@synchronized null
+        val decoded = ChatPresetsJson.decodeFromString(ChatPresetsStateDto.serializer(), next)
+        snapshotJson = next
+        state = decoded
+        decoded
     }
 
     fun setPresets(value: List<Preset>) {
@@ -76,11 +70,6 @@ class ChatPresetsStateController(restoreJson: String? = null) : Closeable {
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatPresetsFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

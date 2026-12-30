@@ -1,11 +1,11 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.decodePayload
 import kotlinx.serialization.json.*
 
-/** Only maps Rust's tagged event values. Wire-field precedence lives in chat-net. */
+/** Only maps Rust's tagged event values. Wire-field precedence lives in the Rust SSE payload decoder. */
 internal fun decodeNativeEvents(data: String): List<StreamEvent> {
-    val payload = checkNotNull(NativeCore.decodePayload(data)) { "Native SSE decoding failed" }
+    val payload = checkNotNull(decodePayload(data)) { "Native SSE decoding failed" }
     val events = Json.parseToJsonElement(payload).jsonArray
     return events.map { element ->
         val event = element.jsonObject

@@ -4,6 +4,9 @@ import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
+import com.simplechat.core.backupFreshCompactionRefs
+import com.simplechat.core.backupFreshMessageRefs
+import com.simplechat.core.backupUniqueCopyTitle
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -335,10 +338,10 @@ internal fun uniqueCopyTitle(
         add(title + suffix)
         for (n in 2..taken.size + 2) add(title + suffixN(n))
     }
-    return NativeCore.backupUniqueCopyTitle(
+    return backupUniqueCopyTitle(
         backupJson.encodeToString(candidates),
         backupJson.encodeToString(taken.toList()),
-    ) ?: error("NativeCore.backupUniqueCopyTitle returned null")
+    ) ?: error("backupUniqueCopyTitle returned null")
 }
 
 @Serializable
@@ -354,16 +357,16 @@ private data class FreshCompactionRefDto(val id: String, val throughMessageId: S
  * 而用户选的是"两条都留着"。消息同理，主键是全局的。
  */
 internal fun BackupConversation.withFreshIds(newId: String): BackupConversation {
-    val freshMessages = NativeCore.backupFreshMessageRefs(
+    val freshMessages = backupFreshMessageRefs(
         newId,
         backupJson.encodeToString(messages.map { FreshMessageRefDto(it.id, it.parentId, it.versionGroup) }),
     )?.let { backupJson.decodeFromString<List<FreshMessageRefDto>>(it) }
-        ?: error("NativeCore.backupFreshMessageRefs returned null")
-    val freshCompactions = NativeCore.backupFreshCompactionRefs(
+        ?: error("backupFreshMessageRefs returned null")
+    val freshCompactions = backupFreshCompactionRefs(
         newId,
         backupJson.encodeToString(compactions.map { FreshCompactionRefDto(it.id, it.throughMessageId) }),
     )?.let { backupJson.decodeFromString<List<FreshCompactionRefDto>>(it) }
-        ?: error("NativeCore.backupFreshCompactionRefs returned null")
+        ?: error("backupFreshCompactionRefs returned null")
     return copy(
         id = newId,
         messages = messages.zip(freshMessages) { old, fresh ->

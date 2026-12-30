@@ -797,6 +797,172 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_user_content_json(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_image_detect(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_image_exceeds_dimension_limit(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_image_legal_media_type(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_api_image_media_type_of(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_backup_fresh_compaction_refs(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_backup_fresh_message_refs(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_backup_unique_copy_title(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chatbox_image_keys(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chatbox_index_resources(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chatbox_parse_copilots(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chatbox_parse_session(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_compaction_batch_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_compaction_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_conversation_fork_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_cross_chat_memory_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_cross_chat_memory_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_decode_payload(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_favorite_decode_names(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_favorite_encode_names(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_favorite_normalize_name(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_favorite_preview(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_http_error(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_model_listing_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_request_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_image_response(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_trash_plan_change(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_trash_plan_delete(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_message_tree_query(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_preset_reconcile_fingerprint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_preset_reconcile_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_render_ranges(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_repository_draft_for_storage(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_repository_title_for_storage(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_token_weight(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_tree_indices(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_agent_session_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_agent_session_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_compaction_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_compaction_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_context_stats_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_context_stats_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_conversation_settings_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_conversation_settings_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_favorites_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_favorites_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_flags_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_flags_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_models_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_models_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_presets_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_presets_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_transient_dispatch(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_chat_transient_restore(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_compaction_fingerprint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_context_compact_default_threshold_percent(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_context_compact_recent_token_budget(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_context_compact_reserve_tokens(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_context_compact_threshold_percent(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_context_compact_threshold_tokens_for_percent(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_context_compact_threshold_tokens_for_setting(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_join_path(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_normalize_etag(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_normalize_path(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_parse_http_date(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_parse_multistatus(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_relative_path(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_dav_shard_file_name(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_sync_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_speech_drain_budget_ms(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_speech_pending_playback_frames(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_speech_prepare_for_speech(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_adapter_label(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_catalog(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_dash_scope_audio_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_describe(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_failure_reason(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_is_configured(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_label_of(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_merge_built_ins(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_qwen_preset(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_secure_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_speech_endpoint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_voice_speech_payload(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_agent_session_encode(
@@ -915,6 +1081,26 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_compactionbatch_call(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_compactionbatch_free(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_crosschatmemory_call(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_crosschatmemory_free(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_speechpcmgate_finish(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_speechpcmgate_is_started(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_speechpcmgate_write(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_speechpcmwriter_bytes_written(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_speechpcmwriter_commit(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_speechpcmwriter_feed(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_decode(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_settingscore_plan(
@@ -930,6 +1116,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_speechpcmgate_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_speechpcmwriter_new(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_settingscore_new(
     ): Int
@@ -993,6 +1183,46 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_push_stream(`ptr`: Long,`turnId`: RustBuffer.ByValue,`seq`: Long,`nowMillis`: Long,`deltas`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_reset_turn(`ptr`: Long,`turnId`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_clone_compactionbatch(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_compactionbatch(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_compactionbatch_call(`ptr`: Long,`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_compactionbatch_free(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_clone_crosschatmemory(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_crosschatmemory(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_crosschatmemory_call(`ptr`: Long,`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_crosschatmemory_free(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_clone_speechpcmgate(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_speechpcmgate(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_speechpcmgate_new(`preRollBytes`: Int,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_speechpcmgate_finish(`ptr`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_speechpcmgate_is_started(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_method_speechpcmgate_write(`ptr`: Long,`buffer`: RustBuffer.ByValue,`offset`: Int,`length`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_clone_speechpcmwriter(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_speechpcmwriter(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_speechpcmwriter_new(uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_speechpcmwriter_bytes_written(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_speechpcmwriter_commit(`ptr`: Long,`bytes`: Int,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_speechpcmwriter_feed(`ptr`: Long,`buffer`: RustBuffer.ByValue,`length`: Int,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_clone_settingscore(`handle`: Long,uniffi_out_err: Pointer,
     ): Long
@@ -1075,6 +1305,172 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_func_tool_policy_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_user_content_json(`text`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_api_image_detect(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_api_image_exceeds_dimension_limit(`width`: Int,`height`: Int,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_api_image_legal_media_type(`mime`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_api_image_media_type_of(`bytes`: RustBuffer.ByValue,`declared`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_backup_fresh_compaction_refs(`newId`: RustBuffer.ByValue,`refsJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_backup_fresh_message_refs(`newId`: RustBuffer.ByValue,`refsJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_backup_unique_copy_title(`candidatesJson`: RustBuffer.ByValue,`takenJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chatbox_image_keys(`sessionJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chatbox_index_resources(`manifestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chatbox_parse_copilots(`manifestJson`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chatbox_parse_session(`sessionJson`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_compaction_batch_new(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_compaction_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_conversation_fork_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_cross_chat_memory_new(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_cross_chat_memory_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_decode_payload(`data`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_favorite_decode_names(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_favorite_encode_names(`namesJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_favorite_normalize_name(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_favorite_preview(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_http_error(`body`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_model_listing_plan(`adapter`: RustBuffer.ByValue,`base`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_request_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_image_response(`adapter`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_trash_plan_change(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_trash_plan_delete(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_message_tree_query(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_preset_reconcile_fingerprint(`name`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_preset_reconcile_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_render_ranges(`source`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_repository_draft_for_storage(`text`: RustBuffer.ByValue,`maxChars`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_repository_title_for_storage(`title`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_token_weight(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_func_tree_indices(`metadataJson`: RustBuffer.ByValue,`op`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_agent_session_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_agent_session_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_compaction_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_compaction_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_context_stats_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_context_stats_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_conversation_settings_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_conversation_settings_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_favorites_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_favorites_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_flags_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_flags_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_models_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_models_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_presets_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_presets_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_transient_dispatch(`snapshotJson`: RustBuffer.ByValue,`eventJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_chat_transient_restore(`restoreJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_compaction_fingerprint(`parts`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_context_compact_default_threshold_percent(`modelWindow`: Int,uniffi_out_err: Pointer,
+    ): Double
+    external fun uniffi_chat_core_ffi_fn_func_context_compact_recent_token_budget(`modelWindow`: Int,`requestWindow`: Int,`settingPercent`: Int,uniffi_out_err: Pointer,
+    ): Int
+    external fun uniffi_chat_core_ffi_fn_func_context_compact_reserve_tokens(`modelWindow`: Int,`settingPercent`: Int,uniffi_out_err: Pointer,
+    ): Int
+    external fun uniffi_chat_core_ffi_fn_func_context_compact_threshold_percent(`modelWindow`: Int,`settingPercent`: Int,uniffi_out_err: Pointer,
+    ): Double
+    external fun uniffi_chat_core_ffi_fn_func_context_compact_threshold_tokens_for_percent(`modelWindow`: Int,`thresholdPercent`: Double,uniffi_out_err: Pointer,
+    ): Int
+    external fun uniffi_chat_core_ffi_fn_func_context_compact_threshold_tokens_for_setting(`modelWindow`: Int,`settingPercent`: Int,uniffi_out_err: Pointer,
+    ): Int
+    external fun uniffi_chat_core_ffi_fn_func_dav_join_path(`segments`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_dav_normalize_etag(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_dav_normalize_path(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_dav_parse_http_date(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_dav_parse_multistatus(`xml`: RustBuffer.ByValue,`basePath`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_dav_relative_path(`href`: RustBuffer.ByValue,`basePath`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_dav_shard_file_name(`conversationId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_sync_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_speech_drain_budget_ms(`remainingFrames`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_func_speech_pending_playback_frames(`writtenFrames`: Long,`playedFrames`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_func_speech_prepare_for_speech(`markdown`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_adapter_label(`adapter`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_catalog(`adapter`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_dash_scope_audio_url(`body`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_describe(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_failure_reason(`adapter`: RustBuffer.ByValue,`statusCode`: Int,`body`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_is_configured(`enabled`: Byte,`baseUrl`: RustBuffer.ByValue,`chatBaseUrl`: RustBuffer.ByValue,`reuseChatKey`: Byte,`chatKey`: RustBuffer.ByValue,`encryptedKey`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_voice_label_of(`adapter`: RustBuffer.ByValue,`id`: RustBuffer.ByValue,`labelsJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_merge_built_ins(`adapter`: RustBuffer.ByValue,`voicesJson`: RustBuffer.ByValue,`customVoicesJson`: RustBuffer.ByValue,`labelsJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_qwen_preset(uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_secure_url(`url`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_speech_endpoint(`adapter`: RustBuffer.ByValue,`baseUrl`: RustBuffer.ByValue,`chatBaseUrl`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_voice_speech_payload(`adapter`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`voiceName`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_agent_search_route_resolve(`baseUrl`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,`style`: RustBuffer.ByValue,`imageTool`: Byte,`independent`: Byte,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -1377,6 +1773,255 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_func_user_content_json() and 0xFFFF) != 39616) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_image_detect() and 0xFFFF) != 57570) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_image_exceeds_dimension_limit() and 0xFFFF) != 5150) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_image_legal_media_type() and 0xFFFF) != 49906) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_api_image_media_type_of() and 0xFFFF) != 13017) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_backup_fresh_compaction_refs() and 0xFFFF) != 22987) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_backup_fresh_message_refs() and 0xFFFF) != 2177) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_backup_unique_copy_title() and 0xFFFF) != 61926) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chatbox_image_keys() and 0xFFFF) != 46364) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chatbox_index_resources() and 0xFFFF) != 46076) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chatbox_parse_copilots() and 0xFFFF) != 61137) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chatbox_parse_session() and 0xFFFF) != 255) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_compaction_batch_new() and 0xFFFF) != 25359) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_compaction_plan() and 0xFFFF) != 36238) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_conversation_fork_plan() and 0xFFFF) != 25529) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_cross_chat_memory_new() and 0xFFFF) != 20901) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_cross_chat_memory_plan() and 0xFFFF) != 25409) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_decode_payload() and 0xFFFF) != 32989) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_favorite_decode_names() and 0xFFFF) != 62787) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_favorite_encode_names() and 0xFFFF) != 30087) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_favorite_normalize_name() and 0xFFFF) != 55790) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_favorite_preview() and 0xFFFF) != 11465) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_http_error() and 0xFFFF) != 44328) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_model_listing_plan() and 0xFFFF) != 33406) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_request_plan() and 0xFFFF) != 29363) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_image_response() and 0xFFFF) != 40191) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_trash_plan_change() and 0xFFFF) != 40300) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_trash_plan_delete() and 0xFFFF) != 31713) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_message_tree_query() and 0xFFFF) != 52455) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_preset_reconcile_fingerprint() and 0xFFFF) != 60512) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_preset_reconcile_plan() and 0xFFFF) != 60064) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_render_ranges() and 0xFFFF) != 39643) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_repository_draft_for_storage() and 0xFFFF) != 1804) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_repository_title_for_storage() and 0xFFFF) != 32994) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_token_weight() and 0xFFFF) != 5773) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_tree_indices() and 0xFFFF) != 2414) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_agent_session_dispatch() and 0xFFFF) != 6796) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_agent_session_restore() and 0xFFFF) != 44438) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_compaction_dispatch() and 0xFFFF) != 40435) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_compaction_restore() and 0xFFFF) != 11884) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_context_stats_dispatch() and 0xFFFF) != 32039) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_context_stats_restore() and 0xFFFF) != 3021) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_conversation_settings_dispatch() and 0xFFFF) != 27303) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_conversation_settings_restore() and 0xFFFF) != 31590) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_favorites_dispatch() and 0xFFFF) != 21589) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_favorites_restore() and 0xFFFF) != 13193) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_flags_dispatch() and 0xFFFF) != 35960) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_flags_restore() and 0xFFFF) != 17824) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_models_dispatch() and 0xFFFF) != 41606) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_models_restore() and 0xFFFF) != 30230) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_presets_dispatch() and 0xFFFF) != 9783) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_presets_restore() and 0xFFFF) != 22658) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_transient_dispatch() and 0xFFFF) != 57315) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_chat_transient_restore() and 0xFFFF) != 51877) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_compaction_fingerprint() and 0xFFFF) != 3079) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_context_compact_default_threshold_percent() and 0xFFFF) != 49856) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_context_compact_recent_token_budget() and 0xFFFF) != 55280) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_context_compact_reserve_tokens() and 0xFFFF) != 8245) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_context_compact_threshold_percent() and 0xFFFF) != 40672) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_context_compact_threshold_tokens_for_percent() and 0xFFFF) != 20088) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_context_compact_threshold_tokens_for_setting() and 0xFFFF) != 22043) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_join_path() and 0xFFFF) != 46672) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_normalize_etag() and 0xFFFF) != 26700) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_normalize_path() and 0xFFFF) != 7583) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_parse_http_date() and 0xFFFF) != 50090) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_parse_multistatus() and 0xFFFF) != 51394) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_relative_path() and 0xFFFF) != 53326) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_dav_shard_file_name() and 0xFFFF) != 62284) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_sync_plan() and 0xFFFF) != 62593) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_speech_drain_budget_ms() and 0xFFFF) != 32384) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_speech_pending_playback_frames() and 0xFFFF) != 31908) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_speech_prepare_for_speech() and 0xFFFF) != 9702) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_adapter_label() and 0xFFFF) != 59298) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_catalog() and 0xFFFF) != 11950) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_dash_scope_audio_url() and 0xFFFF) != 37154) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_describe() and 0xFFFF) != 20727) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_failure_reason() and 0xFFFF) != 51032) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_is_configured() and 0xFFFF) != 57649) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_label_of() and 0xFFFF) != 18763) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_merge_built_ins() and 0xFFFF) != 24537) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_qwen_preset() and 0xFFFF) != 47496) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_secure_url() and 0xFFFF) != 24753) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_speech_endpoint() and 0xFFFF) != 230) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_voice_speech_payload() and 0xFFFF) != 18683) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve() and 0xFFFF) != 48643) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1554,6 +2199,36 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn() and 0xFFFF) != 22507) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_compactionbatch_call() and 0xFFFF) != 48847) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_compactionbatch_free() and 0xFFFF) != 49703) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_crosschatmemory_call() and 0xFFFF) != 63556) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_crosschatmemory_free() and 0xFFFF) != 64474) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_speechpcmgate_finish() and 0xFFFF) != 49403) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_speechpcmgate_is_started() and 0xFFFF) != 35318) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_speechpcmgate_write() and 0xFFFF) != 13861) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_speechpcmwriter_bytes_written() and 0xFFFF) != 45146) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_speechpcmwriter_commit() and 0xFFFF) != 34797) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_speechpcmwriter_feed() and 0xFFFF) != 37050) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_method_settingscore_decode() and 0xFFFF) != 61754) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1576,6 +2251,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits() and 0xFFFF) != 4981) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_speechpcmgate_new() and 0xFFFF) != 54836) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_speechpcmwriter_new() and 0xFFFF) != 47679) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_settingscore_new() and 0xFFFF) != 45775) {
@@ -1833,6 +2514,29 @@ public object FfiConverterFloat: FfiConverter<Float, Float> {
 /**
  * @suppress
  */
+public object FfiConverterDouble: FfiConverter<Double, Double> {
+    override fun lift(value: Double): Double {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Double {
+        return buf.getDouble()
+    }
+
+    override fun lower(value: Double): Double {
+        return value
+    }
+
+    override fun allocationSize(value: Double) = 8UL
+
+    override fun write(value: Double, buf: ByteBuffer) {
+        buf.putDouble(value)
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterBoolean: FfiConverter<Boolean, Byte> {
     override fun lift(value: Byte): Boolean {
         return value.toInt() != 0
@@ -1907,6 +2611,333 @@ public object FfiConverterString: FfiConverter<String, RustBuffer.ByValue> {
         val byteBuf = toUtf8(value)
         buf.putInt(byteBuf.limit())
         buf.put(byteBuf)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
+    override fun read(buf: ByteBuffer): ByteArray {
+        val len = buf.getInt()
+        val byteArr = ByteArray(len)
+        buf.get(byteArr)
+        return byteArr
+    }
+    override fun allocationSize(value: ByteArray): ULong {
+        return 4UL + value.size.toULong()
+    }
+    override fun write(value: ByteArray, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        buf.put(value)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Compaction-batch session state. Replaces `compactionBatchNew/Call/Free`;
+ * the generated binding owns the Rust object, and [`CompactionBatch::free`]
+ * releases the session state on the old `close()` path.
+ */
+public interface CompactionBatchInterface {
+
+    /**
+     * The old `compactionBatchCall(handle, requestJson)`: apply one JSON op
+     * (`snapshot`, `beginLevel`, `nextRequest`, `accept`, `pushSegment`,
+     * `finishChunks`, `fail`, `finishLevel`). Returns `None` for invalid JSON,
+     * an unknown op or an already-freed session.
+     */
+    fun `call`(`requestJson`: kotlin.String): kotlin.String?
+
+    /**
+     * The old `compactionBatchFree(handle)` with its bool result: release the
+     * session state. Returns whether a live session was released; calls after
+     * `free` return `None`.
+     */
+    fun `free`(): kotlin.Boolean
+
+    companion object
+}
+
+/**
+ * Compaction-batch session state. Replaces `compactionBatchNew/Call/Free`;
+ * the generated binding owns the Rust object, and [`CompactionBatch::free`]
+ * releases the session state on the old `close()` path.
+ */
+open class CompactionBatch: Disposable, AutoCloseable, CompactionBatchInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_compactionbatch(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_compactionbatch(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * The old `compactionBatchCall(handle, requestJson)`: apply one JSON op
+     * (`snapshot`, `beginLevel`, `nextRequest`, `accept`, `pushSegment`,
+     * `finishChunks`, `fail`, `finishLevel`). Returns `None` for invalid JSON,
+     * an unknown op or an already-freed session.
+     */override fun `call`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_compactionbatch_call(
+        it,
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * The old `compactionBatchFree(handle)` with its bool result: release the
+     * session state. Returns whether a live session was released; calls after
+     * `free` return `None`.
+     */override fun `free`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_compactionbatch_free(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCompactionBatch: FfiConverter<CompactionBatch, Long> {
+    override fun lower(value: CompactionBatch): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CompactionBatch {
+        return CompactionBatch(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CompactionBatch {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CompactionBatch) = 8UL
+
+    override fun write(value: CompactionBatch, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -2691,6 +3722,312 @@ public object FfiConverterTypeConversationRuntime: FfiConverter<ConversationRunt
 
 
 /**
+ * Cross-chat-memory session state. Replaces `crossChatMemoryNew/Call/Free`;
+ * the generated binding owns the Rust object, and [`CrossChatMemory::free`]
+ * releases the session state on the old `close()` path.
+ */
+public interface CrossChatMemoryInterface {
+
+    /**
+     * The old `crossChatMemoryCall(handle, requestJson)`: apply one JSON op
+     * (`plan`, `add`, `finish`). Returns `None` for invalid JSON, an unknown
+     * op, a session that has not passed `plan`, or an already-freed session.
+     */
+    fun `call`(`requestJson`: kotlin.String): kotlin.String?
+
+    /**
+     * The old `crossChatMemoryFree(handle)` with its bool result: release the
+     * session state. Returns whether a live session was released; calls after
+     * `free` return `None`.
+     */
+    fun `free`(): kotlin.Boolean
+
+    companion object
+}
+
+/**
+ * Cross-chat-memory session state. Replaces `crossChatMemoryNew/Call/Free`;
+ * the generated binding owns the Rust object, and [`CrossChatMemory::free`]
+ * releases the session state on the old `close()` path.
+ */
+open class CrossChatMemory: Disposable, AutoCloseable, CrossChatMemoryInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_crosschatmemory(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_crosschatmemory(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * The old `crossChatMemoryCall(handle, requestJson)`: apply one JSON op
+     * (`plan`, `add`, `finish`). Returns `None` for invalid JSON, an unknown
+     * op, a session that has not passed `plan`, or an already-freed session.
+     */override fun `call`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_crosschatmemory_call(
+        it,
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * The old `crossChatMemoryFree(handle)` with its bool result: release the
+     * session state. Returns whether a live session was released; calls after
+     * `free` return `None`.
+     */override fun `free`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_crosschatmemory_free(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCrossChatMemory: FfiConverter<CrossChatMemory, Long> {
+    override fun lower(value: CrossChatMemory): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CrossChatMemory {
+        return CrossChatMemory(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CrossChatMemory {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CrossChatMemory) = 8UL
+
+    override fun write(value: CrossChatMemory, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * Settings state + chat-domain stored-settings root (P1-1).
  *
  * One `Mutex` guards the decoded snapshot and the chat-domain derived state.
@@ -2998,6 +4335,675 @@ public object FfiConverterTypeSettingsCore: FfiConverter<SettingsCore, Long> {
     override fun allocationSize(value: SettingsCore) = 8UL
 
     override fun write(value: SettingsCore, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * PCM playback gate state object. Replaces `speechPcmGateNew/Free/Write/
+ * Finish/IsStarted`; the generated binding releases the Rust state on
+ * close/GC.
+ */
+public interface SpeechPcmGateInterface {
+
+    /**
+     * Flush a short stream that never reached the pre-roll threshold.
+     * No data means no start.
+     */
+    fun `finish`(): PcmGateActions
+
+    /**
+     * Whether playback has already been started for this stream.
+     */
+    fun `isStarted`(): kotlin.Boolean
+
+    /**
+     * Feed `buffer[offset .. offset + length]` (both clamped like the old JNI
+     * wrapper: negatives become 0, end clamps to `buffer.len()`).
+     */
+    fun `write`(`buffer`: kotlin.ByteArray, `offset`: kotlin.Int, `length`: kotlin.Int): PcmGateActions
+
+    companion object
+}
+
+/**
+ * PCM playback gate state object. Replaces `speechPcmGateNew/Free/Write/
+ * Finish/IsStarted`; the generated binding releases the Rust state on
+ * close/GC.
+ */
+open class SpeechPcmGate: Disposable, AutoCloseable, SpeechPcmGateInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * `pre_roll_bytes < 0` is treated as 0 (first chunk starts playback).
+     */
+    constructor(`preRollBytes`: kotlin.Int) :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_speechpcmgate_new(
+
+
+        FfiConverterInt.lower(`preRollBytes`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_speechpcmgate(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_speechpcmgate(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * Flush a short stream that never reached the pre-roll threshold.
+     * No data means no start.
+     */override fun `finish`(): PcmGateActions {
+            return FfiConverterTypePcmGateActions.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_speechpcmgate_finish(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Whether playback has already been started for this stream.
+     */override fun `isStarted`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_speechpcmgate_is_started(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Feed `buffer[offset .. offset + length]` (both clamped like the old JNI
+     * wrapper: negatives become 0, end clamps to `buffer.len()`).
+     */override fun `write`(`buffer`: kotlin.ByteArray, `offset`: kotlin.Int, `length`: kotlin.Int): PcmGateActions {
+            return FfiConverterTypePcmGateActions.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_speechpcmgate_write(
+        it,
+
+        FfiConverterByteArray.lower(`buffer`),
+        FfiConverterInt.lower(`offset`),
+        FfiConverterInt.lower(`length`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSpeechPcmGate: FfiConverter<SpeechPcmGate, Long> {
+    override fun lower(value: SpeechPcmGate): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): SpeechPcmGate {
+        return SpeechPcmGate(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): SpeechPcmGate {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SpeechPcmGate) = 8UL
+
+    override fun write(value: SpeechPcmGate, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * PCM writer state object. Replaces `speechPcmWriterNew/Free/Feed/Commit/
+ * BytesWritten`; the generated binding releases the Rust state on close/GC.
+ */
+public interface SpeechPcmWriterInterface {
+
+    /**
+     * Total bytes committed toward the track (carry and WAV header excluded).
+     */
+    fun `bytesWritten`(): kotlin.Long
+
+    /**
+     * Record bytes successfully written to the track. Negative counts are
+     * ignored, matching the old JNI `bytes.max(0)` clamp.
+     */
+    fun `commit`(`bytes`: kotlin.Int)
+
+    /**
+     * Feed the first `length` bytes of `buffer` and return the complete
+     * even-length frames ready for `AudioTrack`. `length < 0` means 0; a
+     * `length` past the end of `buffer` is clamped.
+     */
+    fun `feed`(`buffer`: kotlin.ByteArray, `length`: kotlin.Int): kotlin.ByteArray
+
+    companion object
+}
+
+/**
+ * PCM writer state object. Replaces `speechPcmWriterNew/Free/Feed/Commit/
+ * BytesWritten`; the generated binding releases the Rust state on close/GC.
+ */
+open class SpeechPcmWriter: Disposable, AutoCloseable, SpeechPcmWriterInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_speechpcmwriter_new(
+
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_speechpcmwriter(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_speechpcmwriter(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * Total bytes committed toward the track (carry and WAV header excluded).
+     */override fun `bytesWritten`(): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_speechpcmwriter_bytes_written(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Record bytes successfully written to the track. Negative counts are
+     * ignored, matching the old JNI `bytes.max(0)` clamp.
+     */override fun `commit`(`bytes`: kotlin.Int)
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_speechpcmwriter_commit(
+        it,
+
+        FfiConverterInt.lower(`bytes`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Feed the first `length` bytes of `buffer` and return the complete
+     * even-length frames ready for `AudioTrack`. `length < 0` means 0; a
+     * `length` past the end of `buffer` is clamped.
+     */override fun `feed`(`buffer`: kotlin.ByteArray, `length`: kotlin.Int): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_speechpcmwriter_feed(
+        it,
+
+        FfiConverterByteArray.lower(`buffer`),
+        FfiConverterInt.lower(`length`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSpeechPcmWriter: FfiConverter<SpeechPcmWriter, Long> {
+    override fun lower(value: SpeechPcmWriter): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): SpeechPcmWriter {
+        return SpeechPcmWriter(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): SpeechPcmWriter {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: SpeechPcmWriter) = 8UL
+
+    override fun write(value: SpeechPcmWriter, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -3700,6 +5706,53 @@ public object FfiConverterTypePathMessageRef: FfiConverterRustBuffer<PathMessage
             FfiConverterString.write(value.`status`, buf)
             FfiConverterBoolean.write(value.`imageGeneration`, buf)
             FfiConverterBoolean.write(value.`hasImage`, buf)
+    }
+}
+
+
+
+/**
+ * Write chunks and whether `start()` should follow, in write order.
+ */
+data class PcmGateActions (
+    /**
+     * Buffered/copied chunks, in original order, ready for `writeAll`.
+     */
+    var `write`: List<kotlin.ByteArray>
+    ,
+    /**
+     * Whether playback should start after writing every chunk.
+     */
+    var `start`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePcmGateActions: FfiConverterRustBuffer<PcmGateActions> {
+    override fun read(buf: ByteBuffer): PcmGateActions {
+        return PcmGateActions(
+            FfiConverterSequenceByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PcmGateActions) = (
+            FfiConverterSequenceByteArray.allocationSize(value.`write`) +
+            FfiConverterBoolean.allocationSize(value.`start`)
+    )
+
+    override fun write(value: PcmGateActions, buf: ByteBuffer) {
+            FfiConverterSequenceByteArray.write(value.`write`, buf)
+            FfiConverterBoolean.write(value.`start`, buf)
     }
 }
 
@@ -4563,6 +6616,125 @@ public object FfiConverterTypeCatalogError : FfiConverterRustBuffer<CatalogExcep
     }
 
 }
+
+
+
+/**
+ * Typed replacement for the old `Array<Any?>` image outcome.
+ *
+ * - `Bytes`: inline image bytes and normalized MIME (`image/png`,
+ * `image/jpeg` or `image/webp`); the old `["bytes", ByteArray, mime]`.
+ * - `Url`: a URL to download; the old `["url", url, null]`.
+ * - `Error`: a user-displayable message; the old `["error", message, null]`.
+ */
+sealed class ImageOutcome {
+
+    data class Bytes(
+        val `bytes`: kotlin.ByteArray,
+        val `mime`: kotlin.String) : ImageOutcome()
+
+    {
+
+
+        companion object
+    }
+
+    data class Url(
+        val `url`: kotlin.String) : ImageOutcome()
+
+    {
+
+
+        companion object
+    }
+
+    data class Error(
+        val `message`: kotlin.String) : ImageOutcome()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImageOutcome : FfiConverterRustBuffer<ImageOutcome>{
+    override fun read(buf: ByteBuffer): ImageOutcome {
+        return when(buf.getInt()) {
+            1 -> ImageOutcome.Bytes(
+                FfiConverterByteArray.read(buf),
+                FfiConverterString.read(buf),
+                )
+            2 -> ImageOutcome.Url(
+                FfiConverterString.read(buf),
+                )
+            3 -> ImageOutcome.Error(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: ImageOutcome): ULong = when(value) {
+        is ImageOutcome.Bytes -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`bytes`)
+                + FfiConverterString.allocationSize(value.`mime`)
+            )
+        }
+        is ImageOutcome.Url -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`url`)
+            )
+        }
+        is ImageOutcome.Error -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`message`)
+            )
+        }
+    }
+
+    override fun write(value: ImageOutcome, buf: ByteBuffer) {
+        when(value) {
+            is ImageOutcome.Bytes -> {
+                buf.putInt(1)
+                FfiConverterByteArray.write(value.`bytes`, buf)
+                FfiConverterString.write(value.`mime`, buf)
+                Unit
+            }
+            is ImageOutcome.Url -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`url`, buf)
+                Unit
+            }
+            is ImageOutcome.Error -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`message`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
 
 
 
@@ -6499,6 +8671,70 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeCompactionBatch: FfiConverterRustBuffer<CompactionBatch?> {
+    override fun read(buf: ByteBuffer): CompactionBatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCompactionBatch.read(buf)
+    }
+
+    override fun allocationSize(value: CompactionBatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCompactionBatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CompactionBatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCompactionBatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCrossChatMemory: FfiConverterRustBuffer<CrossChatMemory?> {
+    override fun read(buf: ByteBuffer): CrossChatMemory? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCrossChatMemory.read(buf)
+    }
+
+    override fun allocationSize(value: CrossChatMemory?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCrossChatMemory.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CrossChatMemory?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCrossChatMemory.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeConversationInfo: FfiConverterRustBuffer<ConversationInfo?> {
     override fun read(buf: ByteBuffer): ConversationInfo? {
         if (buf.get().toInt() == 0) {
@@ -6723,6 +8959,38 @@ public object FfiConverterOptionalTypeTurnUsage: FfiConverterRustBuffer<TurnUsag
 /**
  * @suppress
  */
+public object FfiConverterOptionalSequenceInt: FfiConverterRustBuffer<List<kotlin.Int>?> {
+    override fun read(buf: ByteBuffer): List<kotlin.Int>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterSequenceInt.read(buf)
+    }
+
+    override fun allocationSize(value: List<kotlin.Int>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterSequenceInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: List<kotlin.Int>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterSequenceInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalSequenceString: FfiConverterRustBuffer<List<kotlin.String>?> {
     override fun read(buf: ByteBuffer): List<kotlin.String>? {
         if (buf.get().toInt() == 0) {
@@ -6755,6 +9023,34 @@ public object FfiConverterOptionalSequenceString: FfiConverterRustBuffer<List<ko
 /**
  * @suppress
  */
+public object FfiConverterSequenceInt: FfiConverterRustBuffer<List<kotlin.Int>> {
+    override fun read(buf: ByteBuffer): List<kotlin.Int> {
+        val len = buf.getInt()
+        return List<kotlin.Int>(len) {
+            FfiConverterInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.Int>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.Int>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterInt.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
     override fun read(buf: ByteBuffer): List<kotlin.String> {
         val len = buf.getInt()
@@ -6773,6 +9069,34 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.ByteArray>> {
+    override fun read(buf: ByteBuffer): List<kotlin.ByteArray> {
+        val len = buf.getInt()
+        return List<kotlin.ByteArray>(len) {
+            FfiConverterByteArray.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.ByteArray>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterByteArray.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.ByteArray>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterByteArray.write(it, buf)
         }
     }
 }
@@ -7495,6 +9819,1386 @@ public object FfiConverterMapStringInt: FfiConverterRustBuffer<Map<kotlin.String
 
         FfiConverterString.lower(`text`),
         FfiConverterSequenceTypeAttachmentTokenInput.lower(`attachments`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `apiImageDetect(bytes)`: file-header sniffing; returns the format
+         * name (`JPEG`, `PNG`, `GIF`, `WEBP`, `BMP`, `TIFF`, `HEIF`, `AVIF`,
+         * `UNKNOWN`).
+         */ fun `apiImageDetect`(`bytes`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_image_detect(
+
+
+        FfiConverterByteArray.lower(`bytes`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `apiImageExceedsDimensionLimit(width, height)`: non-positive sides,
+         * a side over 4096 or more than 30,000,000 pixels (64-bit product).
+         */ fun `apiImageExceedsDimensionLimit`(`width`: kotlin.Int, `height`: kotlin.Int): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_image_exceeds_dimension_limit(
+
+
+        FfiConverterInt.lower(`width`),
+        FfiConverterInt.lower(`height`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `apiImageLegalMediaType(mime)`: trim + lowercase; only
+         * jpeg/png/gif/webp pass, otherwise `image/jpeg`.
+         */ fun `apiImageLegalMediaType`(`mime`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_image_legal_media_type(
+
+
+        FfiConverterString.lower(`mime`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `apiImageMediaTypeOf(bytes, declared)`: MIME from the sniffed
+         * content, else the declared value when legal, else `image/jpeg`.
+         */ fun `apiImageMediaTypeOf`(`bytes`: kotlin.ByteArray, `declared`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_api_image_media_type_of(
+
+
+        FfiConverterByteArray.lower(`bytes`),
+        FfiConverterString.lower(`declared`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `backupFreshCompactionRefs(newId, refsJson)`: remap compaction ids
+         * and `throughMessageId` to `<newId>#<oldId>`. Invalid JSON returns `None`.
+         */ fun `backupFreshCompactionRefs`(`newId`: kotlin.String, `refsJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_backup_fresh_compaction_refs(
+
+
+        FfiConverterString.lower(`newId`),
+        FfiConverterString.lower(`refsJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `backupFreshMessageRefs(newId, refsJson)`: remap message ids,
+         * parent ids and version groups to `<newId>#<oldId>` (blank stays blank,
+         * absent `versionGroup` stays `null`). Invalid JSON returns `None`.
+         */ fun `backupFreshMessageRefs`(`newId`: kotlin.String, `refsJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_backup_fresh_message_refs(
+
+
+        FfiConverterString.lower(`newId`),
+        FfiConverterString.lower(`refsJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `backupUniqueCopyTitle(candidatesJson, takenJson)`: first candidate
+         * not present in `taken`. Both arguments are JSON string arrays; malformed
+         * JSON or no free candidate returns `None`.
+         */ fun `backupUniqueCopyTitle`(`candidatesJson`: kotlin.String, `takenJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_backup_unique_copy_title(
+
+
+        FfiConverterString.lower(`candidatesJson`),
+        FfiConverterString.lower(`takenJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `chatboxImageKeys(sessionJson)`: unique image storage keys in
+         * first-seen order. Malformed sessions yield `[]`.
+         */ fun `chatboxImageKeys`(`sessionJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chatbox_image_keys(
+
+
+        FfiConverterString.lower(`sessionJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `chatboxIndexResources(manifestJson)`: `storageKey -> {path, mime}`
+         * index of `kind == "image"` resources. Malformed manifests yield `{}`.
+         */ fun `chatboxIndexResources`(`manifestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chatbox_index_resources(
+
+
+        FfiConverterString.lower(`manifestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `chatboxParseCopilots(manifestJson, now)`: map Chatbox copilots to
+         * preset JSON rows. Malformed manifests yield `[]`.
+         */ fun `chatboxParseCopilots`(`manifestJson`: kotlin.String, `now`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chatbox_parse_copilots(
+
+
+        FfiConverterString.lower(`manifestJson`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `chatboxParseSession(sessionJson, now)`: normalize one Chatbox
+         * session into its import plan JSON. Invalid JSON / non-object root returns
+         * `None`; a valid session with no messages yields an empty message list.
+         */ fun `chatboxParseSession`(`sessionJson`: kotlin.String, `now`: kotlin.Long): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chatbox_parse_session(
+
+
+        FfiConverterString.lower(`sessionJson`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `compactionBatchNew(requestJson)`: create a batch session from the
+         * checkpoint/context-window/system/budget JSON. Invalid input (including
+         * non-positive windows, missing chunk sizes or a negative offset) returns
+         * `None`, which was the old handle `0`.
+         */ fun `compactionBatchNew`(`requestJson`: kotlin.String): CompactionBatch? {
+            return FfiConverterOptionalTypeCompactionBatch.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_compaction_batch_new(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `compactionPlan(requestJson)`: `candidates`, `cutIndex`,
+         * `summaryReduced`, `classify`, `fittingPrefix` or `messageSegments`.
+         * Invalid requests / unknown ops return `None`.
+         */ fun `compactionPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_compaction_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `conversationForkPlan(requestJson)`: title + fresh parent links for
+         * a fork. Invalid requests (including a short `newMessageIds` batch) return
+         * `None`.
+         */ fun `conversationForkPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_conversation_fork_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `crossChatMemoryNew(requestJson)`: create a retrieval session from
+         * `{"query": ..., "limit": ...}`. Invalid JSON returns `None` (the old
+         * handle `0`); missing fields default to an empty query and limit `0`, which
+         * the old parser also accepted.
+         */ fun `crossChatMemoryNew`(`requestJson`: kotlin.String): CrossChatMemory? {
+            return FfiConverterOptionalTypeCrossChatMemory.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_cross_chat_memory_new(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `crossChatMemoryPlan(requestJson)`: the stateless request tokenizer
+         * (`{"op":"tokenize","text":...,"filter":[...]}`); returns `{"tokens":[...]}`
+         * or `None` for an invalid op / missing `text` / malformed JSON.
+         */ fun `crossChatMemoryPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_cross_chat_memory_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `decodePayload(data)`: decode one OpenAI-compatible SSE `data`
+         * payload into the compact JSON array of tagged events. Malformed frames
+         * yield `Some("[]")`; `[DONE]` yields the `finished` event.
+         */ fun `decodePayload`(`data`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_decode_payload(
+
+
+        FfiConverterString.lower(`data`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `favoriteDecodeNames(raw)`: JSON string array of attachment names;
+         * blank / malformed / non-string entries degrade to `[]`.
+         */ fun `favoriteDecodeNames`(`raw`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_favorite_decode_names(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `favoriteEncodeNames(namesJson)`: canonical JSON of a non-empty
+         * string array; empty array, malformed JSON or wrong entries return `None`.
+         */ fun `favoriteEncodeNames`(`namesJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_favorite_encode_names(
+
+
+        FfiConverterString.lower(`namesJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `favoriteNormalizeName(raw)`: trim, reject blank or more than 20
+         * UTF-16 units. Returns `None` for an invalid folder name.
+         */ fun `favoriteNormalizeName`(`raw`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_favorite_normalize_name(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `favoritePreview(text)`: whitespace-collapsed, 280-UTF-16-unit
+         * preview. Never `None` (the old JNI returned `null` only for a null string).
+         */ fun `favoritePreview`(`text`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_favorite_preview(
+
+
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `imageHttpError(body)`: message from a JSON error body; `None`
+         * means the caller should use its HTTP-status fallback.
+         */ fun `imageHttpError`(`body`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_http_error(
+
+
+        FfiConverterString.lower(`body`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `imageModelListingPlan(adapter, base)`: model-listing endpoint and
+         * auth scheme for an image adapter. Invalid input / base URL returns `None`.
+         */ fun `imageModelListingPlan`(`adapter`: kotlin.String, `base`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_model_listing_plan(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`base`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `imageRequestPlan(requestJson)`: protocol endpoint, auth, body
+         * template and token replacements. Invalid JSON / unknown kind / invalid
+         * Responses base URL return `None`.
+         */ fun `imageRequestPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_request_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `imageResponse(adapter, body)`: protocol-specific image selection,
+         * base64 decoding and MIME normalization. Invalid bodies / unknown adapters
+         * yield `ImageOutcome::Error("Invalid image response")`; it is never absent.
+         */ fun `imageResponse`(`adapter`: kotlin.String, `body`: kotlin.String): ImageOutcome {
+            return FfiConverterTypeImageOutcome.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_image_response(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`body`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `messageTrashPlanChange(requestJson)`: plan a restore or permanent
+         * purge. Invalid requests return `None`.
+         */ fun `messageTrashPlanChange`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_trash_plan_change(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `messageTrashPlanDelete(requestJson)`: trash-scope expansion plus
+         * compaction invalidation. Invalid requests / scopes return `None`.
+         */ fun `messageTrashPlanDelete`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_trash_plan_delete(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `messageTreeQuery(requestJson)`: one JSON message-tree query
+         * (`ancestry`, `siblingCounts`, `siblingCountsOf`, `reachable`, `navigable`,
+         * `versionIds`, `descendantIds`, `deletionPlan`, `lastSibling`, `pathTo`,
+         * `forkLinks`). Invalid requests / unknown ops return `None`.
+         */ fun `messageTreeQuery`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_message_tree_query(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `presetReconcileFingerprint(name, content)`: lowercase SHA-256 hex
+         * of `name\ncontent`.
+         */ fun `presetReconcileFingerprint`(`name`: kotlin.String, `content`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_preset_reconcile_fingerprint(
+
+
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`content`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `presetReconcilePlan(requestJson)`: built-in preset upserts and
+         * retired deletes. Invalid requests / missing `now` return `None`.
+         */ fun `presetReconcilePlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_preset_reconcile_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `renderRanges(source)`: Markdown block boundaries as UTF-16
+         * code-unit `[start, end, ...]` pairs for the host's inline Markdown engine.
+         * Empty/blank input yields an empty list.
+         */ fun `renderRanges`(`source`: kotlin.String): List<kotlin.Int> {
+            return FfiConverterSequenceInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_render_ranges(
+
+
+        FfiConverterString.lower(`source`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `repositoryDraftForStorage(text, maxChars)`: empty text deletes the
+         * draft (`None`); otherwise keep at most `max(0, maxChars)` UTF-16 units,
+         * never splitting a surrogate pair.
+         */ fun `repositoryDraftForStorage`(`text`: kotlin.String, `maxChars`: kotlin.Int): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_repository_draft_for_storage(
+
+
+        FfiConverterString.lower(`text`),
+        FfiConverterInt.lower(`maxChars`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `repositoryTitleForStorage(title)`: trimmed title, or `None` when
+         * blank.
+         */ fun `repositoryTitleForStorage`(`title`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_repository_title_for_storage(
+
+
+        FfiConverterString.lower(`title`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `tokenWeight(text)`: twelfths-of-a-token weight over UTF-16 code
+         * units (Kotlin `String.length` semantics; non-BMP characters count as two
+         * non-CJK units). Never negative.
+         */ fun `tokenWeight`(`text`: kotlin.String): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_token_weight(
+
+
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Compact index query behind the old `treeIndices(metadata, op)` JNI.
+         *
+         * `metadata_json` is the compact `[rows, selected]` JSON array of lightweight
+         * message rows. Ops: `0` active path, `1` active path for projection,
+         * `2..=4` deletion ids for `CURRENT_KEEP_BRANCHES` / `ALL_VERSIONS` /
+         * `CURRENT_AND_DESCENDANTS`. Returns indices into `rows`; malformed input or
+         * an unknown op returns `None` (the old JNI `null`).
+         */ fun `treeIndices`(`metadataJson`: kotlin.String, `op`: kotlin.Int): List<kotlin.Int>? {
+            return FfiConverterOptionalSequenceInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_tree_indices(
+
+
+        FfiConverterString.lower(`metadataJson`),
+        FfiConverterInt.lower(`op`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatAgentSessionDispatch`: apply one agent-session event.
+         *
+         * Events: `load{raw,providerId,modelId,apiStyleId,createdAt?}`,
+         * `failClosed{providerId,modelId,apiStyleId,createdAt?}`, `set{snapshot}`,
+         * `clear`, `reset`, `close`.
+         *
+         * `now_ms` is required because the pure core may not read a clock: when a
+         * `load` (invalid raw) or `failClosed` event omits `createdAt`, the old bridge
+         * filled it with the current time; hosts now pass the equivalent current
+         * time (`System.currentTimeMillis()`).
+         */ fun `chatAgentSessionDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String, `nowMs`: kotlin.Long): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_agent_session_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),
+        FfiConverterLong.lower(`nowMs`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatAgentSessionNew` + `chatAgentSessionSnapshot`: restore the frozen
+         * agent-session snapshot and its `invalid` / `reason` diagnostics.
+         *
+         * Default wire: `{"snapshot":null,"invalid":false,"reason":null}`.
+         */ fun `chatAgentSessionRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_agent_session_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatCompactionDispatch`: apply one compaction event.
+         *
+         * Events: `setCompaction{compaction}`, `clearCompaction`, `reset`, `close`.
+         * Entries with blank `id` / `conversationId` / `throughMessageId` become
+         * `compaction: null` inside the returned (accepted) snapshot.
+         */ fun `chatCompactionDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_compaction_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatCompactionNew` + `chatCompactionSnapshot`: restore the compaction
+         * summary snapshot (`{"compaction":null}` by default).
+         */ fun `chatCompactionRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_compaction_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatContextStatsDispatch`: apply one context-stats event.
+         *
+         * Events: `set{stats}`, `reset`, `close`. Unknown breakdown segment kinds
+         * reject the event with `None`.
+         */ fun `chatContextStatsDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_context_stats_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatContextStatsNew` + `chatContextStatsSnapshot`: restore the context
+         * usage snapshot (flattened `ContextStats` fields; zeroed by default).
+         */ fun `chatContextStatsRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_context_stats_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatConversationSettingsDispatch`: apply one settings event.
+         *
+         * Events: `setSettings{settings}`, `reset`, `close`. Unknown `mode` /
+         * `reasoningLevel` / `reasoningWire` values reject the event with `None`.
+         */ fun `chatConversationSettingsDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_conversation_settings_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatConversationSettingsNew` + `chatConversationSettingsSnapshot`:
+         * restore the conversation-settings snapshot.
+         */ fun `chatConversationSettingsRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_conversation_settings_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatFavoritesDispatch`: apply one favorites event.
+         *
+         * Events: `setFavorites{favorites}`, `setFolders{folders}`,
+         * `setMemberships{memberships}`, `reset`, `close`. The returned snapshot
+         * includes the derived `messageIds` and `idByMessage` views. Folder and
+         * membership timestamps arrive in the event payload from the host/Room rows.
+         */ fun `chatFavoritesDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_favorites_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatFavoritesNew` + `chatFavoritesSnapshot`: restore favorites
+         * observation state. Restored snapshots may carry the derived `messageIds` /
+         * `idByMessage` fields; they are ignored on restore and recomputed on output.
+         */ fun `chatFavoritesRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_favorites_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatFlagsDispatch`: apply one flag event to the host's snapshot.
+         *
+         * Events: `setPendingMemoryEnabled{value}`, `setOpenedMemoryEnabled{value}`,
+         * `reset`, `close`. Returns `None` for an invalid event or corrupt snapshot.
+         */ fun `chatFlagsDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_flags_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatFlagsNew` + `chatFlagsSnapshot`: restore the memory-flag state.
+         *
+         * Default wire: `{"pendingMemoryEnabled":true,"openedMemoryEnabled":true}`.
+         */ fun `chatFlagsRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_flags_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatModelsDispatch`: apply one model-catalog event.
+         *
+         * Events: `setModels{models}`, `reset`, `close`. Invalid enum values (for
+         * example an unknown `reasoningWire`) reject the event with `None`.
+         */ fun `chatModelsDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_models_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatModelsNew` + `chatModelsSnapshot`: restore the model-catalog
+         * snapshot (`{"models":[]}` by default; blank ids filtered, blank display
+         * names normalized to the model id).
+         */ fun `chatModelsRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_models_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatPresetsDispatch`: apply one preset-list event.
+         *
+         * Events: `setPresets{presets}`, `reset`, `close`. Entries with blank ids are
+         * filtered out of the returned snapshot.
+         */ fun `chatPresetsDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_presets_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatPresetsNew` + `chatPresetsSnapshot`: restore the preset list
+         * (`{"presets":[]}` by default; blank ids are filtered).
+         */ fun `chatPresetsRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_presets_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatTransientDispatch`: apply one transient event.
+         *
+         * Events: `setUsage{promptTokens,completionTokens,cacheHitTokens}`,
+         * `clearUsage`, `setPendingSearchSwitch{profileId,enabled,writeId}`,
+         * `clearPendingSearchSwitch`, `reset`, `close`. Orphan usage/search-switch
+         * combinations are cleaned on restore, exactly as before.
+         */ fun `chatTransientDispatch`(`snapshotJson`: kotlin.String, `eventJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_transient_dispatch(
+
+
+        FfiConverterString.lower(`snapshotJson`),
+        FfiConverterString.lower(`eventJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `chatTransientNew` + `chatTransientSnapshot`: restore transient
+         * usage / optimistic-search state.
+         */ fun `chatTransientRestore`(`restoreJson`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_chat_transient_restore(
+
+
+        FfiConverterOptionalString.lower(`restoreJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `compactionFingerprint(partsJson)`: SHA-256 (lowercase hex) over the
+         * UTF-16-length-prefixed, NUL-separated parts, chunked at 8192 UTF-16 units
+         * without splitting a surrogate pair.
+         *
+         * Segment boundaries are part of the hash (`["ab","c"] != ["a","bc"]`).
+         * Unlike the JNI entry point there is no JSON parse step that could fail, so
+         * this never returns `null`.
+         */ fun `compactionFingerprint`(`parts`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_compaction_fingerprint(
+
+
+        FfiConverterSequenceString.lower(`parts`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `contextCompactDefaultThresholdPercent(modelWindow)`: the default
+         * percentage for a model window, derived from keeping at most a 32k reserve.
+         *
+         * Non-positive windows return the 25% floor. Returned as `f64`; the value is
+         * the old `f32` result widened losslessly (Kotlin `Double`).
+         */ fun `contextCompactDefaultThresholdPercent`(`modelWindow`: kotlin.Int): kotlin.Double {
+            return FfiConverterDouble.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_context_compact_default_threshold_percent(
+
+
+        FfiConverterInt.lower(`modelWindow`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `contextCompactRecentTokenBudget(modelWindow, requestWindow, settingPercent)`:
+         * reserve room for the summary inside the smaller of the model window and the
+         * request window, keeping recent turns verbatim.
+         *
+         * The old JNI `jint` parameter is kept: `request_window <= 0` means "no
+         * request override" (`None`, same as the old JNI `request_window > 0` check),
+         * so Kotlin's `requestWindow ?: 0` call site is unchanged.
+         */ fun `contextCompactRecentTokenBudget`(`modelWindow`: kotlin.Int, `requestWindow`: kotlin.Int, `settingPercent`: kotlin.Int): kotlin.Int {
+            return FfiConverterInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_context_compact_recent_token_budget(
+
+
+        FfiConverterInt.lower(`modelWindow`),
+        FfiConverterInt.lower(`requestWindow`),
+        FfiConverterInt.lower(`settingPercent`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `contextCompactReserveTokens(modelWindow, settingPercent)`: the
+         * complement of the threshold, never below 1 (`0` for a non-positive window).
+         */ fun `contextCompactReserveTokens`(`modelWindow`: kotlin.Int, `settingPercent`: kotlin.Int): kotlin.Int {
+            return FfiConverterInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_context_compact_reserve_tokens(
+
+
+        FfiConverterInt.lower(`modelWindow`),
+        FfiConverterInt.lower(`settingPercent`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `contextCompactThresholdPercent(modelWindow, settingPercent)`:
+         * resolve a persisted setting (25 / 50 literal, 100 = default-reserve
+         * sentinel, custom clamped to `[25, default]`) to the effective percentage.
+         */ fun `contextCompactThresholdPercent`(`modelWindow`: kotlin.Int, `settingPercent`: kotlin.Int): kotlin.Double {
+            return FfiConverterDouble.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_context_compact_threshold_percent(
+
+
+        FfiConverterInt.lower(`modelWindow`),
+        FfiConverterInt.lower(`settingPercent`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `contextCompactThresholdTokensForPercent(modelWindow, thresholdPercent)`:
+         * token count for an explicit percentage. `threshold_percent` is received as
+         * `f64` and narrowed to `f32` before clamping/rounding so it matches the old
+         * `jfloat` JNI parameter bit for bit. Non-finite values clamp like `0.0`.
+         */ fun `contextCompactThresholdTokensForPercent`(`modelWindow`: kotlin.Int, `thresholdPercent`: kotlin.Double): kotlin.Int {
+            return FfiConverterInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_context_compact_threshold_tokens_for_percent(
+
+
+        FfiConverterInt.lower(`modelWindow`),
+        FfiConverterDouble.lower(`thresholdPercent`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `contextCompactThresholdTokensForSetting(modelWindow, settingPercent)`:
+         * token count at the resolved threshold percentage, rounded to nearest (`>= 1`,
+         * `0` for a non-positive window).
+         */ fun `contextCompactThresholdTokensForSetting`(`modelWindow`: kotlin.Int, `settingPercent`: kotlin.Int): kotlin.Int {
+            return FfiConverterInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_context_compact_threshold_tokens_for_setting(
+
+
+        FfiConverterInt.lower(`modelWindow`),
+        FfiConverterInt.lower(`settingPercent`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davJoinPath(segmentsJson)`: trim each segment and join the
+         * non-empty ones with `/` (the first segment may be an absolute URL).
+         *
+         * Takes the segments directly; the old JNI JSON-array decode (which fell back
+         * to `""` on malformed JSON) is no longer needed because a `Vec<String>` is
+         * always well-formed. An empty list returns `""`.
+         */ fun `davJoinPath`(`segments`: List<kotlin.String>): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_join_path(
+
+
+        FfiConverterSequenceString.lower(`segments`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davNormalizeEtag(raw)`: strip a weak prefix (`W/`) and surrounding
+         * double quotes and lowercase the rest; `None` when nothing is left.
+         */ fun `davNormalizeEtag`(`raw`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_normalize_etag(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davNormalizePath(raw)`: strip scheme/host, collapse repeated `/`
+         * and drop leading/trailing `/`; never `null`.
+         */ fun `davNormalizePath`(`raw`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_normalize_path(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davParseHttpDate(raw)`: parse an RFC 1123 HTTP date in GMT/UTC to
+         * epoch milliseconds, validating weekday, month length and leap years.
+         *
+         * Returns `None` for anything unparseable (the old JNI `Long.MIN_VALUE`
+         * sentinel, which the Kotlin wrapper mapped to `null`). This only parses; it
+         * never reads the current time.
+         */ fun `davParseHttpDate`(`raw`: kotlin.String): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_parse_http_date(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davParseMultistatus(xml, basePath)`: parse a WebDAV `multistatus`
+         * response into the unchanged JSON array of
+         * `{path, etag, isDirectory, size, lastModifiedMillis}` entries.
+         *
+         * Returns `None` for invalid XML (the old JNI `null`; the Kotlin wrapper turns
+         * that and a blank response into `DavParseException`).
+         */ fun `davParseMultistatus`(`xml`: kotlin.String, `basePath`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_parse_multistatus(
+
+
+        FfiConverterString.lower(`xml`),
+        FfiConverterString.lower(`basePath`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davRelativePath(href, basePath)`: resolve a PROPFIND href
+         * (absolute URL, encoded path or plain path) to a path relative to `basePath`,
+         * or `None` when it is not under that base.
+         */ fun `davRelativePath`(`href`: kotlin.String, `basePath`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_relative_path(
+
+
+        FfiConverterString.lower(`href`),
+        FfiConverterString.lower(`basePath`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `davShardFileName(conversationId)`: SHA-256 lowercase hex plus
+         * `.json`; never `null`.
+         */ fun `davShardFileName`(`conversationId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_dav_shard_file_name(
+
+
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `syncPlan(requestJson)`: the three-way sync plan for one camelCase
+         * request JSON, returned as the unchanged `{actions, conflicts}` JSON string.
+         *
+         * Returns `None` for malformed JSON (the old JNI `null`); missing optional
+         * fields default exactly as before.
+         */ fun `syncPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_sync_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Maximum drain wait in ms for `remaining_frames` at 24 kHz plus 1s slack.
+         *
+         * Truncating division is intentional: `drain_budget_ms(-5) == 1000`.
+         */ fun `speechDrainBudgetMs`(`remainingFrames`: kotlin.Long): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_speech_drain_budget_ms(
+
+
+        FfiConverterLong.lower(`remainingFrames`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Frames still queued between the write head and the playback head.
+         *
+         * Never negative: a playback head slightly past the write head clamps to 0.
+         */ fun `speechPendingPlaybackFrames`(`writtenFrames`: kotlin.Long, `playedFrames`: kotlin.Long): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_speech_pending_playback_frames(
+
+
+        FfiConverterLong.lower(`writtenFrames`),
+        FfiConverterLong.lower(`playedFrames`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Strip markdown scaffolding (code fences, tables, links, markers) so the
+         * result reads naturally aloud. Empty/blank input yields an empty string.
+         */ fun `speechPrepareForSpeech`(`markdown`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_speech_prepare_for_speech(
+
+
+        FfiConverterString.lower(`markdown`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Human-readable protocol name shown in settings.
+         */ fun `voiceAdapterLabel`(`adapter`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_adapter_label(
+
+
+        FfiConverterString.lower(`adapter`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Built-in catalog JSON for an adapter: DashScope's five voices or the six
+         * OpenAI-compatible voices.
+         */ fun `voiceCatalog`(`adapter`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_catalog(
+
+
+        FfiConverterString.lower(`adapter`),_status)
+}
+    )
+    }
+
+
+        /**
+         * `output.audio.url` from a successful DashScope synthesis response, or `None`.
+         */ fun `voiceDashScopeAudioUrl`(`body`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_dash_scope_audio_url(
+
+
+        FfiConverterString.lower(`body`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Filter/sort/disambiguate system TTS voices from the request JSON.
+         * Malformed or empty requests yield `[]`.
+         */ fun `voiceDescribe`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_describe(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Human-readable failure for a non-2xx TTS response.
+         *
+         * DashScope prefers JSON `message`/`code`; other adapters keep the first 200
+         * UTF-16 units of the body (never splitting a surrogate pair).
+         */ fun `voiceFailureReason`(`adapter`: kotlin.String, `statusCode`: kotlin.Int, `body`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_failure_reason(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterInt.lower(`statusCode`),
+        FfiConverterString.lower(`body`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Local TTS readiness: enabled, valid base URL and a usable key for the
+         * selected `reuseChatKey` mode. No network or decryption happens here.
+         */ fun `voiceIsConfigured`(`enabled`: kotlin.Boolean, `baseUrl`: kotlin.String, `chatBaseUrl`: kotlin.String, `reuseChatKey`: kotlin.Boolean, `chatKey`: kotlin.String, `encryptedKey`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_is_configured(
+
+
+        FfiConverterBoolean.lower(`enabled`),
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`chatBaseUrl`),
+        FfiConverterBoolean.lower(`reuseChatKey`),
+        FfiConverterString.lower(`chatKey`),
+        FfiConverterString.lower(`encryptedKey`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Display-name precedence: non-blank user label, then catalog label, then id.
+         */ fun `voiceLabelOf`(`adapter`: kotlin.String, `id`: kotlin.String, `labelsJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_label_of(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`id`),
+        FfiConverterString.lower(`labelsJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Merge missing built-in voices into the custom list and label map.
+         * Invalid JSON degrades to empty inputs instead of failing the save.
+         */ fun `voiceMergeBuiltIns`(`adapter`: kotlin.String, `voicesJson`: kotlin.String, `customVoicesJson`: kotlin.String, `labelsJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_merge_built_ins(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`voicesJson`),
+        FfiConverterString.lower(`customVoicesJson`),
+        FfiConverterString.lower(`labelsJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Qwen DashScope quick-preset JSON (key handling stays in the host).
+         */ fun `voiceQwenPreset`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_qwen_preset(
+
+        _status)
+}
+    )
+    }
+
+
+        /**
+         * Upgrade a leading `http://` audio URL to `https://`.
+         */ fun `voiceSecureUrl`(`url`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_secure_url(
+
+
+        FfiConverterString.lower(`url`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Speech endpoint for the adapter, derived from the configured or chat base.
+         */ fun `voiceSpeechEndpoint`(`adapter`: kotlin.String, `baseUrl`: kotlin.String, `chatBaseUrl`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_speech_endpoint(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`baseUrl`),
+        FfiConverterString.lower(`chatBaseUrl`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Complete JSON request body for the OpenAI-compatible or DashScope adapter.
+         */ fun `voiceSpeechPayload`(`adapter`: kotlin.String, `text`: kotlin.String, `voiceName`: kotlin.String, `model`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_voice_speech_payload(
+
+
+        FfiConverterString.lower(`adapter`),
+        FfiConverterString.lower(`text`),
+        FfiConverterString.lower(`voiceName`),
+        FfiConverterString.lower(`model`),_status)
 }
     )
     }

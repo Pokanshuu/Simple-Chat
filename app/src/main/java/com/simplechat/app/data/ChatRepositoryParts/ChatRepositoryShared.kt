@@ -7,13 +7,16 @@ import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.core.presetReconcileFingerprint as nativePresetReconcileFingerprint
+import com.simplechat.core.repositoryDraftForStorage
+import com.simplechat.core.repositoryTitleForStorage
 
 /**
  * 落库前的归一：空文本返回 `null`（= 删行、不留空壳），超长**截尾**到
  * [DraftEntity.MaxChars]（只截落库的那份，界面上照旧）。
  */
 internal fun draftForStorage(text: String): String? =
-    NativeCore.repositoryDraftForStorage(text, DraftEntity.MaxChars)
+    repositoryDraftForStorage(text, DraftEntity.MaxChars)
 
 /**
  * 待用标题的归一：`trim` 之后为空 / 全空白一律当**没起过名**。
@@ -21,7 +24,7 @@ internal fun draftForStorage(text: String): String? =
  * 空白标题比"新对话"更糟 —— 顶栏会空着一行，抽屉里那条也认不出来。
  */
 internal fun titleForStorage(title: String?): String? =
-    title?.let { NativeCore.repositoryTitleForStorage(it) }
+    title?.let { repositoryTitleForStorage(it) }
 
 /**
  * 内置预设。刻意只做「一段提示词」，不做结构化角色卡（§9.1.1①）。
@@ -98,7 +101,7 @@ internal data class BuiltInPresetReconcilePlan(
  * - 已下线的旧内置：没被改过就删掉。
  */
 internal fun presetReconcileFingerprint(name: String, content: String): String =
-    NativeCore.presetReconcileFingerprint(name, content)
+    nativePresetReconcileFingerprint(name, content)
 
 internal fun planBuiltInPresetReconcile(
     builtIns: List<Preset>,

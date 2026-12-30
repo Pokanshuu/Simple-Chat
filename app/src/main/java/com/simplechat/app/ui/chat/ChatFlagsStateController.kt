@@ -3,7 +3,8 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.chatFlagsDispatch
+import com.simplechat.core.chatFlagsRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -11,10 +12,14 @@ import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * ChatViewModel boolean flags owned by Rust (`chat_ui::chat_flags_state`):
+ * ChatViewModel boolean flags owned by Rust (`chat_runtime::p13_states::chat_flags_state`):
  * pendingMemoryEnabled and openedMemoryEnabled. Round 176 removed the TTS,
  * time-awareness and hold-to-talk mirrors; those values are read from the
  * Rust-owned stored-settings snapshot instead.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatFlagsRestore` /
+ * `chatFlagsDispatch`); the snapshot is held locally with no legacy native gate.
  */
 @Serializable
 data class ChatFlagsStateDto(
@@ -30,26 +35,15 @@ internal val ChatFlagsJson: Json = Json {
 
 class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatFlagsStateDto by mutableStateOf(ChatFlagsStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatFlagsStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatFlagsNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatFlagsNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatFlagsSnapshot(created)
-                ?: error("NativeCore.chatFlagsSnapshot returned null for a fresh handle")
-            state = ChatFlagsJson.decodeFromString(ChatFlagsStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatFlagsFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatFlagsRestore(restoreJson)
+        state = ChatFlagsJson.decodeFromString(ChatFlagsStateDto.serializer(), restored)
+        snapshotJson = restored
     }
 
     val pendingMemoryEnabled: Boolean get() = state.pendingMemoryEnabled
@@ -58,10 +52,11 @@ class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
     private fun set(eventType: String, value: Boolean) {
         val event = buildJsonObject { put("type", eventType); put("value", value) }.toString()
         synchronized(lock) {
-            val current = handle
-            if (current == 0L) return
-            val snapshot = NativeCore.chatFlagsDispatch(current, event) ?: return
-            state = ChatFlagsJson.decodeFromString(ChatFlagsStateDto.serializer(), snapshot)
+            val current = snapshotJson ?: return
+            val next = chatFlagsDispatch(current, event) ?: return
+            val decoded = ChatFlagsJson.decodeFromString(ChatFlagsStateDto.serializer(), next)
+            snapshotJson = next
+            state = decoded
         }
     }
 
@@ -69,11 +64,6 @@ class ChatFlagsStateController(restoreJson: String? = null) : Closeable {
     fun setOpenedMemoryEnabled(value: Boolean) = set("setOpenedMemoryEnabled", value)
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatFlagsFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

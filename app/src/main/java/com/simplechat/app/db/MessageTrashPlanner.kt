@@ -1,6 +1,7 @@
 package com.simplechat.app.db
 
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.messageTrashPlanChange
+import com.simplechat.core.messageTrashPlanDelete
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -84,7 +85,7 @@ internal object MessageTrashPlanner {
         if (rows.isEmpty() || operationIds.isEmpty()) return ChangePlan()
         val request = ChangeRequest(rows.map(::row), operationIds.toList(), restore)
         val raw = checkNotNull(
-            NativeCore.messageTrashPlanChange(json.encodeToString(ChangeRequest.serializer(), request)),
+            messageTrashPlanChange(json.encodeToString(ChangeRequest.serializer(), request)),
         ) { "Invalid native message-trash plan" }
         return json.decodeFromString(ChangePlan.serializer(), raw)
     }
@@ -103,7 +104,7 @@ internal object MessageTrashPlanner {
             compactions = compactions.map { (id, through) -> CompactionDto(id, through) },
         )
         val raw = checkNotNull(
-            NativeCore.messageTrashPlanDelete(json.encodeToString(DeleteRequest.serializer(), request)),
+            messageTrashPlanDelete(json.encodeToString(DeleteRequest.serializer(), request)),
         ) { "Invalid native message-delete plan" }
         return json.decodeFromString(DeletePlan.serializer(), raw)
     }

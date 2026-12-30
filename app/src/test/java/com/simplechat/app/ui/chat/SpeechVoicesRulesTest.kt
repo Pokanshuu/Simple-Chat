@@ -1,16 +1,16 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `speech_voices` (Round 222). */
+/** UniFFI contract for Rust `speech_voices` (Round 222). */
 class SpeechVoicesRulesTest {
 
     private fun describe(request: String): List<SpeechVoice> =
-        apiProfileJson.decodeFromString(NativeCore.voiceDescribe(request))
+        apiProfileJson.decodeFromString(voiceDescribe(request))
 
     @Test
     fun `filters language sorts offline first and disambiguates duplicate labels`() {
@@ -71,6 +71,6 @@ class SpeechVoicesRulesTest {
     fun `malformed or empty requests decode to an empty list`() {
         assertTrue(describe("not json").isEmpty())
         assertTrue(describe("{}").isEmpty())
-        assertEquals("[]", NativeCore.voiceDescribe("[]"))
+        assertEquals("[]", voiceDescribe("[]"))
     }
 }

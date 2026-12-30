@@ -3,8 +3,12 @@ package com.simplechat.app.net
 import com.simplechat.app.data.ImageGenConfig
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.ApiImage
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.ImageOutcome
+import com.simplechat.core.imageHttpError
+import com.simplechat.core.imageModelListingPlan
+import com.simplechat.core.imageRequestPlan
+import com.simplechat.core.imageResponse
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.EOFException
@@ -186,7 +190,7 @@ class ImageGenerationApi(
         references: List<Attachment>,
         key: String,
     ): GeneratedImage {
-        val raw = NativeCore.imageRequestPlan(apiProfileJson.encodeToString(request))
+        val raw = imageRequestPlan(apiProfileJson.encodeToString(request))
             ?: throw IOException("Invalid Responses URL")
         val plan = runCatching { apiProfileJson.decodeFromString<ImageRequestPlan>(raw) }.getOrNull()
             ?: throw IOException("Invalid image request plan")
@@ -230,12 +234,10 @@ class ImageGenerationApi(
 
     private suspend fun execute(adapter: String, request: Request): GeneratedImage = withContext(Dispatchers.IO) {
         val text = retryImageTransport { readImageResponse(request) }
-        val result = NativeCore.imageResponse(adapter, text)
-            ?: throw IOException("Invalid image response")
-        when (result[0] as? String) {
-            "bytes" -> GeneratedImage(result[1] as ByteArray, result[2] as String)
-            "url" -> downloadImage(result[1] as String)
-            else -> throw IOException(result[1] as? String ?: "Invalid image response")
+        when (val result = imageResponse(adapter, text)) {
+            is ImageOutcome.Bytes -> GeneratedImage(result.bytes, result.mime)
+            is ImageOutcome.Url -> downloadImage(result.url)
+            is ImageOutcome.Error -> throw IOException(result.message)
         }
     }
 
@@ -246,7 +248,7 @@ class ImageGenerationApi(
             if (source.request(limit + 1) && response.isSuccessful) throw IOException("Image response is too large")
             val text = source.readUtf8(minOf(source.buffer.size, limit))
             if (!response.isSuccessful) {
-                val detail = NativeCore.imageHttpError(text)
+                val detail = imageHttpError(text)
                 throw IOException(detail ?: "Image request failed (HTTP ${response.code})")
             }
             text
@@ -312,7 +314,7 @@ class ImageGenerationApi(
 }
 
 internal fun imageModelListingRequest(config: ImageGenConfig, chatBaseUrl: String, chatKey: String): Request {
-    val raw = NativeCore.imageModelListingPlan(config.adapter, config.connectionBase(chatBaseUrl))
+    val raw = imageModelListingPlan(config.adapter, config.connectionBase(chatBaseUrl))
         ?: throw IllegalArgumentException("Invalid image model listing URL")
     val plan = runCatching { apiProfileJson.decodeFromString<ImageModelListingPlan>(raw) }.getOrNull()
         ?: throw IllegalArgumentException("Invalid image model listing URL")

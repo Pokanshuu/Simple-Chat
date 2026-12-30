@@ -3,9 +3,10 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.ReasoningWire
+import com.simplechat.core.chatConversationSettingsDispatch
+import com.simplechat.core.chatConversationSettingsRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -41,8 +42,12 @@ private data class SetConversationSettingsEvent(
 
 /**
  * Conversation settings snapshot owned by Rust
- * (`chat_ui::chat_conversation_settings_state`). Kotlin persists/applies the
+ * (`chat_runtime::p13_states::chat_conversation_settings_state`). Kotlin persists/applies the
  * settings and builds requests; Rust owns the snapshot and enumerations.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatConversationSettingsRestore` /
+ * `chatConversationSettingsDispatch`); the snapshot is held locally with no legacy native gate.
  */
 internal val ChatConversationSettingsJson: Json = Json {
     encodeDefaults = true
@@ -55,26 +60,15 @@ class ChatConversationSettingsStateController(
     initial: ConversationSettings? = null,
 ) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatConversationSettingsStateDto by mutableStateOf(ChatConversationSettingsStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatConversationSettingsStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatConversationSettingsNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatConversationSettingsNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatConversationSettingsSnapshot(created)
-                ?: error("NativeCore.chatConversationSettingsSnapshot returned null for a fresh handle")
-            state = ChatConversationSettingsJson.decodeFromString(ChatConversationSettingsStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatConversationSettingsFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatConversationSettingsRestore(restoreJson)
+        state = ChatConversationSettingsJson.decodeFromString(ChatConversationSettingsStateDto.serializer(), restored)
+        snapshotJson = restored
         if (restoreJson == null && initial != null) setSettings(initial)
     }
 
@@ -106,12 +100,12 @@ class ChatConversationSettingsStateController(
         }
 
     private fun dispatch(eventJson: String): ChatConversationSettingsStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatConversationSettingsDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatConversationSettingsJson.decodeFromString(ChatConversationSettingsStateDto.serializer(), snapshot)
-        state = next
-        next
+        val current = snapshotJson ?: return@synchronized null
+        val next = chatConversationSettingsDispatch(current, eventJson) ?: return@synchronized null
+        val decoded = ChatConversationSettingsJson.decodeFromString(ChatConversationSettingsStateDto.serializer(), next)
+        snapshotJson = next
+        state = decoded
+        decoded
     }
 
     fun setSettings(value: ConversationSettings) {
@@ -145,11 +139,6 @@ class ChatConversationSettingsStateController(
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatConversationSettingsFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

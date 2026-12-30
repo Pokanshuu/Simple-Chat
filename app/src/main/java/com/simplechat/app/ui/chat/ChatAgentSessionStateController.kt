@@ -4,7 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.simplechat.app.data.AgentSessionSnapshot
-import com.simplechat.app.data.NativeCore
+import com.simplechat.core.chatAgentSessionDispatch
+import com.simplechat.core.chatAgentSessionRestore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -49,45 +50,42 @@ internal val ChatAgentSessionJson: Json = Json {
 }
 
 /**
- * Rust-owned active conversation snapshot (`chat_ui::chat_agent_session_state`).
+ * Rust-owned active conversation snapshot (`chat_runtime::p13_states::chat_agent_session_state`).
  * Also owns the former `agentSessionInvalid` flag: the load rule decides
  * legacy/valid/fail-closed and reports the parse reason for diagnostics.
  * Kotlin keeps repository access and the UI/log side effects only.
+ *
+ * The controller holds the last canonical snapshot string; restore/dispatch go
+ * through the generated UniFFI bindings (`chatAgentSessionRestore` /
+ * `chatAgentSessionDispatch`); the snapshot is held locally with no legacy native gate. The
+ * pure core never reads a clock, so every dispatch passes
+ * `System.currentTimeMillis()` as `nowMs` (used when a fail-closed snapshot
+ * omits `createdAt`, as the old bridge did).
  */
 class ChatAgentSessionStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
+    private var snapshotJson: String? = null
 
     var state: ChatAgentSessionStateDto by mutableStateOf(ChatAgentSessionStateDto())
         private set
 
     init {
-        check(NativeCore.enabled) {
-            "ChatAgentSessionStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatAgentSessionNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatAgentSessionNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatAgentSessionSnapshot(created)
-                ?: error("NativeCore.chatAgentSessionSnapshot returned null for a fresh handle")
-            state = ChatAgentSessionJson.decodeFromString(ChatAgentSessionStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatAgentSessionFree(created)
-            throw failure
-        }
-        handle = created
+        val restored = chatAgentSessionRestore(restoreJson)
+        state = ChatAgentSessionJson.decodeFromString(ChatAgentSessionStateDto.serializer(), restored)
+        snapshotJson = restored
     }
 
     val snapshot: AgentSessionSnapshot? get() = state.snapshot
     val invalid: Boolean get() = state.invalid
 
     private fun dispatch(eventJson: String): ChatAgentSessionStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatAgentSessionDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatAgentSessionJson.decodeFromString(ChatAgentSessionStateDto.serializer(), snapshot)
-        state = next
-        next
+        val current = snapshotJson ?: return@synchronized null
+        val next = chatAgentSessionDispatch(current, eventJson, System.currentTimeMillis())
+            ?: return@synchronized null
+        val decoded = ChatAgentSessionJson.decodeFromString(ChatAgentSessionStateDto.serializer(), next)
+        snapshotJson = next
+        state = decoded
+        decoded
     }
 
     /**
@@ -138,11 +136,6 @@ class ChatAgentSessionStateController(restoreJson: String? = null) : Closeable {
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
-        }
-        if (current != 0L) NativeCore.chatAgentSessionFree(current)
+        synchronized(lock) { snapshotJson = null }
     }
 }

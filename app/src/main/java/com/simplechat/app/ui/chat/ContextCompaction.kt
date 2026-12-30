@@ -2,7 +2,6 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.data.DefaultAutoCompactThresholdSentinel
 import com.simplechat.app.data.CompactionCheckpoint
@@ -10,6 +9,13 @@ import com.simplechat.app.data.MinAutoCompactThresholdPercent
 import com.simplechat.app.data.MaxAutoCompactReserveTokens
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.db.CompactionEntity
+import com.simplechat.core.compactionPlan
+import com.simplechat.core.contextCompactDefaultThresholdPercent
+import com.simplechat.core.contextCompactRecentTokenBudget
+import com.simplechat.core.contextCompactReserveTokens
+import com.simplechat.core.contextCompactThresholdPercent
+import com.simplechat.core.contextCompactThresholdTokensForPercent
+import com.simplechat.core.contextCompactThresholdTokensForSetting
 import androidx.annotation.StringRes
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -29,7 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** 默认档按“最多保留 32k”反推出的阈值百分比。 */
 internal fun autoCompactDefaultThresholdPercent(modelWindow: Int): Float {
-    return NativeCore.contextCompactDefaultThresholdPercent(modelWindow)
+    return contextCompactDefaultThresholdPercent(modelWindow).toFloat()
 }
 
 /**
@@ -42,19 +48,19 @@ internal fun autoCompactThresholdPercent(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
 ): Float {
-    return NativeCore.contextCompactThresholdPercent(modelWindow, settingPercent)
+    return contextCompactThresholdPercent(modelWindow, settingPercent).toFloat()
 }
 
 internal fun autoCompactThresholdTokensForSetting(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
-): Int = NativeCore.contextCompactThresholdTokensForSetting(modelWindow, settingPercent)
+): Int = contextCompactThresholdTokensForSetting(modelWindow, settingPercent)
 
 internal fun autoCompactThresholdTokensForPercent(
     modelWindow: Int,
     thresholdPercent: Float,
 ): Int {
-    return NativeCore.contextCompactThresholdTokensForPercent(modelWindow, thresholdPercent)
+    return contextCompactThresholdTokensForPercent(modelWindow, thresholdPercent.toDouble())
 }
 
 /** 阈值是进度，保留区是它的补集。 */
@@ -62,7 +68,7 @@ internal fun autoCompactReserveTokens(
     modelWindow: Int,
     settingPercent: Int = DefaultAutoCompactThresholdSentinel,
 ): Int {
-    return NativeCore.contextCompactReserveTokens(modelWindow, settingPercent)
+    return contextCompactReserveTokens(modelWindow, settingPercent)
 }
 
 /** Reserve room for the summary while keeping recent turns verbatim. */
@@ -71,7 +77,7 @@ internal fun compactionRecentTokenBudget(
     requestWindow: Int?,
     thresholdPercent: Int = DefaultAutoCompactThresholdSentinel,
 ): Int {
-    return NativeCore.contextCompactRecentTokenBudget(modelWindow, requestWindow ?: 0, thresholdPercent)
+    return contextCompactRecentTokenBudget(modelWindow, requestWindow ?: 0, thresholdPercent)
 }
 
 /** Messages that are still eligible to be folded into the summary. */
@@ -151,7 +157,7 @@ private fun compactionRefJson(compaction: CompactionEntity): JsonObject = buildJ
 }
 
 private fun compactionPlanCall(request: JsonObject): JsonObject {
-    val raw = NativeCore.compactionPlan(request.toString())
+    val raw = compactionPlan(request.toString())
         ?: error("Native compaction plan returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonObject
 }

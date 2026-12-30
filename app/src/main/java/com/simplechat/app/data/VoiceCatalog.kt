@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.*
 import kotlinx.serialization.Serializable
 
 /**
@@ -36,10 +37,10 @@ object VoiceCatalog {
         if (adapter == VoiceApiConfig.AdapterDashScope) dashScope else openAi
 
     /** 协议的中文名（界面用）。 */
-    fun adapterLabel(adapter: String): String = NativeCore.voiceAdapterLabel(adapter)
+    fun adapterLabel(adapter: String): String = voiceAdapterLabel(adapter)
 
     private fun catalog(adapter: String): List<VoiceEntry> =
         runCatching {
-            apiProfileJson.decodeFromString<List<VoiceEntry>>(NativeCore.voiceCatalog(adapter))
+            apiProfileJson.decodeFromString<List<VoiceEntry>>(voiceCatalog(adapter))
         }.getOrDefault(emptyList())
 }

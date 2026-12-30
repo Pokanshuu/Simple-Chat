@@ -3,8 +3,8 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.data.CompactionCheckpoint
 import com.simplechat.app.data.MaxCompactionChunkChars
 import com.simplechat.app.data.MaxCompactionSummaryChars
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.compactionBatchNew
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -32,23 +32,21 @@ internal data class CompactionBatchLevelResult(
     val checkpoint: CompactionCheckpoint?,
 )
 
-/** Thin JNI handle over Rust `compaction_batch::Session`. */
+/** Thin UniFFI object wrapper over Rust `compaction_batch::Session`. */
 internal class CompactionBatchSession(
     checkpoint: CompactionCheckpoint,
     contextWindow: Int,
     system: String,
     harnessBudget: Boolean,
 ) {
-    private val handle: Long = NativeCore.compactionBatchNew(buildJsonObject {
+    private val session = checkNotNull(compactionBatchNew(buildJsonObject {
         put("checkpoint", apiProfileJson.encodeToJsonElement(CompactionCheckpoint.serializer(), checkpoint))
         put("contextWindow", contextWindow)
         put("system", system)
         put("harnessBudget", harnessBudget)
         put("maxChunkChars", MaxCompactionChunkChars)
         put("maxSummaryChars", MaxCompactionSummaryChars)
-    }.toString())
-
-    init { check(handle != 0L) { "Native compaction batch session unavailable" } }
+    }.toString())) { "Native compaction batch session unavailable" }
 
     val checkpoint: CompactionCheckpoint get() = decode(call("snapshot") {})
 
@@ -105,14 +103,14 @@ internal class CompactionBatchSession(
         )
     }
 
-    fun close() = NativeCore.compactionBatchFree(handle)
+    fun close() { session.free() }
 
     private fun call(op: String, body: JsonObjectBuilder.() -> Unit): JsonObject {
         val request = buildJsonObject {
             put("op", op)
             body()
         }
-        val raw = NativeCore.compactionBatchCall(handle, request.toString())
+        val raw = session.call(request.toString())
             ?: error("Native compaction batch returned null")
         return apiProfileJson.parseToJsonElement(raw).jsonObject
     }

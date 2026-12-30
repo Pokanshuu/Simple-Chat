@@ -1,7 +1,8 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.crossChatMemoryNew
+import com.simplechat.core.crossChatMemoryPlan
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -19,14 +20,12 @@ internal data class CrossChatMemoryPlan(
     val queryTokens: Int = 0,
 )
 
-/** Thin JNI handle over Rust `cross_chat_memory::Session`. */
+/** Thin UniFFI object wrapper over Rust `cross_chat_memory::Session`. */
 internal class CrossChatMemorySession(query: String, limit: Int) {
-    private val handle: Long = NativeCore.crossChatMemoryNew(buildJsonObject {
+    private val session = checkNotNull(crossChatMemoryNew(buildJsonObject {
         put("query", query)
         put("limit", limit)
-    }.toString())
-
-    init { check(handle != 0L) { "Native cross-chat memory unavailable" } }
+    }.toString())) { "Native cross-chat memory unavailable" }
 
     fun plan(): CrossChatMemoryPlan {
         val result = call("plan") {}
@@ -58,14 +57,14 @@ internal class CrossChatMemorySession(query: String, limit: Int) {
             put("nowMillis", nowMillis)
         })
 
-    fun close() = NativeCore.crossChatMemoryFree(handle)
+    fun close() { session.free() }
 
     private fun call(op: String, body: JsonObjectBuilder.() -> Unit): JsonObject {
         val request = buildJsonObject {
             put("op", op)
             body()
         }
-        val raw = NativeCore.crossChatMemoryCall(handle, request.toString())
+        val raw = session.call(request.toString())
             ?: error("Native cross-chat memory returned null")
         return apiProfileJson.parseToJsonElement(raw).jsonObject
     }
@@ -86,7 +85,7 @@ internal fun tokenizeCrossChatMemory(text: String, filter: Set<String>? = null):
         put("text", text)
         filter?.let { tokens -> put("filter", JsonArray(tokens.map(::JsonPrimitive))) }
     }
-    val raw = NativeCore.crossChatMemoryPlan(request.toString())
+    val raw = crossChatMemoryPlan(request.toString())
         ?: error("Native cross-chat memory tokenizer returned null")
     return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("tokens").jsonArray
         .map { it.jsonPrimitive.content }

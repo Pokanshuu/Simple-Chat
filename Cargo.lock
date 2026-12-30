@@ -277,10 +277,15 @@ dependencies = [
 name = "chat-runtime"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chat-core",
+ "chrono",
+ "percent-encoding",
  "regex",
+ "roxmltree",
  "serde",
  "serde_json",
+ "sha2",
  "url",
 ]
 
