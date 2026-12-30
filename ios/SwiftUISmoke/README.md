@@ -1,10 +1,10 @@
-# SwiftUI smoke（待 Mac 验证）
+# SwiftUI smoke（待 Mac 验收）
 
 最小 SwiftUI 端到端样例：Rust `chat-core-ffi` 静态库 → XCFramework → UniFFI 生成的 Swift 绑定 →
 SwiftUI 展示 `parseModelListing` 的结果。
 
-本仓库当前在 Windows 上完成到“脚本 + 生成绑定 + SwiftUI 源码”；**XCFramework 构建和 Swift
-编译/模拟器运行必须在 macOS + Xcode 上完成，尚未验收**。
+当前已完成“脚本 + 生成绑定 + SwiftUI 源码”；**XCFramework 构建和 Swift 编译/模拟器运行
+必须在 macOS + Xcode 上完成，尚未验收**。完整 iOS 开发说明见 [docs/IOS.md](../../docs/IOS.md)。
 
 ## 前置
 
@@ -43,5 +43,5 @@ bash scripts/build-ios-xcframework.sh
   - `metadata=[alpha, zeta]`
 - 错误枚举 `CatalogError.InvalidListing` / `CatalogError.MissingCollection` 为 UniFFI 生成类型。
 
-把 Mac 上的实际命令、Xcode 版本、模拟器/真机型号与结果补入
-`docs/2.0.0-r-HANDOFF.md` 的 iOS 验收记录后，才可把该项标为通过。
+把 Mac 上的实际命令、Xcode 版本、模拟器/真机型号与结果补入 [docs/IOS.md](../../docs/IOS.md) 后，
+才可把该项标为通过。
