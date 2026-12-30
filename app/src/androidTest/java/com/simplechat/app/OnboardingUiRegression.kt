@@ -27,7 +27,7 @@ import java.io.File
 /**
  * First-run wizard end to end on a throwaway DataStore + in-memory Room:
  * WELCOME -> KEY (skip) -> BACKUP -> THEME (pick green) -> FEATURES (enable
- * cross-chat memory) -> finish. Drives the real Rust-backed OnboardingController
+ * cross-chat memory) -> finish. Drives the Kotlin OnboardingController
  * through the Compose UI and verifies the settings writes at completion.
  */
 internal object OnboardingUiRegression {

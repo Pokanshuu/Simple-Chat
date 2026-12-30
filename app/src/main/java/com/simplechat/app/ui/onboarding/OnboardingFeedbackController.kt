@@ -4,16 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::onboarding_feedback`. */
+/** Snapshot of onboarding async feedback. */
 @Serializable
 data class OnboardingFeedbackStateDto(
     val busy: Boolean = false,
@@ -27,114 +22,84 @@ internal val OnboardingFeedbackJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust onboarding async feedback
- * (`chat_ui::onboarding_feedback`, the 30th stateful UI registry).
+ * Compose-facing holder for onboarding async feedback (formerly Rust
+ * `chat_ui::onboarding_feedback`).
  *
  * `OnboardingScreen` kept `busy` (key verification / backup read / import in
- * flight) and `error` (format/rejection/import message) as Compose fields.
- * Rust owns them now; network/file/import work, progress flow, temporary
- * pending file and rendered strings/dialogs remain with Compose / `ChatApi` /
- * `ChatRepository`.
+ * flight) and `error` (format/rejection/import message) as Compose fields; the
+ * pure Kotlin state machine ([OnboardingFeedbackStateMachine.kt]) owns them
+ * now. Network/file/import work, progress flow, temporary pending file and
+ * rendered strings/dialogs remain with Compose / `ChatApi` / `ChatRepository`.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the feedback state like the old handle release did.
  */
 class OnboardingFeedbackController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    private var handle: Long = 0L
-
-    var state: OnboardingFeedbackStateDto by mutableStateOf(OnboardingFeedbackStateDto())
+    /** Latest snapshot. Corrupt/incompatible restore JSON falls back to defaults. */
+    var state: OnboardingFeedbackStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            OnboardingFeedbackStateDto()
+        } else {
+            decodeOnboardingFeedbackState(restoreJson) ?: OnboardingFeedbackStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "OnboardingFeedbackController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Onboarding feedback state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.onboardingFeedbackNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.onboardingFeedbackNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.onboardingFeedbackSnapshot(created)
-                ?: error("NativeCore.onboardingFeedbackSnapshot returned null for a fresh handle")
-            state = OnboardingFeedbackJson.decodeFromString(OnboardingFeedbackStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.onboardingFeedbackFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    val closed: Boolean get() = isClosed
 
     val busy: Boolean get() = state.busy
     val error: String? get() = state.error
 
-    fun dispatch(eventJson: String): OnboardingFeedbackStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.onboardingFeedbackDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = OnboardingFeedbackJson.decodeFromString(OnboardingFeedbackStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`begin` / `finish` / `failLocal` / `clearError` /
+     * `cancel` / `reset` / `close`) and publishes the result. Malformed events
+     * return `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): OnboardingFeedbackStateDto? {
+        if (isClosed) return null
+        val event = parseOnboardingFeedbackEvent(eventJson) ?: return null
+        return publish(event)
+    }
+
+    private fun publish(event: OnboardingFeedbackEvent): OnboardingFeedbackStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
     }
 
     /** Start a verification/import attempt: busy=true, error cleared. */
-    fun begin(): OnboardingFeedbackStateDto? = dispatch("""{"type":"begin"}""")
+    fun begin(): OnboardingFeedbackStateDto? = publish(OnboardingFeedbackEvent.Begin)
 
     /**
      * Complete the attempt: busy=false; a non-blank [error] sets the message,
      * while null/blank keeps the existing message (so cancellation/finally
      * only clears busy).
      */
-    fun finish(error: String? = null): OnboardingFeedbackStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "finish")
-            put("error", error?.let(::JsonPrimitive) ?: JsonNull)
-        }.toString(),
-    )
+    fun finish(error: String? = null): OnboardingFeedbackStateDto? =
+        publish(OnboardingFeedbackEvent.Finish(error))
 
     /** Set a synchronous error (e.g. key-format pre-check) without touching busy. */
-    fun failLocal(message: String): OnboardingFeedbackStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "failLocal")
-            put("message", message)
-        }.toString(),
-    )
+    fun failLocal(message: String): OnboardingFeedbackStateDto? =
+        publish(OnboardingFeedbackEvent.FailLocal(message))
 
     /** Clear the error message (typing a key, going back). */
-    fun clearError(): OnboardingFeedbackStateDto? = dispatch("""{"type":"clearError"}""")
+    fun clearError(): OnboardingFeedbackStateDto? = publish(OnboardingFeedbackEvent.ClearError)
 
     /** Cancel the in-flight operation: busy=false, existing error kept. */
-    fun cancel(): OnboardingFeedbackStateDto? = dispatch("""{"type":"cancel"}""")
+    fun cancel(): OnboardingFeedbackStateDto? = publish(OnboardingFeedbackEvent.Cancel)
 
-    /** Clear both flags while keeping the handle usable. */
-    fun reset(): OnboardingFeedbackStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear both flags while keeping the controller usable. */
+    fun reset(): OnboardingFeedbackStateDto? = publish(OnboardingFeedbackEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.onboardingFeedbackSnapshot(current) else null
-        snapshot ?: OnboardingFeedbackJson.encodeToString(OnboardingFeedbackStateDto.serializer(), state)
-    }
+    fun saveJson(): String = OnboardingFeedbackJson.encodeToString(OnboardingFeedbackStateDto.serializer(), state)
 
+    /** Stops accepting events and clears the feedback state. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = OnboardingFeedbackStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.onboardingFeedbackFree(current)
-        }
+        isClosed = true
+        state = OnboardingFeedbackStateDto()
     }
 
     companion object {

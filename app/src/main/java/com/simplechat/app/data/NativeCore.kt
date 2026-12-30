@@ -48,18 +48,6 @@ internal object NativeCore {
     external fun shareSelectionDispatch(handle: Long, eventJson: String): String?
     external fun shareSelectionSnapshot(handle: Long): String?
 
-    // Rust-owned onboarding-wizard UI state (chat-ui::onboarding): the current
-    // step, raw API key, model/theme/import-mode selections, backup-import
-    // flags and the Round-8 cross-chat-memory / thinking-display switches.
-    // Same opaque process-local handle contract; ids are scoped to the
-    // onboarding registry and never alias the other registries. The transient
-    // busy/error/pendingFile values, file I/O, key verification and the
-    // SettingsStore writes in finish() stay in Kotlin.
-    external fun onboardingNew(restoreJson: String?): Long
-    external fun onboardingFree(handle: Long)
-    external fun onboardingDispatch(handle: Long, eventJson: String): String?
-    external fun onboardingSnapshot(handle: Long): String?
-
     // Rust-owned chat-page selection / draft-ownership state
     // (chat-ui::chat_selection): the conversation that owns the composer
     // (`composerOwner`), per-message delete multi-select mode
@@ -329,13 +317,6 @@ internal object NativeCore {
     external fun conversationTransitionDispatch(handle: Long, eventJson: String): String?
     external fun conversationTransitionSnapshot(handle: Long): String?
 
-    // Rust-owned WebDAV sync page sheet targets (chat-ui::sync_settings):
-    // editing field (server/username/password/root) and clear-account confirm.
-    // Independent 26th handle registry.
-    external fun syncSettingsNew(restoreJson: String?): Long
-    external fun syncSettingsFree(handle: Long)
-    external fun syncSettingsDispatch(handle: Long, eventJson: String): String?
-    external fun syncSettingsSnapshot(handle: Long): String?
     external fun syncPlan(requestJson: String): String?
     external fun davShardFileName(conversationId: String): String
     external fun davParseMultistatus(xml: String, basePath: String): String?
@@ -348,29 +329,6 @@ internal object NativeCore {
     external fun chatboxImageKeys(sessionJson: String): String
     external fun chatboxParseCopilots(manifestJson: String, now: Long): String
     external fun chatboxParseSession(sessionJson: String, now: Long): String?
-
-    // Rust-owned loading-words add/edit/delete sheet targets
-    // (chat-ui::loading_words_sheet). Independent 29th handle registry.
-    external fun loadingWordsSheetNew(restoreJson: String?): Long
-    external fun loadingWordsSheetFree(handle: Long)
-    external fun loadingWordsSheetDispatch(handle: Long, eventJson: String): String?
-    external fun loadingWordsSheetSnapshot(handle: Long): String?
-
-    // Rust-owned onboarding async feedback (chat-ui::onboarding_feedback):
-    // busy (key verification / import in flight) and error message.
-    // Independent 30th handle registry.
-    external fun onboardingFeedbackNew(restoreJson: String?): Long
-    external fun onboardingFeedbackFree(handle: Long)
-    external fun onboardingFeedbackDispatch(handle: Long, eventJson: String): String?
-    external fun onboardingFeedbackSnapshot(handle: Long): String?
-
-    // Rust-owned settings backup/import/export feedback
-    // (chat-ui::settings_backup_state): message, importReading, archiveSaving.
-    // Independent 31st handle registry.
-    external fun settingsBackupStateNew(restoreJson: String?): Long
-    external fun settingsBackupStateFree(handle: Long)
-    external fun settingsBackupStateDispatch(handle: Long, eventJson: String): String?
-    external fun settingsBackupStateSnapshot(handle: Long): String?
 
     // Rust-owned chat transient targets/feedback (chat-ui::chat_transients):
     // referencePickerOwner, exportHint, wallpaperEditorOpen. Independent 32nd registry.
@@ -386,14 +344,6 @@ internal object NativeCore {
     external fun messageShareToolsFree(handle: Long)
     external fun messageShareToolsDispatch(handle: Long, eventJson: String): String?
     external fun messageShareToolsSnapshot(handle: Long): String?
-
-    // Rust-owned service API page workflow state
-    // (chat-ui::service_form_state): testing/testStatus, model/key dialogs,
-    // error/errorAttempt, backInProgress. Independent 34th handle registry.
-    external fun serviceFormStateNew(restoreJson: String?): Long
-    external fun serviceFormStateFree(handle: Long)
-    external fun serviceFormStateDispatch(handle: Long, eventJson: String): String?
-    external fun serviceFormStateSnapshot(handle: Long): String?
 
     // Rust-owned input-panel expansion/menu visibility
     // (chat-ui::input_panel_ui_state): legendExpanded, compactionMenuOpen,

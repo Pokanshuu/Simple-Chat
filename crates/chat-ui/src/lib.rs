@@ -264,7 +264,6 @@ pub mod composer_edit;
 pub mod composer_ui;
 pub mod conversation_transition;
 pub mod input_panel_ui_state;
-pub mod loading_words_sheet;
 pub mod message_index;
 pub mod message_tree_query;
 pub mod message_trash;
@@ -274,18 +273,13 @@ pub(crate) mod cross_chat_memory_text;
 pub mod compaction_plan;
 pub mod compaction_batch;
 pub mod message_share_tools;
-pub mod onboarding;
-pub mod onboarding_feedback;
 pub mod outline;
 pub mod path_scroll;
 pub mod scroll_follow;
 pub mod text_layout;
-pub mod service_form_state;
-pub mod settings_backup_state;
 pub mod share_export;
 pub mod share_render;
 pub mod share_selection;
-pub mod sync_settings;
 pub mod thinking_overrides;
 pub use chat_presentation::{
     deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
@@ -322,7 +316,6 @@ pub use conversation_transition::{
 };
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
 pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
-pub use loading_words_sheet::{LoadingWordsSheetEvent, LoadingWordsSheetState};
 pub use message_index::{
     message_index_entries, IndexAttachment, IndexLabels, IndexMessage, MessageIndexEntriesRequest,
     MessageIndexEntriesResponse, MessageIndexEntry, COUNT_PLACEHOLDER, NAME_PLACEHOLDER,
@@ -331,15 +324,8 @@ pub use message_index::{
 pub use message_share_tools::{
     MessageShareToolsEvent, MessageShareToolsState, ShareImageModeWire,
 };
-pub use onboarding::{
-    OnboardingEvent, OnboardingImportMode, OnboardingModel, OnboardingState, OnboardingStep,
-    OnboardingTheme, ThinkingAfter, ThinkingDisplayState, ThinkingDuring,
-};
-pub use onboarding_feedback::{OnboardingFeedbackEvent, OnboardingFeedbackState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
-pub use service_form_state::{ServiceFormEvent, ServiceFormState, TestStatus};
-pub use settings_backup_state::{SettingsBackupEvent, SettingsBackupState};
 pub use thinking_overrides::{
     ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
 };
@@ -349,4 +335,3 @@ pub use share_export::{
     DEFAULT_SHARE_FILE_NAME, MAX_SHARE_FILE_NAME_UNITS,
 };
 pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};
-pub use sync_settings::{SyncField, SyncSettingsEvent, SyncSettingsState};

@@ -125,10 +125,12 @@ fun OnboardingScreen(settingsStore: SettingsStore, chatApi: ChatApi, repository:
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 向导业务状态（step / apiKey / 模型 / 主题 / imported / 导入弹窗与方式 /
-    // Round-8 跨对话记忆与思考展示）由 Rust 的 OnboardingState 拥有，这里只读
-    // 快照、只派发事件；getter 读取 mutableStateOf 快照，重组会自动订阅。
-    // busy / error 也归 Rust `chat_ui::onboarding_feedback`（第 30 个注册表）所有；
-    // pendingFile / progressFlow 仍是 Kotlin 的临时文件资产与 I/O 进度。
+    // Round-8 跨对话记忆与思考展示）由 Kotlin `OnboardingController` /
+    // `OnboardingStateMachine` 持有，这里只读快照、只派发事件；getter 读取
+    // mutableStateOf 快照，重组会自动订阅。
+    // busy / error 也归 Kotlin `OnboardingFeedbackController` /
+    // `OnboardingFeedbackStateMachine` 所有；pendingFile / progressFlow 仍是
+    // Kotlin 的临时文件资产与 I/O 进度。
     val onboarding = remember { OnboardingController() }
     DisposableEffect(onboarding) { onDispose { onboarding.close() } }
     val feedback = remember { OnboardingFeedbackController() }

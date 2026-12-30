@@ -4,13 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import java.io.Closeable
 
 /** Result line of an image API connection test. */
@@ -20,7 +15,7 @@ data class ServiceTestStatusDto(
     val failed: Boolean = false,
 )
 
-/** Rust snapshot for `chat_ui::service_form_state`. */
+/** Snapshot of the service API page workflow state. */
 @Serializable
 data class ServiceFormStateDto(
     val testing: Boolean = false,
@@ -40,45 +35,33 @@ internal val ServiceFormStateJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust service API page workflow state
- * (`chat_ui::service_form_state`, the 34th stateful UI registry).
+ * Compose-facing holder for the service API page workflow state (formerly
+ * Rust `chat_ui::service_form_state`).
  *
- * ImageGenApiPage / ServiceApiForm keep their text drafts, secrets and paths
- * as Compose inputs; Rust owns test progress/result, model/key dialog targets,
- * error/errorAttempt and Back auto-save progress. Store writes, network calls,
- * formatted error text and UI remain at the call sites.
+ * The state machine lives in Kotlin ([ServiceFormStateMachine.kt]): the
+ * controller owns `testing` / `testStatus`, the model-picker, manual-model and
+ * key-editor targets, `error` / `errorAttempt` and `backInProgress`, and their
+ * transitions. Drafts, secrets, text inputs, `SettingsStore` writes,
+ * `ImageGenerationApi` calls, formatted error strings and UI stay at the call
+ * sites.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the workflow state like the old handle release did.
  */
 class ServiceFormStateController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    private var handle: Long = 0L
-
-    var state: ServiceFormStateDto by mutableStateOf(ServiceFormStateDto())
+    /** Latest snapshot. Corrupt/incompatible restore JSON falls back to defaults. */
+    var state: ServiceFormStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            ServiceFormStateDto()
+        } else {
+            decodeServiceFormState(restoreJson) ?: ServiceFormStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ServiceFormStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Service form workflow state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.serviceFormStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.serviceFormStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.serviceFormStateSnapshot(created)
-                ?: error("NativeCore.serviceFormStateSnapshot returned null for a fresh handle")
-            state = ServiceFormStateJson.decodeFromString(ServiceFormStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.serviceFormStateFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    val closed: Boolean get() = isClosed
 
     val testing: Boolean get() = state.testing
     val testStatus: ServiceTestStatusDto? get() = state.testStatus
@@ -89,84 +72,61 @@ class ServiceFormStateController(restoreJson: String? = null) : Closeable {
     val errorAttempt: Int get() = state.errorAttempt
     val backInProgress: Boolean get() = state.backInProgress
 
-    fun dispatch(eventJson: String): ServiceFormStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.serviceFormStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ServiceFormStateJson.decodeFromString(ServiceFormStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`beginTest` / `finishTest` / `clearTestStatus` /
+     * dialog events / `beginBack` / `failBack` / `cancelBack` / `clearError` /
+     * `reset` / `close`) and publishes the result. Malformed events return
+     * `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): ServiceFormStateDto? {
+        if (isClosed) return null
+        val event = parseServiceFormEvent(eventJson) ?: return null
+        return publish(event)
     }
 
-    fun beginTest(): ServiceFormStateDto? = dispatch("""{"type":"beginTest"}""")
+    private fun publish(event: ServiceFormEvent): ServiceFormStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
+    }
+
+    fun beginTest(): ServiceFormStateDto? = publish(ServiceFormEvent.BeginTest)
 
     /** Finish a test; a null status (cancellation) only clears testing. */
-    fun finishTest(status: ServiceTestStatusDto? = null): ServiceFormStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "finishTest")
-            if (status == null) {
-                put("status", JsonNull)
-            } else {
-                putJsonObject("status") {
-                    put("message", status.message)
-                    put("failed", status.failed)
-                }
-            }
-        }.toString(),
-    )
+    fun finishTest(status: ServiceTestStatusDto? = null): ServiceFormStateDto? =
+        publish(ServiceFormEvent.FinishTest(status))
 
     /** Clear the test result when connection inputs change. */
-    fun clearTestStatus(): ServiceFormStateDto? = dispatch("""{"type":"clearTestStatus"}""")
+    fun clearTestStatus(): ServiceFormStateDto? = publish(ServiceFormEvent.ClearTestStatus)
 
-    fun openModelPicker(): ServiceFormStateDto? = dispatch("""{"type":"openModelPicker"}""")
-    fun closeModelPicker(): ServiceFormStateDto? = dispatch("""{"type":"closeModelPicker"}""")
-    fun openManualModel(): ServiceFormStateDto? = dispatch("""{"type":"openManualModel"}""")
-    fun closeManualModelToPicker(): ServiceFormStateDto? = dispatch("""{"type":"closeManualModelToPicker"}""")
-    fun finishManualModel(): ServiceFormStateDto? = dispatch("""{"type":"finishManualModel"}""")
-    fun openKeyEditor(): ServiceFormStateDto? = dispatch("""{"type":"openKeyEditor"}""")
-    fun closeKeyEditor(): ServiceFormStateDto? = dispatch("""{"type":"closeKeyEditor"}""")
+    fun openModelPicker(): ServiceFormStateDto? = publish(ServiceFormEvent.OpenModelPicker)
+    fun closeModelPicker(): ServiceFormStateDto? = publish(ServiceFormEvent.CloseModelPicker)
+    fun openManualModel(): ServiceFormStateDto? = publish(ServiceFormEvent.OpenManualModel)
+    fun closeManualModelToPicker(): ServiceFormStateDto? = publish(ServiceFormEvent.CloseManualModelToPicker)
+    fun finishManualModel(): ServiceFormStateDto? = publish(ServiceFormEvent.FinishManualModel)
+    fun openKeyEditor(): ServiceFormStateDto? = publish(ServiceFormEvent.OpenKeyEditor)
+    fun closeKeyEditor(): ServiceFormStateDto? = publish(ServiceFormEvent.CloseKeyEditor)
 
     /** Back auto-save starts (guards double Back). */
-    fun beginBack(): ServiceFormStateDto? = dispatch("""{"type":"beginBack"}""")
+    fun beginBack(): ServiceFormStateDto? = publish(ServiceFormEvent.BeginBack)
 
     /** Back auto-save failed: sets error, bumps errorAttempt, clears back progress. */
-    fun failBack(message: String): ServiceFormStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "failBack")
-            put("message", message)
-        }.toString(),
-    )
+    fun failBack(message: String): ServiceFormStateDto? = publish(ServiceFormEvent.FailBack(message))
 
     /** Cancelled back save: clears only the in-progress guard. */
-    fun cancelBack(): ServiceFormStateDto? = dispatch("""{"type":"cancelBack"}""")
+    fun cancelBack(): ServiceFormStateDto? = publish(ServiceFormEvent.CancelBack)
 
-    fun clearError(): ServiceFormStateDto? = dispatch("""{"type":"clearError"}""")
+    fun clearError(): ServiceFormStateDto? = publish(ServiceFormEvent.ClearError)
 
-    fun reset(): ServiceFormStateDto? = dispatch("""{"type":"reset"}""")
+    fun reset(): ServiceFormStateDto? = publish(ServiceFormEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.serviceFormStateSnapshot(current) else null
-        snapshot ?: ServiceFormStateJson.encodeToString(ServiceFormStateDto.serializer(), state)
-    }
+    fun saveJson(): String = ServiceFormStateJson.encodeToString(ServiceFormStateDto.serializer(), state)
 
+    /** Stops accepting events and clears the workflow state. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = ServiceFormStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.serviceFormStateFree(current)
-        }
+        isClosed = true
+        state = ServiceFormStateDto()
     }
 
     companion object {

@@ -42,7 +42,7 @@ internal fun SyncSettingsPage(
 ) {
     val colors = LocalChatColors.current
     val status by coordinator.status.collectAsStateWithLifecycle()
-    // 字段编辑 / 清除确认两个弹窗目标归 Rust `chat_ui::sync_settings`（第 26 个注册表）所有；
+    // 字段编辑 / 清除确认两个弹窗目标归 Kotlin `SyncSettingsController` / `SyncSettingsStateMachine` 所有；
     // 字段值、密码与同步状态仍由 SettingsStore/SyncCoordinator 持有。
     val sheets = remember { SyncSettingsController() }
     DisposableEffect(sheets) { onDispose { sheets.close() } }

@@ -145,8 +145,8 @@ internal fun SettingsScreen(
             }
         }
     }
-    // 备份/导入/导出反馈（message / importReading / archiveSaving）归 Rust
-    // `chat_ui::settings_backup_state`（第 31 个注册表）所有；临时文件、进度 Flow、SAF 与仓库 I/O 仍在页面接线。
+    // 备份/导入/导出反馈（message / importReading / archiveSaving）归 Kotlin
+    // `SettingsBackupStateController` / `SettingsBackupStateMachine` 所有；临时文件、进度 Flow、SAF 与仓库 I/O 仍在页面接线。
     val backupState = remember { SettingsBackupStateController() }
     DisposableEffect(backupState) { onDispose { backupState.close() } }
     // 导入进度：null = 没在导入；0..1 = 解析进度（拷贝阶段是 indeterminate）

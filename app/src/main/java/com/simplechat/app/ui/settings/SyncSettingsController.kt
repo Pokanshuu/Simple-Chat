@@ -4,14 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** WebDAV account field whose text-input dialog is open. Wire matches Rust `SyncField`. */
+/** WebDAV account field whose text-input dialog is open. Wire id mirrors the old Rust `SyncField`. */
 enum class SyncField(val wire: String) {
     Server("server"),
     Username("username"),
@@ -24,7 +21,7 @@ enum class SyncField(val wire: String) {
     }
 }
 
-/** Immutable Rust snapshot for `chat_ui::sync_settings`. */
+/** Snapshot of the WebDAV sync settings sheet targets. */
 @Serializable
 data class SyncSettingsStateDto(
     val editing: String? = null,
@@ -38,102 +35,75 @@ internal val SyncSettingsJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust WebDAV sync-page sheet targets
- * (`chat_ui::sync_settings`, the 26th stateful UI registry).
+ * Compose-facing holder for WebDAV sync-page sheet targets (formerly Rust
+ * `chat_ui::sync_settings`).
  *
- * Rust owns which account-field editor dialog is open and whether the
- * "clear sync account" confirmation is showing; the two are mutually
- * exclusive. Field values, password storage, coordinator status, text input
- * and the actual store updates remain with Compose/`SyncCoordinator`.
+ * The state machine lives in Kotlin ([SyncSettingsStateMachine.kt]): the
+ * controller owns which account-field editor dialog is open (`editing`) and
+ * whether the "clear sync account" confirmation is showing (`confirmClear`);
+ * the two are mutually exclusive. Field values, password handling, coordinator
+ * status, text input and store writes remain with Compose / `SyncCoordinator`.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the targets like the old handle release did.
  */
 class SyncSettingsController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
-
-    var state: SyncSettingsStateDto by mutableStateOf(SyncSettingsStateDto())
+    /** Latest snapshot. Corrupt/incompatible restore JSON falls back to defaults. */
+    var state: SyncSettingsStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            SyncSettingsStateDto()
+        } else {
+            decodeSyncSettingsState(restoreJson) ?: SyncSettingsStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "SyncSettingsController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Sync-page sheet state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.syncSettingsNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.syncSettingsNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.syncSettingsSnapshot(created)
-                ?: error("NativeCore.syncSettingsSnapshot returned null for a fresh handle")
-            state = SyncSettingsJson.decodeFromString(SyncSettingsStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.syncSettingsFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    val closed: Boolean get() = isClosed
 
     val editing: SyncField? get() = SyncField.fromWire(state.editing)
     val confirmClear: Boolean get() = state.confirmClear
 
-    fun dispatch(eventJson: String): SyncSettingsStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.syncSettingsDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = SyncSettingsJson.decodeFromString(SyncSettingsStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`editField` / `closeField` / `requestClear` /
+     * `dismissClear` / `reset` / `close`) and publishes the result. Malformed
+     * events return `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): SyncSettingsStateDto? {
+        if (isClosed) return null
+        val event = parseSyncSettingsEvent(eventJson) ?: return null
+        return publish(event)
+    }
+
+    private fun publish(event: SyncSettingsEvent): SyncSettingsStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
     }
 
     /** Open the text-input dialog for [field]; closes any clear-confirmation. */
-    fun editField(field: SyncField): SyncSettingsStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "editField")
-            put("field", field.wire)
-        }.toString(),
-    )
+    fun editField(field: SyncField): SyncSettingsStateDto? = publish(SyncSettingsEvent.EditField(field))
 
     /** Dismiss the field dialog (confirmation state untouched). */
-    fun closeField(): SyncSettingsStateDto? = dispatch("""{"type":"closeField"}""")
+    fun closeField(): SyncSettingsStateDto? = publish(SyncSettingsEvent.CloseField)
 
     /** Open the clear-account confirmation; closes any field editor. */
-    fun requestClear(): SyncSettingsStateDto? = dispatch("""{"type":"requestClear"}""")
+    fun requestClear(): SyncSettingsStateDto? = publish(SyncSettingsEvent.RequestClear)
 
     /** Dismiss the clear-account confirmation. */
-    fun dismissClear(): SyncSettingsStateDto? = dispatch("""{"type":"dismissClear"}""")
+    fun dismissClear(): SyncSettingsStateDto? = publish(SyncSettingsEvent.DismissClear)
 
-    /** Clear both targets while keeping the handle usable. */
-    fun reset(): SyncSettingsStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear both targets while keeping the controller usable. */
+    fun reset(): SyncSettingsStateDto? = publish(SyncSettingsEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.syncSettingsSnapshot(current) else null
-        snapshot ?: SyncSettingsJson.encodeToString(SyncSettingsStateDto.serializer(), state)
-    }
+    fun saveJson(): String = SyncSettingsJson.encodeToString(SyncSettingsStateDto.serializer(), state)
 
+    /** Stops accepting events and clears both targets. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = SyncSettingsStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.syncSettingsFree(current)
-        }
+        isClosed = true
+        state = SyncSettingsStateDto()
     }
 
     companion object {

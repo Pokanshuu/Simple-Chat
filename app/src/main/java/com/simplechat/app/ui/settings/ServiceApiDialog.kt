@@ -103,8 +103,8 @@ internal fun ImageGenApiPage(
         mutableStateOf(original.modelIds.takeIf { draft.adapter == original.adapter &&
             draft.reuseChatKey == original.reuseChatKey && secret.isBlank() && catalogBase == original.modelCatalogBase }.orEmpty())
     }
-    // 测试/模型与 Key 弹窗/错误与重试计数/返回保存中 归 Rust `chat_ui::service_form_state`
-    // （第 34 个注册表）所有；草稿、密钥、模型列表等文本/数据仍是 Compose 状态。
+    // 测试/模型与 Key 弹窗/错误与重试计数/返回保存中 归 Kotlin
+    // `ServiceFormStateController` / `ServiceFormStateMachine` 所有；草稿、密钥、模型列表等文本/数据仍是 Compose 状态。
     val form = remember { ServiceFormStateController() }
     DisposableEffect(form) { onDispose { form.close() } }
     LaunchedEffect(draft.adapter, draft.baseUrl, draft.reuseChatKey, secret, reusedBase, reusedKey) {
@@ -324,7 +324,7 @@ private fun ServiceApiForm(
     var count by remember { mutableStateOf(original.count.toString()) }
     var purpose by remember { mutableStateOf(original.purpose) }
     var threshold by remember { mutableStateOf(original.longTextChars.toString()) }
-    // 错误消息/重试计数/返回保存中 归 Rust `chat_ui::service_form_state`（第 34 个注册表）。
+    // 错误消息/重试计数/返回保存中 归 Kotlin `ServiceFormStateController` / `ServiceFormStateMachine`。
     val form = remember { ServiceFormStateController() }
     DisposableEffect(form) { onDispose { form.close() } }
     val errorRequester = remember { BringIntoViewRequester() }

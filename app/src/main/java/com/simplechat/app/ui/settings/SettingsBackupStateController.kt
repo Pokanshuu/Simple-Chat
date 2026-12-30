@@ -4,16 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::settings_backup_state`. */
+/** Snapshot of settings backup/import/export feedback. */
 @Serializable
 data class SettingsBackupStateDto(
     val message: String? = null,
@@ -28,119 +23,90 @@ internal val SettingsBackupStateJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust settings backup/import/export feedback
- * (`chat_ui::settings_backup_state`, the 31st stateful registry).
+ * Compose-facing holder for settings backup/import/export feedback (formerly
+ * Rust `chat_ui::settings_backup_state`).
  *
- * Rust owns the result/error message, the "streaming picked backup file"
+ * The state machine lives in Kotlin ([SettingsBackupStateMachine.kt]): the
+ * controller owns the result/error message, the "streaming picked backup file"
  * reading flag and the "copying prepared archive to destination" saving flag.
  * SAF launchers, temp file assets (`pendingImport/pendingShare/pendingArchive`),
  * progress `StateFlow`s, repository I/O and all UI/labels stay with Compose.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the feedback state like the old handle release did.
  */
 class SettingsBackupStateController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    private var handle: Long = 0L
-
-    var state: SettingsBackupStateDto by mutableStateOf(SettingsBackupStateDto())
+    /** Latest snapshot. Corrupt/incompatible restore JSON falls back to defaults. */
+    var state: SettingsBackupStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            SettingsBackupStateDto()
+        } else {
+            decodeSettingsBackupState(restoreJson) ?: SettingsBackupStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "SettingsBackupStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Backup feedback state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.settingsBackupStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.settingsBackupStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.settingsBackupStateSnapshot(created)
-                ?: error("NativeCore.settingsBackupStateSnapshot returned null for a fresh handle")
-            state = SettingsBackupStateJson.decodeFromString(SettingsBackupStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.settingsBackupStateFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    val closed: Boolean get() = isClosed
 
     val message: String? get() = state.message
     val importReading: Boolean get() = state.importReading
     val archiveSaving: Boolean get() = state.archiveSaving
 
-    fun dispatch(eventJson: String): SettingsBackupStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.settingsBackupStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = SettingsBackupStateJson.decodeFromString(SettingsBackupStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`beginImport` / `finishImport` /
+     * `beginExportPrepare` / `startArchiveSave` / `finishArchiveSave` /
+     * `setMessage` / `clearMessage` / `reset` / `close`) and publishes the
+     * result. Malformed events return `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): SettingsBackupStateDto? {
+        if (isClosed) return null
+        val event = parseSettingsBackupEvent(eventJson) ?: return null
+        return publish(event)
+    }
+
+    private fun publish(event: SettingsBackupEvent): SettingsBackupStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
     }
 
     /** Start streaming a picked backup file: reading=true, message cleared. */
-    fun beginImport(): SettingsBackupStateDto? = dispatch("""{"type":"beginImport"}""")
+    fun beginImport(): SettingsBackupStateDto? = publish(SettingsBackupEvent.BeginImport)
 
     /**
      * Finish streaming/import setup: reading=false; a non-blank [error] sets
      * the message atomically, while null/blank keeps the current message.
      */
-    fun finishImport(error: String? = null): SettingsBackupStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "finishImport")
-            put("error", error?.let(::JsonPrimitive) ?: JsonNull)
-        }.toString(),
-    )
+    fun finishImport(error: String? = null): SettingsBackupStateDto? =
+        publish(SettingsBackupEvent.FinishImport(error))
 
     /** Export preparation prologue: archiveSaving=false, message cleared. */
-    fun beginExportPrepare(): SettingsBackupStateDto? = dispatch("""{"type":"beginExportPrepare"}""")
+    fun beginExportPrepare(): SettingsBackupStateDto? = publish(SettingsBackupEvent.BeginExportPrepare)
 
     /** Copy coroutine starts writing the prepared archive. */
-    fun startArchiveSave(): SettingsBackupStateDto? = dispatch("""{"type":"startArchiveSave"}""")
+    fun startArchiveSave(): SettingsBackupStateDto? = publish(SettingsBackupEvent.StartArchiveSave)
 
     /** Copy coroutine finished (success/error/cancel); keeps the message. */
-    fun finishArchiveSave(): SettingsBackupStateDto? = dispatch("""{"type":"finishArchiveSave"}""")
+    fun finishArchiveSave(): SettingsBackupStateDto? = publish(SettingsBackupEvent.FinishArchiveSave)
 
     /** Set a result/error message (blank clears it). */
-    fun setMessage(message: String): SettingsBackupStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "setMessage")
-            put("message", message)
-        }.toString(),
-    )
+    fun setMessage(message: String): SettingsBackupStateDto? = publish(SettingsBackupEvent.SetMessage(message))
 
     /** Clear the result/error message. */
-    fun clearMessage(): SettingsBackupStateDto? = dispatch("""{"type":"clearMessage"}""")
+    fun clearMessage(): SettingsBackupStateDto? = publish(SettingsBackupEvent.ClearMessage)
 
-    /** Clear all backup feedback while keeping the handle usable. */
-    fun reset(): SettingsBackupStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear all backup feedback while keeping the controller usable. */
+    fun reset(): SettingsBackupStateDto? = publish(SettingsBackupEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.settingsBackupStateSnapshot(current) else null
-        snapshot ?: SettingsBackupStateJson.encodeToString(SettingsBackupStateDto.serializer(), state)
-    }
+    fun saveJson(): String = SettingsBackupStateJson.encodeToString(SettingsBackupStateDto.serializer(), state)
 
+    /** Stops accepting events and clears the feedback state. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = SettingsBackupStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.settingsBackupStateFree(current)
-        }
+        isClosed = true
+        state = SettingsBackupStateDto()
     }
 
     companion object {

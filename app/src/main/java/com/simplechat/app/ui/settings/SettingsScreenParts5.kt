@@ -209,8 +209,8 @@ internal fun LoadingWordsPage(
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    // 添加/编辑/删除词条的弹窗目标归 Rust `chat_ui::loading_words_sheet`（第 29 个注册表）所有；
-    // rememberSaveable 保存 Rust 快照。null 关闭编辑器，空串 "" 表示添加模式。
+    // 添加/编辑/删除词条的弹窗目标归 Kotlin `LoadingWordsSheetController` / `LoadingWordsSheetStateMachine` 所有；
+    // rememberSaveable 保存 Kotlin 快照。null 关闭编辑器，空串 "" 表示添加模式。
     val sheets = rememberSaveable(saver = LoadingWordsSheetController.saver) { LoadingWordsSheetController() }
     DisposableEffect(sheets) { onDispose { sheets.close() } }
     val editing = sheets.editingWord
