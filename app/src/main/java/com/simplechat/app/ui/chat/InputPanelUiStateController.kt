@@ -4,14 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::input_panel_ui_state`. */
+/** Snapshot of the four input-panel visibility flags (formerly Rust `chat_ui::input_panel_ui_state`). */
 @Serializable
 data class InputPanelUiStateDto(
     val legendExpanded: Boolean = false,
@@ -27,110 +24,77 @@ internal val InputPanelUiStateJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust input-panel expansion/menu visibility
- * (`chat_ui::input_panel_ui_state`, the 38th stateful UI registry).
+ * Compose-facing holder for input-panel expansion/menu visibility (formerly
+ * Rust `chat_ui::input_panel_ui_state`, the 38th stateful UI registry).
  *
- * Rust owns the context legend expanded flag, smart-compaction dropdown,
- * prompt-preview expansion and conversation-export dropdown; menu layout,
- * animations, draft/text state, list data and rendering remain Compose.
+ * The pure-Kotlin [InputPanelUiStateController] owns the context legend
+ * expanded flag, smart-compaction dropdown, prompt-preview expansion and
+ * conversation-export dropdown; menu layout, animations, draft/text state,
+ * list data and rendering remain Compose. Each panel composable owns its own
+ * controller instance; the four flags are independent.
  */
 class InputPanelUiStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    private var handle: Long = 0L
+    private var closedFlag = false
 
-    var state: InputPanelUiStateDto by mutableStateOf(InputPanelUiStateDto())
+    var state: InputPanelUiStateDto by mutableStateOf(
+        decodeInputPanelUiState(restoreJson) ?: InputPanelUiStateDto(),
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "InputPanelUiStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Panel expansion state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.inputPanelUiStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.inputPanelUiStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.inputPanelUiStateSnapshot(created)
-                ?: error("NativeCore.inputPanelUiStateSnapshot returned null for a fresh handle")
-            state = InputPanelUiStateJson.decodeFromString(InputPanelUiStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.inputPanelUiStateFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val legendExpanded: Boolean get() = state.legendExpanded
     val compactionMenuOpen: Boolean get() = state.compactionMenuOpen
     val promptPreviewExpanded: Boolean get() = state.promptPreviewExpanded
     val exportMenuOpen: Boolean get() = state.exportMenuOpen
 
-    fun dispatch(eventJson: String): InputPanelUiStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.inputPanelUiStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = InputPanelUiStateJson.decodeFromString(InputPanelUiStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
+    fun dispatch(eventJson: String): InputPanelUiStateDto? {
+        val event = parseInputPanelUiStateEvent(eventJson) ?: return null
+        return applySafely(event)
     }
 
-    private fun setBoolean(type: String, key: String, value: Boolean): InputPanelUiStateDto? = dispatch(
-        buildJsonObject {
-            put("type", type)
-            put(key, value)
-        }.toString(),
-    )
+    private fun applySafely(event: InputPanelUiStateEvent): InputPanelUiStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = state.apply(event)
+        state = next
+        next
+    }
 
     /** Context-usage legend row click: invert expanded. */
-    fun toggleLegend(): InputPanelUiStateDto? = dispatch("""{"type":"toggleLegend"}""")
+    fun toggleLegend(): InputPanelUiStateDto? = applySafely(InputPanelUiStateEvent.ToggleLegend)
 
     fun setLegendExpanded(value: Boolean): InputPanelUiStateDto? =
-        setBoolean("setLegendExpanded", "value", value)
+        applySafely(InputPanelUiStateEvent.SetLegendExpanded(value))
 
     /** Smart-compaction detail dropdown open/dismiss/select-close. */
     fun setCompactionMenuOpen(value: Boolean): InputPanelUiStateDto? =
-        setBoolean("setCompactionMenuOpen", "value", value)
+        applySafely(InputPanelUiStateEvent.SetCompactionMenuOpen(value))
 
     /** Prompt preview row click: invert expanded. */
-    fun togglePromptPreview(): InputPanelUiStateDto? = dispatch("""{"type":"togglePromptPreview"}""")
+    fun togglePromptPreview(): InputPanelUiStateDto? =
+        applySafely(InputPanelUiStateEvent.TogglePromptPreview)
 
     fun setPromptPreviewExpanded(value: Boolean): InputPanelUiStateDto? =
-        setBoolean("setPromptPreviewExpanded", "value", value)
+        applySafely(InputPanelUiStateEvent.SetPromptPreviewExpanded(value))
 
     /** Export dropdown open/dismiss/select-close. */
     fun setExportMenuOpen(value: Boolean): InputPanelUiStateDto? =
-        setBoolean("setExportMenuOpen", "value", value)
+        applySafely(InputPanelUiStateEvent.SetExportMenuOpen(value))
 
-    fun reset(): InputPanelUiStateDto? = dispatch("""{"type":"reset"}""")
+    fun reset(): InputPanelUiStateDto? = applySafely(InputPanelUiStateEvent.Reset)
 
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.inputPanelUiStateSnapshot(current) else null
-        snapshot ?: InputPanelUiStateJson.encodeToString(InputPanelUiStateDto.serializer(), state)
+        InputPanelUiStateJson.encodeToString(InputPanelUiStateDto.serializer(), state)
     }
 
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = InputPanelUiStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.inputPanelUiStateFree(current)
         }
     }
 

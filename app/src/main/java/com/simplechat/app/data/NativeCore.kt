@@ -19,23 +19,9 @@ internal object NativeCore {
     external fun crossChatMemoryCall(handle: Long, requestJson: String): String?
     external fun crossChatMemoryFree(handle: Long)
     external fun crossChatMemoryPlan(requestJson: String): String?
-    external fun composerView(
-        hasText: Boolean, hasContent: Boolean, attachments: Int, allowed: Boolean, generating: Boolean,
-        recording: Boolean, voice: Boolean, expanded: Boolean, focused: Boolean, lines: Int,
-        thinking: Boolean, search: Boolean,
-    ): Int
     external fun tokenWeight(text: String): Long
     external fun decodePayload(data: String): String?
     external fun renderRanges(source: String): IntArray?
-
-    // Rust-owned composer UI state machine (chat-ui::composer_ui): input panel,
-    // expanded composer, image mode/aspect/model. Handles are opaque,
-    // process-local ids; 0 means creation failed and every call rejects it;
-    // ids are scoped to the composer registry.
-    external fun composerUiNew(restoreJson: String?): Long
-    external fun composerUiFree(handle: Long)
-    external fun composerUiDispatch(handle: Long, eventJson: String): String?
-    external fun composerUiSnapshot(handle: Long): String?
 
     // Rust-owned chat share / multi-select delete group selection
     // (chat-ui::share_selection): active mode and selected share-group ids.
@@ -61,24 +47,6 @@ internal object NativeCore {
     external fun chatSelectionFree(handle: Long)
     external fun chatSelectionDispatch(handle: Long, eventJson: String): String?
     external fun chatSelectionSnapshot(handle: Long): String?
-
-    // Rust-owned composer edit-session state (chat-ui::composer_edit): the
-    // active edit target id / pre-edit draft / edit text and per-conversation
-    // parked edit drafts. Independent 11th handle registry; `composerEditFree`
-    // releases the handle while the `close` event only resets the snapshot.
-    external fun composerEditNew(restoreJson: String?): Long
-    external fun composerEditFree(handle: Long)
-    external fun composerEditDispatch(handle: Long, eventJson: String): String?
-    external fun composerEditSnapshot(handle: Long): String?
-
-    // Rust-owned per-message thinking-panel overrides
-    // (chat-ui::thinking_overrides): insertion-ordered messageId -> expanded
-    // pins with oldest-eviction at capacity 1000. Independent 12th handle
-    // registry; `thinkingOverridesFree` releases the handle.
-    external fun thinkingOverridesNew(restoreJson: String?): Long
-    external fun thinkingOverridesFree(handle: Long)
-    external fun thinkingOverridesDispatch(handle: Long, eventJson: String): String?
-    external fun thinkingOverridesSnapshot(handle: Long): String?
 
     // Rust-owned chat in-conversation search navigation state
     // (chat-ui::chat_search): active target (message id/query/request token/
@@ -215,27 +183,6 @@ internal object NativeCore {
     external fun chatFavoritesFree(handle: Long)
     external fun chatFavoritesDispatch(handle: Long, eventJson: String): String?
     external fun chatFavoritesSnapshot(handle: Long): String?
-    // Markdown soft-break normalization (chat-ui::markdown_soft_breaks).
-    external fun markdownNormalizeSoftBreaks(markdown: String): String
-    external fun markdownNeedsSoftBreak(line: String, next: String): Boolean
-    external fun markdownFenceMarkerOf(trimmed: String): String?
-    // List-item body indent clamp (chat-ui::markdown_list_indent).
-    external fun markdownNormalizeListIndent(markdown: String): String
-    // Typography effective value rules (chat-ui::typography_settings).
-    external fun typographyEffectiveFontScale(overrideEnabled: Boolean, hasCustomScale: Boolean, customScale: Float, globalScale: Float): Float
-    external fun typographyEffectiveTextColor(
-        customColorEnabled: Boolean,
-        slotIsUser: Boolean,
-        useThemeColor: Boolean,
-        isDark: Boolean,
-        hasLight: Boolean,
-        lightArgb: Int,
-        hasDark: Boolean,
-        darkArgb: Int,
-        defaultArgb: Int,
-        hasTheme: Boolean,
-        themeArgb: Int,
-    ): Int
     // Selection copy-text formatting (chat-ui::selection_copy_text); input is
     // already normalizeHtml'ed Markdown.
     external fun markdownSelectionCopyText(normalizedMarkdown: String): String
@@ -251,24 +198,6 @@ internal object NativeCore {
     external fun backupFreshMessageRefs(newId: String, refsJson: String): String?
     external fun backupFreshCompactionRefs(newId: String, refsJson: String): String?
 
-    // Rust-owned chat image viewer / pending-attachment crop target
-    // (chat-ui::chat_viewer): message image ordinal or pending image index +
-    // allowCrop + crop index. Independent 22nd handle registry;
-    // `chatViewerFree` releases the handle.
-    external fun chatViewerNew(restoreJson: String?): Long
-    external fun chatViewerFree(handle: Long)
-    external fun chatViewerDispatch(handle: Long, eventJson: String): String?
-    external fun chatViewerSnapshot(handle: Long): String?
-
-    // Rust-owned conversation-switch transition state
-    // (chat-ui::conversation_transition): switching/loading/showLoading flags
-    // and previous conversation id. Independent 23rd handle registry;
-    // `conversationTransitionFree` releases the handle.
-    external fun conversationTransitionNew(restoreJson: String?): Long
-    external fun conversationTransitionFree(handle: Long)
-    external fun conversationTransitionDispatch(handle: Long, eventJson: String): String?
-    external fun conversationTransitionSnapshot(handle: Long): String?
-
     external fun syncPlan(requestJson: String): String?
     external fun davShardFileName(conversationId: String): String
     external fun davParseMultistatus(xml: String, basePath: String): String?
@@ -281,22 +210,6 @@ internal object NativeCore {
     external fun chatboxImageKeys(sessionJson: String): String
     external fun chatboxParseCopilots(manifestJson: String, now: Long): String
     external fun chatboxParseSession(sessionJson: String, now: Long): String?
-
-    // Rust-owned message share tools workflow state
-    // (chat-ui::message_share_tools): busy, hint, preview, generatedWallpaper,
-    // imageMode, hideBranding, personalizedChoice. Independent 33rd registry.
-    external fun messageShareToolsNew(restoreJson: String?): Long
-    external fun messageShareToolsFree(handle: Long)
-    external fun messageShareToolsDispatch(handle: Long, eventJson: String): String?
-    external fun messageShareToolsSnapshot(handle: Long): String?
-
-    // Rust-owned input-panel expansion/menu visibility
-    // (chat-ui::input_panel_ui_state): legendExpanded, compactionMenuOpen,
-    // promptPreviewExpanded, exportMenuOpen. Independent 38th handle registry.
-    external fun inputPanelUiStateNew(restoreJson: String?): Long
-    external fun inputPanelUiStateFree(handle: Long)
-    external fun inputPanelUiStateDispatch(handle: Long, eventJson: String): String?
-    external fun inputPanelUiStateSnapshot(handle: Long): String?
 
     // Stateless share-export derivations (chat-ui::share_export): the share
     // file name, the clipboard plain text and the exported Markdown document.

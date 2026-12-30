@@ -243,20 +243,11 @@ pub mod favorite_content;
 pub mod pcm_business;
 pub mod context_compaction_thresholds;
 pub mod chat_favorites_state;
-pub mod markdown_soft_breaks;
-pub mod markdown_list_indent;
-pub mod typography_settings;
 pub mod selection_copy_text;
 pub mod compaction_checkpoint;
 pub mod backup_import;
 pub mod chat_search;
 pub mod chat_selection;
-pub mod chat_viewer;
-pub mod composer;
-pub mod composer_edit;
-pub mod composer_ui;
-pub mod conversation_transition;
-pub mod input_panel_ui_state;
 pub mod message_tree_query;
 pub mod message_trash;
 pub mod conversation_fork;
@@ -264,12 +255,10 @@ pub mod cross_chat_memory;
 pub(crate) mod cross_chat_memory_text;
 pub mod compaction_plan;
 pub mod compaction_batch;
-pub mod message_share_tools;
 pub mod path_scroll;
 pub mod share_export;
 pub mod share_render;
 pub mod share_selection;
-pub mod thinking_overrides;
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use chat_flags_state::{ChatFlagsEvent, ChatFlagsState};
 pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransientState as ChatUsageState};
@@ -285,21 +274,8 @@ pub use chat_favorites_state::{
     ChatFavoritesEvent, ChatFavoritesSnapshot, ChatFavoritesState, FavoriteFolderData, FavoriteItemData,
     FavoriteMembershipData,
 };
-pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
-pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
-pub use conversation_transition::{
-    ConversationTransitionEvent, ConversationTransitionState,
-};
-pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
-pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
-pub use message_share_tools::{
-    MessageShareToolsEvent, MessageShareToolsState, ShareImageModeWire,
-};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
-pub use thinking_overrides::{
-    ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
-};
 pub use share_export::{
     share_file_name, share_file_name_utf16, shared_markdown, shared_plain_text,
     ShareExportAttachment, ShareExportGroup, ShareExportMessage, ShareExportRequest,

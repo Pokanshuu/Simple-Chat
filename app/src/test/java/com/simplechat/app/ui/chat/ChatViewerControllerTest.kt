@@ -1,17 +1,18 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for the Rust chat image
- * viewer / pending-crop target (`chat_ui::chat_viewer`, registry 22).
+ * Pure-JVM contract + controller behaviour for the chat image viewer /
+ * pending-crop target state machine (formerly Rust `chat_ui::chat_viewer`,
+ * registry 22).
+ *
+ * Ports all 7 former Rust tests plus the original controller tests.
  */
 class ChatViewerControllerTest {
     private companion object {
@@ -22,15 +23,191 @@ class ChatViewerControllerTest {
             """{"viewer":{"source":"pending","messageId":null,"imageOrdinal":null,"imageIndex":1,"allowCrop":true},"cropIndex":null}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native chat viewer tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
+    private fun json(state: ChatViewerStateDto): String =
+        ChatViewerJson.encodeToString(ChatViewerStateDto.serializer(), state)
+
+    private fun event(json: String): ChatViewerEvent =
+        checkNotNull(parseChatViewerEvent(json)) { "valid event json: $json" }
+
+    private fun apply(state: ChatViewerStateDto, eventJson: String): ChatViewerStateDto {
+        val next = state.apply(event(eventJson))
+        assertTrue("invariant broken by $eventJson: $next", next.invariantsHold())
+        return next
+    }
+
+    private fun state(json: String): ChatViewerStateDto =
+        checkNotNull(decodeChatViewerState(json)) { "valid state json: $json" }
+
+    // ── Rust port: chat_viewer.rs (7 tests) ──────────────────────────────────
+
+    @Test
+    fun defaultAndTargetWireShapesRoundTrip() {
+        val state = ChatViewerStateDto()
+        assertEquals(DEFAULT_JSON, json(state))
+        assertTrue(state.invariantsHold())
+
+        val message = apply(state, """{"type":"openMessage","messageId":"m1","imageOrdinal":2}""")
+        assertEquals(MESSAGE_JSON, json(message))
+        val pending = apply(state, """{"type":"openPending","imageIndex":1,"allowCrop":true}""")
+        assertEquals(PENDING_JSON, json(pending))
+        // allowCrop defaults false when omitted.
+        val noCrop = apply(state, """{"type":"openPending","imageIndex":3}""")
+        assertFalse(noCrop.viewer!!.allowCrop)
+        assertEquals(3, noCrop.viewer!!.imageIndex)
     }
 
     @Test
-    fun defaultAndTargetStateDtoMatchRustWireShape() {
+    fun openReplacesViewerAndBlankMessageIdIsIgnored() {
+        val state = ChatViewerStateDto()
+        val message = apply(state, """{"type":"openMessage","messageId":"m1","imageOrdinal":0}""")
+        assertEquals(
+            message,
+            apply(message, """{"type":"openMessage","messageId":"  ","imageOrdinal":1}"""),
+        )
+        val pending = apply(message, """{"type":"openPending","imageIndex":2,"allowCrop":true}""")
+        assertEquals("pending", pending.viewer!!.source)
+        assertEquals(2, pending.viewer!!.imageIndex)
+        val back = apply(pending, """{"type":"openMessage","messageId":"m9","imageOrdinal":1}""")
+        assertEquals("m9", back.viewer!!.messageId)
+        assertEquals(1, back.viewer!!.imageOrdinal)
+    }
+
+    @Test
+    fun dismissClearsOnlyViewerAndCloseEventsAreIdempotent() {
+        val pending = apply(
+            ChatViewerStateDto(),
+            """{"type":"openPending","imageIndex":1,"allowCrop":true}""",
+        )
+        val dismissed = apply(pending, """{"type":"dismissViewer"}""")
+        assertEquals(ChatViewerStateDto(), dismissed)
+        assertEquals(dismissed, apply(dismissed, """{"type":"dismissViewer"}"""))
+        for (kind in listOf("reset", "close")) {
+            assertEquals(ChatViewerStateDto(), apply(pending, """{"type":"$kind"}"""))
+        }
+    }
+
+    @Test
+    fun beginCropMovesOnlyCroppablePendingTargets() {
+        val state = ChatViewerStateDto()
+        // Message viewer cannot crop.
+        val message = apply(state, """{"type":"openMessage","messageId":"m1","imageOrdinal":0}""")
+        assertEquals(message, apply(message, """{"type":"beginCrop"}"""))
+        // Pending references (allowCrop=false) cannot crop.
+        val references = apply(state, """{"type":"openPending","imageIndex":2}""")
+        assertEquals(references, apply(references, """{"type":"beginCrop"}"""))
+        // Plain pending target moves to cropIndex and clears viewer.
+        val pending = apply(state, """{"type":"openPending","imageIndex":4,"allowCrop":true}""")
+        val cropping = apply(pending, """{"type":"beginCrop"}""")
+        assertNull(cropping.viewer)
+        assertEquals(4, cropping.cropIndex)
+        assertEquals("""{"viewer":null,"cropIndex":4}""", json(cropping))
+        // Idempotent beginCrop and finishCrop clearing.
+        assertEquals(cropping, apply(cropping, """{"type":"beginCrop"}"""))
+        val finished = apply(cropping, """{"type":"finishCrop"}""")
+        assertEquals(ChatViewerStateDto(), finished)
+        assertEquals(finished, apply(finished, """{"type":"finishCrop"}"""))
+    }
+
+    @Test
+    fun openingAViewerClearsStaleCropTarget() {
+        val cropping = apply(
+            apply(ChatViewerStateDto(), """{"type":"openPending","imageIndex":1,"allowCrop":true}"""),
+            """{"type":"beginCrop"}""",
+        )
+        val reopened = apply(cropping, """{"type":"openPending","imageIndex":2,"allowCrop":false}""")
+        assertNull(reopened.cropIndex)
+        assertEquals(2, reopened.viewer!!.imageIndex)
+        val fromCrop = apply(cropping, """{"type":"openMessage","messageId":"m2","imageOrdinal":0}""")
+        assertNull(fromCrop.cropIndex)
+        assertEquals("m2", fromCrop.viewer!!.messageId)
+    }
+
+    @Test
+    fun malformedEventsAreRejectedWithoutMutatingState() {
+        val state = apply(
+            ChatViewerStateDto(),
+            """{"type":"openPending","imageIndex":1,"allowCrop":true}""",
+        )
+        for (bad in listOf(
+            """{"type":"unknown"}""",
+            """{"type":"openMessage","messageId":"m1"}""",
+            """{"type":"openMessage","messageId":"m1","imageOrdinal":"1"}""",
+            """{"type":"openMessage","messageId":"m1","imageOrdinal":-1}""",
+            """{"type":"openMessage","messageId":"m1","imageOrdinal":1.0}""",
+            """{"type":"openMessage","messageId":7,"imageOrdinal":1}""",
+            """{"type":"openPending","imageIndex":"1"}""",
+            """{"type":"openPending","imageIndex":1,"allowCrop":"yes"}""",
+            """{"type":"openPending","imageIndex":1,"allowCrop":1}""",
+            """{"type":"openPending","imageIndex":1,"allowCrop":null}""",
+            """[]""",
+            """null""",
+            "",
+            "not json",
+        )) {
+            assertNull("should reject $bad", parseChatViewerEvent(bad))
+        }
+        // Unknown fields on valid events are ignored.
+        // Missing messageId defaults to blank, which is a safe no-op.
+        assertEquals(state, apply(state, """{"type":"openMessage","imageOrdinal":1}"""))
+        val next = apply(
+            state,
+            """{"type":"openMessage","messageId":"m1","imageOrdinal":0,"future":1}""",
+        )
+        assertEquals("m1", next.viewer!!.messageId)
+        assertNull(next.cropIndex)
+    }
+
+    @Test
+    fun restoreNormalizesTargetsAndConflictsAndRejectsBadShapes() {
+        assertEquals(ChatViewerStateDto(), decodeChatViewerState("  "))
+        assertEquals(ChatViewerStateDto(), decodeChatViewerState("{}"))
+        assertNull(decodeChatViewerState("[]"))
+        assertNull(decodeChatViewerState("{bad"))
+        assertNull(decodeChatViewerState("""{"cropIndex":"1"}"""))
+        assertNull(decodeChatViewerState("""{"cropIndex":-1}"""))
+        assertNull(decodeChatViewerState("""{"cropIndex":1.5}"""))
+        assertNull(decodeChatViewerState("""{"viewer":{"source":"nope"}}"""))
+        assertNull(decodeChatViewerState("""{"viewer":{"source":"message","messageId":"m","imageOrdinal":-1}}"""))
+        assertNull(decodeChatViewerState("""{"viewer":7}"""))
+        assertNull(decodeChatViewerState("""{"viewer":{"source":"message","messageId":7,"imageOrdinal":0}}"""))
+        assertNull(decodeChatViewerState("""{"viewer":{"source":7}}"""))
+
+        // Blank message id / missing ordinal -> target dropped.
+        assertEquals(MESSAGE_JSON, json(state(MESSAGE_JSON)))
+        assertEquals("m1", state(MESSAGE_JSON).viewer!!.messageId)
+        val blank = state("""{"viewer":{"source":"message","messageId":"  ","imageOrdinal":0}}""")
+        assertNull(blank.viewer)
+        val noOrdinal = state("""{"viewer":{"source":"message","messageId":"m1"}}""")
+        assertNull(noOrdinal.viewer)
+        val noIndex = state("""{"viewer":{"source":"pending","allowCrop":true}}""")
+        assertNull(noIndex.viewer)
+        val noIndexOk = state("""{"cropIndex":3}""")
+        assertEquals(3, noIndexOk.cropIndex)
+
+        // Irrelevant fields are normalized away; viewer wins over crop.
+        val message = state(
+            """{"viewer":{"source":"message","messageId":"m1","imageOrdinal":1,"imageIndex":9,"allowCrop":true},"cropIndex":4}""",
+        )
+        assertNull(message.viewer!!.imageIndex)
+        assertFalse(message.viewer!!.allowCrop)
+        assertNull(message.cropIndex)
+        assertTrue(message.invariantsHold())
+
+        val pending = state(
+            """{"viewer":{"source":"pending","messageId":"x","imageOrdinal":2,"imageIndex":1,"allowCrop":true}}""",
+        )
+        val p = pending.viewer!!
+        assertNull(p.messageId)
+        assertNull(p.imageOrdinal)
+        assertEquals(1, p.imageIndex)
+        assertTrue(p.allowCrop)
+        assertTrue(pending.invariantsHold())
+    }
+
+    // ── Old controller tests ─────────────────────────────────────────────────
+
+    @Test
+    fun defaultAndTargetStateDtoMatchWireShape() {
         val empty = ChatViewerStateDto()
         assertEquals(DEFAULT_JSON, ChatViewerJson.encodeToString(ChatViewerStateDto.serializer(), empty))
         assertEquals(empty, ChatViewerJson.decodeFromString(ChatViewerStateDto.serializer(), DEFAULT_JSON))
@@ -45,13 +222,18 @@ class ChatViewerControllerTest {
         assertEquals(pending, ChatViewerJson.decodeFromString(ChatViewerStateDto.serializer(), PENDING_JSON))
 
         val cropping = ChatViewerStateDto(cropIndex = 4)
-        assertEquals("""{"viewer":null,"cropIndex":4}""", ChatViewerJson.encodeToString(ChatViewerStateDto.serializer(), cropping))
-        assertEquals(cropping, ChatViewerJson.decodeFromString(ChatViewerStateDto.serializer(), """{"viewer":null,"cropIndex":4}"""))
+        assertEquals(
+            """{"viewer":null,"cropIndex":4}""",
+            ChatViewerJson.encodeToString(ChatViewerStateDto.serializer(), cropping),
+        )
+        assertEquals(
+            cropping,
+            ChatViewerJson.decodeFromString(ChatViewerStateDto.serializer(), """{"viewer":null,"cropIndex":4}"""),
+        )
     }
 
     @Test
     fun openMessageAndPendingReplaceEachOtherAndBlankMessageIsIgnored() {
-        requireNative()
         val controller = ChatViewerController()
         try {
             controller.openMessage("m1", 2)
@@ -86,7 +268,6 @@ class ChatViewerControllerTest {
 
     @Test
     fun dismissClearsOnlyViewerAndResetClearsEverything() {
-        requireNative()
         val controller = ChatViewerController()
         try {
             controller.openPending(1, allowCrop = true)
@@ -110,7 +291,6 @@ class ChatViewerControllerTest {
 
     @Test
     fun beginCropMovesOnlyCroppablePendingTargetsAndFinishClears() {
-        requireNative()
         val controller = ChatViewerController()
         try {
             // Message viewer cannot crop.
@@ -146,7 +326,6 @@ class ChatViewerControllerTest {
 
     @Test
     fun openingAViewerClearsStaleCropIndex() {
-        requireNative()
         val controller = ChatViewerController()
         try {
             controller.openPending(1, allowCrop = true)
@@ -168,7 +347,6 @@ class ChatViewerControllerTest {
 
     @Test
     fun invalidEventsRestoreAndSaverBehaveSafely() {
-        requireNative()
         val controller = ChatViewerController()
         try {
             controller.openPending(1, allowCrop = true)
@@ -183,7 +361,10 @@ class ChatViewerControllerTest {
             // Missing messageId defaults blank -> valid no-op, state unchanged.
             assertEquals(before, controller.dispatch("""{"type":"openMessage","imageOrdinal":1}"""))
             // Unknown fields on valid events are ignored.
-            assertTrue(controller.dispatch("""{"type":"openMessage","messageId":"m2","imageOrdinal":0,"future":1}""")?.viewer?.messageId == "m2")
+            assertTrue(
+                controller.dispatch("""{"type":"openMessage","messageId":"m2","imageOrdinal":0,"future":1}""")
+                    ?.viewer?.messageId == "m2",
+            )
         } finally {
             controller.close()
         }

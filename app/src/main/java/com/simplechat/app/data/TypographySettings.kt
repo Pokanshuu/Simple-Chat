@@ -14,28 +14,33 @@ data class CategoryTypographySettings(
     /** Only meaningful for [FontSlot.USER]; retained when custom color is enabled. */
     val useThemeColor: Boolean = false,
 ) {
+    /**
+     * Effective font scale for this category (former Rust `typography_settings`):
+     * an enabled size override uses the custom value and falls back to
+     * [globalScale] when it is missing; a disabled override always follows
+     * [globalScale] while retaining the stored custom value.
+     */
     fun effectiveFontScale(globalScale: Float): Float =
-        NativeCore.typographyEffectiveFontScale(
-            overrideEnabled = overrideFontSizeEnabled,
-            hasCustomScale = fontScale != null,
-            customScale = fontScale ?: 0f,
-            globalScale = globalScale,
-        )
+        if (overrideFontSizeEnabled) fontScale ?: globalScale else globalScale
 
-    fun effectiveTextColor(slot: FontSlot, isDark: Boolean, defaultArgb: Int, themeArgb: Int? = null): Int =
-        NativeCore.typographyEffectiveTextColor(
-            customColorEnabled = customColorEnabled,
-            slotIsUser = slot == FontSlot.USER,
-            useThemeColor = useThemeColor,
-            isDark = isDark,
-            hasLight = lightTextColorArgb != null,
-            lightArgb = lightTextColorArgb ?: 0,
-            hasDark = darkTextColorArgb != null,
-            darkArgb = darkTextColorArgb ?: 0,
-            defaultArgb = defaultArgb,
-            hasTheme = themeArgb != null,
-            themeArgb = themeArgb ?: 0,
-        )
+    /**
+     * Effective text colour (former Rust `typography_settings`):
+     * - enabled custom colour wins with [lightTextColorArgb]/[darkTextColorArgb]
+     *   for the current [isDark] theme, falling back to [defaultArgb] when that
+     *   side is absent;
+     * - otherwise the USER slot may use [themeArgb] when `useThemeColor` is on
+     *   and a theme colour is provided;
+     * - everything else uses [defaultArgb].
+     */
+    fun effectiveTextColor(slot: FontSlot, isDark: Boolean, defaultArgb: Int, themeArgb: Int? = null): Int {
+        if (customColorEnabled) {
+            return (if (isDark) darkTextColorArgb else lightTextColorArgb) ?: defaultArgb
+        }
+        if (slot == FontSlot.USER && useThemeColor) {
+            themeArgb?.let { return it }
+        }
+        return defaultArgb
+    }
 }
 
 /** Persisted text settings. Missing/invalid legacy data decodes to these defaults. */

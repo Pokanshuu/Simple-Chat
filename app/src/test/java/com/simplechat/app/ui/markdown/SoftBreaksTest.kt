@@ -189,4 +189,81 @@ class SoftBreaksTest {
 
         assertEquals(input, normalize(input))
     }
+
+    // ── Rust 迁移：markdown_soft_breaks.rs 的 4 个用例（逐条平移） ──────────
+
+    @Test
+    fun `rust port - bare single newlines become paragraph breaks and idempotent`() {
+        assertEquals("第一段\n\n第二段", normalize("第一段\n第二段"))
+        assertEquals("第一段\n\n第二段", normalize("第一段\n\n第二段"))
+        assertEquals("a\n\nb", normalize("a\r\nb"))
+        assertEquals("a\n\nb", normalize("a\rb"))
+        assertEquals("", normalize(""))
+        assertEquals("单行", normalize("单行"))
+        val once = normalize("一段\n二段\n三段")
+        assertEquals(once, normalize(once))
+    }
+
+    @Test
+    fun `rust port - hard breaks and continuation punctuation are preserved`() {
+        assertEquals("句子 A。  \n句子 B。", normalize("句子 A。  \n句子 B。"))
+        assertEquals("句子 A。\\\n句子 B。", normalize("句子 A。\\\n句子 B。"))
+        assertEquals("长句，\n续行", normalize("长句，\n续行"))
+        assertEquals("开头（\n续行", normalize("开头（\n续行"))
+        assertEquals("长句，\n\n# 新块", normalize("长句，\n# 新块"))
+        assertEquals("句子。\n\n下一段", normalize("句子。\n下一段"))
+        // Continuation rule is per line: the second line ends with a period -> break before third.
+        assertEquals("a，\nb。\n\nc", normalize("a，\nb。\nc"))
+    }
+
+    @Test
+    fun `rust port - code fences tables quotes and indented lines are untouched`() {
+        val code = "前文\n```\nlet x = 1\nlet y = 2\n```\n后文"
+        assertEquals("前文\n\n```\nlet x = 1\nlet y = 2\n```\n\n后文", normalize(code))
+        val tilde = "~~~\nfoo\n~~~\nbar"
+        assertEquals("~~~\nfoo\n~~~\n\nbar", normalize(tilde))
+        assertEquals("| a | b |\n| - | - |\n| 1 | 2 |", normalize("| a | b |\n| - | - |\n| 1 | 2 |"))
+        assertEquals("表如下：\n\n| a |\n| - |", normalize("表如下：\n| a |\n| - |"))
+        assertEquals("> [!NOTE]\n> 正文", normalize("> [!NOTE]\n> 正文"))
+        assertEquals("> 一段\n\n> 二段", normalize("> 一段\n\n> 二段"))
+        assertEquals("  indented\ncontinued", normalize("  indented\ncontinued"))
+        assertEquals("first\n  indented", normalize("first\n  indented"))
+        assertEquals("看代码：\n\n```\nx\n```", normalize("看代码：\n```\nx\n```"))
+    }
+
+    @Test
+    fun `rust port - fence marker and list block detection`() {
+        assertEquals("```", fenceMarkerOf("```rust"))
+        assertEquals("~~~", fenceMarkerOf("~~~"))
+        assertEquals(null, fenceMarkerOf("`x`"))
+        assertEquals(null, fenceMarkerOf("  ```"))
+        // A continuation before a list/heading still starts a new block.
+        assertEquals("说明：\n\n- 第一项", normalize("说明：\n- 第一项"))
+        assertEquals("说明：\n\n1. 第一项", normalize("说明：\n1. 第一项"))
+        assertEquals("说明：\n\n2) 第一项", normalize("说明：\n2) 第一项"))
+        // `-` without a following whitespace is prose, not a list marker.
+        assertEquals("说明：\n-x", normalize("说明：\n-x"))
+    }
+
+    @Test
+    fun `rust port - needsSoftBreak single-line predicate matches whole-document rules`() {
+        // Hard breaks.
+        assertEquals(false, needsSoftBreak("句子 A。  ", "句子 B。"))
+        assertEquals(false, needsSoftBreak("句子 A。\\", "句子 B。"))
+        // Continuation punctuation vs new block.
+        assertEquals(false, needsSoftBreak("长句，", "续行"))
+        assertEquals(true, needsSoftBreak("长句，", "# 新块"))
+        assertEquals(false, needsSoftBreak("a，", "b。"))
+        assertEquals(true, needsSoftBreak("b。", "c"))
+        // Blank, table, quote and indented lines.
+        assertEquals(false, needsSoftBreak("", "第二段"))
+        assertEquals(false, needsSoftBreak("第一段", "   "))
+        assertEquals(false, needsSoftBreak("| a |", "| - |"))
+        assertEquals(false, needsSoftBreak("> 一", "> 二"))
+        assertEquals(true, needsSoftBreak("> 一", "正文"))
+        assertEquals(false, needsSoftBreak("  indented", "next"))
+        assertEquals(false, needsSoftBreak("first", "  indented"))
+        // Ordinary adjacent prose gets a paragraph break.
+        assertEquals(true, needsSoftBreak("第一段", "第二段"))
+    }
 }

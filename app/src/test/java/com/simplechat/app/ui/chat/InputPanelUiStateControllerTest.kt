@@ -1,31 +1,160 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Cross-language contract + lifecycle for Rust `chat_ui::input_panel_ui_state` (registry 38). */
+/**
+ * Pure-JVM contract + lifecycle for the input-panel visibility state machine
+ * (formerly Rust `chat_ui::input_panel_ui_state`, registry 38).
+ *
+ * Ports all 4 former Rust tests plus the original controller tests.
+ */
 class InputPanelUiStateControllerTest {
     private companion object {
         const val DEFAULT_JSON =
             """{"legendExpanded":false,"compactionMenuOpen":false,"promptPreviewExpanded":false,"exportMenuOpen":false}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native input-panel tests need RUST_ENABLED=true",
-            NativeCore.enabled,
+    private fun json(state: InputPanelUiStateDto): String =
+        InputPanelUiStateJson.encodeToString(InputPanelUiStateDto.serializer(), state)
+
+    private fun event(json: String): InputPanelUiStateEvent =
+        checkNotNull(parseInputPanelUiStateEvent(json)) { "valid event json: $json" }
+
+    private fun apply(state: InputPanelUiStateDto, eventJson: String): InputPanelUiStateDto =
+        state.apply(event(eventJson))
+
+    // ── Rust port: input_panel_ui_state.rs (4 tests) ─────────────────────────
+
+    @Test
+    fun defaultAndToggleExpansionsAreIndependent() {
+        val state = InputPanelUiStateDto()
+        assertEquals(DEFAULT_JSON, json(state))
+
+        val legend = apply(state, """{"type":"toggleLegend"}""")
+        assertEquals(
+            """{"legendExpanded":true,"compactionMenuOpen":false,"promptPreviewExpanded":false,"exportMenuOpen":false}""",
+            json(legend),
         )
+        assertTrue(legend.legendExpanded && !legend.promptPreviewExpanded)
+        val preview = apply(legend, """{"type":"togglePromptPreview"}""")
+        assertTrue(preview.legendExpanded && preview.promptPreviewExpanded)
+        val collapsed = apply(preview, """{"type":"toggleLegend"}""")
+        assertFalse(collapsed.legendExpanded)
+        assertTrue(collapsed.promptPreviewExpanded)
+        val bothClosed = apply(collapsed, """{"type":"togglePromptPreview"}""")
+        assertEquals(state, bothClosed)
+        // Explicit setters are idempotent and do not disturb sibling flags.
+        val set = apply(preview, """{"type":"setLegendExpanded","value":true}""")
+        assertEquals(preview, set)
+        assertEquals(preview, apply(preview, """{"type":"setLegendExpanded","value":true}"""))
+        val explicitClosed = apply(set, """{"type":"setPromptPreviewExpanded","value":false}""")
+        assertEquals(legend, explicitClosed)
     }
 
     @Test
+    fun compactionAndExportDropdownsOpenDismissSelect() {
+        val state = InputPanelUiStateDto()
+        val compactionOpen = apply(state, """{"type":"setCompactionMenuOpen","value":true}""")
+        assertTrue(compactionOpen.compactionMenuOpen)
+        // Dismissing only closes the menu.
+        val dismissed = apply(compactionOpen, """{"type":"setCompactionMenuOpen","value":false}""")
+        assertEquals(state, dismissed)
+        // Selecting an item closes the menu (rule holds for each entry); state idempotent.
+        val selected = apply(compactionOpen, """{"type":"setCompactionMenuOpen","value":false}""")
+        assertFalse(selected.compactionMenuOpen)
+        assertEquals(
+            compactionOpen,
+            apply(compactionOpen, """{"type":"setCompactionMenuOpen","value":true}"""),
+        )
+
+        val exportOpen = apply(state, """{"type":"setExportMenuOpen","value":true}""")
+        assertTrue(exportOpen.exportMenuOpen)
+        assertFalse(exportOpen.compactionMenuOpen)
+        val exportDismissed = apply(exportOpen, """{"type":"setExportMenuOpen","value":false}""")
+        assertEquals(state, exportDismissed)
+        // Opening both independently.
+        val both = apply(compactionOpen, """{"type":"setExportMenuOpen","value":true}""")
+        assertTrue(both.compactionMenuOpen && both.exportMenuOpen)
+        val compactionClosed = apply(both, """{"type":"setCompactionMenuOpen","value":false}""")
+        assertFalse(compactionClosed.compactionMenuOpen)
+        assertTrue(compactionClosed.exportMenuOpen)
+    }
+
+    @Test
+    fun malformedEventsAndResetCloseAreSafe() {
+        val dirty = apply(
+            apply(InputPanelUiStateDto(), """{"type":"toggleLegend"}"""),
+            """{"type":"setExportMenuOpen","value":true}""",
+        ).let { apply(it, """{"type":"togglePromptPreview"}""") }
+        for (bad in listOf(
+            """{"type":"unknown"}""",
+            """{"type":"setLegendExpanded"}""",
+            """{"type":"setLegendExpanded","value":1}""",
+            """{"type":"setLegendExpanded","value":"true"}""",
+            """{"type":"setCompactionMenuOpen","value":"yes"}""",
+            """{"type":"setPromptPreviewExpanded"}""",
+            """{"type":"setExportMenuOpen","value":null}""",
+            """{"type":"setExportMenuOpen","value":0}""",
+            """[]""",
+            """null""",
+            """{"type":7}""",
+            """{"type":"setLegendExpanded","value":true""",
+            "",
+            "not json",
+        )) {
+            assertNull("should reject $bad", parseInputPanelUiStateEvent(bad))
+        }
+        // Unknown fields on valid events are ignored; events still apply.
+        val closed = apply(dirty, """{"type":"setCompactionMenuOpen","value":true,"future":1}""")
+        assertTrue(closed.compactionMenuOpen)
+        assertTrue(closed.legendExpanded && closed.promptPreviewExpanded && closed.exportMenuOpen)
+        for (kind in listOf("reset", "close")) {
+            val cleared = apply(dirty, """{"type":"$kind"}""")
+            assertEquals(InputPanelUiStateDto(), cleared)
+            assertEquals(DEFAULT_JSON, json(cleared))
+            assertEquals(cleared, apply(cleared, """{"type":"$kind"}"""))
+        }
+    }
+
+    @Test
+    fun restoreDefaultsBlanksAndRejectsBadShapes() {
+        assertEquals(InputPanelUiStateDto(), decodeInputPanelUiState("  "))
+        assertEquals(InputPanelUiStateDto(), decodeInputPanelUiState("{}"))
+        assertEquals(InputPanelUiStateDto(), decodeInputPanelUiState(DEFAULT_JSON))
+        for (bad in listOf(
+            "[]",
+            "not json",
+            """{"legendExpanded":"yes"}""",
+            """{"compactionMenuOpen":1}""",
+            """{"promptPreviewExpanded":null}""",
+            """{"exportMenuOpen":0}""",
+            """{"legendExpanded":"true"}""",
+            """{"compactionMenuOpen":false,"exportMenuOpen":"false"}""",
+        )) {
+            assertNull("should reject $bad", decodeInputPanelUiState(bad))
+        }
+        val restored = checkNotNull(
+            decodeInputPanelUiState(
+                """{"legendExpanded":true,"compactionMenuOpen":false,"exportMenuOpen":true,"future":1}""",
+            ),
+        )
+        assertTrue(restored.legendExpanded && restored.exportMenuOpen)
+        assertFalse(restored.compactionMenuOpen || restored.promptPreviewExpanded)
+        assertEquals(
+            """{"legendExpanded":true,"compactionMenuOpen":false,"promptPreviewExpanded":false,"exportMenuOpen":true}""",
+            json(restored),
+        )
+    }
+
+    // ── Old controller tests ─────────────────────────────────────────────────
+
+    @Test
     fun defaultAndExpansionTogglesAreIndependent() {
-        requireNative()
         val controller = InputPanelUiStateController()
         try {
             assertFalse(
@@ -72,7 +201,6 @@ class InputPanelUiStateControllerTest {
 
     @Test
     fun compactionAndExportMenusOpenDismissSelectAndClosed() {
-        requireNative()
         val controller = InputPanelUiStateController()
         try {
             controller.setCompactionMenuOpen(true)
@@ -117,7 +245,6 @@ class InputPanelUiStateControllerTest {
 
     @Test
     fun invalidEventsRestoreSaverAndIndependentControllers() {
-        requireNative()
         val controller = InputPanelUiStateController()
         try {
             controller.toggleLegend()

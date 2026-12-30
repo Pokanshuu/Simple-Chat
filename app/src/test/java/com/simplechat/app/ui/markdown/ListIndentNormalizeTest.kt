@@ -67,4 +67,78 @@ class ListIndentNormalizeTest {
         val src = "第一段\n\n第二段\n"
         assertEquals(src, normalizeListIndent(src))
     }
+
+    // ── Rust 迁移：markdown_list_indent.rs 的 5 个用例（逐条平移） ──────────
+
+    @Test
+    fun `rust port - clamps over-indented body but keeps aligned body`() {
+        assertEquals(
+            "1. 标题\n\n   这是正文\n",
+            normalizeListIndent("1. 标题\n\n      这是正文\n"),
+        )
+        val aligned = "1. 标题\n\n   这是正文\n"
+        assertEquals(aligned, normalizeListIndent(aligned))
+    }
+
+    @Test
+    fun `rust port - nested markers keep indent and their body clamps to child column`() {
+        val src = "1. 标题\n\n   - 子项\n   - 子项二\n"
+        assertEquals(src, normalizeListIndent(src))
+        assertEquals(
+            "1. 标题\n\n   - 子项\n\n     子项续行\n",
+            normalizeListIndent("1. 标题\n\n   - 子项\n\n        子项续行\n"),
+        )
+    }
+
+    @Test
+    fun `rust port - paragraphs after list and plain text are untouched`() {
+        assertEquals(
+            "1. 标题\n\n   正文\n\n普通段落\n",
+            normalizeListIndent("1. 标题\n\n   正文\n\n普通段落\n"),
+        )
+        assertEquals("第一段\n\n第二段\n", normalizeListIndent("第一段\n\n第二段\n"))
+        assertEquals("", normalizeListIndent(""))
+    }
+
+    @Test
+    fun `rust port - code fences are untouched and task list content column is six`() {
+        val src = "1. 标题\n\n   ```\n      代码缩进\n   ```\n"
+        assertEquals(true, normalizeListIndent(src).contains("      代码缩进"))
+        val task = "- [ ] 任务\n\n      续行\n"
+        assertEquals(task, normalizeListIndent(task))
+        // Task content indent is 6: 8 spaces clamp down to 6, 7 spaces untouched.
+        assertEquals(
+            "- [ ] 任务\n\n      续行\n",
+            normalizeListIndent("- [ ] 任务\n\n        续行\n"),
+        )
+        // 7 spaces also exceed the task column (6) and clamp down to 6.
+        assertEquals(
+            "- [ ] 任务\n\n      续行\n",
+            normalizeListIndent("- [ ] 任务\n\n       续行\n"),
+        )
+    }
+
+    @Test
+    fun `rust port - ordered and unordered marker widths are recognised`() {
+        assertEquals(2, listMarkerWidth("- x"))
+        assertEquals(2, listMarkerWidth("* x"))
+        assertEquals(2, listMarkerWidth("+ x"))
+        assertEquals(6, listMarkerWidth("- [ ] x"))
+        assertEquals(6, listMarkerWidth("- [x] x"))
+        assertEquals(3, listMarkerWidth("1. x"))
+        assertEquals(3, listMarkerWidth("1) x"))
+        assertEquals(4, listMarkerWidth("12) x"))
+        assertEquals(5, listMarkerWidth("123. x"))
+        assertEquals(null, listMarkerWidth("-x"))
+        assertEquals(null, listMarkerWidth("1.x"))
+        assertEquals(null, listMarkerWidth("1."))
+        assertEquals(null, listMarkerWidth("plain"))
+        assertEquals(null, listMarkerWidth(""))
+        // A task box without the trailing content space is still a plain marker
+        // (former Rust byte-length guard: >= 6 bytes).
+        assertEquals(2, listMarkerWidth("- [ ]"))
+        // Sibling ordered items replace the same level rather than nesting deeper.
+        val mixed = "1. a\n2. b\n\n      正文\n"
+        assertEquals("1. a\n2. b\n\n   正文\n", normalizeListIndent(mixed))
+    }
 }

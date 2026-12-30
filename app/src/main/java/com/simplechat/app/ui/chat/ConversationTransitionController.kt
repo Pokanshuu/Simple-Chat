@@ -4,18 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Immutable conversation-transition snapshot owned by Rust
- * (`chat_ui::conversation_transition::ConversationTransitionState`). Default
+ * Immutable conversation-transition snapshot (formerly owned by Rust
+ * `chat_ui::conversation_transition::ConversationTransitionState`). Default
  * wire:
  * `{"switching":false,"loading":false,"showLoading":false,"previousConversationId":null}`.
  */
@@ -27,7 +22,7 @@ data class ConversationTransitionStateDto(
     val previousConversationId: String? = null,
 )
 
-/** JSON dialect shared with Rust (explicit nulls/defaults + forward-compatible reads). */
+/** JSON dialect of saved snapshots (explicit nulls/defaults + forward-compatible reads). */
 internal val ConversationTransitionJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -35,16 +30,17 @@ internal val ConversationTransitionJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust conversation-switch transition state
- * (`chat_ui::conversation_transition`), the 23rd independent Rust UI registry.
+ * Compose-facing holder for the conversation-switch transition state (formerly
+ * Rust `chat_ui::conversation_transition`, the 23rd independent UI registry).
  *
  * `ChatScreen` kept four fields around the dissolve/spinner flow:
  * `previousConversationId`, `switchingConversation`, `loadingConversation` and
- * `showLoading`. They now live in Rust:
- * - [beginConversationChange] starts the effect for a new id. Rust computes
- *   "from another conversation" from the previous id before storing it; a
- *   non-null id enters switching and is spinner-eligible only when previous
- *   was non-null. A null id clears switching/loading/show.
+ * `showLoading`. They now live in the pure-Kotlin [ConversationTransitionMachine]
+ * behind this controller:
+ * - [beginConversationChange] starts the effect for a new id. The machine
+ *   computes "from another conversation" from the previous id before storing
+ *   it; a non-null id enters switching and is spinner-eligible only when
+ *   previous was non-null. A null id clears switching/loading/show/previous.
  * - [finishConversationChange] clears switching/loading/show (effect finished
  *   or cancelled); the previous id survives.
  * - [showSpinner] is accepted only while loading (the delayed spinner effect
@@ -58,37 +54,18 @@ internal val ConversationTransitionJson: Json = Json {
 class ConversationTransitionController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: ConversationTransitionStateDto by mutableStateOf(ConversationTransitionStateDto())
+    /** Latest snapshot; corrupt restore JSON starts from defaults. */
+    var state: ConversationTransitionStateDto by mutableStateOf(
+        decodeConversationTransitionState(restoreJson) ?: ConversationTransitionStateDto(),
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ConversationTransitionController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Transition state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.conversationTransitionNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.conversationTransitionNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.conversationTransitionSnapshot(created)
-                ?: error("NativeCore.conversationTransitionSnapshot returned null for a fresh handle")
-            state = ConversationTransitionJson.decodeFromString(ConversationTransitionStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.conversationTransitionFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has released the controller. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val switching: Boolean get() = state.switching
     val loading: Boolean get() = state.loading
@@ -96,61 +73,49 @@ class ConversationTransitionController(restoreJson: String? = null) : Closeable 
     val previousConversationId: String? get() = state.previousConversationId
 
     /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
-    fun dispatch(eventJson: String): ConversationTransitionStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.conversationTransitionDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ConversationTransitionJson.decodeFromString(ConversationTransitionStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    fun dispatch(eventJson: String): ConversationTransitionStateDto? {
+        val event = parseConversationTransitionEvent(eventJson) ?: return null
+        return applySafely(event)
     }
 
-    /** Authoritative Rust snapshot for [saver]; falls back to last state after close. */
+    private fun applySafely(event: ConversationTransitionEvent): ConversationTransitionStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = state.apply(event)
+        state = next
+        next
+    }
+
+    /** Snapshot for [saver]; encodes the current state. */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.conversationTransitionSnapshot(current) else null
-        snapshot ?: ConversationTransitionJson.encodeToString(ConversationTransitionStateDto.serializer(), state)
+        ConversationTransitionJson.encodeToString(ConversationTransitionStateDto.serializer(), state)
     }
 
-    /** Releases the native handle and resets [state]; idempotent. */
+    /** Marks the controller closed and resets [state]; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = ConversationTransitionStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.conversationTransitionFree(current)
         }
     }
 
     /** Start the switch effect for [conversationId] (`null` when there is no conversation). */
-    fun beginConversationChange(conversationId: String?): ConversationTransitionStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "beginConversationChange")
-            put("conversationId", conversationId?.let(::JsonPrimitive) ?: JsonNull)
-        }.toString(),
-    )
+    fun beginConversationChange(conversationId: String?): ConversationTransitionStateDto? =
+        applySafely(ConversationTransitionEvent.BeginConversationChange(conversationId))
 
     /** Finish/cancel the switch effect: clear switching, loading and showLoading. */
-    fun finishConversationChange(): ConversationTransitionStateDto? = dispatch("""{"type":"finishConversationChange"}""")
+    fun finishConversationChange(): ConversationTransitionStateDto? =
+        applySafely(ConversationTransitionEvent.FinishConversationChange)
 
-    /** Delayed spinner effect result (ignored by Rust unless loading). */
-    fun showSpinner(): ConversationTransitionStateDto? = dispatch("""{"type":"showSpinner"}""")
+    /** Delayed spinner effect result (ignored unless loading). */
+    fun showSpinner(): ConversationTransitionStateDto? =
+        applySafely(ConversationTransitionEvent.ShowSpinner)
 
     /** Hide the spinner without ending the switch. */
-    fun hideSpinner(): ConversationTransitionStateDto? = dispatch("""{"type":"hideSpinner"}""")
+    fun hideSpinner(): ConversationTransitionStateDto? =
+        applySafely(ConversationTransitionEvent.HideSpinner)
 
-    /** Clear all transition state while keeping the handle usable. */
-    fun reset(): ConversationTransitionStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear all transition state while keeping the controller usable. */
+    fun reset(): ConversationTransitionStateDto? = applySafely(ConversationTransitionEvent.Reset)
 
     companion object {
         fun restore(savedJson: String?): ConversationTransitionController = ConversationTransitionController(savedJson)

@@ -68,7 +68,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.res.vectorResource
 import com.simplechat.app.R
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.ui.common.simpleRowClick
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simplechat.app.ui.common.surfaceShadow
@@ -209,15 +208,23 @@ internal fun InputBar(
      *
      * 有字时长按要让位给**选词** —— 那是文本框自己的默认语义，抢掉它编辑会变得很难用。
      */
-    val controls = if (NativeCore.enabled) ComposerControls(NativeCore.composerView(
-        text.isNotEmpty(), text.isNotBlank(), pendingCount, sendAllowed, streaming,
-        voiceState.active, holdToTalkEnabled, expanded, fieldFocused, visualLines,
-        thinkingEnabled, webSearchEnabled,
-    )) else null
-    val showExpand = controls?.expand ?: (!voiceState.active &&
-        (expanded || (text.isNotEmpty() && visualLines >= ExpandAtVisualLines)))
-    val holdToTalkActive = controls?.record ?: (holdToTalkEnabled && text.isEmpty() && !expanded && !fieldFocused)
-    val stopAction = controls?.stop ?: streaming
+    val controls = composerView(
+        hasText = text.isNotEmpty(),
+        hasContent = text.isNotBlank(),
+        attachments = pendingCount,
+        allowed = sendAllowed,
+        generating = streaming,
+        recording = voiceState.active,
+        voice = holdToTalkEnabled,
+        expanded = expanded,
+        focused = fieldFocused,
+        lines = visualLines,
+        thinking = thinkingEnabled,
+        search = webSearchEnabled,
+    )
+    val showExpand = controls.offerExpand
+    val holdToTalkActive = controls.offerRecord
+    val stopAction = controls.primary == ComposerPrimaryAction.Stop
 
     val focusOnTap by rememberUpdatedState<() -> Unit> {
         if (!voiceState.active) {
@@ -483,7 +490,7 @@ internal fun InputBar(
                                     // 编辑已发送的用户消息：左下保留星星菜单，隐藏设置 / 上下文 / 附件；
                                     // 右侧是「仅保存」胶囊 + 无文字发送箭头（重发），与 main 的编辑布局一致。
                                     ThinkingToggle(
-                                        enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
+                                        enabled = controls.toolsActive,
                                         expanded = thinkingPanelOpen,
                                         onClick = onOpenThinkingPanel,
                                     )
@@ -522,7 +529,7 @@ internal fun InputBar(
                                             },
                                         )
                                         ToolbarAction.Thinking -> ThinkingToggle(
-                                            enabled = controls?.tools ?: (thinkingEnabled || webSearchEnabled),
+                                            enabled = controls.toolsActive,
                                             expanded = thinkingPanelOpen,
                                             onClick = onOpenThinkingPanel,
                                         )
@@ -569,7 +576,7 @@ internal fun InputBar(
                                 SendButton(
                                     streaming = stopAction,
                                     large = gpt,
-                                    enabled = controls?.enabled ?: (streaming || (sendAllowed && (text.isNotBlank() || pendingCount > 0))),
+                                    enabled = controls.primary != ComposerPrimaryAction.Disabled,
                                     imageMode = imageMode,
                                     editAndSend = editingUserMessage,
                                     onClick = {
@@ -596,7 +603,6 @@ private val ImageToolbar = listOf(ToolbarAction.Attach)
 private val EditToolbar = listOf(ToolbarAction.Spacer)
 
 private const val ComposerRevealDelayMs = 40
-private const val ExpandAtVisualLines = 4
 
 /** 输入栏第二行的统一控件高度。 */
 private val RowButtonSize = 32.dp
@@ -834,14 +840,4 @@ fun IconAction(
         iconSize = 24.dp,
         tint = tint,
     )
-}
-
-/** Matches android-bridge.composerView; no JNI allocation on each keystroke. */
-@JvmInline
-private value class ComposerControls(val bits: Int) {
-    val enabled get() = bits and 3 != 0
-    val stop get() = bits and 2 != 0
-    val expand get() = bits and 4 != 0
-    val record get() = bits and 8 != 0
-    val tools get() = bits and 16 != 0
 }
