@@ -15,20 +15,9 @@ import com.simplechat.app.ui.settings.ConversationWallpaperEditor
 import com.simplechat.app.ui.settings.toWallpaperState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,13 +32,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import com.simplechat.app.ui.theme.LocalBubbleBackdrop
@@ -58,7 +43,6 @@ import com.simplechat.app.ui.theme.rememberBubbleBackdrop
 import com.simplechat.app.ui.theme.recordBubbleBackdrop
 import androidx.compose.ui.graphics.layer.drawLayer
 import com.simplechat.app.ui.theme.sharedSceneBackground
-import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.data.InterfaceControl
 import androidx.compose.runtime.Composable
@@ -78,19 +62,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.offset
@@ -118,38 +97,26 @@ import com.simplechat.app.R
 import com.simplechat.app.data.nativeImageAdapter
 import com.simplechat.app.data.imageAspectRatios
 import com.simplechat.app.ui.common.CapsuleButton
-import com.simplechat.app.ui.common.controlPalette
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AttachmentImport
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.userMessage
-import com.simplechat.app.db.MessageDeletionScope
-import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.ui.common.ReadAloudEnabled
-import com.simplechat.app.ui.common.SoftShape
-import com.simplechat.app.ui.common.AppConfirmDialog
 import com.simplechat.app.ui.common.AppIcons
 import android.widget.Toast
-import com.simplechat.app.ui.common.surfaceShadow
-import com.simplechat.app.ui.favorites.FavoriteFoldersSheet
-import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.ui.common.LoadingIndicator
 import com.simplechat.app.ui.common.MotionEasing
-import com.simplechat.app.ui.common.SimpleDialogTextAction
 import com.simplechat.app.ui.common.dismissKeyboardOnTouch
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.drawWallpaper
-import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
 import com.simplechat.app.ui.theme.backdropSource
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.Saver
@@ -204,9 +171,6 @@ private val BottomFadeDrop = 0.dp
 /** Keep the plain-drawn top bar above the Haze layered chat body. */
 private const val TopBarLayer = 1f
 
-/** 当前打开的 AI 回复编辑器；底部按钮选择保存或修改并续写。 */
-private data class AiEditRequest(val target: UiMessage)
-
 /**
  * 对话主界面。
  *
@@ -251,8 +215,6 @@ fun ChatScreen(
      */
     val chatOverlay = remember { ChatOverlayController() }
     DisposableEffect(chatOverlay) { onDispose { chatOverlay.close() } }
-    val deleteTarget = chatOverlay.deleteMessageId?.let { id -> vm.messages.firstOrNull { it.id == id } }
-
     /**
      * 编辑器按明确动作区分：用户消息在输入栏选择保存或重发；AI 回复支持纯保存与「修改并续写」。
      *
@@ -292,9 +254,6 @@ fun ChatScreen(
      */
     val chatStatus = remember { ChatStatusController() }
     DisposableEffect(chatStatus) { onDispose { chatStatus.close() } }
-    val attachError = chatStatus.attachError
-    val fileUploads = chatStatus.fileUploads
-    val speechError = chatStatus.speechError
     val voiceCancelling = chatStatus.voiceCancelling
     val voiceTapMode = chatStatus.voiceTapMode
     val voice = rememberVoiceInput()
@@ -327,7 +286,6 @@ fun ChatScreen(
     val favoriteIdByMessage by vm.favoriteIdByMessage.collectAsStateWithLifecycle()
     val favoriteFolders by vm.favoriteFolders.collectAsStateWithLifecycle()
     val favoriteMemberships by vm.favoriteMemberships.collectAsStateWithLifecycle()
-    val favoriteSheetMessage = chatOverlay.favoriteSheetMessageId?.let { id -> vm.messages.firstOrNull { it.id == id } }
 
     val microphonePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -556,60 +514,7 @@ fun ChatScreen(
 
     // ── 导出当前对话 ──────────────────────────────────────
     val scope = rememberCoroutineScope()
-
-    /** 两个导出口共用：拿到目标位置后写文件。 */
-    suspend fun exportTo(uri: Uri, markdown: Boolean) {
-        val id = vm.currentConversationId
-        var saved = false
-        var staged: java.io.File? = null
-        try {
-            if (id == null) { chatTransients.showExportHint(Res.get(R.string.chat_export_empty)); return }
-            val file = java.io.File.createTempFile("chat-export-", ".tmp", context.cacheDir)
-            staged = file
-            withContext(Dispatchers.IO) {
-                vm.exportConversationFile(file, id, markdown)
-                com.simplechat.app.data.copyExportFile(file, {
-                    context.contentResolver.openOutputStream(uri, "wt") ?: error(Res.get(R.string.error_write_failed))
-                })
-            }
-            saved = true
-            chatTransients.showExportHint(Res.get(R.string.export_done))
-        } catch (error: kotlinx.coroutines.CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            chatTransients.showExportHint(Res.get(R.string.export_failed, error.userMessage()))
-        } finally {
-            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                staged?.delete()
-                if (!saved) runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
-            }
-        }
-    }
-
-    /** 导出文件名：会话标题去掉文件系统不认的字符。 */
-    fun exportFileName(extension: String): String {
-        val base = vm.conversationTitle()
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            // 40 个字符足够放下绝大多数标题；截断后把悬空的左括号/空白收掉，
-            // 免得出现「…（副本 .md」这种切一半的名字
-            .take(40)
-            .trim()
-            .trimEnd('（', '(', '[', '<', ' ', '·', '-', '_')
-            .ifBlank { "conversation" }
-        return "$base.$extension"
-    }
-
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) scope.launch { exportTo(uri, markdown = false) }
-    }
-
-    val exportMarkdownLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/markdown"),
-    ) { uri ->
-        if (uri != null) scope.launch { exportTo(uri, markdown = true) }
-    }
+    val export = rememberChatExportLaunchers(vm, chatTransients, scope, context)
 
     // ── 附件 ──────────────────────────────────────────────
     //
@@ -1361,29 +1266,14 @@ fun ChatScreen(
         },
         start = historyUnderlay,
         end = {
-            val surface = floatingPanelSurface(InterfaceControl.MESSAGE_INDEX)
-            Box(Modifier.fillMaxSize()) {
-                Box(Modifier.matchParentSize().drawBehind {
-                    drawRect(colors.pageBackground)
-                })
-                // 抽屉底层是全高直边侧栏，不是独立圆角卡片：完全展开时圆角只属于
-                // 前景对话页（RevealScaffold 裁剪）；否则侧栏自己也会切出一个圆角，
-                // 视觉上变成“侧栏带圆角、对话页是直角”。
-                Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, source = null)
-                    .statusBarsPadding().navigationBarsPadding()) {
-                    GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
-                        MessageIndexContent(messageIndexEntries, listState, messageRows) { entry ->
-                            reveal.close()
-                            scope.launch {
-                                val rowIndex = messageRows.indexOfFirst { it.key == entry.id }
-                                if (rowIndex < 0) return@launch
-                                listState.scrollToItem(rowIndex, 0)
-                                if (!listState.isAtBottom()) scrollFollow.detach()
-                            }
-                        }
-                    }
-                }
-            }
+            ChatMessageIndexPanel(
+                entries = messageIndexEntries,
+                listState = listState,
+                messageRows = messageRows,
+                onClose = { reveal.close() },
+                onScrolledAwayFromBottom = { scrollFollow.detach() },
+                scope = scope,
+            )
         },
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1818,30 +1708,7 @@ fun ChatScreen(
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
-                vm.retrySkipNotice?.let { notice ->
-                    BannerBar(notice, vm::dismissRetrySkipNotice, vm::muteRetrySkipNotice)
-                }
-                vm.imageSkipNotice?.let { message ->
-                    BannerBar(message = message, onDismiss = vm::dismissImageSkipNotice,
-                        onNeverRemind = vm::neverRemindImageSkip)
-                }
-                vm.banner?.let { message ->
-                    BannerBar(message = message, onDismiss = { vm.dismissBanner() })
-                }
-
-                attachError?.let { message ->
-                    BannerBar(message = message, onDismiss = { chatStatus.setAttachError(null) })
-                }
-                if (fileUploads > 0) Row(verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    LoadingIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.service_uploading), modifier = Modifier.padding(start = 8.dp),
-                        style = MaterialTheme.typography.labelMedium)
-                }
-
-                speechError?.let { message ->
-                    BannerBar(message = message, onDismiss = { chatStatus.setSpeechError(null) })
-                }
+                ChatBanners(vm, chatStatus)
 
                 fun submitUserEdit(action: UserMessageEditAction) {
                     val draftKey = composerOwner ?: return
@@ -2192,39 +2059,11 @@ fun ChatScreen(
                                 onSelect = { composerUi.setImageAspectRatio(it.ifEmpty { null }); composerUi.closePanel() },
                             )
                         }
-                        InputPanelState.THINKING -> {
-                            ThinkingPanelContent(
-                                settings = vm.settings,
-                                onSettingsChange = { vm.updateSettings(it) },
-                                models = vm.models,
-                                onRefreshModels = { vm.refreshModels() },
-                                refreshing = vm.refreshingModels,
-                                hint = vm.modelHint,
-                                showWebSearch = vm.supportsWebSearch,
-                                webSearchEnabled = vm.effectiveWebSearch,
-                                toolsFrozen = vm.toolsFrozen,
-                                automaticWebSearch = vm.automaticWebSearch,
-                                onConfigureApi = { composerUi.closePanel(); onConfigureApi() },
-                                onToggleWebSearch = { vm.toggleWebSearch() },
-                                supportsExplicitThinkingOff = vm.apiStyle == ApiStyle.ANTHROPIC &&
-                                    com.simplechat.app.net.claudeAdaptiveModel(vm.settings.model.id)?.canDisableThinking != false,
-                            )
+                        InputPanelState.THINKING -> ChatThinkingPanelPage(vm) {
+                            composerUi.closePanel()
+                            onConfigureApi()
                         }
-                        InputPanelState.STATS -> {
-                            ContextPanelContent(
-                                stats = vm.contextStats,
-                                usage = vm.lastUsage,
-                                showUsageCost = com.simplechat.app.net.isOfficialDeepSeekEndpoint(vm.attachmentSettings.baseUrl),
-                                compaction = vm.activeCompaction,
-                                compacting = vm.compacting,
-                                compactionStatus = vm.compactionStatus,
-                                onCompact = { vm.compactContext() },
-                                onCompactWithDetail = { vm.compactContext(it) },
-                                onCancelCompact = { vm.cancelCompaction() },
-                                onClearCompaction = { vm.clearCompaction() },
-                                onUpdateSummary = { vm.updateCompactionSummary(it) },
-                            )
-                        }
+                        InputPanelState.STATS -> ChatContextStatsPanelPage(vm)
                         InputPanelState.SETTINGS -> {
                             ConversationSettingsPanelContent(
                                 settings = vm.settings,
@@ -2247,22 +2086,8 @@ fun ChatScreen(
                                     composerUi.closePanel()
                                     chatTransients.openWallpaperEditor()
                                 }),
-                                onExportMarkdown = if (vm.currentConversationId != null) {
-                                    {
-                                        chatTransients.clearExportHint()
-                                        exportMarkdownLauncher.launch(exportFileName("md"))
-                                    }
-                                } else {
-                                    null
-                                },
-                                onExportJson = if (vm.currentConversationId != null) {
-                                    {
-                                        chatTransients.clearExportHint()
-                                        exportJsonLauncher.launch(exportFileName("json"))
-                                    }
-                                } else {
-                                    null
-                                },
+                                onExportMarkdown = if (vm.currentConversationId != null) export.exportMarkdown else null,
+                                onExportJson = if (vm.currentConversationId != null) export.exportJson else null,
                                 exportHint = chatTransients.exportHint,
                             )
                         }
@@ -2273,41 +2098,6 @@ fun ChatScreen(
             }
         }
 
-        val backToBottom: @Composable () -> Unit = {
-            Box(Modifier.fillMaxSize()) {
-                // Outside the recorded scene: this button samples that scene itself.
-                val atBottom by rememberIsAtBottom(listState)
-                BackToBottomButton(
-                    /*
-                     * ★ 显隐判据里必须有 `detached`（用户主动离开底部），**不能只有 `!atBottom`**。
-                     *
-                     * `!atBottom` 在**跟随过程中**会以内容到达的节奏来回翻：每来一批字
-                     * `canScrollForward` 变真 → 按钮冒出来；跟底把它吃掉 → 又变假 → 按钮消失。
-                     * 表现就是"一触发跟底，按钮就不停闪烁"。
-                     *
-                     * `detached` 是**意图**而不是**位置**：跟随期间它一直是假，
-                     * 所以跟底时这个按钮压根不存在 —— 正是要的。
-                     * 留 `!atBottom` 只是为了避免"明明已经在底部还挂着一个回到底部"。
-                     */
-                    visible = panel == InputPanelState.NONE && !shareSelection.active && vm.messages.isNotEmpty() && detached && !atBottom,
-                    // 生成中在按钮外圈转一圈进度环；生成完自动消失
-                    generating = vm.isStreaming,
-                    onClick = {
-                        // 用户显式要"看最新的" —— 这是少数几个该主动滚动的地方之一
-                        resumeFollowing()
-                        scope.launch {
-                            // Remove the search-only padding before computing the normal content bottom.
-                            withFrameNanos { }
-                            listState.scrollToBottom()
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 12.dp)
-                        .offset { IntOffset(0, -inputAreaHeight.value) },
-                )
-            }
-        }
         androidx.compose.runtime.CompositionLocalProvider(
             com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
             LocalBubbleBackdrop provides bubbleBackdrop,
@@ -2341,7 +2131,18 @@ fun ChatScreen(
             contents = listOf(backdrop, {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
-                ) { backToBottom() }
+                ) {
+                    ChatBackToBottomSlot(
+                        vm = vm,
+                        listState = listState,
+                        panel = panel,
+                        shareSelection = shareSelection,
+                        detached = detached,
+                        inputAreaHeight = inputAreaHeight,
+                        onResumeFollowing = { resumeFollowing() },
+                        scope = scope,
+                    )
+                }
             }, {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,
@@ -2395,411 +2196,42 @@ fun ChatScreen(
             onDismiss = { chatTransients.closeWallpaperEditor() },
         )
     }
-    // ── AI 回复编辑：同一张卡片由底部按钮选择保存或续写 ───────────
+    // ── 弹窗 / overlay（AI 编辑、图片查看与裁剪、删除确认、收藏夹面板）─────
+    // 实现见 ChatScreenParts2.kt；这里只传当前快照与动作回调。
 
-    aiEditTarget?.let { request ->
-        val target = request.target
-        AiEditDialog(
-            initial = target.content,
-            initialReasoning = editableReasoningOf(target),
-            onDismiss = { chatOverlay.hideAiEdit() },
-            onSave = { text, editedReasoning ->
-                chatOverlay.hideAiEdit()
-                vm.editMessage(target, text, resend = false, editedReasoning = editedReasoning)
-            },
-            onContinue = { text, editedReasoning ->
-                chatOverlay.hideAiEdit()
-                requestResend(
-                    target = target,
-                    text = text,
-                    attachments = target.attachments,
-                    editedReasoning = editedReasoning,
-                )
-            },
-        )
-    }
-
-
-
-    // ── 图片放大查看 ──────────────────────────────────────
-
-    // 查看器只存目标（纯 Kotlin `ChatViewerMachine`）；图片列表/选中项按实时消息或待发列表解析。
-    val viewerTarget = chatViewer.viewer
-    if (viewerTarget != null) {
-        when (viewerTarget.source) {
-            "message" -> {
-                val targetId = viewerTarget.messageId
-                val ordinal = viewerTarget.imageOrdinal
-                val targetImages = targetId
-                    ?.let { id -> vm.messages.firstOrNull { it.id == id } }
-                    ?.attachments?.filter { it.isImage }.orEmpty()
-                val initial = ordinal?.let { targetImages.getOrNull(it) }
-                if (initial != null) {
-                    val allImages = vm.messages.flatMap { item -> item.attachments.filter { it.isImage } }
-                    val initialIndex = allImages.indexOf(initial).coerceAtLeast(0)
-                    AttachmentViewerDialog(
-                        images = allImages,
-                        initial = initial,
-                        initialIndex = initialIndex,
-                        onDismiss = { chatViewer.dismissViewer() },
-                    )
-                } else {
-                    LaunchedEffect(viewerTarget) { chatViewer.dismissViewer() }
-                }
-            }
-            "pending" -> {
-                val imageList = (if (imageMode) referenceImages[composerKey].orEmpty() else pending)
-                    .filter { it.isImage }
-                val pendingIndex = viewerTarget.imageIndex
-                val initial = pendingIndex?.let { imageList.getOrNull(it) }
-                if (pendingIndex != null && initial != null) {
-                    AttachmentViewerDialog(
-                        images = imageList,
-                        initial = initial,
-                        initialIndex = pendingIndex,
-                        onDismiss = { chatViewer.dismissViewer() },
-                        onCrop = if (viewerTarget.allowCrop) {
-                            { target ->
-                                chatViewer.beginCrop()
-                                scope.launch {
-                                    val bitmap = com.simplechat.app.data.AttachmentImport.decodeImage(context, target)
-                                    if (bitmap != null) {
-                                        if (chatViewer.cropIndex == pendingIndex) cropBitmap = bitmap
-                                    } else {
-                                        chatViewer.finishCrop()
-                                    }
-                                }
-                            }
-                        } else null,
-                    )
-                } else {
-                    LaunchedEffect(viewerTarget, imageList.size) { chatViewer.dismissViewer() }
-                }
-            }
-            else -> LaunchedEffect(viewerTarget) { chatViewer.dismissViewer() }
-        }
-    }
-
-    // ── 待发送附件裁剪（通用裁剪器，docs/32 §32.6.5）──────────────
-
-    val cropIndex = chatViewer.cropIndex
-    if (cropIndex != null) {
-        val pendingImages = pending.filter { it.isImage }
-        val cropTarget = pendingImages.getOrNull(cropIndex)
-        val bitmap = cropBitmap
-        if (cropTarget != null && bitmap != null) {
-            val image = remember(bitmap) { bitmap.asImageBitmap() }
-            com.simplechat.app.ui.common.ImageCropper(
-                image = image,
-                aspects = com.simplechat.app.ui.common.attachmentCropAspects(),
-                onDismiss = {
-                    cropBitmap = null
-                    chatViewer.finishCrop()
-                },
-                onConfirm = { rect ->
-                    val target = cropTarget
-                    cropBitmap = null
-                    chatViewer.finishCrop()
-                    scope.launch {
-                        val updated = com.simplechat.app.data.AttachmentImport.crop(
-                            bitmap,
-                            target,
-                            android.graphics.Rect(Math.round(rect.left), Math.round(rect.top), Math.round(rect.right), Math.round(rect.bottom)),
-                        )
-                        pending = pending.map { if (it === target) updated else it }
-                    }
-                },
-            )
-        } else if (cropTarget == null) {
-            LaunchedEffect(cropIndex, pending.size) {
-                cropBitmap = null
-                chatViewer.finishCrop()
-            }
-        }
-    }
-
-    // ── 删除单条确认 ──────────────────────────────────────
-
-    deleteTarget?.takeIf { canDeleteMessages }?.let { target ->
-        AppConfirmDialog(
-            title = stringResource(R.string.msg_delete_title),
-            message = if (target.role == MessageRole.ASSISTANT) {
-                stringResource(R.string.msg_delete_reply_body, stringResource(R.string.msg_delete_body))
-            } else {
-                stringResource(R.string.msg_delete_body)
-            },
-            confirmText = stringResource(R.string.msg_delete_current_version),
-            secondaryText = stringResource(R.string.msg_delete_all_versions),
-            tertiaryText = stringResource(R.string.msg_delete_current_and_following),
-            destructive = true,
-            onDismiss = { chatOverlay.hideDelete() },
-            onConfirm = {
-                chatOverlay.hideDelete()
-                vm.deleteMessage(target, MessageDeletionScope.CURRENT_KEEP_BRANCHES) {
-                    anchorVisibleRows()
-                }
-            },
-            onSecondary = {
-                chatOverlay.hideDelete()
-                vm.deleteMessage(target, MessageDeletionScope.ALL_VERSIONS) {
-                    anchorVisibleRows()
-                }
-            },
-            onTertiary = {
-                chatOverlay.hideDelete()
-                vm.deleteMessage(target, MessageDeletionScope.CURRENT_AND_DESCENDANTS) {
-                    anchorVisibleRows()
-                }
-            },
-        )
-    }
-
-    val pendingDeleteGroups = if (chatOverlay.pendingDeleteGroups) shareSelection.selected(shareGroups) else null
-    pendingDeleteGroups?.takeIf { canDeleteMessages && it.isNotEmpty() }?.let { selectedGroups ->
-        /*
-         * 多选删除的勾选粒度是**单条消息**，但真正删除时要按"轮"展开：
-         * 只删用户消息会留下一条没有提问的 AI 回复（实测 bug：删除后那条回复
-         * 还挂在时间线上，后续消息的角色交替也乱了）。展开规则见
-         * [deletionMessageIds]，纯函数有单测。
-         */
-        val selectedIds = remember(selectedGroups) {
-            selectedGroups.flatMap { group -> group.messages.map { it.id } }.toSet()
-        }
-        val deletionIds = remember(selectedIds, visibleShareMessages) {
-            deletionMessageIds(visibleShareMessages, selectedIds)
-        }
-        AppConfirmDialog(
-            title = stringResource(R.string.share_delete_title),
-            message = stringResource(R.string.share_delete_warning, deletionIds.size),
-            confirmText = stringResource(R.string.share_delete_confirm),
-            destructive = true,
-            onDismiss = { chatOverlay.hidePendingDeleteGroups() },
-            onConfirm = {
-                val messageIds = deletionIds.toList()
-                chatOverlay.hidePendingDeleteGroups()
-                shareSelection.close()
-                chatSelection.setDeleteSelectionMode(false)
-                vm.deleteSelectedVersions(messageIds) {
-                    anchorVisibleRows()
-                }
-            },
-        )
-    }
-    favoriteSheetMessage?.let { message ->
-        val favoriteId = favoriteIdByMessage[message.id]
-        val selectedFolders = favoriteMemberships
-            .filter { it.favoriteId == favoriteId }
-            .map { it.folderId }
-        FavoriteFoldersSheet(
-            folders = favoriteFolders,
-            counts = favoriteMemberships.groupingBy { it.folderId }.eachCount(),
-            selected = selectedFolders,
-            confirmText = stringResource(R.string.action_save),
-            onDismiss = { chatOverlay.hideFavoriteSheet() },
-            onApply = { folderIds ->
-                vm.setFavoriteFolders(message.id, folderIds)
-                chatOverlay.hideFavoriteSheet()
-            },
-            // 与收藏页同一个面板：标题行右侧「新建收藏夹」，失败（重名/空/上限）由面板内提示
-            onCreate = { name, done -> vm.createFavoriteFolder(name, done) },
-        )
-    }
-}
-
-/**
- * Isolate the composer-height read from the large recorded message subtree.
- * Expanding the composer then recomposes only the scroll-bar overlay instead
- * of the message viewport behind it.
- */
-@Composable
-private fun ChatScrollBarSlot(
-    state: ChatScrollBarState,
-    listState: LazyListState,
-    modifier: Modifier = Modifier,
-    bottomInsetPx: () -> Int,
-    contentKey: Any? = null,
-) {
-    ChatScrollBar(
-        state = state,
-        listState = listState,
-        modifier = modifier,
-        bottomInsetPx = bottomInsetPx(),
-        contentKey = contentKey,
-    )
-}
-
-/**
- * 「回到底部」悬浮按钮。
- *
- * 抽成独立组件而不是内联写：内联时它处在根 `Column` 的作用域里，
- * `AnimatedVisibility` 会解析到 **`ColumnScope` 的那个扩展**，
- * 而这里需要的是顶层版本（我们要的是"在 Box 里对齐"而不是"在 Column 里换行"）。
- */
-@Composable
-internal fun BackToBottomButton(
-    visible: Boolean,
-    generating: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    GlassForeground(InterfaceControl.SCROLL_BUTTON) {
-        val colors = LocalChatColors.current
-        val surface = floatingPanelSurface(InterfaceControl.SCROLL_BUTTON)
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(120)) +
-                scaleIn(initialScale = 0.85f, animationSpec = tween(180, easing = MotionEasing)),
-            exit = fadeOut(tween(90)) +
-                scaleOut(targetScale = 0.85f, animationSpec = tween(120)),
-            modifier = modifier,
-        ) {
-            /*
-             * 外层只负责"尺寸恒定为 32dp"。环画在它里面、但**不裁剪**，
-             * 于是可以压到按钮边上；节点尺寸不变，环出现/消失时按钮落点一动不动。
-             */
-            Box(modifier = Modifier.size(32.dp)) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .surfaceShadow(
-                            shape = CircleShape,
-                            spec = AppTheme.tokens.shadow.floating,
-                            opacity = surface.alpha,
-                        )
-                        .clip(CircleShape)
-                        .floatingGlassBackground(colors.card, InterfaceControl.SCROLL_BUTTON, surface)
-                        .border(1.dp, colors.outline, CircleShape)
-                        .clickable(onClick = onClick),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = AppIcons.ArrowDown,
-                        contentDescription = stringResource(R.string.chat_scroll_bottom),
-                        tint = colors.processText,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-
-                /*
-                 * 环是**后面那个兄弟** → 画在按钮上层。
-                 * 这一条是"能压住按钮边缘"的前提，见 [GeneratingRing]。
-                 * 它没有手势修饰符，不会挡住按钮的点击。
-                 */
-                if (generating) {
-                    GeneratingRing(Modifier.matchParentSize())
-                }
-            }
-        }
-    }
-}
-
-/**
- * 进度环的几何。
- *
- * [RingOffset] 是环的**中心线**相对按钮边缘的外移量：
- * - `0` = 中心线正好压在边缘上（里侧一半压在按钮上、外侧一半露出来）
- * - 正值 = 往外让开（越大越松）
- * - 负值 = 往里压得更深
- *
- * 现在取 `0`：**不留空隙，且有一半压在按钮沿上** —— 环看着是"长在按钮边上"的。
- */
-private val RingOffset = 0.dp
-private val RingStroke = 2.dp
-
-/** 进度环转一圈的时间。和 Material 的不确定进度环一个量级 —— 不慌不忙。 */
-private const val RingSpinMs = 1100
-
-/**
- * 生成中：一圈转动的进度环，画在按钮的**上层**。
- *
- * ### 两个几何上的坎
- *
- * 1. **节点尺寸必须是按钮那一份（32dp）。** 把盒子撑大再把按钮居中，盒子的右下角
- *    是钉在屏幕上的，按钮就会跟着往左上挪 —— 环一出现按钮跳一下。所以这里用
- *    `matchParentSize()`，环靠 `DrawScope` 默认**不裁剪**画到节点外面去。
- * 2. **必须画在按钮的后面那个兄弟位**（见调用处）。画在下面的话，按钮不透明的底
- *    和描边会把环压住，"压着按钮边缘"就做不到，只能往外让 —— 看着就是"有空隙"。
- *
- * 画法是「一圈淡色轨道 + 一段约 90° 的实色弧」：轨道让"环"始终完整，
- * 弧负责转。只画弧的话视觉上是一小段线在绕圈，读起来不像"进度"。
- */
-@Composable
-private fun GeneratingRing(modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.primary
-    val transition = rememberInfiniteTransition(label = "generatingRing")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(RingSpinMs, easing = LinearEasing)),
-        label = "generatingRingAngle",
-    )
-    val density = LocalDensity.current
-    val offset = with(density) { RingOffset.toPx() }
-    val stroke = with(density) { RingStroke.toPx() }
-
-    Canvas(modifier = modifier) {
-        val radius = size.minDimension / 2f + offset
-        val center = Offset(size.width / 2f, size.height / 2f)
-        drawCircle(
-            color = color.copy(alpha = 0.18f),
-            radius = radius,
-            center = center,
-            style = Stroke(width = stroke),
-        )
-        drawArc(
-            color = color,
-            startAngle = angle,
-            sweepAngle = 90f,
-            useCenter = false,
-            topLeft = Offset(center.x - radius, center.y - radius),
-            size = Size(radius * 2f, radius * 2f),
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-    }
-}
-
-/** 复制到系统剪贴板。用平台 API 而不是 Compose 的剪贴板封装 —— 后者近年改过两轮签名。 */
-private fun copyToClipboard(context: android.content.Context, text: String) {
-    val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-        as? android.content.ClipboardManager ?: return
-    manager.setPrimaryClip(android.content.ClipData.newPlainText("message", text))
-}
-
-/** 顶部错误条。可手动关闭，避免一直占据视线。 */
-@Composable
-internal fun BannerBar(message: String, onDismiss: () -> Unit, onNeverRemind: (() -> Unit)? = null) {
-    val colors = LocalChatColors.current
-    // 提示条布局、圆角底色、消息单行权重与小型圆形关闭钮全部来自共享
-    // SimpleBannerBar；App 只注入主题色/字体、关闭文案与“不再提醒”Material 按钮槽位。
-    SimpleBannerBar(
-        message = message,
-        onDismiss = onDismiss,
-        closeIcon = AppIcons.Close,
-        closeContentDescription = stringResource(R.string.chat_banner_close),
-        palette = controlPalette(),
-        shape = SoftShape,
-        containerColor = colors.capsuleSelected,
-        textColor = MaterialTheme.colorScheme.onSurface,
-        closeTint = colors.processText,
-        textStyle = MaterialTheme.typography.labelMedium,
-        action = if (onNeverRemind != null) {
-            {
-                SimpleDialogTextAction(
-                    text = stringResource(R.string.images_never_remind),
-                    ink = MaterialTheme.colorScheme.primary,
-                    onClick = onNeverRemind,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                )
-            }
-        } else {
-            null
+    ChatAiEditHost(
+        vm = vm,
+        chatOverlay = chatOverlay,
+        aiEditTarget = aiEditTarget,
+        requestResend = { target, text, attachments, editedReasoning ->
+            requestResend(target, text, attachments, editedReasoning = editedReasoning)
         },
     )
-}
 
-/** 右侧会话抽屉打开时返回键先收起抽屉。只在本小组件内读取 `reveal.target`。 */
-@Composable
-private fun RevealEndBackHandler(reveal: RevealState) {
-    BackHandler(enabled = reveal.target == RevealSide.END) { reveal.close() }
+    ChatAttachmentViewerHost(
+        vm = vm,
+        chatViewer = chatViewer,
+        pending = pending,
+        onPendingChange = { pending = it },
+        referenceImages = referenceImages,
+        imageMode = imageMode,
+        composerKey = composerKey,
+        cropBitmap = cropBitmap,
+        onCropBitmapChange = { cropBitmap = it },
+        scope = scope,
+    )
+
+    ChatDeleteAndFavoriteHost(
+        vm = vm,
+        chatOverlay = chatOverlay,
+        chatSelection = chatSelection,
+        shareSelection = shareSelection,
+        shareGroups = shareGroups,
+        visibleShareMessages = visibleShareMessages,
+        canDeleteMessages = canDeleteMessages,
+        favoriteIdByMessage = favoriteIdByMessage,
+        favoriteFolders = favoriteFolders,
+        favoriteMemberships = favoriteMemberships,
+        onAnchorVisibleRows = { anchorVisibleRows() },
+    )
 }
