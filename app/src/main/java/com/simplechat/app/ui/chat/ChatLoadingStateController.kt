@@ -3,18 +3,15 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Chat loading-word indicator state owned by Rust (`chat_ui::chat_loading_state`):
- * `loadingMessageId` + `loadingPhrase` pair. Kotlin only picks/localizes the
- * phrase and renders it; `loadingWordsUseThemeColor` is read from the Rust-owned
- * stored-settings snapshot (Round 176).
+ * Chat loading-word indicator state (formerly owned by Rust
+ * `chat_ui::chat_loading_state`): `loadingMessageId` + `loadingPhrase` pair.
+ * Kotlin only picks/localizes the phrase and renders it; the pure-Kotlin
+ * [ChatLoadingMachine] owns the stored pair and its transitions.
  */
 @Serializable
 data class ChatLoadingStateDto(
@@ -28,62 +25,73 @@ internal val ChatLoadingJson: Json = Json {
     ignoreUnknownKeys = true
 }
 
+/**
+ * Compose-facing holder for the chat loading-word indicator (formerly Rust
+ * `chat_ui::chat_loading_state`).
+ *
+ * [showLoading] stores a `(messageId, phrase)` pair; a blank id or phrase clears
+ * both halves. [clearLoading] clears the pair, [reset] returns to defaults and
+ * [close] releases the controller. Phrase text stays chosen/localized in
+ * Kotlin/Compose, and the existing call sites keep their timing.
+ */
 class ChatLoadingStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
 
-    var state: ChatLoadingStateDto by mutableStateOf(ChatLoadingStateDto())
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
+
+    /** Latest snapshot; corrupt restore JSON starts from defaults. */
+    var state: ChatLoadingStateDto by mutableStateOf(ChatLoadingMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ChatLoadingStateController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatLoadingNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatLoadingNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatLoadingSnapshot(created)
-                ?: error("NativeCore.chatLoadingSnapshot returned null for a fresh handle")
-            state = ChatLoadingJson.decodeFromString(ChatLoadingStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatLoadingFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    /** `true` once [close] has released the controller. */
+    val closed: Boolean
+        get() = synchronized(lock) { closedFlag }
 
     val loadingMessageId: String? get() = state.loadingMessageId
     val loadingPhrase: String? get() = state.loadingPhrase
 
-    private fun dispatch(eventJson: String): ChatLoadingStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatLoadingDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatLoadingJson.decodeFromString(ChatLoadingStateDto.serializer(), snapshot)
+    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
+    fun dispatch(eventJson: String): ChatLoadingStateDto? {
+        val event = ChatLoadingMachine.parseEvent(eventJson) ?: return null
+        return applySafely(event)
+    }
+
+    private fun applySafely(event: ChatLoadingEvent): ChatLoadingStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = ChatLoadingMachine.apply(state, event)
         state = next
         next
     }
 
     fun showLoading(messageId: String, phrase: String) {
-        dispatch(
-            buildJsonObject {
-                put("type", "showLoading")
-                put("messageId", messageId)
-                put("phrase", phrase)
-            }.toString(),
-        )
+        applySafely(ChatLoadingEvent.ShowLoading(messageId = messageId, phrase = phrase))
     }
 
     fun clearLoading() {
-        dispatch(buildJsonObject { put("type", "clearLoading") }.toString())
+        applySafely(ChatLoadingEvent.ClearLoading)
     }
 
+    /** Reset the loading pair to defaults while keeping the controller usable. */
+    fun reset() {
+        applySafely(ChatLoadingEvent.Reset)
+    }
+
+    /** Snapshot for save/restore; encodes the current state (defaults after close). */
+    fun saveJson(): String = synchronized(lock) {
+        ChatLoadingJson.encodeToString(ChatLoadingStateDto.serializer(), state)
+    }
+
+    /** Current snapshot, or `null` once [close] ran. */
+    fun snapshot(): ChatLoadingStateDto? = synchronized(lock) {
+        if (closedFlag) null else state
+    }
+
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
+        synchronized(lock) {
+            closedFlag = true
+            state = ChatLoadingStateDto()
         }
-        if (current != 0L) NativeCore.chatLoadingFree(current)
     }
 }

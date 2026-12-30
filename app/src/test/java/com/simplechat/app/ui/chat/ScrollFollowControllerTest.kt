@@ -1,17 +1,16 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for the Rust chat scroll
- * follow-intent (`chat_ui::scroll_follow`, the 18th independent UI registry).
+ * Pure-JVM contract + controller behaviour for the chat scroll follow-intent
+ * (formerly Rust `chat_ui::scroll_follow`, the 18th independent UI registry).
+ * Ports all 6 former Rust tests plus the former JNI-backed controller tests.
  */
 class ScrollFollowControllerTest {
     private companion object {
@@ -19,29 +18,121 @@ class ScrollFollowControllerTest {
         const val DETACHED_JSON = """{"detached":true}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native scroll follow tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
+    private fun json(state: ScrollFollowStateDto): String =
+        ScrollFollowJson.encodeToString(ScrollFollowStateDto.serializer(), state)
+
+    private fun apply(state: ScrollFollowStateDto, eventJson: String): ScrollFollowStateDto {
+        val event = checkNotNull(ScrollFollowMachine.parseEvent(eventJson)) { "valid event: $eventJson" }
+        return ScrollFollowMachine.apply(state, event)
+    }
+
+    // ── Rust port: scroll_follow.rs (6 tests) ────────────────────────────────
+
+    @Test
+    fun defaultWireAndDetachFollowRoundTrip() {
+        val state = ScrollFollowStateDto()
+        assertEquals(DEFAULT_JSON, json(state))
+        assertTrue(ScrollFollowMachine.invariantsHold(state))
+
+        val detached = apply(state, """{"type":"detach"}""")
+        assertEquals(DETACHED_JSON, json(detached))
+        assertTrue(detached.detached)
+
+        val followed = apply(detached, """{"type":"follow"}""")
+        assertEquals(DEFAULT_JSON, json(followed))
+        assertFalse(followed.detached)
     }
 
     @Test
-    fun defaultAndStateDtoMatchRustWireShape() {
+    fun detachAndFollowAreIdempotent() {
+        val state = ScrollFollowStateDto()
+        val once = apply(state, """{"type":"detach"}""")
+        assertEquals(once, apply(once, """{"type":"detach"}"""))
+        val followed = apply(once, """{"type":"follow"}""")
+        assertEquals(followed, apply(followed, """{"type":"follow"}"""))
+        assertEquals(state, followed)
+    }
+
+    @Test
+    fun resetAndCloseAlwaysReturnDefaultsIdempotently() {
+        val detached = apply(ScrollFollowStateDto(), """{"type":"detach"}""")
+        for (kind in listOf("reset", "close")) {
+            val reset = apply(detached, """{"type":"$kind"}""")
+            assertEquals(ScrollFollowStateDto(), reset)
+            assertEquals(DEFAULT_JSON, json(reset))
+            assertEquals(reset, apply(reset, """{"type":"$kind"}"""))
+        }
+    }
+
+    @Test
+    fun malformedEventsAreRejectedWithoutMutatingState() {
+        val detached = apply(ScrollFollowStateDto(), """{"type":"detach"}""")
+        for (bad in listOf(
+            """{"type":"unknown"}""",
+            """[]""",
+            """{"type":"set"}""",
+            """"detach"""",
+            """null""",
+            """{"type":7}""",
+        )) {
+            assertNull("should reject $bad", ScrollFollowMachine.parseEvent(bad))
+        }
+        // Unknown fields on valid events are ignored.
+        val followed = apply(detached, """{"type":"follow","detached":true,"future":1}""")
+        assertFalse(followed.detached)
+   }
+
+    @Test
+    fun restoreDefaultsUnknownFieldsAndRejectsBadShapes() {
+        assertEquals(ScrollFollowStateDto(), ScrollFollowMachine.restore("  "))
+        assertEquals(ScrollFollowStateDto(), ScrollFollowMachine.restore("{}"))
+        assertEquals(
+            ScrollFollowStateDto(detached = true),
+            ScrollFollowMachine.restore("""{"detached":true,"future":1}"""),
+        )
+        for (bad in listOf(
+            "[]",
+            "{bad",
+            """{"detached":1}""",
+            """{"detached":"true"}""",
+            """{"detached":null}""",
+            "null",
+        )) {
+            assertEquals("bad restore $bad", ScrollFollowStateDto(), ScrollFollowMachine.restore(bad))
+        }
+    }
+
+    @Test
+    fun intentSurvivesUnrelatedEventsAndResetsOnReset() {
+        val state = ScrollFollowStateDto()
+        var current = state
+        repeat(3) {
+            current = apply(current, """{"type":"follow"}""")
+            assertEquals(state, current)
+            current = apply(current, """{"type":"detach"}""")
+            assertEquals(DETACHED_JSON, json(current))
+        }
+        current = apply(current, """{"type":"reset"}""")
+        assertEquals(DEFAULT_JSON, json(current))
+    }
+
+    // ── Old controller tests ─────────────────────────────────────────────────
+
+    @Test
+    fun defaultAndStateDtoMatchFormerWireShape() {
         val following = ScrollFollowStateDto()
-        assertEquals(DEFAULT_JSON, ScrollFollowJson.encodeToString(ScrollFollowStateDto.serializer(), following))
+        assertEquals(DEFAULT_JSON, json(following))
         assertEquals(following, ScrollFollowJson.decodeFromString(ScrollFollowStateDto.serializer(), DEFAULT_JSON))
         assertEquals(following, ScrollFollowJson.decodeFromString(ScrollFollowStateDto.serializer(), "{}"))
 
         val detached = ScrollFollowStateDto(detached = true)
-        assertEquals(DETACHED_JSON, ScrollFollowJson.encodeToString(ScrollFollowStateDto.serializer(), detached))
+        assertEquals(DETACHED_JSON, json(detached))
         assertEquals(detached, ScrollFollowJson.decodeFromString(ScrollFollowStateDto.serializer(), DETACHED_JSON))
         assertEquals(detached, ScrollFollowJson.decodeFromString(ScrollFollowStateDto.serializer(), """{"detached":true,"future":1}"""))
     }
 
     @Test
-    fun detachAndFollowToggleAndAreIdempotent() {
-        requireNative()
+    fun controllerDetachAndFollowToggleAndAreIdempotent() {
         val controller = ScrollFollowController()
         try {
             assertFalse(controller.detached)
@@ -66,8 +157,7 @@ class ScrollFollowControllerTest {
     }
 
     @Test
-    fun resetClearsDetachedAndIsIdempotent() {
-        requireNative()
+    fun controllerResetClearsDetachedAndIsIdempotent() {
         val controller = ScrollFollowController()
         try {
             controller.detach()
@@ -85,18 +175,25 @@ class ScrollFollowControllerTest {
     }
 
     @Test
-    fun invalidEventsAreRejectedWithoutChangingState() {
-        requireNative()
+    fun controllerInvalidEventsAreRejectedWithoutChangingState() {
         val controller = ScrollFollowController()
         try {
             controller.detach()
             val before = controller.state
-            assertNull(controller.dispatch("not json"))
-            assertNull(controller.dispatch("""{"type":"unknown"}"""))
-            assertNull(controller.dispatch("""{"type":"set"}"""))
-            assertNull(controller.dispatch("[]"))
-            assertEquals(before, controller.state)
-            assertTrue(controller.detached)
+            for (bad in listOf(
+                "not json",
+                "",
+                "[]",
+                "null",
+                """"detach"""",
+                """{"type":"unknown"}""",
+                """{"type":"set"}""",
+                """{"type":7}""",
+            )) {
+                assertNull("should reject <$bad>", controller.dispatch(bad))
+                assertEquals(before, controller.state)
+                assertTrue(controller.detached)
+            }
 
             // Unknown fields on a valid event are ignored.
             assertFalse(controller.dispatch("""{"type":"follow","detached":true,"future":1}""")?.detached ?: true)
@@ -108,7 +205,6 @@ class ScrollFollowControllerTest {
 
     @Test
     fun restoreNormalizesAndSaverRoundTripsAfterClose() {
-        requireNative()
         val restoredDetached = ScrollFollowController("""{"detached":true,"future":1}""")
         try {
             assertTrue(restoredDetached.detached)
@@ -122,12 +218,14 @@ class ScrollFollowControllerTest {
         } finally {
             restoredDefault.close()
         }
-        val corrupt = ScrollFollowController("{not json")
-        try {
-            assertFalse(corrupt.detached)
-            assertEquals(DEFAULT_JSON, corrupt.saveJson())
-        } finally {
-            corrupt.close()
+        for (bad in listOf("{not json", "[]", """{"detached":1}""", """{"detached":"true"}""", """{"detached":null}""")) {
+            val corrupt = ScrollFollowController(bad)
+            try {
+                assertFalse("bad restore <$bad>", corrupt.detached)
+                assertEquals(DEFAULT_JSON, corrupt.saveJson())
+            } finally {
+                corrupt.close()
+            }
         }
 
         val saved = ScrollFollowController()
@@ -150,7 +248,6 @@ class ScrollFollowControllerTest {
 
     @Test
     fun controllersAreIndependentAndClosedControllerRejectsEvents() {
-        requireNative()
         val listA = ScrollFollowController()
         val listB = ScrollFollowController()
         try {
@@ -165,6 +262,7 @@ class ScrollFollowControllerTest {
             assertNull(listA.detach())
             assertNull(listA.follow())
             assertNull(listA.reset())
+            assertNull(listA.dispatch("""{"type":"detach"}"""))
 
             listB.detach()
             assertTrue(listB.detached)

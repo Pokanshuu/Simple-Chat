@@ -1,40 +1,60 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Contract + equivalence tests for the three stateless Rust chat-presentation
- * derivations (`chat_ui::chat_presentation`): share groups, multi-select delete
- * expansion and the rendered message-row list, reached through the real
- * `android-bridge` JNI functions `NativeCore.chatShareGroups`,
- * `NativeCore.chatDeletionMessageIds` and `NativeCore.chatMessageListEntries`.
+ * Pure-JVM tests for the chat-presentation derivations (formerly Rust
+ * `chat_ui::chat_presentation`): share groups, multi-select delete expansion
+ * and the rendered message-row list.
  *
- * The DTO/wire and mapping tests run everywhere; the derivation tests require
- * `NativeCore.enabled` (`:android-app` always builds with `RUST_ENABLED=true`)
- * and skip via JUnit assumptions otherwise. The rules themselves are unit-tested
- * exhaustively in `crates/chat-ui/src/chat_presentation.rs`; these tests lock
- * the Kotlin boundary, the camelCase wire shape, the mapping back to the
- * original `UiMessage` objects (by id for groups / delete, by index for rows),
- * and the loud failure policy (never a silent empty result). The existing
- * `MessageShareTest` / `MessageDeletionTest` / `OutlineInteractionTest`
- * behavioural suites still run unchanged against the Rust implementation.
+ * Ports all 40 former Rust tests (A/B/C rule matrices, role-string edge cases,
+ * unknown-field handling and strict malformed-request rejection) plus the old
+ * Kotlin boundary tests (request builders, wrapper mapping back to the original
+ * `UiMessage` objects, stored availability, mapping validation and
+ * statelessness). JSON wire assertions were converted to pure data assertions.
  */
 class ChatPresentationTest {
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; chat presentation tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
+    private data class Row(
+        val key: String,
+        val messageId: String,
+        val messageIndex: Int,
+        val lastOnPath: Boolean,
+        val footer: Boolean,
+        val separateActions: Boolean,
+    )
+
+    // ── Builders ─────────────────────────────────────────────────────────────
+
+    private fun lite(
+        id: String,
+        role: String = "ASSISTANT",
+        streaming: Boolean = false,
+        hasContent: Boolean = true,
+        hasAttachments: Boolean = false,
+    ) = ChatShareMessageDto(id, role, streaming, hasContent, hasAttachments)
+
+    private fun userLite(id: String) = lite(id, role = "USER")
+    private fun assistantLite(id: String, role: String = "ASSISTANT") = lite(id, role = role)
+    private fun withRole(message: ChatShareMessageDto, role: String) = message.copy(role = role)
+    private fun streaming(message: ChatShareMessageDto) = message.copy(streaming = true)
+    private fun blank(message: ChatShareMessageDto) = message.copy(hasContent = false)
+    private fun attached(message: ChatShareMessageDto) = message.copy(hasAttachments = true)
+
+    private fun listMessage(id: String, parentId: String) =
+        ChatListEntryMessageDto(id, parentId, streaming = false, variantCount = 1, deletedNavigation = false)
+
+    private fun withVariants(message: ChatListEntryMessageDto, variantCount: Int) =
+        message.copy(variantCount = variantCount)
+
+    private fun streamingRow(message: ChatListEntryMessageDto) = message.copy(streaming = true)
+    private fun deletedNavigation(message: ChatListEntryMessageDto) = message.copy(deletedNavigation = true)
 
     private fun user(id: String, body: String = id) = UiMessage(id, MessageRole.USER, body)
     private fun answer(id: String, body: String = id) = UiMessage(id, MessageRole.ASSISTANT, body)
@@ -42,10 +62,690 @@ class ChatPresentationTest {
     private fun textAttachment(name: String = "note.txt") =
         Attachment(Attachment.Kind.TEXT, name, data = "附件内容")
 
-    // ── Request DTO / wire contract (pure Kotlin, no native library) ─────────
+    private fun shareGroups(messages: List<ChatShareMessageDto>): ChatShareGroupsResponseDto =
+        messageShareGroupsResponse(ChatShareGroupsRequestDto(messages))
+
+    private fun shape(response: ChatShareGroupsResponseDto): List<Triple<String, List<String>, Boolean>> =
+        response.groups.map { Triple(it.id, it.messageIds, it.available) }
+
+    private fun availability(response: ChatShareGroupsResponseDto): List<Boolean> =
+        response.groups.map { it.available }
+
+    private fun deleted(messages: List<ChatShareMessageDto>, selected: List<String>): List<String> =
+        deletionMessageIdsResponse(ChatDeletionMessageIdsRequestDto(messages, selected)).ids
+
+    private fun entries(
+        messages: List<ChatListEntryMessageDto>,
+        selecting: Boolean,
+    ): ChatMessageListEntriesResponseDto =
+        messageListEntriesResponse(ChatMessageListEntriesRequestDto(messages, selecting))
+
+    private fun rows(response: ChatMessageListEntriesResponseDto): List<Row> =
+        response.entries.map { Row(it.key, it.messageId, it.messageIndex, it.lastOnPath, it.footer, it.separateActions) }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // A. messageShareGroups — Rust chat_presentation.rs tests 1..12
+    // ═════════════════════════════════════════════════════════════════════════
 
     @Test
-    fun shareGroupsAndDeletionRequestsMatchTheRustCamelCaseContract() {
+    fun share_groups_wire_shape_is_locked_camel_case() {
+        val request = ChatShareGroupsRequestDto(
+            listOf(
+                lite("q1", role = "USER", streaming = false, hasContent = true, hasAttachments = false),
+                lite("a1", role = "ASSISTANT", streaming = false, hasContent = false, hasAttachments = true),
+            ),
+        )
+        assertEquals(
+            ChatShareGroupsRequestDto(
+                listOf(
+                    ChatShareMessageDto("q1", "USER", false, true, false),
+                    ChatShareMessageDto("a1", "ASSISTANT", false, false, true),
+                ),
+            ),
+            request,
+        )
+        val response = messageShareGroupsResponse(request)
+        assertEquals(
+            ChatShareGroupsResponseDto(listOf(ChatShareGroupDto("q1", listOf("q1", "a1"), available = true))),
+            response,
+        )
+    }
+
+    @Test
+    fun share_groups_empty_input_yields_no_groups() {
+        val response = shareGroups(emptyList())
+        assertTrue(response.groups.isEmpty())
+        assertEquals(ChatShareGroupsResponseDto(emptyList()), response)
+    }
+
+    @Test
+    fun user_and_the_single_following_assistant_form_a_group_keyed_by_the_user() {
+        val response = shareGroups(listOf(userLite("q1"), assistantLite("a1"), userLite("q2"), assistantLite("a2")))
+        assertEquals(
+            listOf(
+                Triple("q1", listOf("q1", "a1"), true),
+                Triple("q2", listOf("q2", "a2"), true),
+            ),
+            shape(response),
+        )
+    }
+
+    @Test
+    fun an_orphan_assistant_opens_its_own_group() {
+        val response = shareGroups(listOf(assistantLite("a0"), userLite("q1"), assistantLite("a1")))
+        assertEquals(
+            listOf(
+                Triple("a0", listOf("a0"), true),
+                Triple("q1", listOf("q1", "a1"), true),
+            ),
+            shape(response),
+        )
+    }
+
+    @Test
+    fun consecutive_assistants_never_share_a_group() {
+        val response = shareGroups(
+            listOf(userLite("u1"), assistantLite("a1"), assistantLite("a2"), assistantLite("a3")),
+        )
+        assertEquals(
+            listOf(
+                Triple("u1", listOf("u1", "a1"), true),
+                Triple("a2", listOf("a2"), true),
+                Triple("a3", listOf("a3"), true),
+            ),
+            shape(response),
+        )
+    }
+
+    @Test
+    fun a_user_message_always_opens_a_new_group() {
+        val response = shareGroups(listOf(userLite("u1"), userLite("u2"), userLite("u3")))
+        assertEquals(
+            listOf(
+                Triple("u1", listOf("u1"), true),
+                Triple("u2", listOf("u2"), true),
+                Triple("u3", listOf("u3"), true),
+            ),
+            shape(response),
+        )
+        val response2 = shareGroups(listOf(userLite("u1"), assistantLite("a1"), userLite("u2")))
+        assertEquals(
+            listOf(
+                Triple("u1", listOf("u1", "a1"), true),
+                Triple("u2", listOf("u2"), true),
+            ),
+            shape(response2),
+        )
+    }
+
+    @Test
+    fun a_mixed_branch_keeps_group_and_message_order() {
+        val response = shareGroups(
+            listOf(
+                userLite("u1"), assistantLite("a1"), assistantLite("a2"),
+                userLite("u2"), assistantLite("a3"),
+                userLite("u3"), userLite("u4"), assistantLite("a4"),
+            ),
+        )
+        assertEquals(
+            listOf(
+                Triple("u1", listOf("u1", "a1"), true),
+                Triple("a2", listOf("a2"), true),
+                Triple("u2", listOf("u2", "a3"), true),
+                Triple("u3", listOf("u3"), true),
+                Triple("u4", listOf("u4", "a4"), true),
+            ),
+            shape(response),
+        )
+    }
+
+    @Test
+    fun availability_is_group_local_not_global() {
+        val response = shareGroups(
+            listOf(
+                userLite("u1"), assistantLite("a1"),
+                userLite("u2"), streaming(assistantLite("a2")),
+                userLite("u3"), assistantLite("a3"),
+            ),
+        )
+        assertEquals(listOf(true, false, true), availability(response))
+
+        val response2 = shareGroups(
+            listOf(streaming(assistantLite("a0")), userLite("u1"), assistantLite("a1")),
+        )
+        assertEquals(listOf(false, true), availability(response2))
+
+        val response3 = shareGroups(listOf(streaming(userLite("u2")), assistantLite("a2")))
+        assertEquals(listOf(false), availability(response3))
+    }
+
+    @Test
+    fun availability_requires_no_streaming_member_and_some_text_or_attachment() {
+        assertFalse(shareGroups(listOf(blank(userLite("u1")), blank(assistantLite("a1")))).groups[0].available)
+        assertTrue(
+            shareGroups(listOf(blank(userLite("u2")), attached(blank(assistantLite("a2"))))).groups[0].available,
+        )
+        assertTrue(shareGroups(listOf(blank(userLite("u3")), assistantLite("a3"))).groups[0].available)
+        assertTrue(shareGroups(listOf(userLite("u4"), blank(assistantLite("a4")))).groups[0].available)
+        assertFalse(shareGroups(listOf(blank(userLite("u5")), blank(assistantLite("a5")))).groups[0].available)
+        assertTrue(
+            shareGroups(listOf(blank(userLite("u6")), attached(blank(assistantLite("a6"))))).groups[0].available,
+        )
+        assertEquals(
+            listOf(true, false),
+            availability(shareGroups(listOf(assistantLite("a7"), blank(assistantLite("a8"))))),
+        )
+    }
+
+    @Test
+    fun only_the_exact_user_role_is_special() {
+        val messages = listOf(
+            withRole(userLite("x"), "user"),
+            assistantLite("y"),
+            userLite("u"),
+            withRole(assistantLite("s"), "SYSTEM"),
+            assistantLite("n"),
+        )
+        val response = shareGroups(messages)
+        assertEquals(
+            listOf(
+                Triple("x", listOf("x"), true),
+                Triple("y", listOf("y"), true),
+                Triple("u", listOf("u", "s"), true),
+                Triple("n", listOf("n"), true),
+            ),
+            shape(response),
+        )
+    }
+
+    @Test
+    fun share_groups_ignore_unknown_fields_at_every_level() {
+        val parsed = checkNotNull(
+            decodeChatShareGroupsRequest(
+                """{"futureField":{"x":1},"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false,"futureMessageField":true},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false,"futureMessageField":[1,2]}]}""",
+            ),
+        )
+        assertEquals(
+            listOf(Triple("u1", listOf("u1", "a1"), true)),
+            shape(messageShareGroupsResponse(parsed)),
+        )
+    }
+
+    @Test
+    fun share_groups_reject_malformed_requests() {
+        for (bad in listOf(
+            "",
+            "   ",
+            "not json",
+            "null",
+            "[]",
+            "{}",
+            """{"messages":{}}""",
+            """{"messages":"nope"}""",
+            """{"messages":[null]}""",
+            """{"messages":[{"role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":"USER","hasContent":true,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true}]}""",
+            """{"messages":[{"id":1,"role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":null,"streaming":false,"hasContent":true,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":"false","hasContent":true,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":0,"hasAttachments":false}]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":[]}]}""",
+        )) {
+            assertNull("bad request must be rejected: $bad", decodeChatShareGroupsRequest(bad))
+        }
+        assertTrue(messageShareGroupsResponse(ChatShareGroupsRequestDto(emptyList())).groups.isEmpty())
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // B. deletion_message_ids — Rust tests 13..26
+    // ═════════════════════════════════════════════════════════════════════════
+
+    @Test
+    fun deletion_message_ids_wire_shape_is_locked_camel_case() {
+        val request = ChatDeletionMessageIdsRequestDto(
+            listOf(userLite("q1"), assistantLite("a1"), userLite("q2")),
+            listOf("q1"),
+        )
+        assertEquals(
+            ChatDeletionMessageIdsResponseDto(listOf("q1", "a1")),
+            deletionMessageIdsResponse(request),
+        )
+    }
+
+    @Test
+    fun deletion_with_empty_selection_or_empty_messages_yields_no_ids() {
+        val messages = listOf(userLite("u1"), assistantLite("a1"))
+        assertTrue(deleted(messages, emptyList()).isEmpty())
+        assertTrue(deleted(emptyList(), listOf("u1")).isEmpty())
+        assertTrue(deleted(emptyList(), emptyList()).isEmpty())
+        assertEquals(ChatDeletionMessageIdsResponseDto(emptyList()), deletionMessageIdsResponse(
+            ChatDeletionMessageIdsRequestDto(emptyList(), emptyList()),
+        ))
+    }
+
+    @Test
+    fun selecting_a_prompt_expands_to_its_whole_exchange() {
+        val messages = listOf(userLite("u1"), assistantLite("a1"), userLite("u2"), assistantLite("a2"))
+        assertEquals(listOf("u1", "a1"), deleted(messages, listOf("u1")))
+    }
+
+    @Test
+    fun selecting_only_a_reply_deletes_only_that_reply() {
+        val messages = listOf(userLite("u1"), assistantLite("a1"), userLite("u2"), assistantLite("a2"))
+        assertEquals(listOf("a1"), deleted(messages, listOf("a1")))
+        assertEquals(listOf("a2"), deleted(messages, listOf("a2")))
+    }
+
+    @Test
+    fun selecting_prompt_and_reply_deduplicates_and_keeps_each_other_group() {
+        val messages = listOf(userLite("u1"), assistantLite("a1"), userLite("u2"), assistantLite("a2"))
+        assertEquals(listOf("u1", "a1"), deleted(messages, listOf("u1", "a1")))
+        assertEquals(listOf("u1", "a1", "a2"), deleted(messages, listOf("a2", "u1")))
+        assertEquals(listOf("a1", "a2"), deleted(messages, listOf("a2", "a1")))
+    }
+
+    @Test
+    fun consecutive_assistants_are_independent_exchanges() {
+        val messages = listOf(
+            userLite("u1"), assistantLite("a1"), assistantLite("a1b"), userLite("u2"), assistantLite("a2"),
+        )
+        assertEquals(listOf("u1", "a1"), deleted(messages, listOf("u1")))
+        assertEquals(listOf("a1b"), deleted(messages, listOf("a1b")))
+        assertEquals(listOf("a2"), deleted(messages, listOf("a2")))
+        assertEquals(listOf("a1b", "a2"), deleted(messages, listOf("a1b", "a2")))
+        assertEquals(listOf("u1", "a1", "a1b"), deleted(messages, listOf("a1b", "u1")))
+    }
+
+    @Test
+    fun orphan_at_the_head_stands_alone() {
+        val messages = listOf(assistantLite("a0"), userLite("u1"), assistantLite("a1"))
+        assertEquals(listOf("a0"), deleted(messages, listOf("a0")))
+        assertEquals(listOf("u1", "a1"), deleted(messages, listOf("u1")))
+        assertEquals(listOf("a1"), deleted(messages, listOf("a1")))
+    }
+
+    @Test
+    fun deletion_ids_follow_group_order_then_message_order_not_selection_order() {
+        val messages = listOf(
+            userLite("u1"), assistantLite("a1"), userLite("u2"), assistantLite("a2"), userLite("u3"), assistantLite("a3"),
+        )
+        assertEquals(listOf("u1", "a1", "u2", "a2", "a3"), deleted(messages, listOf("a3", "u2", "u1")))
+        assertEquals(listOf("u2", "a2", "u3", "a3"), deleted(messages, listOf("u3", "u2")))
+        assertEquals(listOf("u1", "a1", "a2"), deleted(messages, listOf("a2", "u1")))
+    }
+
+    @Test
+    fun unknown_selected_ids_are_ignored_and_other_groups_are_untouched() {
+        val messages = listOf(userLite("u1"), assistantLite("a1"), userLite("u2"), assistantLite("a2"))
+        assertTrue(deleted(messages, listOf("ghost")).isEmpty())
+        assertTrue(deleted(messages, listOf("", "u1-missing")).isEmpty())
+        assertEquals(listOf("u1", "a1", "a2"), deleted(messages, listOf("ghost", "a2", "u1")))
+        assertEquals(listOf("a1"), deleted(messages, listOf("ghost", "a1")))
+    }
+
+    @Test
+    fun a_selected_non_user_unknown_role_is_deleted_alone() {
+        val messages = listOf(userLite("u1"), withRole(assistantLite("s1"), "SYSTEM"), assistantLite("a1"))
+        assertEquals(listOf("s1"), deleted(messages, listOf("s1")))
+        assertEquals(listOf("u1", "s1"), deleted(messages, listOf("u1")))
+        assertEquals(listOf("a1"), deleted(messages, listOf("a1")))
+    }
+
+    @Test
+    fun duplicate_message_ids_are_deduplicated_in_first_seen_order() {
+        val messages = listOf(userLite("dup"), assistantLite("dup2"), userLite("dup"), assistantLite("dup3"))
+        assertEquals(listOf("dup", "dup2", "dup3"), deleted(messages, listOf("dup")))
+
+        val pair = listOf(userLite("u1"), assistantLite("a1"))
+        assertEquals(listOf("u1", "a1"), deleted(pair, listOf("u1", "u1", "a1", "a1")))
+
+        val same = listOf(userLite("same"), assistantLite("same"))
+        assertEquals(listOf("same"), deleted(same, listOf("same")))
+    }
+
+    @Test
+    fun deletion_expansion_ignores_availability_streaming_and_text() {
+        val messages = listOf(
+            streaming(blank(userLite("u1"))),
+            streaming(blank(assistantLite("a1"))),
+            userLite("u2"),
+            assistantLite("a2"),
+        )
+        assertEquals(listOf("u1", "a1"), deleted(messages, listOf("u1")))
+        assertEquals(listOf("a1"), deleted(messages, listOf("a1")))
+        assertEquals(listOf("u2", "a2"), deleted(messages, listOf("u2")))
+    }
+
+    @Test
+    fun deletion_message_ids_ignore_unknown_fields() {
+        val parsed = checkNotNull(
+            decodeChatDeletionMessageIdsRequest(
+                """{"future":true,"selectedIds":["u1"],"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false,"future":1},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
+            ),
+        )
+        assertEquals(listOf("u1", "a1"), deletionMessageIdsResponse(parsed).ids)
+    }
+
+    @Test
+    fun deletion_message_ids_reject_malformed_requests() {
+        for (bad in listOf(
+            "",
+            "   ",
+            "not json",
+            "null",
+            "[]",
+            "{}",
+            """{"messages":[]}""",
+            """{"messages":[],"selectedIds":"u1"}""",
+            """{"messages":[],"selectedIds":[1]}""",
+            """{"messages":[],"selectedIds":null}""",
+            """{"selectedIds":["u1"]}""",
+            """{"messages":{},"selectedIds":["u1"]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true}],"selectedIds":["u1"]}""",
+            """{"messages":[{"id":"u1","role":"USER","hasContent":true,"hasAttachments":false}],"selectedIds":["u1"]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false,"extra":1}],"selectedIds":"u1"}""",
+            """{"messages":[{"id":1,"role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}],"selectedIds":["u1"]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":0,"hasContent":true,"hasAttachments":false}],"selectedIds":["u1"]}""",
+            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}],"selectedIds":[null]}""",
+        )) {
+            assertNull("bad request must be rejected: $bad", decodeChatDeletionMessageIdsRequest(bad))
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // C. message_list_entries — Rust tests 27..40
+    // ═════════════════════════════════════════════════════════════════════════
+
+    @Test
+    fun message_list_entries_wire_shape_is_locked_camel_case() {
+        val request = ChatMessageListEntriesRequestDto(
+            listOf(ChatListEntryMessageDto("m1", "p1", streaming = false, variantCount = 2, deletedNavigation = false)),
+            selecting = false,
+        )
+        assertEquals(
+            ChatMessageListEntriesResponseDto(
+                listOf(
+                    ChatMessageListEntryDto("m1", "m1", 0, true, footer = false, separateActions = true),
+                    ChatMessageListEntryDto("branch-footer:p1", "m1", 0, true, footer = true, separateActions = false),
+                ),
+            ),
+            messageListEntriesResponse(request),
+        )
+    }
+
+    @Test
+    fun message_list_entries_empty_input_yields_no_rows() {
+        for (selecting in listOf(false, true)) {
+            val response = entries(emptyList(), selecting)
+            assertTrue(response.entries.isEmpty())
+            assertEquals(ChatMessageListEntriesResponseDto(emptyList()), response)
+        }
+    }
+
+    @Test
+    fun a_single_settled_single_variant_message_is_one_main_row() {
+        val response = entries(listOf(listMessage("m0", "")), false)
+        assertEquals(listOf(Row("m0", "m0", 0, true, false, false)), rows(response))
+    }
+
+    @Test
+    fun variant_count_above_one_appends_a_footer_and_marks_separate_actions() {
+        val response = entries(listOf(withVariants(listMessage("m0", "p0"), 2)), false)
+        assertEquals(
+            listOf(
+                Row("m0", "m0", 0, true, false, true),
+                Row("branch-footer:p0", "m0", 0, true, true, false),
+            ),
+            rows(response),
+        )
+        val response3 = entries(listOf(withVariants(listMessage("m0", "p0"), 3)), false)
+        assertEquals(rows(response), rows(response3))
+    }
+
+    @Test
+    fun variant_count_zero_or_negative_never_adds_a_footer() {
+        for (count in listOf(0, -1)) {
+            val response = entries(listOf(withVariants(listMessage("m0", "p0"), count)), false)
+            assertEquals("variantCount $count", listOf(Row("m0", "m0", 0, true, false, false)), rows(response))
+        }
+    }
+
+    @Test
+    fun selecting_hides_every_footer_and_separate_actions_but_keeps_main_rows() {
+        val messages = listOf(
+            withVariants(listMessage("u0", ""), 2),
+            listMessage("a0", "u0"),
+            withVariants(listMessage("u1", ""), 3),
+        )
+        val response = entries(messages, true)
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, false),
+                Row("a0", "a0", 1, false, false, false),
+                Row("u1", "u1", 2, true, false, false),
+            ),
+            rows(response),
+        )
+    }
+
+    @Test
+    fun streaming_hides_only_its_own_footer_and_separate_actions() {
+        val messages = listOf(
+            streamingRow(withVariants(listMessage("u0", ""), 2)),
+            withVariants(listMessage("u1", ""), 2),
+        )
+        val response = entries(messages, false)
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, false),
+                Row("u1", "u1", 1, true, false, true),
+                Row("branch-footer:", "u1", 1, true, true, false),
+            ),
+            rows(response),
+        )
+    }
+
+    @Test
+    fun deleted_navigation_rows_are_replaced_by_their_footer_or_omitted() {
+        val response = entries(listOf(deletedNavigation(listMessage("hidden", "u0"))), false)
+        assertTrue(response.entries.isEmpty())
+
+        val messages = listOf(
+            withVariants(listMessage("u0", ""), 2),
+            deletedNavigation(withVariants(listMessage("hidden", "u0"), 2)),
+        )
+        val response2 = entries(messages, false)
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, true),
+                Row("branch-footer:", "u0", 0, false, true, false),
+                Row("branch-footer:u0", "hidden", 1, true, true, false),
+            ),
+            rows(response2),
+        )
+        val response3 = entries(messages, true)
+        assertEquals(listOf(Row("u0", "u0", 0, false, false, false)), rows(response3))
+
+        val response4 = entries(
+            listOf(deletedNavigation(streamingRow(withVariants(listMessage("hidden", "u0"), 2)))),
+            false,
+        )
+        assertTrue(response4.entries.isEmpty())
+    }
+
+    @Test
+    fun last_on_path_is_the_final_input_index_even_when_that_row_emits_nothing() {
+        val response = entries(
+            listOf(
+                withVariants(listMessage("u0", ""), 2),
+                deletedNavigation(listMessage("hidden", "u0")),
+            ),
+            false,
+        )
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, true),
+                Row("branch-footer:", "u0", 0, false, true, false),
+            ),
+            rows(response),
+        )
+
+        val response2 = entries(
+            listOf(
+                listMessage("u0", ""),
+                deletedNavigation(withVariants(listMessage("hidden", "u0"), 2)),
+            ),
+            false,
+        )
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, false),
+                Row("branch-footer:u0", "hidden", 1, true, true, false),
+            ),
+            rows(response2),
+        )
+
+        val response3 = entries(
+            listOf(
+                withVariants(listMessage("u0", ""), 2),
+                deletedNavigation(withVariants(listMessage("hidden", "u0"), 2)),
+            ),
+            true,
+        )
+        assertEquals(listOf(Row("u0", "u0", 0, false, false, false)), rows(response3))
+    }
+
+    @Test
+    fun footer_keys_use_the_parent_id_verbatim_even_when_empty_or_punctuated() {
+        val response = entries(
+            listOf(
+                withVariants(listMessage("root", ""), 2),
+                withVariants(listMessage("child", "p:1/中文"), 2),
+            ),
+            false,
+        )
+        assertEquals(
+            listOf(
+                Row("root", "root", 0, false, false, true),
+                Row("branch-footer:", "root", 0, false, true, false),
+                Row("child", "child", 1, true, false, true),
+                Row("branch-footer:p:1/中文", "child", 1, true, true, false),
+            ),
+            rows(response),
+        )
+    }
+
+    @Test
+    fun duplicate_message_ids_keep_one_row_per_index_with_the_original_index() {
+        val response = entries(
+            listOf(
+                withVariants(listMessage("dup", ""), 2),
+                listMessage("dup", "other"),
+            ),
+            false,
+        )
+        assertEquals(
+            listOf(
+                Row("dup", "dup", 0, false, false, true),
+                Row("branch-footer:", "dup", 0, false, true, false),
+                Row("dup", "dup", 1, true, false, false),
+            ),
+            rows(response),
+        )
+    }
+
+    @Test
+    fun mixed_matrix_matches_the_old_message_list_entries_rules() {
+        val messages = listOf(
+            withVariants(listMessage("u0", ""), 2),
+            listMessage("a0", "u0"),
+            streamingRow(withVariants(listMessage("u1", ""), 3)),
+            deletedNavigation(withVariants(listMessage("hidden", "u1"), 2)),
+            withVariants(listMessage("a1", "hidden"), 2),
+            withVariants(listMessage("u2", ""), 2),
+        )
+        val response = entries(messages, false)
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, true),
+                Row("branch-footer:", "u0", 0, false, true, false),
+                Row("a0", "a0", 1, false, false, false),
+                Row("u1", "u1", 2, false, false, false),
+                Row("branch-footer:u1", "hidden", 3, false, true, false),
+                Row("a1", "a1", 4, false, false, true),
+                Row("branch-footer:hidden", "a1", 4, false, true, false),
+                Row("u2", "u2", 5, true, false, true),
+                Row("branch-footer:", "u2", 5, true, true, false),
+            ),
+            rows(response),
+        )
+        val selectingResponse = entries(messages, true)
+        assertEquals(
+            listOf(
+                Row("u0", "u0", 0, false, false, false),
+                Row("a0", "a0", 1, false, false, false),
+                Row("u1", "u1", 2, false, false, false),
+                Row("a1", "a1", 4, false, false, false),
+                Row("u2", "u2", 5, true, false, false),
+            ),
+            rows(selectingResponse),
+        )
+    }
+
+    @Test
+    fun message_list_entries_ignore_unknown_fields() {
+        val parsed = checkNotNull(
+            decodeChatMessageListEntriesRequest(
+                """{"future":true,"selecting":true,"messages":[{"id":"m0","parentId":"p0","streaming":false,"variantCount":2,"deletedNavigation":false,"futureMessageField":1}]}""",
+            ),
+        )
+        assertEquals(
+            listOf(Row("m0", "m0", 0, true, false, false)),
+            rows(messageListEntriesResponse(parsed)),
+        )
+    }
+
+    @Test
+    fun message_list_entries_reject_malformed_requests() {
+        for (bad in listOf(
+            "",
+            "   ",
+            "not json",
+            "null",
+            "[]",
+            "{}",
+            """{"selecting":false}""",
+            """{"messages":{},"selecting":false}""",
+            """{"messages":"nope","selecting":false}""",
+            """{"messages":[null],"selecting":false}""",
+            """{"messages":[]}""",
+            """{"messages":[],"selecting":"false"}""",
+            """{"messages":[],"selecting":null}""",
+            """{"messages":[{"parentId":"","streaming":false,"variantCount":1,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","streaming":false,"variantCount":1,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","variantCount":1,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","streaming":false,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":1}],"selecting":false}""",
+            """{"messages":[{"id":1,"parentId":"","streaming":false,"variantCount":1,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":null,"streaming":false,"variantCount":1,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","streaming":1,"variantCount":1,"deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":"2","deletedNavigation":false}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":2,"deletedNavigation":"no"}],"selecting":false}""",
+            """{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":2.5,"deletedNavigation":false}],"selecting":false}""",
+        )) {
+            assertNull("bad request must be rejected: $bad", decodeChatMessageListEntriesRequest(bad))
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════════
+    // Old Kotlin boundary tests (converted from JSON wire to pure data)
+    // ═════════════════════════════════════════════════════════════════════════
+
+    @Test
+    fun shareGroupsAndDeletionRequestsMatchTheFormerCamelCaseContract() {
         val messages = listOf(
             user("u1", "问题"),
             answer("a1", "  \n "),
@@ -55,30 +755,28 @@ class ChatPresentationTest {
             ),
             answer("a3", "写"),
         )
-        // Field order and camelCase names mirror Rust `ShareGroupsRequest` /
-        // `ShareMessageLite`; hasContent is content.isNotBlank() and
-        // hasAttachments is attachments.isNotEmpty(), both evaluated in Kotlin.
         assertEquals(
-            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":false,"hasAttachments":false},{"id":"a2","role":"ASSISTANT","streaming":true,"hasContent":true,"hasAttachments":true},{"id":"a3","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
-            ChatPresentationJson.encodeToString(
-                ChatShareGroupsRequestDto.serializer(),
-                chatShareGroupsRequest(messages),
+            ChatShareGroupsRequestDto(
+                listOf(
+                    ChatShareMessageDto("u1", "USER", false, hasContent = true, hasAttachments = false),
+                    ChatShareMessageDto("a1", "ASSISTANT", false, hasContent = false, hasAttachments = false),
+                    ChatShareMessageDto("a2", "ASSISTANT", true, hasContent = true, hasAttachments = true),
+                    ChatShareMessageDto("a3", "ASSISTANT", false, hasContent = true, hasAttachments = false),
+                ),
             ),
+            chatShareGroupsRequest(messages),
         )
-
-        // The delete request reuses the same message DTO and appends selectedIds;
-        // the set's iteration order is sent as-is (Rust only does membership).
         assertEquals(
-            """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}],"selectedIds":["u1","ghost"]}""",
-            ChatPresentationJson.encodeToString(
-                ChatDeletionMessageIdsRequestDto.serializer(),
-                chatDeletionMessageIdsRequest(listOf(user("u1", "问题")), linkedSetOf("u1", "ghost")),
+            ChatDeletionMessageIdsRequestDto(
+                listOf(ChatShareMessageDto("u1", "USER", false, hasContent = true, hasAttachments = false)),
+                listOf("u1", "ghost"),
             ),
+            chatDeletionMessageIdsRequest(listOf(user("u1", "问题")), linkedSetOf("u1", "ghost")),
         )
     }
 
     @Test
-    fun messageListEntriesRequestMatchesTheRustCamelCaseContract() {
+    fun messageListEntriesRequestMatchesTheFormerCamelCaseContract() {
         val messages = listOf(
             UiMessage("u0", MessageRole.USER, "q", parentId = "", variantCount = 2),
             UiMessage(
@@ -86,66 +784,74 @@ class ChatPresentationTest {
                 parentId = "u0", status = MessageStatus.STREAMING, variantCount = 3, deletedNavigation = true,
             ),
         )
-        // Only the five fields the row derivation reads cross the bridge; the
-        // field order mirrors Rust `ListEntryMessageLite` and selecting trails
-        // the message array in `MessageListEntriesRequest`.
         assertEquals(
-            """{"messages":[{"id":"u0","parentId":"","streaming":false,"variantCount":2,"deletedNavigation":false},{"id":"a0","parentId":"u0","streaming":true,"variantCount":3,"deletedNavigation":true}],"selecting":true}""",
-            ChatPresentationJson.encodeToString(
-                ChatMessageListEntriesRequestDto.serializer(),
-                chatMessageListEntriesRequest(messages, selecting = true),
+            ChatMessageListEntriesRequestDto(
+                listOf(
+                    ChatListEntryMessageDto("u0", "", streaming = false, variantCount = 2, deletedNavigation = false),
+                    ChatListEntryMessageDto("a0", "u0", streaming = true, variantCount = 3, deletedNavigation = true),
+                ),
+                selecting = true,
             ),
-        )
-    }
-
-    // ── Raw JNI boundary: exact wire JSON, invalid requests → null ────────────
-
-    @Test
-    fun statelessJniFunctionsRoundTripTheExactWireJson() {
-        requireNative()
-        assertEquals(
-            """{"groups":[{"id":"u1","messageIds":["u1","a1"],"available":true}]}""",
-            NativeCore.chatShareGroups(
-                """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
-            ),
-        )
-        assertEquals(
-            """{"ids":["u1","a1"]}""",
-            NativeCore.chatDeletionMessageIds(
-                """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}],"selectedIds":["u1"]}""",
-            ),
-        )
-        assertEquals(
-            """{"entries":[{"key":"u1","messageId":"u1","messageIndex":0,"lastOnPath":true,"footer":false,"separateActions":false}]}""",
-            NativeCore.chatMessageListEntries(
-                """{"messages":[{"id":"u1","parentId":"","streaming":false,"variantCount":1,"deletedNavigation":false}],"selecting":false}""",
-            ),
+            chatMessageListEntriesRequest(messages, selecting = true),
         )
     }
 
     @Test
-    fun invalidRequestsReturnNullFromTheRawJniFunctions() {
-        requireNative()
+    fun pureDerivationsProduceExactResponsesForTheFormerWireCases() {
+        assertEquals(
+            ChatShareGroupsResponseDto(listOf(ChatShareGroupDto("u1", listOf("u1", "a1"), available = true))),
+            messageShareGroupsResponse(
+                ChatShareGroupsRequestDto(
+                    listOf(
+                        ChatShareMessageDto("u1", "USER", false, true, false),
+                        ChatShareMessageDto("a1", "ASSISTANT", false, true, false),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            ChatDeletionMessageIdsResponseDto(listOf("u1", "a1")),
+            deletionMessageIdsResponse(
+                ChatDeletionMessageIdsRequestDto(
+                    listOf(
+                        ChatShareMessageDto("u1", "USER", false, true, false),
+                        ChatShareMessageDto("a1", "ASSISTANT", false, true, false),
+                    ),
+                    listOf("u1"),
+                ),
+            ),
+        )
+        assertEquals(
+            ChatMessageListEntriesResponseDto(
+                listOf(ChatMessageListEntryDto("u1", "u1", 0, true, footer = false, separateActions = false)),
+            ),
+            messageListEntriesResponse(
+                ChatMessageListEntriesRequestDto(
+                    listOf(ChatListEntryMessageDto("u1", "", false, 1, false)),
+                    selecting = false,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun strictDecodersRejectMalformedRequestsForAllThreeDerivations() {
         for (bad in listOf("", "   ", "not json", "{}", "[]", "null")) {
-            assertNull("chatShareGroups($bad)", NativeCore.chatShareGroups(bad))
-            assertNull("chatDeletionMessageIds($bad)", NativeCore.chatDeletionMessageIds(bad))
-            assertNull("chatMessageListEntries($bad)", NativeCore.chatMessageListEntries(bad))
+            assertNull("chatShareGroups($bad)", decodeChatShareGroupsRequest(bad))
+            assertNull("chatDeletionMessageIds($bad)", decodeChatDeletionMessageIdsRequest(bad))
+            assertNull("chatMessageListEntries($bad)", decodeChatMessageListEntriesRequest(bad))
         }
-        // Missing required fields / wrong field types are rejected per derivation.
         assertNull(
-            NativeCore.chatShareGroups(
+            decodeChatShareGroupsRequest(
                 """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true}]}""",
             ),
         )
-        assertNull(NativeCore.chatDeletionMessageIds("""{"messages":[],"selectedIds":"u1"}"""))
-        assertNull(NativeCore.chatMessageListEntries("""{"messages":[],"selecting":"no"}"""))
+        assertNull(decodeChatDeletionMessageIdsRequest("""{"messages":[],"selectedIds":"u1"}"""))
+        assertNull(decodeChatMessageListEntriesRequest("""{"messages":[],"selecting":"no"}"""))
     }
 
-    // ── A. messageShareGroups through real JNI ────────────────────────────────
-
     @Test
-    fun messageShareGroupsUsesRealJniForOrphansConsecutiveAnswersAndOrder() {
-        requireNative()
+    fun messageShareGroupsGroupsOrphansConsecutiveAnswersAndPreservesInstances() {
         val messages = listOf(
             answer("orphan"), user("q1"), answer("a1"), answer("continued"), user("q2"), answer("a2"),
         )
@@ -170,18 +876,12 @@ class ChatPresentationTest {
     }
 
     @Test
-    fun messageShareGroupsAvailabilityComesFromRustPerGroup() {
-        requireNative()
+    fun messageShareGroupsAvailabilityIsComputedPerGroup() {
         val messages = listOf(
-            // q1: settled text exchange → available.
             user("q1"), answer("a1"),
-            // q2: streaming answer → unavailable, without affecting q1.
             user("q2"), answer("a2").copy(status = MessageStatus.STREAMING),
-            // q3: whitespace-only content and no attachment → unavailable.
             user("q3", "   \n\t"), answer("a3", "  "),
-            // q4: whitespace-only text but an attachment → available.
             user("q4", " "), answer("a4", " ").copy(attachments = listOf(textAttachment())),
-            // q5: streaming answer → unavailable, without affecting q4.
             user("q5"), answer("a5").copy(status = MessageStatus.STREAMING),
         )
         assertEquals(
@@ -192,7 +892,6 @@ class ChatPresentationTest {
 
     @Test
     fun emptyInputYieldsEmptyResultsForAllThreeDerivations() {
-        requireNative()
         assertTrue(messageShareGroups(emptyList()).isEmpty())
         assertTrue(deletionMessageIds(emptyList(), setOf("u1")).isEmpty())
         assertTrue(deletionMessageIds(emptyList(), emptySet()).isEmpty())
@@ -202,9 +901,6 @@ class ChatPresentationTest {
 
     @Test
     fun directTwoArgumentGroupConstructionKeepsLegacyAvailability() {
-        // MessageShareGroup(id, messages) is still constructed directly in
-        // ChatScreen for per-message delete groups and excerpt quotes; those
-        // ad-hoc groups must keep the old computed availability exactly.
         assertTrue(MessageShareGroup("q", listOf(user("q"))).available)
         assertFalse(MessageShareGroup("q", listOf(user("q").copy(status = MessageStatus.STREAMING))).available)
         assertFalse(MessageShareGroup("q", listOf(user("q", "  \n "))).available)
@@ -215,38 +911,26 @@ class ChatPresentationTest {
             ).available,
         )
         assertTrue(MessageShareGroup("q", listOf(user("q"), answer("a"))).available)
-        // A non-blank answer keeps the group available even if the prompt is blank...
         assertTrue(MessageShareGroup("q", listOf(user("q", " "), answer("a"))).available)
-        // ...but when every member is blank and there is no attachment it is not.
         assertFalse(MessageShareGroup("q", listOf(user("q", " "), answer("a", " "))).available)
     }
 
     @Test
-    fun shareGroupAvailabilityIsStoredFromRustAndNotRecomputedFromMessages() {
-        requireNative()
+    fun shareGroupAvailabilityIsStoredAndNotRecomputedFromMessages() {
         val group = messageShareGroups(listOf(user("q1"), answer("a1"))).single()
         assertTrue(group.available)
-        // `available` is the stored Rust result: changing the carried messages
-        // through copy() does not re-evaluate it (the old computed property
-        // would flip to false here), unless the flag itself is overridden.
         val blanked = group.copy(messages = listOf(user("q1", " "), answer("a1", " ")))
-        assertTrue("available must be the stored Rust value, not recomputed on read", blanked.available)
+        assertTrue("available must be the stored derived value, not recomputed on read", blanked.available)
         assertFalse(group.copy(available = false).available)
     }
 
-    // ── B. deletionMessageIds through real JNI ────────────────────────────────
-
     @Test
-    fun deletionMessageIdsUsesRealJniForPromptExpansionReplyOnlyAndOrphans() {
-        requireNative()
+    fun deletionMessageIdsExpandsPromptsDeletesRepliesAloneAndHandlesOrphans() {
         val messages = listOf(user("u1"), answer("a1"), answer("a1b"), user("u2"), answer("a2"))
-        // A prompt brings its exchange, never the neighbouring orphan answer.
         assertEquals(setOf("u1", "a1"), deletionMessageIds(messages, setOf("u1")))
-        // Answers can be deleted alone; the prompt stays.
         assertEquals(setOf("a1"), deletionMessageIds(messages, setOf("a1")))
         assertEquals(setOf("a1b"), deletionMessageIds(messages, setOf("a1b")))
         assertEquals(setOf("a2"), deletionMessageIds(messages, setOf("a2")))
-        // Multiple groups combine; empty selection and unknown ids yield nothing.
         assertEquals(setOf("u1", "a1", "a1b"), deletionMessageIds(messages, setOf("a1b", "u1")))
         assertEquals(emptySet<String>(), deletionMessageIds(messages, emptySet()))
         assertEquals(emptySet<String>(), deletionMessageIds(messages, setOf("ghost")))
@@ -254,14 +938,11 @@ class ChatPresentationTest {
 
     @Test
     fun deletionMessageIdsKeepsGroupThenMessageOrderInALinkedHashSet() {
-        requireNative()
         val messages = listOf(
             user("u1"), answer("a1"),
             user("u2"), answer("a2"),
             user("u3"), answer("a3"),
         )
-        // Selection order is irrelevant; the result is a LinkedHashSet in group
-        // order then message order (the old `out` insertion order).
         assertEquals(
             listOf("u1", "a1", "u2", "a2", "a3"),
             deletionMessageIds(messages, linkedSetOf("a3", "u2", "u1")).toList(),
@@ -272,33 +953,25 @@ class ChatPresentationTest {
 
     @Test
     fun deletionExpansionIgnoresStreamingAndBlankContent() {
-        requireNative()
         val messages = listOf(
             user("u1", " ").copy(status = MessageStatus.STREAMING),
             answer("a1", " ").copy(status = MessageStatus.STREAMING),
             user("u2"),
             answer("a2"),
         )
-        // deletionMessageIds never consulted `available`: streaming / blank
-        // messages still expand and delete exactly like settled ones.
         assertEquals(setOf("u1", "a1"), deletionMessageIds(messages, setOf("u1")))
         assertEquals(setOf("a1"), deletionMessageIds(messages, setOf("a1")))
         assertEquals(setOf("u2", "a2"), deletionMessageIds(messages, setOf("u2")))
     }
 
-    // ── C. messageListEntries through real JNI ────────────────────────────────
-
     @Test
-    fun messageListEntriesUsesRealJniForFootersSeparateActionsAndLastOnPath() {
-        requireNative()
+    fun messageListEntriesDerivesFootersSeparateActionsAndLastOnPath() {
         val messages = listOf(
             UiMessage("u0", MessageRole.USER, "q0", variantCount = 2),
             UiMessage("a0", MessageRole.ASSISTANT, "a0"),
             UiMessage("u1", MessageRole.USER, "q1", variantCount = 3, status = MessageStatus.STREAMING),
         )
         val rows = messageListEntries(messages, selecting = false)
-        // u0 (variant 2, settled) → main + footer; a0 → main; u1 (streaming) →
-        // main only, without separateActions; u1 is the last input index.
         assertEquals(listOf("u0", "branch-footer:", "a0", "u1"), rows.map { it.key })
         assertEquals(listOf("u0", "u0", "a0", "u1"), rows.map { it.message.id })
         assertEquals(listOf(0, 0, 1, 2), rows.map { it.messageIndex })
@@ -309,19 +982,15 @@ class ChatPresentationTest {
         assertSame(messages[0], rows[1].message)
         assertSame(messages[1], rows[2].message)
         assertSame(messages[2], rows[3].message)
-        // Footer keys are `messageBranchKey(message)`; main keys are the id.
         assertTrue(rows.filter { it.footer }.all { it.key == messageBranchKey(it.message) })
         assertTrue(rows.filterNot { it.footer }.all { it.key == it.message.id })
     }
 
     @Test
     fun selectingSuppressesFootersAndOffersNoSeparateActions() {
-        requireNative()
         val messages = listOf(
             UiMessage("u0", MessageRole.USER, "q0", variantCount = 2),
             UiMessage("a0", MessageRole.ASSISTANT, "a0", parentId = "u0"),
-            // Last input is a deleted-navigation message: selecting emits no
-            // row for it, and the rows before it are still not lastOnPath.
             UiMessage("u1", MessageRole.USER, "q1", variantCount = 5, deletedNavigation = true),
         )
         val rows = messageListEntries(messages, selecting = true)
@@ -333,14 +1002,12 @@ class ChatPresentationTest {
 
     @Test
     fun deletedNavigationRowsEmitOnlyTheirFooterWhenSettledWithVariants() {
-        requireNative()
         val messages = listOf(
             UiMessage("u0", MessageRole.USER, "q0", variantCount = 2),
             UiMessage(
                 "hidden", MessageRole.ASSISTANT, "",
                 parentId = "u0", variantCount = 2, deletedNavigation = true,
             ),
-            // deletedNavigation without variants emits no row at all.
             UiMessage("hidden-plain", MessageRole.USER, "", parentId = "u0", deletedNavigation = true),
             UiMessage("a0", MessageRole.ASSISTANT, "a0", parentId = "hidden"),
         )
@@ -357,7 +1024,6 @@ class ChatPresentationTest {
 
     @Test
     fun lastOnPathFollowsTheFinalInputEvenWhenOnlyAFooterIsEmitted() {
-        requireNative()
         val messages = listOf(
             UiMessage("u0", MessageRole.USER, "q0"),
             UiMessage(
@@ -366,8 +1032,6 @@ class ChatPresentationTest {
             ),
         )
         val rows = messageListEntries(messages, selecting = false)
-        // The last input emits only its footer; that footer is lastOnPath and
-        // the earlier main row is not.
         assertEquals(listOf("u0", "branch-footer:u0"), rows.map { it.key })
         assertEquals(listOf(false, true), rows.map { it.lastOnPath })
         assertEquals(listOf(false, true), rows.map { it.footer })
@@ -376,13 +1040,10 @@ class ChatPresentationTest {
 
     @Test
     fun messageListEntriesMapsRowsByIndexEvenWhenMessageIdsRepeat() {
-        requireNative()
         val first = UiMessage("dup", MessageRole.USER, "first", variantCount = 2)
         val second = UiMessage("dup", MessageRole.ASSISTANT, "second", parentId = "other")
         val messages = listOf(first, second)
         val rows = messageListEntries(messages, selecting = false)
-        // A lookup by id would return `first` (or `second`) for both rows; the
-        // index mapping returns the exact message at messageIndex.
         assertEquals(listOf("dup", "branch-footer:", "dup"), rows.map { it.key })
         assertEquals(listOf(0, 0, 1), rows.map { it.messageIndex })
         assertSame(first, rows[0].message)
@@ -393,10 +1054,10 @@ class ChatPresentationTest {
         assertEquals(listOf(true, false, false), rows.map { it.separateActions })
     }
 
-    // ── Mapping validation: broken native answers fail loudly ─────────────────
+    // ── Mapping validation (broken responses still fail loudly) ──────────────
 
     @Test
-    fun shareGroupMappingRejectsBrokenNativeAnswers() {
+    fun shareGroupMappingRejectsBrokenResponses() {
         val messages = listOf(user("u1"), answer("a1"))
         val nullFailure = assertThrows(IllegalStateException::class.java) {
             mapChatShareGroupsResponse(null, messages)
@@ -408,8 +1069,9 @@ class ChatPresentationTest {
             "",
             "not json",
             "{}",
-            // Missing the required `available` flag.
             """{"groups":[{"id":"u1","messageIds":["u1","a1"]}]}""",
+            """{"groups":[{"id":"u1","messageIds":["u1","a1"],"available":"true"}]}""",
+            """{"groups":[{"id":"u1","messageIds":[1],"available":true}]}""",
         )) {
             val failure = assertThrows(IllegalStateException::class.java) {
                 mapChatShareGroupsResponse(bad, messages)
@@ -418,9 +1080,6 @@ class ChatPresentationTest {
             assertTrue(failure.message!!.contains("could not decode"))
         }
 
-        // An empty group, an unknown id, a group id that is not the first
-        // message id, and a response that omits or reorders an input message
-        // are rejected rather than silently dropping messages from sharing.
         val contradictory = listOf(
             """{"groups":[{"id":"u1","messageIds":[],"available":true}]}""" to "has no messageIds",
             """{"groups":[{"id":"u1","messageIds":["u1","ghost"],"available":true}]}""" to "unknown message id",
@@ -438,7 +1097,7 @@ class ChatPresentationTest {
     }
 
     @Test
-    fun deletionMappingRejectsBrokenNativeAnswers() {
+    fun deletionMappingRejectsBrokenResponses() {
         val messages = listOf(user("u1"), answer("a1"))
         val nullFailure = assertThrows(IllegalStateException::class.java) {
             mapChatDeletionMessageIdsResponse(null, messages)
@@ -446,7 +1105,7 @@ class ChatPresentationTest {
         assertTrue(nullFailure.message!!.contains("returned null"))
         assertTrue(nullFailure.message!!.contains("deletionMessageIds"))
 
-        for (bad in listOf("", "not json", "{}", """{"ids":"u1"}""")) {
+        for (bad in listOf("", "not json", "{}", """{"ids":"u1"}""", """{"ids":[1]}""")) {
             val failure = assertThrows(IllegalStateException::class.java) {
                 mapChatDeletionMessageIdsResponse(bad, messages)
             }
@@ -461,8 +1120,6 @@ class ChatPresentationTest {
         assertTrue(unknown.message!!.contains("not an input message"))
         assertTrue(unknown.message!!.contains("ghost"))
 
-        // A valid response maps to an insertion-ordered set and hurts no one if
-        // a broken native answer repeats an id: it is deduplicated.
         assertEquals(
             listOf("u1", "a1"),
             mapChatDeletionMessageIdsResponse("""{"ids":["u1","a1","u1"]}""", messages).toList(),
@@ -470,7 +1127,7 @@ class ChatPresentationTest {
     }
 
     @Test
-    fun messageListEntryMappingRejectsBrokenNativeAnswers() {
+    fun messageListEntryMappingRejectsBrokenResponses() {
         val messages = listOf(user("u1"), answer("a1"))
         val nullFailure = assertThrows(IllegalStateException::class.java) {
             mapChatMessageListEntriesResponse(null, messages)
@@ -482,8 +1139,9 @@ class ChatPresentationTest {
             "",
             "not json",
             "{}",
-            // Missing the required footer / separateActions flags.
             """{"entries":[{"key":"u1","messageId":"u1","messageIndex":0,"lastOnPath":false}]}""",
+            """{"entries":[{"key":"u1","messageId":"u1","messageIndex":"0","lastOnPath":false,"footer":false,"separateActions":false}]}""",
+            """{"entries":[{"key":"u1","messageId":"u1","messageIndex":0,"lastOnPath":"no","footer":false,"separateActions":false}]}""",
         )) {
             val failure = assertThrows(IllegalStateException::class.java) {
                 mapChatMessageListEntriesResponse(bad, messages)
@@ -499,27 +1157,31 @@ class ChatPresentationTest {
             assertTrue("expected \"$expected\" in ${failure.message}", failure.message!!.contains(expected))
             assertTrue(failure.message!!.contains("messageListEntries"))
         }
-        // Index past the end and negative index.
         rejection(
             """{"entries":[{"key":"u1","messageId":"u1","messageIndex":2,"lastOnPath":false,"footer":false,"separateActions":false}]}""",
             "outside 0 until 2",
         )
-        rejection(
-            """{"entries":[{"key":"u1","messageId":"u1","messageIndex":-1,"lastOnPath":false,"footer":false,"separateActions":false}]}""",
-            "outside 0 until 2",
-        )
-        // messageId does not match the message at the claimed index.
+        // A negative index is rejected by the strict response decoder (serde
+        // `usize` semantics); a typed DTO with a negative index is still
+        // rejected by the mapper as out of range.
+        val negative = assertThrows(IllegalStateException::class.java) {
+            mapChatMessageListEntries(
+                ChatMessageListEntriesResponseDto(
+                    listOf(ChatMessageListEntryDto("u1", "u1", -1, false, false, false)),
+                ),
+                messages,
+            )
+        }
+        assertTrue(negative.message!!.contains("outside 0 until 2"))
         rejection(
             """{"entries":[{"key":"u1","messageId":"u1","messageIndex":1,"lastOnPath":false,"footer":false,"separateActions":false}]}""",
             "messages[1].id is \"a1\"",
         )
-        // Main-row key must be the message id.
         rejection(
             """{"entries":[{"key":"wrong","messageId":"u1","messageIndex":0,"lastOnPath":false,"footer":false,"separateActions":false}]}""",
             "expected \"u1\"",
         )
 
-        // Footer key must be `messageBranchKey(message)` = "branch-footer:<parentId>".
         val variant = listOf(UiMessage("u1", MessageRole.USER, "q", parentId = "p0", variantCount = 2))
         val footerFailure = assertThrows(IllegalStateException::class.java) {
             mapChatMessageListEntriesResponse(
@@ -538,25 +1200,8 @@ class ChatPresentationTest {
         )
     }
 
-    // ── Failure policy + statelessness ────────────────────────────────────────
-
-    @Test
-    fun nativeDisabledFailsLoudlyInsteadOfReturningAnEmptyResult() {
-        requireNative()
-        // The production helpers read NativeCore.enabled (true in :android-app)
-        // and pass; the test seam locks the disabled branch's message.
-        requireChatPresentationNative("messageShareGroups", enabled = true)
-        val failure = assertThrows(IllegalStateException::class.java) {
-            requireChatPresentationNative("messageShareGroups", enabled = false)
-        }
-        assertTrue(failure.message!!.contains("messageShareGroups"))
-        assertTrue(failure.message!!.contains("NativeCore.enabled is false"))
-        assertTrue(failure.message!!.contains("RUST_ENABLED=false"))
-    }
-
     @Test
     fun statelessDerivationsDoNotRetainStateBetweenCalls() {
-        requireNative()
         val a = listOf(user("u1"), answer("a1"))
         val b = listOf(user("u2"), answer("a2").copy(parentId = "u2", variantCount = 2))
         val groups = messageShareGroups(a)

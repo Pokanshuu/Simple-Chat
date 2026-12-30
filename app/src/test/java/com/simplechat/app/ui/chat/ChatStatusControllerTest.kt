@@ -1,17 +1,18 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for the Rust chat transient
- * status (`chat_ui::chat_status`, the 17th independent stateful UI registry).
+ * Pure-JVM contract + controller behaviour for the chat transient status
+ * (formerly Rust `chat_ui::chat_status`). Ports all 7 former Rust tests plus the
+ * former JNI-backed controller tests. The Kotlin upload count is an `Int`, so
+ * its saturation bound is `Int.MAX_VALUE` (the former Rust `u32` state never
+ * stored a negative value and saturated at both ends).
  */
 class ChatStatusControllerTest {
     private companion object {
@@ -23,25 +24,175 @@ class ChatStatusControllerTest {
             """{"attachError":"read failed","speechError":"tts","fileUploads":2,"voiceCancelling":true,"voiceTapMode":true}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native chat status tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
+    private fun json(state: ChatStatusStateDto): String =
+        ChatStatusJson.encodeToString(ChatStatusStateDto.serializer(), state)
+
+    private fun apply(state: ChatStatusStateDto, eventJson: String): ChatStatusStateDto {
+        val event = checkNotNull(ChatStatusMachine.parseEvent(eventJson)) { "valid event: $eventJson" }
+        return ChatStatusMachine.apply(state, event).also {
+            assertTrue("invariants broken by $eventJson: $it", ChatStatusMachine.invariantsHold(it))
+        }
+    }
+
+    // ── Rust port: chat_status.rs (7 tests) ──────────────────────────────────
+
+    @Test
+    fun defaultWireShapeAndErrorBannersRoundTrip() {
+        val state = ChatStatusStateDto()
+        assertEquals(DEFAULT_JSON, json(state))
+        assertTrue(ChatStatusMachine.invariantsHold(state))
+
+        val attach = apply(state, """{"type":"setAttachError","message":"read failed"}""")
+        assertEquals(ATTACH_JSON, json(attach))
+        val both = apply(attach, """{"type":"setSpeechError","message":"tts failed"}""")
+        assertEquals("read failed", both.attachError)
+        assertEquals("tts failed", both.speechError)
+        // Clearing one leaves the other untouched.
+        val speechCleared = apply(both, """{"type":"setSpeechError","message":null}""")
+        assertEquals("read failed", speechCleared.attachError)
+        assertNull(speechCleared.speechError)
     }
 
     @Test
-    fun defaultAndStateDtoMatchRustWireShape() {
+    fun blankOrMissingMessagesClearErrorsAndStringsAreVerbatim() {
+        var state = ChatStatusStateDto()
+        state = apply(state, """{"type":"setAttachError","message":"a"}""")
+        state = apply(state, """{"type":"setSpeechError","message":"b"}""")
+        assertNull(apply(state, """{"type":"setAttachError","message":"   "}""").attachError)
+        assertNull(apply(state, """{"type":"setAttachError"}""").attachError)
+        assertNull(apply(state, """{"type":"setSpeechError","message":""}""").speechError)
+        val verbatim = apply(state, """{"type":"setAttachError","message":"  keep me  "}""")
+        assertEquals("  keep me  ", verbatim.attachError)
+        assertTrue(ChatStatusMachine.invariantsHold(verbatim))
+    }
+
+    @Test
+    fun uploadCounterSaturatesAtBothEnds() {
+        val state = ChatStatusStateDto()
+        val one = apply(state, """{"type":"beginFileUpload"}""")
+        assertEquals(1, one.fileUploads)
+        val three = apply(apply(one, """{"type":"beginFileUpload"}"""), """{"type":"beginFileUpload"}""")
+        assertEquals(3, three.fileUploads)
+        val two = apply(three, """{"type":"endFileUpload"}""")
+        assertEquals(2, two.fileUploads)
+        // Stray end at zero does not underflow.
+        val zero = apply(state, """{"type":"endFileUpload"}""")
+        assertEquals(0, zero.fileUploads)
+        assertEquals(state, zero)
+        // Saturation at the Int bound of the Kotlin DTO.
+        val max = ChatStatusStateDto(fileUploads = Int.MAX_VALUE)
+        val stillMax = apply(max, """{"type":"beginFileUpload"}""")
+        assertEquals(Int.MAX_VALUE, stillMax.fileUploads)
+        val oneBelow = apply(stillMax, """{"type":"endFileUpload"}""")
+        assertEquals(Int.MAX_VALUE - 1, oneBelow.fileUploads)
+    }
+
+    @Test
+    fun voiceFlagsToggleIndependentlyAndResetTogether() {
+        val state = ChatStatusStateDto()
+        val cancelling = apply(state, """{"type":"setVoiceCancelling","value":true}""")
+        assertTrue(cancelling.voiceCancelling)
+        assertFalse(cancelling.voiceTapMode)
+        val both = apply(cancelling, """{"type":"setVoiceTapMode","value":true}""")
+        assertTrue(both.voiceCancelling && both.voiceTapMode)
+        val onlyTap = apply(both, """{"type":"setVoiceCancelling","value":false}""")
+        assertTrue(!onlyTap.voiceCancelling && onlyTap.voiceTapMode)
+        val reset = apply(both, """{"type":"resetVoice"}""")
+        assertFalse(reset.voiceCancelling)
+        assertFalse(reset.voiceTapMode)
+        // Reset voice leaves errors and uploads alone.
+        var busy = apply(both, """{"type":"setAttachError","message":"e"}""")
+        busy = apply(busy, """{"type":"beginFileUpload"}""")
+        val clearedVoice = apply(busy, """{"type":"resetVoice"}""")
+        assertEquals("e", clearedVoice.attachError)
+        assertEquals(1, clearedVoice.fileUploads)
+    }
+
+    @Test
+    fun clearAndCloseResetEverythingAndAreIdempotent() {
+        var full = ChatStatusStateDto()
+        full = apply(full, """{"type":"setAttachError","message":"a"}""")
+        full = apply(full, """{"type":"setSpeechError","message":"b"}""")
+        full = apply(full, """{"type":"beginFileUpload"}""")
+        full = apply(full, """{"type":"setVoiceCancelling","value":true}""")
+        full = apply(full, """{"type":"setVoiceTapMode","value":true}""")
+        for (kind in listOf("clear", "close")) {
+            val reset = apply(full, """{"type":"$kind"}""")
+            assertEquals(ChatStatusStateDto(), reset)
+            assertEquals(DEFAULT_JSON, json(reset))
+            assertEquals(reset, apply(reset, """{"type":"$kind"}"""))
+            assertTrue(ChatStatusMachine.invariantsHold(reset))
+        }
+    }
+
+    @Test
+    fun malformedEventsAreRejectedWithoutMutatingState() {
+        val state = apply(ChatStatusStateDto(), """{"type":"setAttachError","message":"a"}""")
+        for (bad in listOf(
+            """{"type":"setAttachError","message":7}""",
+            """{"type":"setSpeechError","message":["x"]}""",
+            """{"type":"setAttachError","message":true}""",
+            """{"type":"setVoiceCancelling","value":"yes"}""",
+            """{"type":"setVoiceTapMode","value":1}""",
+            """{"type":"setVoiceCancelling"}""",
+            """{"type":"unknown"}""",
+            """[]""",
+        )) {
+            assertNull("should reject $bad", ChatStatusMachine.parseEvent(bad))
+        }
+        // Missing optional fields are safe: message absent clears; bool missing errors.
+        val absentMessage = checkNotNull(ChatStatusMachine.parseEvent("""{"type":"setAttachError"}"""))
+        assertNull(ChatStatusMachine.apply(state, absentMessage).attachError)
+        assertNull(ChatStatusMachine.parseEvent("""{"type":"setVoiceCancelling"}"""))
+        // Unknown fields on valid events are ignored.
+        val next = checkNotNull(ChatStatusMachine.parseEvent("""{"type":"beginFileUpload","future":1}"""))
+        val applied = ChatStatusMachine.apply(state, next)
+        assertEquals("a", applied.attachError)
+        assertEquals(1, applied.fileUploads)
+    }
+
+    @Test
+    fun restoreNormalizesBlankErrorsAndDefaultsModalFields() {
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("  "))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("[]"))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("{bad"))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"fileUploads":-1}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"attachError":5}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"voiceTapMode":"true"}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"fileUploads":"2"}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"fileUploads":true}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"fileUploads":4294967296}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"voiceCancelling":1}"""))
+        assertEquals(ChatStatusStateDto(), ChatStatusMachine.restore("""{"voiceTapMode":null}"""))
+
+        val restored = ChatStatusMachine.restore(
+            """{"attachError":"  ","speechError":"tts","fileUploads":2,"voiceCancelling":true,"voiceTapMode":true,"future":1}""",
+        )
+        assertNull(restored.attachError)
+        assertEquals("tts", restored.speechError)
+        assertEquals(2, restored.fileUploads)
+        assertTrue(restored.voiceCancelling && restored.voiceTapMode)
+        assertTrue(ChatStatusMachine.invariantsHold(restored))
+
+        val partial = ChatStatusMachine.restore("""{"fileUploads":3}""")
+        assertEquals(3, partial.fileUploads)
+        assertNull(partial.attachError)
+        assertFalse(partial.voiceCancelling || partial.voiceTapMode)
+    }
+
+    // ── Old controller tests ─────────────────────────────────────────────────
+
+    @Test
+    fun defaultAndStateDtoMatchFormerWireShape() {
         val empty = ChatStatusStateDto()
-        assertEquals(DEFAULT_JSON, ChatStatusJson.encodeToString(ChatStatusStateDto.serializer(), empty))
+        assertEquals(DEFAULT_JSON, json(empty))
         assertEquals(empty, ChatStatusJson.decodeFromString(ChatStatusStateDto.serializer(), DEFAULT_JSON))
         assertEquals(empty, ChatStatusJson.decodeFromString(ChatStatusStateDto.serializer(), "{}"))
 
         val full = ChatStatusStateDto("read failed", "tts", 2, true, true)
-        assertEquals(FULL_JSON, ChatStatusJson.encodeToString(ChatStatusStateDto.serializer(), full))
+        assertEquals(FULL_JSON, json(full))
         assertEquals(full, ChatStatusJson.decodeFromString(ChatStatusStateDto.serializer(), FULL_JSON))
 
-        // Missing fields default; unknown fields ignored.
         val future = ChatStatusJson.decodeFromString(
             ChatStatusStateDto.serializer(),
             """{"future":1,"attachError":"e","fileUploads":4}""",
@@ -51,7 +202,6 @@ class ChatStatusControllerTest {
 
     @Test
     fun errorBannersSetClearIndependentlyAndPassTextVerbatim() {
-        requireNative()
         val controller = ChatStatusController()
         try {
             controller.setAttachError("read failed")
@@ -74,6 +224,8 @@ class ChatStatusControllerTest {
             // Non-blank strings are kept verbatim (not trimmed).
             controller.setAttachError("  keep me  ")
             assertEquals("  keep me  ", controller.attachError)
+            controller.setSpeechError("")
+            assertNull(controller.speechError)
         } finally {
             controller.close()
         }
@@ -81,10 +233,9 @@ class ChatStatusControllerTest {
 
     @Test
     fun uploadCounterIncrementsDecrementsAndSaturatesAtZero() {
-        requireNative()
         val controller = ChatStatusController()
         try {
-            assertNull(controller.endFileUpload()?.takeIf { it.fileUploads != 0 })
+            assertEquals(0, controller.endFileUpload()?.fileUploads ?: -1)
             assertEquals(0, controller.fileUploads)
             controller.beginFileUpload()
             controller.beginFileUpload()
@@ -103,7 +254,6 @@ class ChatStatusControllerTest {
 
     @Test
     fun voiceFlagsToggleIndependentlyAndResetTogetherWithoutTouchingOtherFields() {
-        requireNative()
         val controller = ChatStatusController()
         try {
             controller.setAttachError("e")
@@ -134,7 +284,6 @@ class ChatStatusControllerTest {
 
     @Test
     fun resetAndCloseClearEverythingAndAreIdempotent() {
-        requireNative()
         val controller = ChatStatusController()
         fun fill() {
             controller.setAttachError("read failed")
@@ -170,21 +319,28 @@ class ChatStatusControllerTest {
     }
 
     @Test
-    fun invalidEventsAreRejectedWithoutChangingState() {
-        requireNative()
+    fun invalidEventsAreRejectedWithoutChangingStateThroughController() {
         val controller = ChatStatusController()
         try {
             controller.setAttachError("a")
             controller.beginFileUpload()
             val before = controller.state
-            assertNull(controller.dispatch("not json"))
-            assertNull(controller.dispatch("""{"type":"setAttachError","message":7}"""))
-            assertNull(controller.dispatch("""{"type":"setSpeechError","message":["x"]}"""))
-            assertNull(controller.dispatch("""{"type":"setVoiceCancelling","value":"yes"}"""))
-            assertNull(controller.dispatch("""{"type":"setVoiceTapMode","value":1}"""))
-            assertNull(controller.dispatch("""{"type":"unknown"}"""))
-            assertNull(controller.dispatch("[]"))
-            assertEquals(before, controller.state)
+            for (bad in listOf(
+                "not json",
+                "",
+                "[]",
+                "null",
+                """{"type":"setAttachError","message":7}""",
+                """{"type":"setSpeechError","message":["x"]}""",
+                """{"type":"setAttachError","message":true}""",
+                """{"type":"setVoiceCancelling","value":"yes"}""",
+                """{"type":"setVoiceTapMode","value":1}""",
+                """{"type":"setVoiceCancelling"}""",
+                """{"type":"unknown"}""",
+            )) {
+                assertNull("should reject <$bad>", controller.dispatch(bad))
+                assertEquals("rejected event must not change state: $bad", before, controller.state)
+            }
 
             // Missing optional message clears; unknown fields on valid events are ignored.
             assertNull(controller.dispatch("""{"type":"setAttachError"}""")?.attachError)
@@ -199,7 +355,6 @@ class ChatStatusControllerTest {
 
     @Test
     fun restoreNormalizesAndSaverRoundTripsAfterClose() {
-        requireNative()
         val normalized = ChatStatusController(
             """{"attachError":"  ","speechError":"tts","fileUploads":2,"voiceCancelling":true,"future":true}""",
         )
@@ -217,11 +372,13 @@ class ChatStatusControllerTest {
             normalized.close()
         }
 
-        val corrupt = ChatStatusController("{not json")
-        try {
-            assertEquals(ChatStatusStateDto(), corrupt.state)
-        } finally {
-            corrupt.close()
+        for (bad in listOf("{not json", "[]", """{"attachError":5}""", """{"fileUploads":-1}""", """{"voiceTapMode":"true"}""")) {
+            val corrupt = ChatStatusController(bad)
+            try {
+                assertEquals("bad restore <$bad>", DEFAULT_JSON, corrupt.saveJson())
+            } finally {
+                corrupt.close()
+            }
         }
 
         val saved = ChatStatusController(ATTACH_JSON)

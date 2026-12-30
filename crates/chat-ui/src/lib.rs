@@ -218,9 +218,6 @@ impl StyleTokens {
     }
 }
 
-pub mod chat_overlays;
-pub mod chat_notices;
-pub mod chat_loading_state;
 pub mod chat_flags_state;
 pub mod chat_transient_state;
 pub mod chat_compaction_state;
@@ -252,19 +249,14 @@ pub mod typography_settings;
 pub mod selection_copy_text;
 pub mod compaction_checkpoint;
 pub mod backup_import;
-pub mod chat_presentation;
 pub mod chat_search;
 pub mod chat_selection;
-pub mod chat_signals;
-pub mod chat_status;
-pub mod chat_transients;
 pub mod chat_viewer;
 pub mod composer;
 pub mod composer_edit;
 pub mod composer_ui;
 pub mod conversation_transition;
 pub mod input_panel_ui_state;
-pub mod message_index;
 pub mod message_tree_query;
 pub mod message_trash;
 pub mod conversation_fork;
@@ -273,26 +265,12 @@ pub(crate) mod cross_chat_memory_text;
 pub mod compaction_plan;
 pub mod compaction_batch;
 pub mod message_share_tools;
-pub mod outline;
 pub mod path_scroll;
-pub mod scroll_follow;
-pub mod text_layout;
 pub mod share_export;
 pub mod share_render;
 pub mod share_selection;
 pub mod thinking_overrides;
-pub use chat_presentation::{
-    deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
-    DeletionMessageIdsResponse, ListEntryMessageLite, MessageListEntriesRequest,
-    MessageListEntriesResponse, MessageListEntry, ShareGroup, ShareGroupsRequest,
-    ShareGroupsResponse, ShareMessageLite, USER_ROLE,
-};
-pub use chat_overlays::{ChatOverlayEvent, ChatOverlayState};
 pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
-pub use chat_signals::{ChatSignalsEvent, ChatSignalsState};
-pub use chat_status::{ChatStatusEvent, ChatStatusState};
-pub use chat_notices::{ChatNoticeEvent, ChatNoticesState};
-pub use chat_loading_state::{ChatLoadingEvent, ChatLoadingState};
 pub use chat_flags_state::{ChatFlagsEvent, ChatFlagsState};
 pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransientState as ChatUsageState};
 pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
@@ -307,7 +285,6 @@ pub use chat_favorites_state::{
     ChatFavoritesEvent, ChatFavoritesSnapshot, ChatFavoritesState, FavoriteFolderData, FavoriteItemData,
     FavoriteMembershipData,
 };
-pub use chat_transients::{ChatTransientEvent, ChatTransientsState};
 pub use chat_viewer::{ChatViewerEvent, ChatViewerState, ViewerSource, ViewerTarget};
 pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
 pub use composer_edit::{ComposerEditEvent, ComposerEditState, EditSession};
@@ -316,16 +293,10 @@ pub use conversation_transition::{
 };
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
 pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
-pub use message_index::{
-    message_index_entries, IndexAttachment, IndexLabels, IndexMessage, MessageIndexEntriesRequest,
-    MessageIndexEntriesResponse, MessageIndexEntry, COUNT_PLACEHOLDER, NAME_PLACEHOLDER,
-    PREVIEW_SOURCE_UNITS,
-};
 pub use message_share_tools::{
     MessageShareToolsEvent, MessageShareToolsState, ShareImageModeWire,
 };
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
-pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use thinking_overrides::{
     ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
 };

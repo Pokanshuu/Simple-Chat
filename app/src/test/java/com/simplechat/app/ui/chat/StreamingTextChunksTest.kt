@@ -1,15 +1,23 @@
 package com.simplechat.app.ui.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * 流式长文本的增量分块（`StreamingTextChunks`）。
+ * Pure-JVM tests for the streaming incremental chunker (`StreamingTextChunks`
+ * / `ChunksSession`, formerly Rust `text_layout::ChunksSession` behind
+ * `textChunksNew/Free/Call`).
  *
  * 两个不变量：
- * 1. 任意前缀的增量结果都**逐块等于**一次性 `textChunks` —— 否则流式结束那一刻会重排；
- * 2. 只追加时，前面的块**原样保留**（对象都不该变），这是"超长思考不卡"的关键。
+ * 1. 任意前缀的增量结果都**逐块等于**一次性 `textChunks`；
+ * 2. 只追加时，前面的块**原样保留**；整段被替换时缓存重置。
+ *
+ * Ports Rust `streaming_matches_one_shot_at_every_prefix_and_reports_delta` and
+ * `streaming_keeps_sealed_prefix_and_resets_on_replacement` plus the old tests.
  */
 class StreamingTextChunksTest {
     private val maxChars = 120
@@ -17,6 +25,70 @@ class StreamingTextChunksTest {
     private fun sampleText(lines: Int = 400): String = buildString {
         repeat(lines) { index -> appendLine("第 $index 行：这是一段用来验证分块的思考内容。") }
     }
+
+    // ── Rust port: streaming_matches_one_shot_at_every_prefix_and_reports_delta ─
+
+    @Test
+    fun streaming_matches_one_shot_at_every_prefix_and_reports_delta() {
+        val max = 120
+        val text = buildString {
+            repeat(400) { index -> append("第 $index 行：这是一段用来验证分块的思考内容。\n") }
+        }
+        val session = ChunksSession(max)
+        val sealed = ArrayList<String>()
+        var end = 0
+        while (true) {
+            val prefix = text.substring(0, end)
+            val response = session.advance(prefix)
+            if (response.reset) sealed.clear()
+            sealed += response.newlySealed
+            val tail = response.tail
+            val incremental = ArrayList<String>(sealed)
+            if (tail.isNotEmpty()) incremental.add(tail)
+            assertEquals("prefix at char $end", textChunks(prefix, max), incremental)
+            assertTrue(tail.length <= max)
+            if (end == text.length) break
+            end = minOf(end + 13, text.length)
+        }
+
+        val first = ChunksSession(max).advance("x")
+        assertFalse(first.reset)
+        assertTrue(first.newlySealed.isEmpty())
+        assertEquals("x", first.tail)
+        assertThrows(IllegalArgumentException::class.java) { ChunksSession(1) }
+    }
+
+    // ── Rust port: streaming_keeps_sealed_prefix_and_resets_on_replacement ────
+
+    @Test
+    fun streaming_keeps_sealed_prefix_and_resets_on_replacement() {
+        val max = 120
+        val text = buildString {
+            repeat(40) { index -> append("第 $index 行：这是一段用来验证分块的思考内容。\n") }
+        }
+        val session = ChunksSession(max)
+        var cut = minOf(1_000, text.length)
+        val first = session.advance(text.substring(0, cut))
+        val firstSealed = first.newlySealed
+        assertTrue("expected at least 2 sealed chunks, got $firstSealed", firstSealed.size >= 2)
+
+        val longer = text + "追加一行"
+        val second = session.advance(longer)
+        assertFalse(second.reset)
+        val after = ArrayList<String>(firstSealed)
+        after += second.newlySealed
+        if (second.tail.isNotEmpty()) after.add(second.tail)
+        assertEquals(textChunks(longer, max), after)
+
+        val replaced = "换了一段完全不同的思考内容。".repeat(40)
+        val third = session.advance(replaced)
+        assertTrue(third.reset)
+        val rebuilt = ArrayList<String>(third.newlySealed)
+        if (third.tail.isNotEmpty()) rebuilt.add(third.tail)
+        assertEquals(textChunks(replaced, max), rebuilt)
+    }
+
+    // ── Old StreamingTextChunksTest cases ────────────────────────────────────
 
     @Test
     fun `incremental chunks equal one-shot chunking at every prefix`() {
@@ -36,7 +108,6 @@ class StreamingTextChunksTest {
         val chunker = StreamingTextChunks(maxChars)
         val first = chunker.chunksOf(text.substring(0, 2000))
         val extended = chunker.chunksOf(text.substring(0, 2400))
-        // 追加之后块列表只是变长，前面的块必须是同一份字符串内容
         assertEquals(first.dropLast(1), extended.take(first.size - 1))
         assertEquals(textChunks(text.substring(0, 2400), maxChars), extended)
     }
@@ -76,5 +147,10 @@ class StreamingTextChunksTest {
         } catch (expected: IllegalStateException) {
             assertEquals("StreamingTextChunks is closed", expected.message)
         }
+    }
+
+    @Test
+    fun `invalid max chars is rejected by the wrapper`() {
+        assertThrows(IllegalArgumentException::class.java) { StreamingTextChunks(1) }
     }
 }

@@ -1,18 +1,62 @@
 package com.simplechat.app.ui.chat
 
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Pure-JVM outline tests: the old `OutlineInteractionTest` cases plus the two
+ * former Rust `chat_ui::outline` tests (folded into `outlineSections` used by
+ * the message-index derivation).
+ */
 class OutlineInteractionTest {
-    // `buildMessageIndexEntries` now resolves every label lambda eagerly for
-    // the request (Rust computes the previews). Pure JVM tests have no Android
-    // Resources, so pass the same explicit Chinese labels as MessageIndexModelTest.
+    // `buildMessageIndexEntries` resolves every label lambda eagerly for the
+    // derivation. Pure JVM tests have no Android Resources, so pass the same
+    // explicit Chinese labels as MessageIndexModelTest.
     private val zhLabels = MessageIndexLabels(
         empty = { "（无内容）" },
         attachments = { count -> "（附件 $count）" },
         image = { "（图片）" },
         file = { name -> "（文件·$name）" },
     )
+
+    private val question = OutlineRow(heading = true, hidden = false, starred = false)
+    private val answer = OutlineRow(heading = false, hidden = false, starred = true)
+
+    // ── Rust port: outline.rs (2 tests) ──────────────────────────────────────
+
+    @Test
+    fun trailing_stars_belong_to_nearest_heading() {
+        assertEquals(
+            listOf(
+                OutlineSection(index = 1, starred = false),
+                OutlineSection(index = 2, starred = true),
+                OutlineSection(index = 5, starred = false),
+            ),
+            outlineSections(listOf(answer, question, question, answer, answer, question)),
+        )
+        assertTrue(outlineSections(listOf(answer)).isEmpty())
+    }
+
+    @Test
+    fun invisible_headings_are_boundaries_not_jump_targets() {
+        assertEquals(
+            listOf(
+                OutlineSection(index = 0, starred = false),
+                OutlineSection(index = 3, starred = true),
+            ),
+            outlineSections(
+                listOf(
+                    question,
+                    question.copy(hidden = true),
+                    answer,
+                    question.copy(starred = true),
+                ),
+            ),
+        )
+    }
+
+    // ── Old OutlineInteractionTest cases ─────────────────────────────────────
 
     @Test fun footerRowsAndDeletedBridgesAreNotHeadings() {
         val messages = listOf(

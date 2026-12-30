@@ -4,16 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Immutable chat dialog-target snapshot owned by Rust
- * (`chat_ui::chat_overlays::ChatOverlayState`). Every field is always present
+ * Immutable chat dialog-target snapshot (formerly owned by Rust
+ * `chat_ui::chat_overlays::ChatOverlayState`). Every field is always present
  * on the wire; default:
  * `{"deleteMessageId":null,"aiEditMessageId":null,"favoriteSheetMessageId":null,"pendingDeleteGroups":false}`.
  */
@@ -25,7 +22,7 @@ data class ChatOverlayStateDto(
     val pendingDeleteGroups: Boolean = false,
 )
 
-/** JSON dialect shared with Rust (explicit nulls + defaults + forward-compatible reads). */
+/** JSON dialect of saved snapshots (explicit nulls/defaults + forward-compatible reads). */
 internal val ChatOverlayJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -33,59 +30,33 @@ internal val ChatOverlayJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust chat dialog targets
- * (`chat_ui::chat_overlays`), the 16th independent Rust UI state registry.
+ * Compose-facing holder for the chat dialog targets (formerly Rust
+ * `chat_ui::chat_overlays`, the 16th stateful UI registry).
  *
  * `ChatScreen` used to keep `deleteTarget: UiMessage?`, `aiEditTarget:
  * AiEditRequest?`, `favoriteSheetMessage: UiMessage?` and
  * `pendingDeleteGroups: List<MessageShareGroup>?` in Compose and reset them by
  * hand on conversation switches and delete-lock changes. The target state now
- * lives in Rust: this controller owns one native handle, forwards show/hide
- * intents as JSON events, and publishes the returned snapshot without keeping
- * a second Kotlin state machine.
- *
- * Events (see `chat_ui::chat_overlays::ChatOverlayEvent`):
- * [showDelete]/[hideDelete], [showAiEdit]/[hideAiEdit],
- * [showFavoriteSheet]/[hideFavoriteSheet],
- * [showPendingDeleteGroups]/[hidePendingDeleteGroups], [clear], [reset].
- * Blank message ids are ignored by Rust. Compose resolves the ids against
+ * lives in the pure-Kotlin [ChatOverlaysMachine] behind this controller: it
+ * owns no native handle, forwards show/hide intents as typed events (or
+ * strictly-decoded JSON events through [dispatch]) and publishes the returned
+ * snapshot. Blank message ids are ignored, and Compose resolves the ids against
  * `vm.messages`, computes the selected groups from the live share selection,
  * renders the dialogs/sheets and performs the side effects.
  */
 class ChatOverlayController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: ChatOverlayStateDto by mutableStateOf(ChatOverlayStateDto())
+    /** Latest immutable snapshot; corrupt restore JSON starts from defaults. */
+    var state: ChatOverlayStateDto by mutableStateOf(ChatOverlaysMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ChatOverlayController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). The chat dialog-target state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.chatOverlayNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.chatOverlayNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.chatOverlaySnapshot(created)
-                ?: error("NativeCore.chatOverlaySnapshot returned null for a fresh handle")
-            state = ChatOverlayJson.decodeFromString(ChatOverlayStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatOverlayFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has released the controller. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val deleteMessageId: String? get() = state.deleteMessageId
     val aiEditMessageId: String? get() = state.aiEditMessageId
@@ -93,69 +64,57 @@ class ChatOverlayController(restoreJson: String? = null) : Closeable {
     val pendingDeleteGroups: Boolean get() = state.pendingDeleteGroups
 
     /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
-    fun dispatch(eventJson: String): ChatOverlayStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.chatOverlayDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ChatOverlayJson.decodeFromString(ChatOverlayStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    fun dispatch(eventJson: String): ChatOverlayStateDto? {
+        val event = ChatOverlaysMachine.parseEvent(eventJson) ?: return null
+        return applySafely(event)
     }
 
-    /** Authoritative Rust snapshot for [saver]; falls back to last state after close. */
+    private fun applySafely(event: ChatOverlayEvent): ChatOverlayStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = ChatOverlaysMachine.apply(state, event)
+        state = next
+        next
+    }
+
+    /** Snapshot for [saver]; encodes the current state (defaults after close). */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.chatOverlaySnapshot(current) else null
-        snapshot ?: ChatOverlayJson.encodeToString(ChatOverlayStateDto.serializer(), state)
+        ChatOverlayJson.encodeToString(ChatOverlayStateDto.serializer(), state)
     }
 
-    /** Releases the native handle and resets [state]; idempotent. */
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = ChatOverlayStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.chatOverlayFree(current)
         }
     }
 
-    fun showDelete(messageId: String): ChatOverlayStateDto? = dispatch(
-        buildJsonObject { put("type", "showDelete"); put("messageId", messageId) }.toString(),
-    )
+    fun showDelete(messageId: String): ChatOverlayStateDto? =
+        applySafely(ChatOverlayEvent.ShowDelete(messageId))
 
-    fun hideDelete(): ChatOverlayStateDto? = dispatch("""{"type":"hideDelete"}""")
+    fun hideDelete(): ChatOverlayStateDto? = applySafely(ChatOverlayEvent.HideDelete)
 
-    fun showAiEdit(messageId: String): ChatOverlayStateDto? = dispatch(
-        buildJsonObject { put("type", "showAiEdit"); put("messageId", messageId) }.toString(),
-    )
+    fun showAiEdit(messageId: String): ChatOverlayStateDto? =
+        applySafely(ChatOverlayEvent.ShowAiEdit(messageId))
 
-    fun hideAiEdit(): ChatOverlayStateDto? = dispatch("""{"type":"hideAiEdit"}""")
+    fun hideAiEdit(): ChatOverlayStateDto? = applySafely(ChatOverlayEvent.HideAiEdit)
 
-    fun showFavoriteSheet(messageId: String): ChatOverlayStateDto? = dispatch(
-        buildJsonObject { put("type", "showFavoriteSheet"); put("messageId", messageId) }.toString(),
-    )
+    fun showFavoriteSheet(messageId: String): ChatOverlayStateDto? =
+        applySafely(ChatOverlayEvent.ShowFavoriteSheet(messageId))
 
-    fun hideFavoriteSheet(): ChatOverlayStateDto? = dispatch("""{"type":"hideFavoriteSheet"}""")
+    fun hideFavoriteSheet(): ChatOverlayStateDto? = applySafely(ChatOverlayEvent.HideFavoriteSheet)
 
-    fun showPendingDeleteGroups(): ChatOverlayStateDto? = dispatch("""{"type":"showPendingDeleteGroups"}""")
+    fun showPendingDeleteGroups(): ChatOverlayStateDto? =
+        applySafely(ChatOverlayEvent.ShowPendingDeleteGroups)
 
-    fun hidePendingDeleteGroups(): ChatOverlayStateDto? = dispatch("""{"type":"hidePendingDeleteGroups"}""")
+    fun hidePendingDeleteGroups(): ChatOverlayStateDto? =
+        applySafely(ChatOverlayEvent.HidePendingDeleteGroups)
 
     /** Forget every target/flag (conversation change, delete lock). */
-    fun clear(): ChatOverlayStateDto? = dispatch("""{"type":"clear"}""")
+    fun clear(): ChatOverlayStateDto? = applySafely(ChatOverlayEvent.Clear)
 
-    /** Return to defaults while keeping the handle usable. */
-    fun reset(): ChatOverlayStateDto? = dispatch("""{"type":"close"}""")
+    /** Return to defaults while keeping the controller usable. */
+    fun reset(): ChatOverlayStateDto? = applySafely(ChatOverlayEvent.Close)
 
     companion object {
         fun restore(savedJson: String?): ChatOverlayController = ChatOverlayController(savedJson)

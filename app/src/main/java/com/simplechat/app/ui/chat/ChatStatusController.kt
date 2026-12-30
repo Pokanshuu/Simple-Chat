@@ -4,17 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Immutable chat transient-status snapshot owned by Rust
- * (`chat_ui::chat_status::ChatStatusState`). Default wire:
+ * Immutable chat transient-status snapshot (formerly owned by Rust
+ * `chat_ui::chat_status::ChatStatusState`). Default wire:
  * `{"attachError":null,"speechError":null,"fileUploads":0,"voiceCancelling":false,"voiceTapMode":false}`.
  */
 @Serializable
@@ -26,7 +22,7 @@ data class ChatStatusStateDto(
     val voiceTapMode: Boolean = false,
 )
 
-/** JSON dialect shared with Rust (explicit nulls + defaults + forward-compatible reads). */
+/** JSON dialect of saved snapshots (explicit nulls/defaults + forward-compatible reads). */
 internal val ChatStatusJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -34,56 +30,34 @@ internal val ChatStatusJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around the Rust chat transient status
- * (`chat_ui::chat_status`), the 17th independent Rust UI state registry.
+ * Compose-facing holder for the chat transient status (formerly Rust
+ * `chat_ui::chat_status`, the 17th stateful UI registry).
  *
- * `ChatScreen` used to keep five independent Compose fields
- * (`attachError`, `speechError`, `fileUploads`, `voiceCancelling`,
- * `voiceTapMode`) mutated from many callbacks and effects. The state machine
- * now lives in Rust: this controller owns one native handle, forwards intents
- * as JSON events and publishes the returned snapshot. It keeps no second
- * Kotlin state machine.
+ * `ChatScreen` used to keep five independent Compose fields (`attachError`,
+ * `speechError`, `fileUploads`, `voiceCancelling`, `voiceTapMode`) mutated from
+ * many callbacks and effects. The state machine now lives in pure Kotlin
+ * ([ChatStatusMachine]) behind this controller; it keeps no native handle and
+ * no second state copy.
  *
- * Error strings are formatted/localized by Compose and passed verbatim; Rust
- * only stores/clears/compares them and normalizes blank messages to absent.
- * Voice flags reset together through [resetVoice]; upload count saturates at
- * both ends in Rust. Callbacks still perform every permission/voice/upload side
- * effect.
+ * Error strings are formatted/localized by Compose and passed verbatim; the
+ * machine only stores/clears/compares them and normalizes blank messages to
+ * absent. Voice flags reset together through [resetVoice]; the upload count
+ * saturates at both ends. Callbacks still perform every permission/voice/upload
+ * side effect.
  */
 class ChatStatusController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: ChatStatusStateDto by mutableStateOf(ChatStatusStateDto())
+    /** Latest immutable snapshot; corrupt restore JSON starts from defaults. */
+    var state: ChatStatusStateDto by mutableStateOf(ChatStatusMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ChatStatusController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Chat status lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.chatStatusNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.chatStatusNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.chatStatusSnapshot(created)
-                ?: error("NativeCore.chatStatusSnapshot returned null for a fresh handle")
-            state = ChatStatusJson.decodeFromString(ChatStatusStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatStatusFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has released the controller. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val attachError: String? get() = state.attachError
     val speechError: String? get() = state.speechError
@@ -92,72 +66,56 @@ class ChatStatusController(restoreJson: String? = null) : Closeable {
     val voiceTapMode: Boolean get() = state.voiceTapMode
 
     /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
-    fun dispatch(eventJson: String): ChatStatusStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.chatStatusDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ChatStatusJson.decodeFromString(ChatStatusStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    fun dispatch(eventJson: String): ChatStatusStateDto? {
+        val event = ChatStatusMachine.parseEvent(eventJson) ?: return null
+        return applySafely(event)
     }
 
-    /** Authoritative Rust snapshot for [saver]; falls back to last state after close. */
+    private fun applySafely(event: ChatStatusEvent): ChatStatusStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = ChatStatusMachine.apply(state, event)
+        state = next
+        next
+    }
+
+    /** Snapshot for [saver]; encodes the current state (defaults after close). */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.chatStatusSnapshot(current) else null
-        snapshot ?: ChatStatusJson.encodeToString(ChatStatusStateDto.serializer(), state)
+        ChatStatusJson.encodeToString(ChatStatusStateDto.serializer(), state)
     }
 
-    /** Releases the native handle and resets [state]; idempotent. */
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = ChatStatusStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.chatStatusFree(current)
         }
     }
 
     /** Set an attachment error banner; `null`/blank clears it. */
-    fun setAttachError(message: String?): ChatStatusStateDto? = dispatchError("setAttachError", message)
+    fun setAttachError(message: String?): ChatStatusStateDto? =
+        applySafely(ChatStatusEvent.SetAttachError(message))
 
     /** Set a speech error banner; `null`/blank clears it. */
-    fun setSpeechError(message: String?): ChatStatusStateDto? = dispatchError("setSpeechError", message)
-
-    private fun dispatchError(type: String, message: String?): ChatStatusStateDto? = dispatch(
-        buildJsonObject {
-            put("type", type)
-            put("message", if (message == null) JsonNull else kotlinx.serialization.json.JsonPrimitive(message))
-        }.toString(),
-    )
+    fun setSpeechError(message: String?): ChatStatusStateDto? =
+        applySafely(ChatStatusEvent.SetSpeechError(message))
 
     /** Increment the in-flight remote upload count (saturating). */
-    fun beginFileUpload(): ChatStatusStateDto? = dispatch("""{"type":"beginFileUpload"}""")
+    fun beginFileUpload(): ChatStatusStateDto? = applySafely(ChatStatusEvent.BeginFileUpload)
 
     /** Decrement the in-flight remote upload count (saturating at zero). */
-    fun endFileUpload(): ChatStatusStateDto? = dispatch("""{"type":"endFileUpload"}""")
+    fun endFileUpload(): ChatStatusStateDto? = applySafely(ChatStatusEvent.EndFileUpload)
 
     fun setVoiceCancelling(value: Boolean): ChatStatusStateDto? =
-        dispatch("""{"type":"setVoiceCancelling","value":$value}""")
+        applySafely(ChatStatusEvent.SetVoiceCancelling(value))
 
     fun setVoiceTapMode(value: Boolean): ChatStatusStateDto? =
-        dispatch("""{"type":"setVoiceTapMode","value":$value}""")
+        applySafely(ChatStatusEvent.SetVoiceTapMode(value))
 
     /** Clear both voice flags (tap cancel / voice finish). */
-    fun resetVoice(): ChatStatusStateDto? = dispatch("""{"type":"resetVoice"}""")
+    fun resetVoice(): ChatStatusStateDto? = applySafely(ChatStatusEvent.ResetVoice)
 
-    /** Reset every status field to defaults while keeping the handle usable. */
-    fun reset(): ChatStatusStateDto? = dispatch("""{"type":"close"}""")
+    /** Reset every status field to defaults while keeping the controller usable. */
+    fun reset(): ChatStatusStateDto? = applySafely(ChatStatusEvent.Close)
 
     companion object {
         fun restore(savedJson: String?): ChatStatusController = ChatStatusController(savedJson)

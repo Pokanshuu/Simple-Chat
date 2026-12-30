@@ -100,41 +100,9 @@ internal object NativeCore {
     external fun pathScrollDispatch(handle: Long, eventJson: String): String?
     external fun pathScrollSnapshot(handle: Long): String?
 
-    // Rust-owned chat dialog targets (chat-ui::chat_overlays): single-message
-    // delete / AI edit / favorite-folder sheet target ids plus the batch-delete
-    // confirmation flag. Independent 16th handle registry; `chatOverlayFree`
-    // releases the handle.
-    external fun chatOverlayNew(restoreJson: String?): Long
-    external fun chatOverlayFree(handle: Long)
-    external fun chatOverlayDispatch(handle: Long, eventJson: String): String?
-    external fun chatOverlaySnapshot(handle: Long): String?
-
-    // Rust-owned chat transient status (chat-ui::chat_status): attach/speech
-    // error banners, in-flight remote upload count and voice flags. Independent
-    // 17th handle registry; `chatStatusFree` releases the handle.
-    external fun chatStatusNew(restoreJson: String?): Long
-    external fun chatStatusFree(handle: Long)
-    external fun chatStatusDispatch(handle: Long, eventJson: String): String?
-    external fun chatStatusSnapshot(handle: Long): String?
-
-    // Rust-owned ChatViewModel notices (chat-ui::chat_notices): banner,
-    // image/retry skip notices and model hint. Independent handle registry;
-    // `chatNoticesFree` releases the handle.
-    external fun chatNoticesNew(restoreJson: String?): Long
-    external fun chatNoticesFree(handle: Long)
-    external fun chatNoticesDispatch(handle: Long, eventJson: String): String?
-    external fun chatNoticesSnapshot(handle: Long): String?
-
     // Rust-owned ChatViewModel runtime flags (chat-ui::chat_runtime_state):
     // path revision, switching/compacting/streaming/refreshing flags and
     // compaction status. Independent handle registry.
-
-    // Rust-owned ChatViewModel loading indicator state (chat-ui::chat_loading_state):
-    // message id + phrase pair. The theme-color preference lives in StoredSettings.
-    external fun chatLoadingNew(restoreJson: String?): Long
-    external fun chatLoadingFree(handle: Long)
-    external fun chatLoadingDispatch(handle: Long, eventJson: String): String?
-    external fun chatLoadingSnapshot(handle: Long): String?
 
     // Rust-owned ChatViewModel boolean flags (chat-ui::chat_flags_state):
     // pending/opened conversation-memory flags. StoredSettings owns TTS/time/hold flags.
@@ -283,22 +251,6 @@ internal object NativeCore {
     external fun backupFreshMessageRefs(newId: String, refsJson: String): String?
     external fun backupFreshCompactionRefs(newId: String, refsJson: String): String?
 
-    // Rust-owned chat scroll follow intent (chat-ui::scroll_follow): detached
-    // flag separating "user left the bottom" from mere scroll position.
-    // Independent 18th handle registry; `scrollFollowFree` releases the handle.
-    external fun scrollFollowNew(restoreJson: String?): Long
-    external fun scrollFollowFree(handle: Long)
-    external fun scrollFollowDispatch(handle: Long, eventJson: String): String?
-    external fun scrollFollowSnapshot(handle: Long): String?
-
-    // Rust-owned chat one-shot UI signals (chat-ui::chat_signals): composer
-    // nudge / hide-keyboard / search-placement generations. Independent 19th
-    // handle registry; `chatSignalsFree` releases the handle.
-    external fun chatSignalsNew(restoreJson: String?): Long
-    external fun chatSignalsFree(handle: Long)
-    external fun chatSignalsDispatch(handle: Long, eventJson: String): String?
-    external fun chatSignalsSnapshot(handle: Long): String?
-
     // Rust-owned chat image viewer / pending-attachment crop target
     // (chat-ui::chat_viewer): message image ordinal or pending image index +
     // allowCrop + crop index. Independent 22nd handle registry;
@@ -330,13 +282,6 @@ internal object NativeCore {
     external fun chatboxParseCopilots(manifestJson: String, now: Long): String
     external fun chatboxParseSession(sessionJson: String, now: Long): String?
 
-    // Rust-owned chat transient targets/feedback (chat-ui::chat_transients):
-    // referencePickerOwner, exportHint, wallpaperEditorOpen. Independent 32nd registry.
-    external fun chatTransientsNew(restoreJson: String?): Long
-    external fun chatTransientsFree(handle: Long)
-    external fun chatTransientsDispatch(handle: Long, eventJson: String): String?
-    external fun chatTransientsSnapshot(handle: Long): String?
-
     // Rust-owned message share tools workflow state
     // (chat-ui::message_share_tools): busy, hint, preview, generatedWallpaper,
     // imageMode, hideBranding, personalizedChoice. Independent 33rd registry.
@@ -353,32 +298,6 @@ internal object NativeCore {
     external fun inputPanelUiStateDispatch(handle: Long, eventJson: String): String?
     external fun inputPanelUiStateSnapshot(handle: Long): String?
 
-    // Stateless chat-presentation derivations (chat-ui::chat_presentation):
-    // share groups, multi-select delete expansion and the rendered message-row
-    // list. No handle, no registry and no retained state — one request JSON in,
-    // one response JSON out — so the remaining stateful registries above stay
-    // unchanged.
-    // An invalid request returns null. Message bodies stay in Kotlin; only ids,
-    // indices and flags cross the bridge. `messageShareGroups`,
-    // `deletionMessageIds` and `messageListEntries` remain the public Kotlin
-    // entry points (see ChatPresentation.kt).
-    external fun chatShareGroups(requestJson: String): String?
-    external fun chatDeletionMessageIds(requestJson: String): String?
-    external fun chatMessageListEntries(requestJson: String): String?
-
-    // Stateless message-index entry derivation (chat-ui::message_index): USER
-    // filtering, deletedNavigation exclusion, favourite attribution, ordering
-    // and preview text in one pure Rust call. No handle, no registry and no
-    // retained state — one request JSON in, one response JSON out — so the
-    // remaining stateful registries above stay unchanged. `messages` carries
-    // ids, roles, full
-    // bodies and attachment `isImage`/`name` only (attachment data never
-    // crosses); `favoriteIds` is set membership; `labels` carries the localized
-    // strings resolved in Kotlin (`empty`/`image` final, `attachments`/`file`
-    // templates with `{count}`/`{name}`). An invalid request returns null.
-    // There is no Kotlin fallback; see MessageIndexModel.kt.
-    external fun messageIndexEntries(requestJson: String): String?
-
     // Stateless share-export derivations (chat-ui::share_export): the share
     // file name, the clipboard plain text and the exported Markdown document.
     // No handle, no registry and no retained state — one pure call in and the
@@ -394,13 +313,9 @@ internal object NativeCore {
     external fun sharePlainText(requestJson: String): String?
     external fun shareMarkdown(requestJson: String): String?
     external fun shareRenderPlan(requestJson: String): String?
-    external fun textLayoutPlan(requestJson: String): String?
     external fun imageResponse(adapter: String, body: String): Array<Any?>?
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?
     external fun imageModelListingPlan(adapter: String, base: String): String?
-    external fun textChunksNew(maxChars: Int): Long
-    external fun textChunksCall(handle: Long, text: String): String?
-    external fun textChunksFree(handle: Long)
 
 }

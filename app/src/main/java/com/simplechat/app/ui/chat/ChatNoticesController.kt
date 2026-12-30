@@ -3,19 +3,16 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * ChatViewModel notice/banner snapshot owned by Rust (`chat_ui::chat_notices`).
- * This is the first slice of the ChatViewModel -> Rust state migration:
- * `banner`, `imageSkipNotice`, `retrySkipNotice`, `modelHint`. Rust stores and
- * transitions the strings; Kotlin only formats/localizes messages and reads
- * the snapshot. No second copy of the values lives here.
+ * ChatViewModel notice/banner snapshot (formerly owned by Rust
+ * `chat_ui::chat_notices`): `banner`, `imageSkipNotice`, `retrySkipNotice`,
+ * `modelHint`. The pure-Kotlin [ChatNoticesMachine] stores and transitions the
+ * strings; Kotlin only formats/localizes messages and reads the snapshot. No
+ * second copy of the values lives here.
  */
 @Serializable
 data class ChatNoticesStateDto(
@@ -31,76 +28,92 @@ internal val ChatNoticesJson: Json = Json {
     ignoreUnknownKeys = true
 }
 
+/**
+ * Compose-facing holder for the chat notice/banner state (formerly Rust
+ * `chat_ui::chat_notices`).
+ *
+ * Blank messages normalize to absent; non-blank messages are kept verbatim.
+ * [clearTransient] clears the banner and image/retry notices but keeps an
+ * already-fetched [modelHint]. Message copy stays in ViewModel/Compose and the
+ * existing call sites keep their side-effect timing.
+ */
 class ChatNoticesController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
-    private var handle: Long = 0L
 
-    var state: ChatNoticesStateDto by mutableStateOf(ChatNoticesStateDto())
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
+
+    /** Latest snapshot; corrupt restore JSON starts from defaults. */
+    var state: ChatNoticesStateDto by mutableStateOf(ChatNoticesMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ChatNoticesController requires the Rust android_bridge library, but NativeCore.enabled is false"
-        }
-        val created = NativeCore.chatNoticesNew(restoreJson)
-        check(created != 0L) { "NativeCore.chatNoticesNew returned an invalid handle (0)" }
-        try {
-            val snapshot = NativeCore.chatNoticesSnapshot(created)
-                ?: error("NativeCore.chatNoticesSnapshot returned null for a fresh handle")
-            state = ChatNoticesJson.decodeFromString(ChatNoticesStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatNoticesFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    /** `true` once [close] has released the controller. */
+    val closed: Boolean
+        get() = synchronized(lock) { closedFlag }
 
     val banner: String? get() = state.banner
     val imageSkipNotice: String? get() = state.imageSkipNotice
     val retrySkipNotice: String? get() = state.retrySkipNotice
     val modelHint: String? get() = state.modelHint
 
-    private fun dispatch(eventJson: String): ChatNoticesStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        val snapshot = NativeCore.chatNoticesDispatch(current, eventJson) ?: return@synchronized null
-        val next = ChatNoticesJson.decodeFromString(ChatNoticesStateDto.serializer(), snapshot)
+    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
+    fun dispatch(eventJson: String): ChatNoticesStateDto? {
+        val event = ChatNoticesMachine.parseEvent(eventJson) ?: return null
+        return applySafely(event)
+    }
+
+    private fun applySafely(event: ChatNoticeEvent): ChatNoticesStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = ChatNoticesMachine.apply(state, event)
         state = next
         next
     }
 
-    fun setBanner(message: String?) = setString("setBanner", "clearBanner", message)
-    fun setImageSkipNotice(message: String?) = setString("setImageSkipNotice", "clearImageSkipNotice", message)
-    fun setRetrySkipNotice(message: String?) = setString("setRetrySkipNotice", "clearRetrySkipNotice", message)
-    fun setModelHint(message: String?) = setString("setModelHint", "clearModelHint", message)
-
-    private fun setString(setType: String, clearType: String, message: String?) {
-        val event = if (message == null) {
-            buildJsonObject { put("type", clearType) }
-        } else {
-            buildJsonObject { put("type", setType); put("message", message) }
-        }
-        dispatch(event.toString())
+    fun setBanner(message: String?) {
+        applySafely(if (message == null) ChatNoticeEvent.ClearBanner else ChatNoticeEvent.SetBanner(message))
     }
 
+    fun setImageSkipNotice(message: String?) {
+        applySafely(
+            if (message == null) ChatNoticeEvent.ClearImageSkipNotice else ChatNoticeEvent.SetImageSkipNotice(message),
+        )
+    }
+
+    fun setRetrySkipNotice(message: String?) {
+        applySafely(
+            if (message == null) ChatNoticeEvent.ClearRetrySkipNotice else ChatNoticeEvent.SetRetrySkipNotice(message),
+        )
+    }
+
+    fun setModelHint(message: String?) {
+        applySafely(if (message == null) ChatNoticeEvent.ClearModelHint else ChatNoticeEvent.SetModelHint(message))
+    }
+
+    /** Conversation switch/new conversation: clear banner + image/retry notices, keep model hint. */
     fun clearTransient() {
-        dispatch(buildJsonObject { put("type", "clearTransient") }.toString())
+        applySafely(ChatNoticeEvent.ClearTransient)
     }
 
+    /** Reset every notice to absent while keeping the controller usable. */
+    fun reset() {
+        applySafely(ChatNoticeEvent.Reset)
+    }
+
+    /** Snapshot for save/restore; encodes the current state (defaults after close). */
+    fun saveJson(): String = synchronized(lock) {
+        ChatNoticesJson.encodeToString(ChatNoticesStateDto.serializer(), state)
+    }
+
+    /** Current snapshot, or `null` once [close] ran. */
     fun snapshot(): ChatNoticesStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) return@synchronized null
-        NativeCore.chatNoticesSnapshot(current)?.let {
-            ChatNoticesJson.decodeFromString(ChatNoticesStateDto.serializer(), it)
-        }
+        if (closedFlag) null else state
     }
 
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val value = handle
-            handle = 0L
-            value
+        synchronized(lock) {
+            closedFlag = true
+            state = ChatNoticesStateDto()
         }
-        if (current != 0L) NativeCore.chatNoticesFree(current)
     }
 }

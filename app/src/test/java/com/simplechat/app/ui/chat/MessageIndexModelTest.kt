@@ -28,8 +28,8 @@ class MessageIndexModelTest {
     )
 
     /**
-     * 预览文案现在完全由 Rust 算：单条用户消息走一次真实 JNI 的
-     * `buildMessageIndexEntries`，取唯一一条的 `preview`。
+     * 预览文案由纯 Kotlin 派生 `buildMessageIndexEntries` 计算：单条用户消息
+     * 取唯一一条的 `preview`；不再经过 JNI。
      */
     private fun preview(message: UiMessage) = buildMessageIndexEntries(listOf(message), zhLabels).single().preview
 
@@ -187,17 +187,17 @@ class MessageIndexModelTest {
     // ── 失败策略 ───────────────────────────────────────────
 
     @Test
-    fun `native disabled fails loudly instead of using a Kotlin fallback`() {
-        // `:android-app` always builds with RUST_ENABLED=true, so the index
-        // derivation tests above run through the real NativeCore.messageIndexEntries
-        // JNI function; the test seam locks the disabled branch's message.
-        // There is no Kotlin fallback (favoritedUserMessageIds was deleted).
-        requireMessageIndexNative(enabled = true)
+    fun `label resolution failures fail loudly instead of degrading the index`() {
+        val labels = MessageIndexLabels(
+            empty = { error("boom") },
+            attachments = { count -> "（附件 $count）" },
+            image = { "（图片）" },
+            file = { name -> "（文件·$name）" },
+        )
         val failure = assertThrows(IllegalStateException::class.java) {
-            requireMessageIndexNative(enabled = false)
+            buildMessageIndexEntries(listOf(user("u1", "")), labels)
         }
         assertTrue(failure.message!!.contains("buildMessageIndexEntries"))
-        assertTrue(failure.message!!.contains("NativeCore.enabled is false"))
-        assertTrue(failure.message!!.contains("RUST_ENABLED=false"))
+        assertEquals("boom", failure.cause?.message)
     }
 }

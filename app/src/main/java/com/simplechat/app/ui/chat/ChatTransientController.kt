@@ -4,14 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::chat_transients`. */
+/** Snapshot for chat-screen transient targets/feedback (formerly `chat_ui::chat_transients`). */
 @Serializable
 data class ChatTransientsStateDto(
     val referencePickerOwner: String? = null,
@@ -26,110 +23,79 @@ internal val ChatTransientsJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust chat-screen transient targets/feedback
- * (`chat_ui::chat_transients`, the 32nd stateful UI registry).
+ * Compose-facing holder for chat-screen transient targets/feedback (formerly
+ * Rust `chat_ui::chat_transients`, the 32nd stateful UI registry).
  *
- * Rust owns the image-reference picker owner key, the conversation export
- * hint text and the conversation wallpaper editor visibility. The picker
- * launcher, reference image list, export file I/O, wallpaper editor UI and all
- * rendering stay with Compose. Use through `rememberSaveable(saver = ...)` so
- * `referencePickerOwner` survives Activity recreation like before.
+ * The pure-Kotlin [ChatTransientsMachine] owns the image-reference picker
+ * owner key, the conversation export hint text and the conversation wallpaper
+ * editor visibility. The picker launcher, reference image list, export file
+ * I/O, wallpaper editor UI and all rendering stay with Compose. Use through
+ * `rememberSaveable(saver = ...)` so `referencePickerOwner` survives Activity
+ * recreation like before.
  */
 class ChatTransientController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    private var handle: Long = 0L
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
 
-    var state: ChatTransientsStateDto by mutableStateOf(ChatTransientsStateDto())
+    /** Latest snapshot; corrupt restore JSON starts from defaults. */
+    var state: ChatTransientsStateDto by mutableStateOf(ChatTransientsMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ChatTransientController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Chat transient state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.chatTransientsNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.chatTransientsNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.chatTransientsSnapshot(created)
-                ?: error("NativeCore.chatTransientsSnapshot returned null for a fresh handle")
-            state = ChatTransientsJson.decodeFromString(ChatTransientsStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.chatTransientsFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
+    /** `true` once [close] has released the controller. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val referencePickerOwner: String? get() = state.referencePickerOwner
     val exportHint: String? get() = state.exportHint
     val wallpaperEditorOpen: Boolean get() = state.wallpaperEditorOpen
 
-    fun dispatch(eventJson: String): ChatTransientsStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.chatTransientsDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ChatTransientsJson.decodeFromString(ChatTransientsStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /** Applies one JSON event; returns `null` when closed or rejected (state unchanged). */
+    fun dispatch(eventJson: String): ChatTransientsStateDto? {
+        val event = ChatTransientsMachine.parseEvent(eventJson) ?: return null
+        return applySafely(event)
     }
 
-    private fun messageEvent(type: String, key: String, message: String): ChatTransientsStateDto? = dispatch(
-        buildJsonObject {
-            put("type", type)
-            put(key, message)
-        }.toString(),
-    )
+    private fun applySafely(event: ChatTransientEvent): ChatTransientsStateDto? = synchronized(lock) {
+        if (closedFlag) return null
+        val next = ChatTransientsMachine.apply(state, event)
+        state = next
+        next
+    }
 
     /** Record which composer owns the pending photo-picker result (blank clears). */
     fun beginReferencePick(owner: String): ChatTransientsStateDto? =
-        messageEvent("beginReferencePick", "owner", owner)
+        applySafely(ChatTransientEvent.BeginReferencePick(owner))
 
     /** Photo picker returned/cancelled: clear the owner before processing. */
-    fun finishReferencePick(): ChatTransientsStateDto? = dispatch("""{"type":"finishReferencePick"}""")
+    fun finishReferencePick(): ChatTransientsStateDto? =
+        applySafely(ChatTransientEvent.FinishReferencePick)
 
     /** Show a conversation-export result/error hint (blank clears). */
     fun showExportHint(message: String): ChatTransientsStateDto? =
-        messageEvent("showExportHint", "message", message)
+        applySafely(ChatTransientEvent.ShowExportHint(message))
 
     /** Clear the export hint when starting another export. */
-    fun clearExportHint(): ChatTransientsStateDto? = dispatch("""{"type":"clearExportHint"}""")
+    fun clearExportHint(): ChatTransientsStateDto? = applySafely(ChatTransientEvent.ClearExportHint)
 
-    fun openWallpaperEditor(): ChatTransientsStateDto? = dispatch("""{"type":"openWallpaperEditor"}""")
+    fun openWallpaperEditor(): ChatTransientsStateDto? = applySafely(ChatTransientEvent.OpenWallpaperEditor)
 
-    fun closeWallpaperEditor(): ChatTransientsStateDto? = dispatch("""{"type":"closeWallpaperEditor"}""")
+    fun closeWallpaperEditor(): ChatTransientsStateDto? = applySafely(ChatTransientEvent.CloseWallpaperEditor)
 
-    /** Clear all chat transient targets/feedback while keeping the handle usable. */
-    fun reset(): ChatTransientsStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear all chat transient targets/feedback while keeping the controller usable. */
+    fun reset(): ChatTransientsStateDto? = applySafely(ChatTransientEvent.Reset)
 
+    /** Snapshot for [saver]; encodes the current state (defaults after close). */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.chatTransientsSnapshot(current) else null
-        snapshot ?: ChatTransientsJson.encodeToString(ChatTransientsStateDto.serializer(), state)
+        ChatTransientsJson.encodeToString(ChatTransientsStateDto.serializer(), state)
     }
 
+    /** Releases the controller and resets [state] to defaults; idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = ChatTransientsStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.chatTransientsFree(current)
         }
     }
 
