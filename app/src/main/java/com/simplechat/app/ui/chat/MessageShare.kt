@@ -5,13 +5,13 @@ import java.io.Writer
 /**
  * The current visible branch, in conversation order. An orphan answer is its own group.
  *
- * [available] is derived by Rust (`chat_ui::chat_presentation::message_share_groups`)
- * and carried through from the native result for groups returned by
+ * [available] is derived by the pure-Kotlin chat-presentation derivation
+ * ([messageShareGroupsResponse]) and carried through on groups returned by
  * [messageShareGroups]: the old computed rule, evaluated over the group's own
  * messages only — no streaming member and at least one member with non-blank
- * content or an attachment. The flag is stored from Rust's response instead of
- * being recalculated on every read; it is never double-computed for a group
- * returned by [messageShareGroups].
+ * content or an attachment. The flag is stored from the derivation's response
+ * instead of being recalculated on every read; it is never double-computed for
+ * a group returned by [messageShareGroups].
  *
  * The default only exists so ad-hoc one-message groups constructed directly in
  * ChatScreen (per-message delete groups and excerpt quotes) keep their exact
@@ -44,8 +44,8 @@ private fun legacyShareGroupAvailable(messages: List<UiMessage>): Boolean =
  * - 助手消息只有在上一组最后一条是**用户消息**时才并进去，否则它是孤儿，自己一组；
  * - 组 id = 组首条消息 id；`available` 只看本组（有流式成员 → 不可选；全空白且无附件 → 不可选）。
  *
- * 纯派生由 Rust `chat_ui::chat_presentation::message_share_groups` 计算，经无状态 JNI
- * `NativeCore.chatShareGroups` 返回；这里只保留原公开签名（见 `ChatPresentation.kt`）。
+ * 纯派生由 Kotlin `ChatPresentation.kt` 的 `messageShareGroupsResponse` 计算，
+ * 这里保留原公开签名。
  */
 fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> = chatShareGroups(messages)
 
@@ -61,29 +61,33 @@ fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> = cha
  *   用户可以只清掉一条不满意的回答，再用「重新生成」要一条新的；
  * - 同一组里两条都选了 → 自然去重。
  *
- * 纯函数由 Rust `chat_ui::chat_presentation::deletion_message_ids` 计算（与
- * `messageShareGroups` 共用同一分组规则），经无状态 JNI
- * `NativeCore.chatDeletionMessageIds` 返回；这里只保留原签名。单测见
+ * 纯函数由 Kotlin `ChatPresentation.kt` 的 `deletionMessageIdsResponse` 计算（与
+ * `messageShareGroups` 共用同一分组规则），这里保留原签名。单测见
  * `MessageDeletionTest`。
  */
 internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<String>): Set<String> =
     chatDeletionMessageIds(messages, selectedIds)
 
 /**
- * Compose-facing facade over the Rust-owned chat share / multi-select delete
- * group selection (`chat_ui::share_selection::ShareSelectionState`, driven by
- * [ShareSelectionController]).
+ * Compose-facing facade over the pure-Kotlin chat share / multi-select delete
+ * group selection state ([ShareSelectionController] + [ShareSelectionMachine],
+ * formerly Rust `chat_ui::share_selection`).
  *
  * Keeps the public API that ChatScreen, MessageList, MessageShareControls and
- * MessageShareTools already use. There is no Kotlin shadow state here: [active]
- * and [selectedIds] read the native snapshot published by the controller, so
- * reading them in composition subscribes to Rust state changes. [selected] is
- * the old pure filter (`available && id in selectedIds`, group order preserved)
- * — it derives a view and never owns state.
+ * MessageShareTools already use. There is no separate shadow state here:
+ * [active] and [selectedIds] read the snapshot published by the controller, so
+ * reading them in composition subscribes to state changes. [selected] is the
+ * old pure filter (`available && id in selectedIds`, group order preserved) —
+ * it derives a view and never owns state. `available` is still derived from
+ * the message data by [messageShareGroups] and passed in on the groups.
  *
- * [close] keeps its original meaning: leave selection mode by sending Rust's
- * `close` event, and remain reusable for the next long-press. Releasing the
- * native handle is [release], called from ChatScreen's `DisposableEffect`.
+ * [close] keeps its original meaning: leave selection mode (the machine's
+ * `close` event), and remain reusable for the next long-press. Releasing the
+ * controller is [release], called from ChatScreen's `DisposableEffect`.
+ *
+ * `active` stays an independent flag (R semantics, not derived from
+ * `selectedIds`): an active-but-empty session is valid so the delete bar can
+ * stay visible with a count of 0 after `toggleAll` clears everything.
  */
 class MessageShareSelection(restoreJson: String? = null) {
     private val controller = ShareSelectionController(restoreJson)
@@ -118,7 +122,7 @@ class MessageShareSelection(restoreJson: String? = null) {
     }
 
     /**
-     * Releases the native handle. Idempotent; called when the chat page leaves
+     * Resets the controller. Idempotent; called when the chat page leaves
      * composition. The facade must not be used after this.
      */
     fun release() {

@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.ui.markdown.ContentSegment
@@ -19,7 +18,12 @@ import org.intellij.markdown.parser.MarkdownParser
 
 internal data class ShareImageText(val text: String, val reasoning: Boolean = false)
 
-/** Use one reasoning source; the legacy field often contains the same text as the timeline. */
+/**
+ * Use one reasoning source; the legacy field often contains the same text as
+ * the timeline. The grouping rules live in pure Kotlin [shareRenderPlan]
+ * (formerly Rust `chat_ui::share_render`); the request/response wire shape and
+ * this wrapper's signature are unchanged.
+ */
 internal fun shareImageText(message: UiMessage, hideReasoning: Boolean = true): List<ShareImageText> {
     val timeline = ReplyBlocks.encode(message.timeline)
         ?.let { apiProfileJson.parseToJsonElement(it) } ?: JsonArray(emptyList())
@@ -31,8 +35,8 @@ internal fun shareImageText(message: UiMessage, hideReasoning: Boolean = true): 
         message.reasoning?.let { put("reasoning", it) }
         put("timeline", timeline)
     }
-    val raw = NativeCore.shareRenderPlan(request.toString())
-        ?: error("Native share render returned null")
+    val raw = shareRenderPlan(request.toString())
+        ?: error("Share render plan rejected the imageText request")
     return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("items").jsonArray.map { element ->
         val item = element.jsonObject
         ShareImageText(
@@ -96,7 +100,12 @@ internal fun shareRenderBlocks(text: String, markdown: Boolean): List<ShareRende
     return result
 }
 
-/** Bound native text layout, preserving every character and UTF-16 surrogate pair. */
+/**
+ * Bound native text layout, preserving every character and UTF-16 surrogate
+ * pair. The chunker lives in pure Kotlin [shareRenderPlan] (formerly Rust
+ * `chat_ui::share_render`); the request/response wire shape and this wrapper's
+ * signature are unchanged.
+ */
 internal fun boundedShareChunks(text: String, limit: Int = 6000, protected: List<IntRange> = emptyList()): List<String> {
     require(limit >= 2)
     val request = buildJsonObject {
@@ -110,8 +119,8 @@ internal fun boundedShareChunks(text: String, limit: Int = 6000, protected: List
             }
         }))
     }
-    val raw = NativeCore.shareRenderPlan(request.toString())
-        ?: error("Native share render returned null")
+    val raw = shareRenderPlan(request.toString())
+        ?: error("Share render plan rejected the boundedChunks request")
     return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("chunks").jsonArray
         .map { it.jsonPrimitive.content }
 }

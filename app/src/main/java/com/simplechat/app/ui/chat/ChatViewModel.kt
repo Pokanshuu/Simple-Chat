@@ -149,9 +149,9 @@ class ChatViewModel(
     private val savedState: SavedStateHandle? = null,
 ) : ViewModel() {
 
-    /** Rust-owned notice state (chat_ui::chat_notices); see ChatNoticesController. */
+    /** Kotlin-owned notice state (formerly chat_ui::chat_notices); see ChatNoticesController. */
     private val chatNotices = ChatNoticesController()
-    /** Rust-owned loading-word indicator state (chat_ui::chat_loading_state). */
+    /** Kotlin-owned loading-word indicator state (formerly chat_ui::chat_loading_state). */
     private val chatLoading = ChatLoadingStateController()
     /** Rust-owned boolean flags (chat_ui::chat_flags_state). */
     private val chatFlags = ChatFlagsStateController()
@@ -562,9 +562,10 @@ class ChatViewModel(
     val thinkingDisplay: ThinkingDisplaySettings get() = stored.thinkingDisplay
 
     /**
-     * 逐条手动展开状态：`messageId -> 是否展开`，归 Rust `chat_ui::thinking_overrides`
-     * 所有（第 12 个有状态 UI 注册表）。插入顺序、1000 上限淘汰、清空全部在 Rust；
-     * Compose 每次读 [thinkingOverrides] 得到 Rust 快照派生的 LinkedHashMap。
+     * 逐条手动展开状态：`messageId -> 是否展开`，归纯 Kotlin `ThinkingOverridesMachine`
+     * 所有（原 Rust `chat_ui::thinking_overrides`，第 12 个有状态 UI 注册表）。
+     * 插入顺序、1000 上限淘汰、清空全部在状态机；Compose 每次读 [thinkingOverrides]
+     * 得到由快照派生的 LinkedHashMap。
      *
      * 纯 UI 瞬态，只活在进程内：滑出屏幕、切换会话、旋转都不丢；
      * 进程重建后回到全局策略（与流式状态不落库同一哲学，见 docs/42 §52.9）。
@@ -980,9 +981,9 @@ class ChatViewModel(
      */
     /**
      * 会话内搜索定位状态（当前目标 / 请求令牌 / ready / 推理命中 + 单调计数）
-     * 归 Rust `chat_ui::chat_search` 所有（第 13 个有状态 UI 注册表）。
-     * Compose 只读 [searchTarget]（由 Rust 快照映射的 SearchTarget）；高亮绘制、
-     * 滚动定位与 `repository.revealSearchMessage` 等副作用仍在 Kotlin。
+     * 归纯 Kotlin `ChatSearchMachine` 所有（原 Rust `chat_ui::chat_search`，第 13 个
+     * 有状态 UI 注册表）。Compose 只读 [searchTarget]（由快照映射的 SearchTarget）；
+     * 高亮绘制、滚动定位与 `repository.revealSearchMessage` 等副作用仍在 Kotlin。
      */
     private val searchController = ChatSearchController()
     val searchTarget: SearchTarget? get() = searchController.target
@@ -1023,7 +1024,7 @@ class ChatViewModel(
 
     fun openConversation(id: String, targetMessageId: String? = null, query: String = "", reasoningMatch: Boolean = false) {
         if (id == currentConversationId && targetMessageId == null) return
-        // Rust 分配单调递增的 request 令牌并安装目标；null/空白 id 清空目标但保留计数。
+        // 状态机分配单调递增的 request 令牌并安装目标；null/空白 id 清空目标但保留计数。
         searchController.request(targetMessageId, query, reasoningMatch)
         imageSkipNotice = null
         retrySkipNotice = null

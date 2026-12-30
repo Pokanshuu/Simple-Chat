@@ -17,12 +17,11 @@ internal fun messageBranchKey(message: UiMessage): String = "branch-footer:${mes
  * 状态时再跟一个分支 footer 行；`deletedNavigation` 消息不渲染主行，只在有
  * footer 时渲染那一个 footer 行。
  *
- * 规则由 Rust `chat_ui::chat_presentation::message_list_entries` 计算，经无状态 JNI
- * `NativeCore.chatMessageListEntries` 返回；Kotlin 按响应里的 `messageIndex` 把
- * 每行映射回 `messages[index]`（不按 id，重复 id 也不会挂错消息），并校验
- * `messageId` 与 key 规则（主行 `id`，footer [messageBranchKey]）。`key` /
- * `footer` / `separateActions` / `lastOnPath` 全部取自 Rust 结果，见
- * `ChatPresentation.kt`。
+ * 规则由 Kotlin `ChatPresentation.kt` 的 `messageListEntriesResponse` 计算；
+ * Kotlin 按响应里的 `messageIndex` 把每行映射回 `messages[index]`（不按 id，
+ * 重复 id 也不会挂错消息），并校验 `messageId` 与 key 规则（主行 `id`，footer
+ * [messageBranchKey]）。`key` / `footer` / `separateActions` / `lastOnPath`
+ * 全部取自派生结果，见 `ChatPresentation.kt`。
  */
 internal fun messageListEntries(messages: List<UiMessage>, selecting: Boolean): List<MessageListEntry> =
     chatMessageListEntries(messages, selecting)

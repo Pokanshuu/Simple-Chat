@@ -281,7 +281,7 @@ internal fun CompactionChoiceButton(
     leadingIcon: ImageVector,
     onSelect: (CompactionDetailLevel) -> Unit,
 ) {
-    // 压缩档位菜单开关归 Rust `chat_ui::input_panel_ui_state` 所有；布局/动画留 Compose。
+    // 压缩档位菜单开关归纯 Kotlin `InputPanelUiStateMachine` 所有（原 Rust `chat_ui::input_panel_ui_state`）；布局/动画留 Compose。
     val panelUi = remember { InputPanelUiStateController() }
     DisposableEffect(panelUi) { onDispose { panelUi.close() } }
     val menuOpen = panelUi.compactionMenuOpen

@@ -244,9 +244,10 @@ fun ChatScreen(
         inputState.setTextAndPlaceCursorAtEnd(text)
     }
     /*
-     * 会话内弹窗目标（单条删除确认 / AI 编辑 / 收藏夹面板 / 批量删除确认）归 Rust
-     * `chat_ui::chat_overlays` 所有（第 16 个有状态 UI 注册表）。Compose 只把
-     * controller 快照里的消息 id 解析成当前 `vm.messages` 里的 UiMessage。
+     * 会话内弹窗目标（单条删除确认 / AI 编辑 / 收藏夹面板 / 批量删除确认）归纯 Kotlin
+     * `ChatOverlaysMachine` 所有（原 Rust `chat_ui::chat_overlays`，第 16 个有状态 UI
+     * 注册表），经 `ChatOverlayController` 暴露。Compose 只把 controller 快照里的
+     * 消息 id 解析成当前 `vm.messages` 里的 UiMessage。
      */
     val chatOverlay = remember { ChatOverlayController() }
     DisposableEffect(chatOverlay) { onDispose { chatOverlay.close() } }
@@ -256,9 +257,9 @@ fun ChatScreen(
      * 编辑器按明确动作区分：用户消息在输入栏选择保存或重发；AI 回复支持纯保存与「修改并续写」。
      *
      * 编辑会话（当前目标消息 id、编辑前草稿、编辑文本以及按会话停放的编辑
-     * 草稿）归 Rust `chat_ui::composer_edit` 所有（第 11 个有状态 UI 注册表）。
-     * Compose 只读 controller 快照；目标 `UiMessage` 由 id 从 `vm.messages`
-     * 解析，输入框缓冲区/附件/键盘副作用仍留在本文件。
+     * 草稿）归纯 Kotlin `ComposerEditMachine` 所有（原 Rust `chat_ui::composer_edit`，
+     * 第 11 个有状态 UI 注册表）。Compose 只读 controller 快照；目标 `UiMessage`
+     * 由 id 从 `vm.messages` 解析，输入框缓冲区/附件/键盘副作用仍留在本文件。
      */
     val composerEdit = remember { ComposerEditController() }
     DisposableEffect(composerEdit) { onDispose { composerEdit.close() } }
@@ -272,8 +273,9 @@ fun ChatScreen(
         ?.let(::AiEditRequest)
     /**
      * 一次性 UI 信号计数（再次点同一条"编辑"的输入栏轻跳、编辑结束收键盘、搜索占位重置代次）
-     * 归 Rust `chat_ui::chat_signals` 所有（第 19 个有状态 UI 注册表）；动画/焦点/键盘/布局
-     * 副作用仍由 Compose 以快照值为 key 执行。delegated derived 读取，长寿命 effect 始终读最新值。
+     * 归纯 Kotlin `ChatSignalsMachine` 所有（原 Rust `chat_ui::chat_signals`，第 19 个有状态 UI
+     * 注册表）；动画/焦点/键盘/布局副作用仍由 Compose 以快照值为 key 执行。delegated derived
+     * 读取，长寿命 effect 始终读最新值。
      */
     val chatSignals = remember { ChatSignalsController() }
     DisposableEffect(chatSignals) { onDispose { chatSignals.close() } }
@@ -284,9 +286,9 @@ fun ChatScreen(
     var pending by remember { mutableStateOf<List<Attachment>>(emptyList()) }
 
     /**
-     * 附件报错 / 朗读报错 / 远端上传计数 / 语音取消与点按模式是瞬时状态，归 Rust
-     * `chat_ui::chat_status` 所有（第 17 个有状态 UI 注册表）。报错文案仍由 Compose
-     * 本地化后传入，Rust 只负责存储/清除/比较与计数饱和。
+     * 附件报错 / 朗读报错 / 远端上传计数 / 语音取消与点按模式是瞬时状态，归纯 Kotlin
+     * `ChatStatusMachine` 所有（原 Rust `chat_ui::chat_status`，第 17 个有状态 UI 注册表）。
+     * 报错文案仍由 Compose 本地化后传入，状态机只负责存储/清除/比较与计数饱和。
      */
     val chatStatus = remember { ChatStatusController() }
     DisposableEffect(chatStatus) { onDispose { chatStatus.close() } }
@@ -345,9 +347,10 @@ fun ChatScreen(
     }
 
     /*
-     * 图片查看器 / 待发附件裁剪的目标状态归 Rust `chat_ui::chat_viewer` 所有（第 22 个
-     * 有状态 UI 注册表）：只存「消息 id + 图片序号」或「待发图片下标 + 是否可裁剪」以及
-     * 裁剪下标；图片列表、选中 Attachment 与解码出的 Bitmap 仍由 Compose 持有。
+     * 图片查看器 / 待发附件裁剪的目标状态归纯 Kotlin `ChatViewerMachine` 所有（原 Rust
+     * `chat_ui::chat_viewer`，第 22 个有状态 UI 注册表）：只存「消息 id + 图片序号」或
+     * 「待发图片下标 + 是否可裁剪」以及裁剪下标；图片列表、选中 Attachment 与解码出的
+     * Bitmap 仍由 Compose 持有。
      */
     val chatViewer = remember { ChatViewerController() }
     DisposableEffect(chatViewer) { onDispose { chatViewer.close() } }
@@ -368,10 +371,10 @@ fun ChatScreen(
      */
     val composerKey = vm.currentConversationId.orEmpty()
     /*
-     * 输入面板 / 展开 / 图片模式的五个值归 Rust 所有（chat-ui::composer_ui）。
-     * Compose 只读 controller.state 的快照，所有变化都经 controller 派发事件；
-     * 这里不再留 Kotlin 的可变副本。rememberSaveable 保存的是 Rust 快照，
-     * 离开再回到聊天页会带回来（会话切换由下面 LaunchedEffect 里的
+     * 输入面板 / 展开 / 图片模式的五个值归纯 Kotlin `ComposerUiMachine` 所有（原 Rust
+     * `chat_ui::composer_ui`）。Compose 只读 controller.state 的快照，所有变化都经
+     * controller 派发事件；这里不再留 Kotlin 的可变副本。rememberSaveable 保存的是
+     * controller 快照，离开再回到聊天页会带回来（会话切换由下面 LaunchedEffect 里的
      * switchConversation 重置）。
      */
     val composerUi = rememberSaveable(
@@ -391,26 +394,28 @@ fun ChatScreen(
     val imagePromptByConversation = vm.imageDrafts
     val imageFieldState = remember { TextFieldState() }
     val referenceImages = remember(vm) { mutableStateMapOf<String, List<Attachment>>() }
-    // 参考图选择 owner / 导出提示 / 会话壁纸编辑弹窗归 Rust `chat_ui::chat_transients`
-    // （第 32 个注册表）所有；选择器、导出 I/O 与编辑器 UI 仍在 Compose。
+    // 参考图选择 owner / 导出提示 / 会话壁纸编辑弹窗归纯 Kotlin `ChatTransientsMachine`
+    // （原 Rust `chat_ui::chat_transients`，第 32 个注册表）所有；选择器、导出 I/O 与编辑器 UI
+    // 仍在 Compose。
     val chatTransients = rememberSaveable(saver = ChatTransientController.saver) {
         ChatTransientController()
     }
     DisposableEffect(chatTransients) { onDispose { chatTransients.close() } }
     /*
      * 草稿归属（`composerOwner`）、删除多选模式（`deleteSelectionMode`）和文本选中
-     * 归属（`MessageTextSelection.messageId`）归 Rust 的 `chat_ui::chat_selection`
-     * 所有，三者共用下面这个 controller（见 `MessageTextSelection`）。
+     * 归属（`MessageTextSelection.messageId`）归纯 Kotlin `ChatSelectionMachine`
+     * （原 Rust `chat_ui::chat_selection`）所有，三者共用下面这个 controller
+     * （见 `MessageTextSelection`）。
      *
      * `composerOwner` / `deleteSelectionMode` 是只读的 Compose 派生视图：每次读取都会
-     * 走 controller 里的 Rust 快照，所以 `snapshotFlow`、`LaunchedEffect` 和异步回调
+     * 走 controller 里的快照，所以 `snapshotFlow`、`LaunchedEffect` 和异步回调
      * 中读到的始终是当下值——与旧的 `var ... by remember { mutableStateOf }` 完全一致。
      * （普通 `val x = controller.x` 会被长驻 effect / 回调捕获成旧值，草稿 `snapshotFlow`
      * 与生命周期 flush 就观察不到会话切换了。）写只走 controller 事件。
      *
      * `composerKey` 在"尚未落库的新对话"时是 `""`（`DraftEntity.NewConversation`），旧
      * `composerOwner` 此时就是 `""`（草稿/图片 prompt/待发附件都以 `""` 为 key，发送与
-     * 语音等 guard 也按它判断）。Rust 只存非空 id，所以经
+     * 语音等 guard 也按它判断）。状态机只存非空 id，所以经
      * [composerOwnerToken]/[composerOwnerKey] 在边界上把 `""` 映射成保留 token
      * `"@new-conversation"` 再映射回来；其它 id 原样透传，读取处语义不变。
      */
@@ -429,7 +434,7 @@ fun ChatScreen(
 
     LaunchedEffect(vm.currentConversationId) {
         // 会话切换的 reset 必须在 effect 最前面：panel/expanded/imageMode/比例/模型
-        // 全归 Rust 的 controller 管。key 相同是 no-op（重新进入页面保留快照）。
+        // 全归 controller 管。key 相同是 no-op（重新进入页面保留快照）。
         composerUi.switchConversation(composerKey)
         voice.cancel()
         chatStatus.resetVoice()
@@ -438,12 +443,12 @@ fun ChatScreen(
             val draft = draftToPersist()
             pendingByConversation[previous] = pending
             imagePromptByConversation[previous] = imageFieldState.text.toString()
-            // 当前编辑会话（目标 id + 编辑文本 + 编辑前草稿）由 Rust 按会话停放；
+            // 当前编辑会话（目标 id + 编辑文本 + 编辑前草稿）由 controller 按会话停放；
             // 没有编辑时 park 会清掉该会话残留的已停放草稿。
             composerEdit.park(previous, input)
             vm.saveDraft(previous, draft)
         }
-        // ② 普通草稿走库，修改中的文字和它的目标一起留在 Rust 编辑会话里。
+        // ② 普通草稿走库，修改中的文字和它的目标一起留在编辑会话里。
         composerEdit.resume(composerKey)
         replaceInput(composerEdit.state.active?.text ?: vm.loadDraft(composerKey).orEmpty())
         pending = pendingByConversation[composerKey].orEmpty()
@@ -533,7 +538,7 @@ fun ChatScreen(
     BackHandler(enabled = imageMode && panel == InputPanelState.NONE && !composerExpanded) { composerUi.setImageMode(false) }
     val gptTools = LocalInputStyle.current == InputStylePreset.CHATGPT && !imageMode
     BackHandler(enabled = panel != InputPanelState.NONE) {
-        // 用 Rust 快照里的当前 panel 做返回映射（THINKING/STATS/SETTINGS → ATTACH
+        // 用 controller 快照里的当前 panel 做返回映射（THINKING/STATS/SETTINGS → ATTACH
         // if GPT else NONE；其余 → NONE），与 InputPanels.kt 的 InputPanelState.back 一致。
         composerUi.backPanel(gptTools)
     }
@@ -824,7 +829,8 @@ fun ChatScreen(
     val inputAreaHeight = remember { mutableStateOf(0) }
     val headerInset = remember { mutableStateOf(0) }
     /*
-     * 路径重建改为一次性带符号滚动锚点（Rust `chat_ui::path_scroll`），
+     * 路径重建改为一次性带符号滚动锚点（纯 Kotlin `PathScrollMachine`，原 Rust
+     * `chat_ui::path_scroll`），
      * 不再往内容顶部垫 anchorTopSpace：短分支不会累积空白，完全展开/换页
      * 的顶部间距始终只有 headerInset + 12dp。
      */
@@ -836,9 +842,10 @@ fun ChatScreen(
     }
 
     /**
-     * 会话切换转场状态（switching / loading / showLoading / previousConversationId）归 Rust
-     * `chat_ui::conversation_transition` 所有（第 23 个有状态 UI 注册表）。delegated derived
-     * 保证长寿命跟底/布局副作用读取实时值；dissolve 动画、滚动与转圈渲染仍在 Compose。
+     * 会话切换转场状态（switching / loading / showLoading / previousConversationId）归纯 Kotlin
+     * `ConversationTransitionMachine` 所有（原 Rust `chat_ui::conversation_transition`，第 23 个
+     * 有状态 UI 注册表）。delegated derived 保证长寿命跟底/布局副作用读取实时值；dissolve 动画、
+     * 滚动与转圈渲染仍在 Compose。
      */
     val conversationTransition = remember { ConversationTransitionController() }
     DisposableEffect(conversationTransition) { onDispose { conversationTransition.close() } }
@@ -848,10 +855,11 @@ fun ChatScreen(
 
     val textSelection = remember(chatSelection) { MessageTextSelection(chatSelection) }
     val shareSelection = remember(vm) { MessageShareSelection() }
-    // Share/delete group selection lives in Rust. Existing `shareSelection.close()`
-    // calls only exit selection mode (the native `close` event); release the
-    // native handle when the remembered facade leaves composition. Keyed on the
-    // facade so replacing `vm` disposes the old handle, never the live one.
+    // Share/delete group selection lives in the pure-Kotlin controller.
+    // Existing `shareSelection.close()` calls only exit selection mode;
+    // `release()` resets the controller when the remembered facade leaves
+    // composition. Keyed on the facade so replacing `vm` disposes the old
+    // controller, never the live one.
     DisposableEffect(shareSelection) { onDispose { shareSelection.release() } }
     val deleteSelectionMode by remember(chatSelection) { derivedStateOf { chatSelection.deleteSelectionMode } }
     val canDeleteMessages = !vm.isStreaming && !vm.switching
@@ -859,11 +867,11 @@ fun ChatScreen(
     // Keep the row indices and the messages they index in the same immutable snapshot.
     // derivedStateOf keeps the same immutable list instance across unrelated
     // recompositions; messageRows below is keyed on it and would otherwise
-    // re-run the Rust row derivation on every streaming/recomposition tick.
+    // re-run the pure-Kotlin row derivation on every streaming/recomposition tick.
     val renderedMessages by remember(vm) { derivedStateOf { vm.messages.toList() } }
-    // Row derivation is a Rust JNI round-trip; cache it per rendered path and
-    // selection mode so ordinary recompositions (streaming ticks, panels,
-    // highlights) do not re-encode every message.
+    // Row derivation is pure Kotlin; cache it per rendered path and selection
+    // mode so ordinary recompositions (streaming ticks, panels, highlights) do
+    // not re-derive every row from scratch.
     val messageRows = remember(renderedMessages, shareSelection.active) {
         messageListEntries(renderedMessages, shareSelection.active)
     }
@@ -896,14 +904,14 @@ fun ChatScreen(
     val scrollBarState = remember { ChatScrollBarState() }
     val scrollBarPreviewLabels = remember { ScrollBarPreviewLabels() }
     /**
-     * 路径重建的一次性滚动锚点归 Rust `chat_ui::path_scroll` 所有（第 14 个有状态
-     * UI 注册表）。这里仅保留 controller 句柄、可见行采样与 `requestScrollToItem`
-     * 的应用；不在 Compose 里复制候选/解析状态机。
+     * 路径重建的一次性滚动锚点归纯 Kotlin `PathScrollMachine` 所有（原 Rust
+     * `chat_ui::path_scroll`，第 14 个有状态 UI 注册表）。这里仅保留 controller 句柄、
+     * 可见行采样与 `requestScrollToItem` 的应用；不在 Compose 里复制候选/解析状态机。
      */
     val pathScroll = remember { PathScrollController() }
     DisposableEffect(pathScroll) { onDispose { pathScroll.close() } }
 
-    /** 换会话期间列表还没就位 / 真正显示转圈（Rust 快照的 derived 实时读取）。 */
+    /** 换会话期间列表还没就位 / 真正显示转圈（controller 快照的 derived 实时读取）。 */
     val loadingConversation by remember(conversationTransition) {
         derivedStateOf { conversationTransition.loading }
     }
@@ -949,13 +957,13 @@ fun ChatScreen(
      */
     /**
      * 用户正在阅读/对比而不是等待新内容：持续关闭自动跟底，直到明确恢复。
-     * 该"意图"归 Rust `chat_ui::scroll_follow` 所有（第 18 个有状态 UI 注册表）；
-     * Compose 仍负责 LazyListState、实际滚动、布局与回底按钮显隐。
+     * 该"意图"归纯 Kotlin `ScrollFollowMachine` 所有（原 Rust `chat_ui::scroll_follow`，
+     * 第 18 个有状态 UI 注册表）；Compose 仍负责 LazyListState、实际滚动、布局与回底按钮显隐。
      */
     val scrollFollow = remember(listState) { ScrollFollowController() }
     DisposableEffect(scrollFollow) { onDispose { scrollFollow.close() } }
     // Delegated/derived so long-lived LaunchedEffect follow loops read the live
-    // Rust-backed intent on every check (a captured plain Boolean would go stale).
+    // controller-backed intent on every check (a captured plain Boolean would go stale).
     val detached by remember(scrollFollow) { derivedStateOf { scrollFollow.detached } }
     val searchPlacementReset by remember(chatSignals) { derivedStateOf { chatSignals.searchPlacementReset } }
     fun resumeFollowing() {
@@ -1193,7 +1201,7 @@ fun ChatScreen(
             (item.key as? String)?.let { PathRowAnchorDto(it, item.offset) }
         }
 
-    /** 切版本：候选排序（footer → 映射后的新消息 → 其余可见行）与一次性解析由 Rust 负责。 */
+    /** 切版本：候选排序（footer → 映射后的新消息 → 其余可见行）与一次性解析由纯 Kotlin `PathScrollMachine` 负责。 */
     fun anchorForReplacement(message: UiMessage, replacementId: String) {
         pathScroll.queueReplacement(
             messageId = message.id,
@@ -1239,7 +1247,7 @@ fun ChatScreen(
     fun beginUserEdit(message: UiMessage) {
         if (composerOwner != vm.currentConversationId.orEmpty()) return
         if (composerEdit.state.active?.messageId != message.id) {
-            // Rust begin：无活动编辑时把当前输入记为编辑前草稿；切换目标不覆盖它。
+            // begin：无活动编辑时把当前输入记为编辑前草稿；切换目标不覆盖它。
             composerEdit.begin(messageId = message.id, text = message.content, currentInput = input)
             replaceInput(message.content)
             pending = message.attachments
@@ -1251,7 +1259,7 @@ fun ChatScreen(
 
     /**
      * 展开面板时收起键盘 —— 键盘与面板同时占屏会让输入区几乎没有空间。
-     * 面板开合（同 target 再点关闭、始终收起 expanded）与 GPT 工具样式由 Rust 管；
+     * 面板开合（同 target 再点关闭、始终收起 expanded）与 GPT 工具样式由 `ComposerUiController` 管；
      * 焦点/键盘/选区仍是 Kotlin 的副作用，先在这里做。
      */
     fun openPanel(target: InputPanelState) {
@@ -2415,7 +2423,7 @@ fun ChatScreen(
 
     // ── 图片放大查看 ──────────────────────────────────────
 
-    // 查看器只存目标（Rust）；图片列表/选中项按实时消息或待发列表解析。
+    // 查看器只存目标（纯 Kotlin `ChatViewerMachine`）；图片列表/选中项按实时消息或待发列表解析。
     val viewerTarget = chatViewer.viewer
     if (viewerTarget != null) {
         when (viewerTarget.source) {

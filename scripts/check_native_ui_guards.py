@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Number of hand-written JNI exports == NativeCore `external fun` declarations
 # when B5 landed (2.0.0-r, 2026-12-30).  This is a ceiling, not an exact target:
 # P1-2 may lower it (then ratchet with --update-baseline); it must never grow.
-NATIVE_UI_BASELINE = 136
+NATIVE_UI_BASELINE = 118
 
 APP_DIR = ROOT / "app"
 ANDROID_APP_DIR = ROOT / "android-app"

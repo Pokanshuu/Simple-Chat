@@ -243,11 +243,8 @@ pub mod favorite_content;
 pub mod pcm_business;
 pub mod context_compaction_thresholds;
 pub mod chat_favorites_state;
-pub mod selection_copy_text;
 pub mod compaction_checkpoint;
 pub mod backup_import;
-pub mod chat_search;
-pub mod chat_selection;
 pub mod message_tree_query;
 pub mod message_trash;
 pub mod conversation_fork;
@@ -255,11 +252,7 @@ pub mod cross_chat_memory;
 pub(crate) mod cross_chat_memory_text;
 pub mod compaction_plan;
 pub mod compaction_batch;
-pub mod path_scroll;
 pub mod share_export;
-pub mod share_render;
-pub mod share_selection;
-pub use chat_selection::{ChatSelectionEvent, ChatSelectionState};
 pub use chat_flags_state::{ChatFlagsEvent, ChatFlagsState};
 pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransientState as ChatUsageState};
 pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
@@ -274,11 +267,8 @@ pub use chat_favorites_state::{
     ChatFavoritesEvent, ChatFavoritesSnapshot, ChatFavoritesState, FavoriteFolderData, FavoriteItemData,
     FavoriteMembershipData,
 };
-pub use chat_search::{ChatSearchEvent, ChatSearchState, SearchTargetState};
-pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use share_export::{
     share_file_name, share_file_name_utf16, shared_markdown, shared_plain_text,
     ShareExportAttachment, ShareExportGroup, ShareExportMessage, ShareExportRequest,
     DEFAULT_SHARE_FILE_NAME, MAX_SHARE_FILE_NAME_UNITS,
 };
-pub use share_selection::{ShareSelectionEvent, ShareSelectionGroup, ShareSelectionState};

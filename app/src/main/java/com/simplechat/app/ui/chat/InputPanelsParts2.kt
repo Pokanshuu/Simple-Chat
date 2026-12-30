@@ -106,7 +106,7 @@ fun ContextPanelContent(
     compactionStatus: String? = null,
 ) {
     val colors = LocalChatColors.current
-    // 图例展开归 Rust `chat_ui::input_panel_ui_state`（第 38 个注册表）所有。
+    // 图例展开归纯 Kotlin `InputPanelUiStateMachine` 所有（原 Rust `chat_ui::input_panel_ui_state`，第 38 个注册表）。
     val panelUi = remember { InputPanelUiStateController() }
     DisposableEffect(panelUi) { onDispose { panelUi.close() } }
     val legendExpanded = panelUi.legendExpanded

@@ -14,20 +14,21 @@ import androidx.compose.ui.input.pointer.pointerInput
  * Screen-level text-selection owner.
  *
  * The state machine part — *which* message id owns the active selection — lives
- * in Rust (`chat_ui::chat_selection::ChatSelectionState.textSelectionMessageId`)
- * and is read/written through the shared [ChatSelectionController]. This
- * facade keeps only the Compose [SelectionState] (`nativeState`: selection
- * geometry, anchors, handles and the selected text), which cannot cross the
- * bridge and is still cleared synchronously here:
+ * in the pure-Kotlin [ChatSelectionMachine] / [ChatSelectionController]
+ * (`textSelectionMessageId`; formerly Rust `chat_ui::chat_selection`) and is
+ * read/written through the shared [ChatSelectionController]. This facade keeps
+ * only the Compose [SelectionState] (`nativeState`: selection geometry,
+ * anchors, handles and the selected text), which is still cleared
+ * synchronously here:
  *
- * - [messageId] / [isActive] read the Rust snapshot ([ChatSelectionController]),
- *   so composition and `snapshotFlow` observe changes;
+ * - [messageId] / [isActive] read the controller snapshot, so composition and
+ *   `snapshotFlow` observe changes;
  * - [begin] first clears the previous selection exactly like the old
  *   `dismiss()` did (`nativeState?.clear()`, `nativeState = null`), then stores
- *   the new Compose state and sends `beginTextSelection{messageId}`;
- * - [dismiss] clears `nativeState` and sends an unconditional
- *   `dismissTextSelection`;
- * - `dismiss(messageId)` clears only when the Rust owner equals `messageId`
+ *   the new Compose state and records `beginTextSelection{messageId}`;
+ * - [dismiss] clears `nativeState` and clears the recorded selection
+ *   unconditionally;
+ * - `dismiss(messageId)` clears only when the recorded owner equals `messageId`
  *   (old `if (this.messageId == messageId) dismiss()`), so a stale callback
  *   cannot dismiss a newer selection.
  *
@@ -37,8 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
  * The no-arg constructor exists for the `MessageList` default parameter and
  * the text-selection regression harness, which construct the facade without a
  * ChatScreen; it creates a private controller. Callers that own the controller
- * release it with [ChatSelectionController.close]; the no-arg fallback leaves
- * its handle to process exit (only preview/test paths use it).
+ * release it with [ChatSelectionController.close].
  */
 @Stable
 class MessageTextSelection(private val controller: ChatSelectionController) {

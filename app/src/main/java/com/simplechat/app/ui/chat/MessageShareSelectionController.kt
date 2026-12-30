@@ -3,30 +3,25 @@ package com.simplechat.app.ui.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Immutable chat share / multi-select delete group-selection snapshot owned
- * and produced by Rust (`chat_ui::share_selection::ShareSelectionState`).
+ * Immutable chat share / multi-select delete group-selection snapshot
+ * (formerly owned by Rust `chat_ui::share_selection::ShareSelectionState`).
  *
- * Field order and defaults are aligned with the Rust struct: encoding the
- * default DTO is byte-identical to the native default snapshot (locked by
- * `ShareSelectionControllerTest` and `share_selection.rs`). All fields are
- * read-only; the only way to change them is dispatching an event through
- * [ShareSelectionController], which returns a fresh native snapshot.
+ * Field order and defaults are locked by `ShareSelectionControllerTest`:
+ * `{"active":false,"selectedIds":[]}`. All fields are read-only; the only way
+ * to change them is dispatching through [ShareSelectionController], which
+ * publishes a fresh snapshot.
  *
  * - [active] ↔ the old `MessageShareSelection.active` (share or delete
- *   checkboxes and action bar visible)
- * - [selectedIds] ↔ the old `Set<String>` of selected `MessageShareGroup.id`s
+ *   checkboxes and action bar visible). Kept as an independent flag (R
+ *   semantics): `toggleAll` clearing everything or deselecting the last group
+ *   keeps an active session with `selectedIds` empty.
+ * - [selectedIds] ↔ the old `Set<String>` of selected `MessageShareGroup.id`s,
+ *   stored in insertion order.
  */
 @Serializable
 data class ShareSelectionStateDto(
@@ -35,10 +30,9 @@ data class ShareSelectionStateDto(
 )
 
 /**
- * JSON dialect shared with Rust. `encodeDefaults` keeps default fields on the
- * wire (so the Kotlin default encodes exactly like the Rust default);
- * `ignoreUnknownKeys` lets an older Kotlin layer read snapshots after Rust adds
- * fields.
+ * JSON dialect of saved snapshots: explicit defaults keep the default DTO
+ * byte-identical to the former wire shape. Event and snapshot *decoding* goes
+ * through [ShareSelectionMachine]'s strict readers (see `ChatUiJsonSupport`).
  */
 internal val ShareSelectionJson: Json = Json {
     encodeDefaults = true
@@ -46,210 +40,160 @@ internal val ShareSelectionJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around the Rust chat share / multi-select delete
- * group-selection state machine (`chat_ui::share_selection::ShareSelectionState`).
+ * Compose-facing holder for the chat share / multi-select delete group
+ * selection state (formerly Rust `chat_ui::share_selection`).
  *
- * The controller is thin on purpose: it owns one native handle, turns each
- * semantic method into an explicit `{"type": ...}` JSON event and publishes the
- * snapshot Rust returns. The business rules (which group a `begin` selects,
- * when `toggle`/`toggleAll`/`reconcile` change the set, dedupe and
- * normalization) live only in Rust; nothing here keeps a second Kotlin state
- * machine. Only `id`, `available` and the contained message ids ever cross the
- * bridge — message bodies and groups stay in Kotlin.
+ * The pure-Kotlin [ShareSelectionMachine] owns the rules (which group a `begin`
+ * selects, when `toggle`/`toggleAll`/`reconcile` change the set, dedupe and
+ * normalization); this controller publishes the snapshot as Compose state and
+ * forwards intents. Only `id`, `available` and the contained message ids ever
+ * enter the machine — message bodies and groups stay in Kotlin, and the
+ * `available` flag is still derived from message data ([messageShareGroups])
+ * by the caller.
  *
  * ### Reading state
  * `state` is a Compose `mutableStateOf` snapshot, so `active`, `selectedIds` and
  * `count` below are backed by it: reading them inside composition subscribes
- * the composable to Rust snapshot changes. [MessageShareSelection] exposes the
- * same reads under its old API. `state` changes only after a successful
- * [dispatch]; a closed controller or a rejected event leaves it untouched.
+ * the composable to snapshot changes. [MessageShareSelection] exposes the same
+ * reads under its old API. `state` changes only after a successful [dispatch];
+ * a closed controller or a rejected event leaves it untouched.
  *
  * ### `close()` (release) vs `exit()` (leave selection mode)
- * Rust's `{"type":"close"}` event only resets the snapshot to inactive/empty;
- * the native handle stays alive so the next long-press can `begin` again on the
- * same remembered instance. That event is [exit], and it is what the existing
- * `MessageShareSelection.close()` calls in ChatScreen mean.
- * [close] is the [Closeable] lifecycle method: it releases the native handle
- * and resets [state] to the default snapshot. It is idempotent; after it,
- * dispatch methods return `null` and `closed` is `true`. ChatScreen releases
- * the handle from a `DisposableEffect`.
+ * The machine's `Close` event only resets the snapshot to inactive/empty while
+ * the controller stays alive for the next long-press `begin`; that event is
+ * [exit], and it is what the existing `MessageShareSelection.close()` calls in
+ * ChatScreen mean. [close] is the [Closeable] lifecycle method: it resets
+ * [state] to the default snapshot and (idempotently) rejects further
+ * dispatches, so chat selection is independent per controller.
  *
  * ### Native availability
- * A real native library is required. If [NativeCore.enabled] is `false`
- * construction throws a clear [IllegalStateException] instead of silently
- * keeping a second Kotlin state machine in sync. Corrupt or incompatible
- * restore JSON is *not* an error: Rust starts from `Default` so a stale saved
- * state never blocks startup.
+ * None: the state machine is pure Kotlin. Corrupt or incompatible restore JSON
+ * is not an error: the controller starts from defaults so a stale saved state
+ * never blocks startup.
  */
 class ShareSelectionController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** `true` once [close] ran; never reset. */
+    private var closedFlag = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: ShareSelectionStateDto by mutableStateOf(ShareSelectionStateDto())
+    /** Latest snapshot; corrupt restore JSON starts from defaults. */
+    var state: ShareSelectionStateDto by mutableStateOf(ShareSelectionMachine.restore(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ShareSelectionController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). The share/delete group selection state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.shareSelectionNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.shareSelectionNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.shareSelectionSnapshot(created)
-                ?: error("NativeCore.shareSelectionSnapshot returned null for a fresh handle")
-            state = ShareSelectionJson.decodeFromString(ShareSelectionStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            // Never leak the native handle if construction fails after shareSelectionNew.
-            NativeCore.shareSelectionFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has released the controller. */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     /** `true` while the chat page shows share/delete checkboxes and its action bar. */
     val active: Boolean get() = state.active
 
-    /** Selected group ids in the order Rust stores them; empty while inactive. */
+    /** Selected group ids in insertion order; empty while inactive. */
     val selectedIds: List<String> get() = state.selectedIds
 
     /** Number of currently selected groups (for the delete bar count label). */
     val count: Int get() = state.selectedIds.size
 
     /**
-     * Applies one JSON event (`{"type":"..."}`, see
-     * `chat_ui::share_selection::ShareSelectionEvent`) and publishes the
-     * resulting snapshot.
+     * Applies one JSON event (`{"type":"..."}`, see [ShareSelectionEvent]) and
+     * publishes the resulting snapshot.
      *
-     * @return the new [state], or `null` when the controller is closed or Rust
-     *   rejected the event (malformed JSON, unknown `type`, missing/wrong
+     * @return the new [state], or `null` when the controller is closed or the
+     *   event was rejected (malformed JSON, unknown `type`, missing/wrong
      *   field). In that case [state] is unchanged.
      */
-    fun dispatch(eventJson: String): ShareSelectionStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.shareSelectionDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ShareSelectionJson.decodeFromString(ShareSelectionStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
+    fun dispatch(eventJson: String): ShareSelectionStateDto? {
+        val event = ShareSelectionMachine.parseEvent(eventJson) ?: return null
+        return applySafely(event)
+    }
+
+    private fun applySafely(event: ShareSelectionEvent): ShareSelectionStateDto? =
+        synchronized(lock) {
+            if (closedFlag) return null
+            val next = ShareSelectionMachine.apply(state, event)
+            state = next
+            next
         }
-    }
 
-    /**
-     * Snapshot to persist while open. Uses the authoritative Rust snapshot;
-     * after [close] it re-encodes the (default) published [state].
-     */
+    /** Snapshot to persist (used by [saver]); after [close] encodes the default [state]. */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.shareSelectionSnapshot(current) else null
-        snapshot ?: ShareSelectionJson.encodeToString(ShareSelectionStateDto.serializer(), state)
+        ShareSelectionJson.encodeToString(ShareSelectionStateDto.serializer(), state)
     }
 
     /**
-     * Releases the native handle and resets [state] to the default inactive
-     * snapshot. Idempotent; subsequent dispatches return `null`. This is the
-     * lifecycle release used by ChatScreen's `DisposableEffect` — to merely
-     * leave selection mode while keeping the instance reusable, call [exit].
+     * Resets [state] to the default inactive snapshot and rejects further
+     * dispatches. Idempotent. This is the lifecycle release used by ChatScreen's
+     * `DisposableEffect` — to merely leave selection mode while keeping the
+     * instance reusable, call [exit].
      */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = ShareSelectionStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.shareSelectionFree(current)
         }
     }
 
     // ── Share/delete group selection events ──────────────────────────────────
 
     /**
-     * `{"type":"begin","messageId":"...","groups":[{"id":"...","available":true,"messageIds":[...]}]}`:
-     * long-press / enter selection on [messageId]. Rust selects exactly the
-     * first available group whose messages contain [messageId] and opens the
-     * session; when no available group contains it (streaming answer, deleted
-     * message, missing id) the state is left unchanged — including an already
-     * active selection.
+     * Long-press / enter selection on [messageId]. Selects exactly the first
+     * available group whose messages contain [messageId] and opens the session;
+     * when no available group contains it (streaming answer, deleted message,
+     * missing id) the state is left unchanged — including an already active
+     * selection.
      */
     fun begin(messageId: String, groups: List<MessageShareGroup>): ShareSelectionStateDto? =
-        dispatch(shareSelectionEvent("begin") {
-            put("messageId", messageId)
-            put("groups", buildJsonArray {
-                groups.forEach { group ->
-                    add(buildJsonObject {
-                        put("id", group.id)
-                        put("available", JsonPrimitive(group.available))
-                        put("messageIds", jsonStrings(group.messages.map { it.id }))
-                    })
-                }
-            })
-        })
+        applySafely(
+            ShareSelectionEvent.Begin(
+                messageId = messageId,
+                groups = groups.map { group ->
+                    ShareSelectionGroup(
+                        id = group.id,
+                        available = group.available,
+                        messageIds = group.messages.map { it.id },
+                    )
+                },
+            ),
+        )
 
     /**
-     * `{"type":"toggle","groupId":"...","available":...}`: add [group]'s id to
-     * the selection or remove it (appending at the end when re-added).
-     * Unavailable groups and inactive sessions are ignored.
+     * Add [group]'s id to the selection or remove it (appending at the end when
+     * re-added). Unavailable groups and inactive sessions are ignored.
      */
     fun toggle(group: MessageShareGroup): ShareSelectionStateDto? =
-        dispatch(shareSelectionEvent("toggle") {
-            put("groupId", group.id)
-            put("available", JsonPrimitive(group.available))
-        })
+        applySafely(ShareSelectionEvent.Toggle(groupId = group.id, available = group.available))
 
     /**
-     * `{"type":"toggleAll","availableIds":[...]}`: "select all". If every
-     * available group id is already selected the selection is cleared (the
-     * session stays active), otherwise it becomes exactly the available ids.
-     * No available groups therefore clears the selection.
+     * "Select all". If every available group id is already selected the
+     * selection is cleared (the session stays active), otherwise it becomes
+     * exactly the available ids. No available groups therefore clears the
+     * selection.
      */
     fun toggleAll(groups: List<MessageShareGroup>): ShareSelectionStateDto? =
-        dispatch(shareSelectionEvent("toggleAll") {
-            put("availableIds", jsonStrings(availableGroupIds(groups)))
-        })
+        applySafely(ShareSelectionEvent.ToggleAll(availableGroupIds(groups)))
 
     /**
-     * `{"type":"reconcile","availableIds":[...]}`: keep only still-available
-     * group ids (order preserved); never opens or closes the session.
+     * Keep only still-available group ids (order preserved); never opens or
+     * closes the session.
      */
     fun reconcile(groups: List<MessageShareGroup>): ShareSelectionStateDto? =
-        dispatch(shareSelectionEvent("reconcile") {
-            put("availableIds", jsonStrings(availableGroupIds(groups)))
-        })
+        applySafely(ShareSelectionEvent.Reconcile(availableGroupIds(groups)))
 
     /**
-     * `{"type":"setSelected","ids":[...]}`: replace the selection with [ids],
-     * deduplicated in first-seen order. Ignored while inactive; an empty list
-     * keeps an active session open. Not used by `MessageShareSelection` today;
-     * kept for bulk callers and tests.
+     * Replace the selection with [ids], deduplicated in first-seen order.
+     * Ignored while inactive; an empty list keeps an active session open. Not
+     * used by `MessageShareSelection` today; kept for bulk callers and tests.
      */
     fun setSelected(ids: Collection<String>): ShareSelectionStateDto? =
-        dispatch(shareSelectionEvent("setSelected") { put("ids", jsonStrings(ids)) })
+        applySafely(ShareSelectionEvent.SetSelected(ids.toList()))
 
     /**
-     * `{"type":"close"}`: leave selection mode (`active = false`,
-     * `selectedIds = []`) while keeping the native handle alive for a later
-     * [begin]. This is the old `MessageShareSelection.close()` semantics; do
-     * not confuse it with the lifecycle [close] method.
+     * Leave selection mode (`active = false`, `selectedIds = []`) while keeping
+     * the controller alive for a later [begin]. This is the old
+     * `MessageShareSelection.close()` semantics; do not confuse it with the
+     * lifecycle [close] method.
      */
-    fun exit(): ShareSelectionStateDto? = dispatch(shareSelectionEvent("close"))
+    fun exit(): ShareSelectionStateDto? = applySafely(ShareSelectionEvent.Close)
 
     private companion object {
         /** `MessageShareGroup.available` ids in group order; unavailable groups are not selectable. */
@@ -257,19 +201,3 @@ class ShareSelectionController(restoreJson: String? = null) : Closeable {
             groups.filter { it.available }.map { it.id }
     }
 }
-
-/**
- * Builds one event object with explicit keys, in the exact shape Rust's
- * internally-tagged `ShareSelectionEvent` expects. `buildJsonObject` is used
- * instead of serializing a Kotlin event class so the wire names are visible at
- * each call site and cannot drift through serializer defaults.
- */
-private fun shareSelectionEvent(type: String, fields: JsonObjectBuilder.() -> Unit = {}): String =
-    buildJsonObject {
-        put("type", type)
-        fields()
-    }.toString()
-
-/** Encodes strings as a JSON string array for `messageIds` / `availableIds` / `ids`. */
-private fun jsonStrings(values: Collection<String>): JsonArray =
-    buildJsonArray { values.forEach { add(JsonPrimitive(it)) } }

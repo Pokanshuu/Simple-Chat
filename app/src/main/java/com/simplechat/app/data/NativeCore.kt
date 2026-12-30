@@ -23,51 +23,6 @@ internal object NativeCore {
     external fun decodePayload(data: String): String?
     external fun renderRanges(source: String): IntArray?
 
-    // Rust-owned chat share / multi-select delete group selection
-    // (chat-ui::share_selection): active mode and selected share-group ids.
-    // Same opaque process-local handle contract; ids are scoped to the
-    // share-selection registry and never alias the other registries. The
-    // `close` event resets state without releasing the handle; `shareSelectionFree`
-    // releases it.
-    external fun shareSelectionNew(restoreJson: String?): Long
-    external fun shareSelectionFree(handle: Long)
-    external fun shareSelectionDispatch(handle: Long, eventJson: String): String?
-    external fun shareSelectionSnapshot(handle: Long): String?
-
-    // Rust-owned chat-page selection / draft-ownership state
-    // (chat-ui::chat_selection): the conversation that owns the composer
-    // (`composerOwner`), per-message delete multi-select mode
-    // (`deleteSelectionMode`) and the message owning the active text selection
-    // (`textSelectionMessageId`). Same opaque process-local handle contract as
-    // above; ids are scoped to the chat-selection registry and never alias the
-    // other registries. The `close` event resets the snapshot without releasing the
-    // handle; `chatSelectionFree` releases it. Compose `SelectionState`,
-    // messages, drafts and the share/delete group selection stay in Kotlin.
-    external fun chatSelectionNew(restoreJson: String?): Long
-    external fun chatSelectionFree(handle: Long)
-    external fun chatSelectionDispatch(handle: Long, eventJson: String): String?
-    external fun chatSelectionSnapshot(handle: Long): String?
-
-    // Rust-owned chat in-conversation search navigation state
-    // (chat-ui::chat_search): active target (message id/query/request token/
-    // ready/reasoningMatch) + monotonic request counter. Independent 13th
-    // handle registry; `chatSearchFree` releases the handle.
-    external fun chatSearchNew(restoreJson: String?): Long
-    external fun chatSearchFree(handle: Long)
-    external fun chatSearchDispatch(handle: Long, eventJson: String): String?
-    external fun chatSearchSnapshot(handle: Long): String?
-
-    // Rust-owned one-shot path-rebuild scroll anchoring
-    // (chat-ui::path_scroll): pending visible-row candidates (replacement
-    // priority: branch/footer row, mapped replacement, remaining rows; or
-    // deletion's first surviving visible row) plus the single resolved signed
-    // scroll request. Independent 14th handle registry; `pathScrollFree`
-    // releases the handle.
-    external fun pathScrollNew(restoreJson: String?): Long
-    external fun pathScrollFree(handle: Long)
-    external fun pathScrollDispatch(handle: Long, eventJson: String): String?
-    external fun pathScrollSnapshot(handle: Long): String?
-
     // Rust-owned ChatViewModel runtime flags (chat-ui::chat_runtime_state):
     // path revision, switching/compacting/streaming/refreshing flags and
     // compaction status. Independent handle registry.
@@ -183,9 +138,6 @@ internal object NativeCore {
     external fun chatFavoritesFree(handle: Long)
     external fun chatFavoritesDispatch(handle: Long, eventJson: String): String?
     external fun chatFavoritesSnapshot(handle: Long): String?
-    // Selection copy-text formatting (chat-ui::selection_copy_text); input is
-    // already normalizeHtml'ed Markdown.
-    external fun markdownSelectionCopyText(normalizedMarkdown: String): String
     // Image header sniffing / media-type guard / dimension limit (chat-ui::api_image).
     external fun apiImageExceedsDimensionLimit(width: Int, height: Int): Boolean
     external fun apiImageDetect(bytes: ByteArray): String
@@ -225,7 +177,6 @@ internal object NativeCore {
     external fun shareFileName(title: String): String?
     external fun sharePlainText(requestJson: String): String?
     external fun shareMarkdown(requestJson: String): String?
-    external fun shareRenderPlan(requestJson: String): String?
     external fun imageResponse(adapter: String, body: String): Array<Any?>?
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?

@@ -113,7 +113,7 @@ fun ConversationSettingsPanelContent(
     onMemoryChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
-    // 提示词预览展开/导出菜单开关归 Rust `chat_ui::input_panel_ui_state` 所有。
+    // 提示词预览展开/导出菜单开关归纯 Kotlin `InputPanelUiStateMachine` 所有（原 Rust `chat_ui::input_panel_ui_state`）。
     val panelUi = remember { InputPanelUiStateController() }
     DisposableEffect(panelUi) { onDispose { panelUi.close() } }
     val promptPreviewExpanded = panelUi.promptPreviewExpanded
