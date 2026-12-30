@@ -80,8 +80,9 @@ internal fun SettingsScreen(
     var settingsLoaded by remember { mutableStateOf(false) }
     /*
      * 设置页导航状态（当前页 / 正在编辑的 API 配置 id / 服务页访问计数）由
-     * Rust 持有（chat_ui::settings_nav），Compose 只读快照、发事件。
-     * rememberSaveable 的 Saver 把 Rust 快照存进 saved state：换语言重建
+     * Kotlin `SettingsNavController` / `SettingsNavStateMachine` 持有，
+     * Compose 只读快照、发事件。
+     * rememberSaveable 的 Saver 把快照存进 saved state：换语言重建
      * Activity 后仍回到原页、原 profile、原 visit 计数；startAt... 只在
      * 首次创建时作为初值（restore 后以快照为准）。
      */
@@ -105,7 +106,8 @@ internal fun SettingsScreen(
             webSearch = profile.webSearch)
     }
     // API 连接测试 / 服务页自动保存反馈（testing/testResult/profileError/savingService）
-    // 归 Rust `chat_ui::settings_api_state`（第 28 个注册表）所有；网络/存储/协程仍在页面接线。
+    // 归 Kotlin `SettingsApiStateController` / `SettingsApiStateMachine` 所有；
+    // 网络/存储/协程仍在页面接线。
     val apiState = remember { SettingsApiStateController() }
     DisposableEffect(apiState) { onDispose { apiState.close() } }
     var serviceBack by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -120,8 +122,8 @@ internal fun SettingsScreen(
             catch (error: Exception) { apiState.failProfile(error.userMessage()) }
         }
     }
-    // 加载词条错误 / 朗读错误 / 深链游标 归 Rust `chat_ui::settings_feedback_state`
-    // （第 36 个注册表）所有；TTS/语音列表/词条存取与导航栈仍在 Compose。
+    // 加载词条错误 / 朗读错误 / 深链游标 归 Kotlin `SettingsFeedbackStateController`
+    // / `SettingsFeedbackStateMachine` 所有；TTS/语音列表/词条存取与导航栈仍在 Compose。
     val deepLinkKey = when {
         startAtImageApi -> "image_api"
         startAtApiProfiles -> "api_profiles"
@@ -159,7 +161,7 @@ internal fun SettingsScreen(
     }
     DisposableEffect(export) { onDispose { export.dispose() } }
     var presets by remember { mutableStateOf<List<Preset>>(emptyList()) }
-    // 设置对话框目标归 Rust `chat_ui::settings_dialogs`（第 24 个注册表）：
+    // 设置对话框目标归 Kotlin `SettingsDialogsController` / `SettingsDialogsStateMachine`：
     // Compose 只保留解析成对象的投影（profiles/presets 按 id 解析）与带
     // ShareStream 计划的分享预览资产；`dialog` 的原有赋值/读取语义不变。
     var sharePreview by remember { mutableStateOf<Pair<File, DeepSeekShare.Preview>?>(null) }
@@ -202,7 +204,7 @@ internal fun SettingsScreen(
     // link (Chat composer → API/Image settings) and reset to root when the
     // shell entry returns to Root; ordinary in-page navigation leaves these
     // flags unchanged and keeps its local page.
-    // `feedback.deepLinkKey` is rememberSaveable (Rust settings_feedback_state): after an Activity recreation
+    // `feedback.deepLinkKey` is rememberSaveable (Kotlin SettingsFeedbackStateController): after an Activity recreation
     // (language switch) the shell flags and the restored page already agree, so
     // the first composition must NOT reset the restored page. Only a real
     // change of the deep-link flags after composition navigates.
@@ -262,8 +264,8 @@ internal fun SettingsScreen(
     fun startArchiveExport() = export.startArchiveExport { archiveLauncher.launch(it) }
     fun startDeepSeekExport() = export.startDeepSeekExport { archiveLauncher.launch(it) }
 
-    // 自定义主题编辑页 / 图标重启确认两个覆盖层目标归 Rust `chat_ui::settings_overlays`
-    // （第 27 个注册表）所有；rememberSaveable 保存 Rust 快照，Activity 重建后仍保留。
+    // 自定义主题编辑页 / 图标重启确认两个覆盖层目标归 Kotlin `SettingsOverlaysController`
+    // / `SettingsOverlaysStateMachine` 所有；rememberSaveable 保存快照，Activity 重建后仍保留。
     val overlays = rememberSaveable(saver = SettingsOverlaysController.saver) {
         SettingsOverlaysController()
     }

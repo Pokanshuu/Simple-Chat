@@ -4,19 +4,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::settings_feedback_state`. */
+/** Snapshot of the settings loading-words / speech errors and deep-link marker. */
 @Serializable
 data class SettingsFeedbackStateDto(
     val loadingWordsError: String? = null,
     val speechError: String? = null,
-    val deepLinkKey: String = "root",
+    val deepLinkKey: String = SETTINGS_DEEP_LINK_ROOT,
 )
 
 internal val SettingsFeedbackStateJson: Json = Json {
@@ -25,125 +22,105 @@ internal val SettingsFeedbackStateJson: Json = Json {
     ignoreUnknownKeys = true
 }
 
+/** Coerces an entry deep-link flag to one of the three accepted wire keys. */
 internal fun deepLinkKeyWire(key: String): String = when (key) {
-    "image_api", "api_profiles" -> key
-    else -> "root"
+    SETTINGS_DEEP_LINK_IMAGE_API, SETTINGS_DEEP_LINK_API_PROFILES -> key
+    else -> SETTINGS_DEEP_LINK_ROOT
 }
 
 /**
- * Compose-facing wrapper around Rust settings feedback/navigation state
- * (`chat_ui::settings_feedback_state`, the 36th stateful UI registry).
+ * Compose-facing holder for settings feedback/navigation state.
  *
- * Rust owns the loading-words error banner, speech/TTS error banner and the
- * rememberSaveable deep-link marker; TTS/player, voice lists, loading-words
- * list/save I/O, navigation stack and page UI remain with Compose.
+ * The state machine lives in Kotlin (`SettingsFeedbackStateMachine.kt`): the
+ * controller owns the loading-words error banner, speech/TTS error banner and
+ * the `rememberSaveable` deep-link marker. TTS/player, voice lists,
+ * loading-words list/save I/O, navigation stack and page UI remain with
+ * Compose.
+ *
+ * Deep-link first-frame safety: a *fresh* controller seeds [deepLinkKey] from
+ * [initialDeepLinkKey] (unknown values coerce to `root`), so the initial
+ * `LaunchedEffect(deepLinkKey)` comparison in `SettingsScreen` finds equal keys
+ * and never navigates on the first composition. A restored snapshot (including
+ * corrupt input, which falls back to defaults) always wins over
+ * [initialDeepLinkKey]; only a later change of the entry key navigates.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the state like the old handle release did.
  */
 internal class SettingsFeedbackStateController(
-    initialDeepLinkKey: String = "root",
+    initialDeepLinkKey: String = SETTINGS_DEEP_LINK_ROOT,
     restoreJson: String? = null,
 ) : Closeable {
-    private val lock = Any()
-
-    private var handle: Long = 0L
-
-    var state: SettingsFeedbackStateDto by mutableStateOf(SettingsFeedbackStateDto())
-        private set
-
-    init {
-        check(NativeCore.enabled) {
-            "SettingsFeedbackStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Settings feedback state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.settingsFeedbackStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.settingsFeedbackStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.settingsFeedbackStateSnapshot(created)
-                ?: error("NativeCore.settingsFeedbackStateSnapshot returned null for a fresh handle")
-            state = SettingsFeedbackStateJson.decodeFromString(SettingsFeedbackStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.settingsFeedbackStateFree(created)
-            throw failure
-        }
-        handle = created
+    /** Latest snapshot. */
+    var state: SettingsFeedbackStateDto by mutableStateOf(
         if (restoreJson == null) {
             val initial = deepLinkKeyWire(initialDeepLinkKey)
-            if (initial != "root") rememberDeepLink(initial)
-        }
-    }
+            if (initial == SETTINGS_DEEP_LINK_ROOT) {
+                SettingsFeedbackStateDto()
+            } else {
+                SettingsFeedbackStateDto(deepLinkKey = initial)
+            }
+        } else {
+            decodeSettingsFeedbackState(restoreJson) ?: SettingsFeedbackStateDto()
+        },
+    )
+        private set
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    private var isClosed = false
+
+    val closed: Boolean get() = isClosed
 
     val loadingWordsError: String? get() = state.loadingWordsError
     val speechError: String? get() = state.speechError
     val deepLinkKey: String get() = state.deepLinkKey
 
-    fun dispatch(eventJson: String): SettingsFeedbackStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.settingsFeedbackStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = SettingsFeedbackStateJson.decodeFromString(SettingsFeedbackStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`failLoadingWords` / `clearLoadingWordsError` /
+     * `showSpeechError` / `clearSpeechError` / `rememberDeepLink` / `reset` /
+     * `close`) and publishes the result. Malformed events return `null` without
+     * changing [state].
+     */
+    fun dispatch(eventJson: String): SettingsFeedbackStateDto? {
+        if (isClosed) return null
+        val event = parseSettingsFeedbackEvent(eventJson) ?: return null
+        return publish(event)
     }
 
-    private fun messageEvent(type: String, message: String): SettingsFeedbackStateDto? = dispatch(
-        buildJsonObject {
-            put("type", type)
-            put("message", message)
-        }.toString(),
-    )
+    private fun publish(event: SettingsFeedbackEvent): SettingsFeedbackStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
+    }
 
     /** Loading-words load/save failed with [message] (blank clears). */
     fun failLoadingWords(message: String): SettingsFeedbackStateDto? =
-        messageEvent("failLoadingWords", message)
+        publish(SettingsFeedbackEvent.FailLoadingWords(message))
 
     /** Loading-words save succeeded: clear only its error banner. */
-    fun clearLoadingWordsError(): SettingsFeedbackStateDto? = dispatch("""{"type":"clearLoadingWordsError"}""")
+    fun clearLoadingWordsError(): SettingsFeedbackStateDto? =
+        publish(SettingsFeedbackEvent.ClearLoadingWordsError)
 
     /** TTS engine/synthesis failed with [message] (blank clears). */
     fun showSpeechError(message: String): SettingsFeedbackStateDto? =
-        messageEvent("showSpeechError", message)
+        publish(SettingsFeedbackEvent.ShowSpeechError(message))
 
     /** Playback started / read-aloud off / voice selected, previewed or stopped. */
-    fun clearSpeechError(): SettingsFeedbackStateDto? = dispatch("""{"type":"clearSpeechError"}""")
+    fun clearSpeechError(): SettingsFeedbackStateDto? =
+        publish(SettingsFeedbackEvent.ClearSpeechError)
 
     /** Record the deep link key already handled (root/image_api/api_profiles). */
-    fun rememberDeepLink(key: String): SettingsFeedbackStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "rememberDeepLink")
-            put("key", deepLinkKeyWire(key))
-        }.toString(),
-    )
+    fun rememberDeepLink(key: String): SettingsFeedbackStateDto? =
+        publish(SettingsFeedbackEvent.RememberDeepLink(deepLinkKeyWire(key)))
 
-    fun reset(): SettingsFeedbackStateDto? = dispatch("""{"type":"reset"}""")
+    fun reset(): SettingsFeedbackStateDto? = publish(SettingsFeedbackEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.settingsFeedbackStateSnapshot(current) else null
-        snapshot ?: SettingsFeedbackStateJson.encodeToString(SettingsFeedbackStateDto.serializer(), state)
-    }
+    fun saveJson(): String = SettingsFeedbackStateJson.encodeToString(SettingsFeedbackStateDto.serializer(), state)
 
+    /** Stops accepting events and clears the state. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = SettingsFeedbackStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.settingsFeedbackStateFree(current)
-        }
+        isClosed = true
+        state = SettingsFeedbackStateDto()
     }
 
     companion object {

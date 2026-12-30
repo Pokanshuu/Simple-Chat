@@ -5,14 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import com.simplechat.app.data.FontSlot
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::theme_editor_state`. */
+/** Snapshot of the custom theme editor's navigation/preview state. */
 @Serializable
 data class ThemeEditorStateDto(
     val dark: Boolean = false,
@@ -35,12 +32,7 @@ internal fun EditTab.wireName(): String = when (this) {
     EditTab.EFFECTS -> "effects"
 }
 
-internal fun editTabFromWire(wire: String): EditTab = when (wire) {
-    "crop" -> EditTab.CROP
-    "text" -> EditTab.TEXT
-    "effects" -> EditTab.EFFECTS
-    else -> EditTab.ADJUST
-}
+internal fun editTabFromWire(wire: String): EditTab = editTabWireOrNull(wire) ?: EditTab.ADJUST
 
 internal fun TextPane.wireName(): String = when (this) {
     TextPane.SIZE -> "size"
@@ -49,12 +41,7 @@ internal fun TextPane.wireName(): String = when (this) {
     TextPane.UI -> "ui"
 }
 
-internal fun textPaneFromWire(wire: String): TextPane = when (wire) {
-    "size" -> TextPane.SIZE
-    "user" -> TextPane.USER
-    "ui" -> TextPane.UI
-    else -> TextPane.ASSISTANT
-}
+internal fun textPaneFromWire(wire: String): TextPane = textPaneWireOrNull(wire) ?: TextPane.ASSISTANT
 
 internal fun FontSlot.wireName(): String = when (this) {
     FontSlot.UI -> "ui"
@@ -62,61 +49,46 @@ internal fun FontSlot.wireName(): String = when (this) {
     FontSlot.ASSISTANT -> "assistant"
 }
 
-internal fun fontSlotFromWire(wire: String?): FontSlot? = when (wire) {
-    "ui" -> FontSlot.UI
-    "user" -> FontSlot.USER
-    "assistant" -> FontSlot.ASSISTANT
-    else -> null
-}
+internal fun fontSlotFromWire(wire: String?): FontSlot? = fontSlotWireOrNull(wire)
 
 /**
- * Compose-facing wrapper around Rust custom-theme-editor navigation/preview
- * state (`chat_ui::theme_editor_state`, the 35th stateful UI registry).
+ * Compose-facing holder for custom-theme-editor navigation/preview state.
  *
- * Rust owns preview dark/light, active edit tab, typography sub-pane, pending
- * font-import slot and font-library dialog visibility. `TypographyDraft`,
+ * The state machine lives in Kotlin (`ThemeEditorStateMachine.kt`): the
+ * controller owns preview dark/light, active edit tab, typography sub-pane,
+ * pending font-import slot and font-library dialog visibility. `TypographyDraft`,
  * imported fonts, document picker/import I/O, preview rendering and dialogs
  * remain with Compose / `SettingsStore` / font helpers.
+ *
+ * `initialDark` / `initialTab` only seed a *fresh* controller; a non-null
+ * [restoreJson] always wins, so Activity recreation keeps the edited tab and
+ * pending font-import slot. A fresh [initialDark] `true` seeds the preview to
+ * dark, and a later [setDark] call re-syncs it to the system theme.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that resets the state like the old handle release did.
  */
 internal class ThemeEditorStateController(
     initialDark: Boolean = false,
     initialTab: EditTab = EditTab.ADJUST,
     restoreJson: String? = null,
 ) : Closeable {
-    private val lock = Any()
-
-    private var handle: Long = 0L
-
-    var state: ThemeEditorStateDto by mutableStateOf(ThemeEditorStateDto())
+    /** Latest snapshot. */
+    var state: ThemeEditorStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            var initial = ThemeEditorStateDto()
+            if (initialDark) initial = initial.copy(dark = true)
+            if (initialTab != EditTab.ADJUST) initial = initial.copy(mainTab = initialTab.wireName())
+            initial
+        } else {
+            decodeThemeEditorState(restoreJson) ?: ThemeEditorStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "ThemeEditorStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Theme editor state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.themeEditorStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.themeEditorStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.themeEditorStateSnapshot(created)
-                ?: error("NativeCore.themeEditorStateSnapshot returned null for a fresh handle")
-            state = ThemeEditorStateJson.decodeFromString(ThemeEditorStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.themeEditorStateFree(created)
-            throw failure
-        }
-        handle = created
-        if (restoreJson == null) {
-            if (initialDark) setDark(true)
-            if (initialTab != EditTab.ADJUST) selectTab(initialTab)
-        }
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    val closed: Boolean get() = isClosed
 
     val dark: Boolean get() = state.dark
     val mainTab: EditTab get() = editTabFromWire(state.mainTab)
@@ -124,75 +96,48 @@ internal class ThemeEditorStateController(
     val importSlot: FontSlot? get() = fontSlotFromWire(state.importSlot)
     val managing: Boolean get() = state.managing
 
-    fun dispatch(eventJson: String): ThemeEditorStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.themeEditorStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = ThemeEditorStateJson.decodeFromString(ThemeEditorStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`setDark` / `selectTab` / `selectTextPane` /
+     * `beginFontImport` / `finishFontImport` / `openFontManager` /
+     * `closeFontManager` / `reset` / `close`) and publishes the result.
+     * Malformed events return `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): ThemeEditorStateDto? {
+        if (isClosed) return null
+        val event = parseThemeEditorEvent(eventJson) ?: return null
+        return publish(event)
     }
 
-    fun setDark(value: Boolean): ThemeEditorStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "setDark")
-            put("value", value)
-        }.toString(),
-    )
+    private fun publish(event: ThemeEditorEvent): ThemeEditorStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
+    }
 
-    fun selectTab(tab: EditTab): ThemeEditorStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "selectTab")
-            put("tab", tab.wireName())
-        }.toString(),
-    )
+    fun setDark(value: Boolean): ThemeEditorStateDto? = publish(ThemeEditorEvent.SetDark(value))
 
-    fun selectTextPane(pane: TextPane): ThemeEditorStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "selectTextPane")
-            put("pane", pane.wireName())
-        }.toString(),
-    )
+    fun selectTab(tab: EditTab): ThemeEditorStateDto? = publish(ThemeEditorEvent.SelectTab(tab))
+
+    fun selectTextPane(pane: TextPane): ThemeEditorStateDto? = publish(ThemeEditorEvent.SelectTextPane(pane))
 
     /** Record which font slot is awaiting the document picker result. */
-    fun beginFontImport(slot: FontSlot): ThemeEditorStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "beginFontImport")
-            put("slot", slot.wireName())
-        }.toString(),
-    )
+    fun beginFontImport(slot: FontSlot): ThemeEditorStateDto? = publish(ThemeEditorEvent.BeginFontImport(slot))
 
     /** Picker returned/cancelled: clear the pending slot before importing. */
-    fun finishFontImport(): ThemeEditorStateDto? = dispatch("""{"type":"finishFontImport"}""")
+    fun finishFontImport(): ThemeEditorStateDto? = publish(ThemeEditorEvent.FinishFontImport)
 
-    fun openFontManager(): ThemeEditorStateDto? = dispatch("""{"type":"openFontManager"}""")
-    fun closeFontManager(): ThemeEditorStateDto? = dispatch("""{"type":"closeFontManager"}""")
+    fun openFontManager(): ThemeEditorStateDto? = publish(ThemeEditorEvent.OpenFontManager)
+    fun closeFontManager(): ThemeEditorStateDto? = publish(ThemeEditorEvent.CloseFontManager)
 
-    fun reset(): ThemeEditorStateDto? = dispatch("""{"type":"reset"}""")
+    fun reset(): ThemeEditorStateDto? = publish(ThemeEditorEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.themeEditorStateSnapshot(current) else null
-        snapshot ?: ThemeEditorStateJson.encodeToString(ThemeEditorStateDto.serializer(), state)
-    }
+    fun saveJson(): String = ThemeEditorStateJson.encodeToString(ThemeEditorStateDto.serializer(), state)
 
+    /** Stops accepting events and resets the state. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = ThemeEditorStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.themeEditorStateFree(current)
-        }
+        isClosed = true
+        state = ThemeEditorStateDto()
     }
 
     companion object {

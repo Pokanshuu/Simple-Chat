@@ -48,17 +48,6 @@ internal object NativeCore {
     external fun shareSelectionDispatch(handle: Long, eventJson: String): String?
     external fun shareSelectionSnapshot(handle: Long): String?
 
-    // Rust-owned settings-page navigation state (chat-ui::settings_nav): the
-    // current page, the remembered API-profile editor id and the service-page
-    // visit counter that drives a fresh visit. Same opaque process-local handle
-    // contract; ids are scoped to the settings-nav registry and never alias the
-    // other registries. The settings payload, dialogs and all page content
-    // stay in Kotlin.
-    external fun settingsNavNew(restoreJson: String?): Long
-    external fun settingsNavFree(handle: Long)
-    external fun settingsNavDispatch(handle: Long, eventJson: String): String?
-    external fun settingsNavSnapshot(handle: Long): String?
-
     // Rust-owned onboarding-wizard UI state (chat-ui::onboarding): the current
     // step, raw API key, model/theme/import-mode selections, backup-import
     // flags and the Round-8 cross-chat-memory / thinking-display switches.
@@ -340,14 +329,6 @@ internal object NativeCore {
     external fun conversationTransitionDispatch(handle: Long, eventJson: String): String?
     external fun conversationTransitionSnapshot(handle: Long): String?
 
-    // Rust-owned settings dialog target selection (chat-ui::settings_dialogs),
-    // independent 24th handle registry; profiles/presets/share assets stay with
-    // Compose and are resolved from the stored ids.
-    external fun settingsDialogsNew(restoreJson: String?): Long
-    external fun settingsDialogsFree(handle: Long)
-    external fun settingsDialogsDispatch(handle: Long, eventJson: String): String?
-    external fun settingsDialogsSnapshot(handle: Long): String?
-
     // Rust-owned WebDAV sync page sheet targets (chat-ui::sync_settings):
     // editing field (server/username/password/root) and clear-account confirm.
     // Independent 26th handle registry.
@@ -367,21 +348,6 @@ internal object NativeCore {
     external fun chatboxImageKeys(sessionJson: String): String
     external fun chatboxParseCopilots(manifestJson: String, now: Long): String
     external fun chatboxParseSession(sessionJson: String, now: Long): String?
-
-    // Rust-owned settings overlay targets (chat-ui::settings_overlays):
-    // custom theme editor / icon-restart confirmation. Independent 27th registry.
-    external fun settingsOverlaysNew(restoreJson: String?): Long
-    external fun settingsOverlaysFree(handle: Long)
-    external fun settingsOverlaysDispatch(handle: Long, eventJson: String): String?
-    external fun settingsOverlaysSnapshot(handle: Long): String?
-
-    // Rust-owned API test / service-save feedback state
-    // (chat-ui::settings_api_state): testing, testResult, profileError,
-    // savingService. Independent 28th handle registry.
-    external fun settingsApiStateNew(restoreJson: String?): Long
-    external fun settingsApiStateFree(handle: Long)
-    external fun settingsApiStateDispatch(handle: Long, eventJson: String): String?
-    external fun settingsApiStateSnapshot(handle: Long): String?
 
     // Rust-owned loading-words add/edit/delete sheet targets
     // (chat-ui::loading_words_sheet). Independent 29th handle registry.
@@ -428,30 +394,6 @@ internal object NativeCore {
     external fun serviceFormStateFree(handle: Long)
     external fun serviceFormStateDispatch(handle: Long, eventJson: String): String?
     external fun serviceFormStateSnapshot(handle: Long): String?
-
-    // Rust-owned custom theme editor navigation/preview state
-    // (chat-ui::theme_editor_state): dark, mainTab, textPane, importSlot,
-    // managing. Independent 35th handle registry.
-    external fun themeEditorStateNew(restoreJson: String?): Long
-    external fun themeEditorStateFree(handle: Long)
-    external fun themeEditorStateDispatch(handle: Long, eventJson: String): String?
-    external fun themeEditorStateSnapshot(handle: Long): String?
-
-    // Rust-owned settings feedback/navigation marker
-    // (chat-ui::settings_feedback_state): loadingWordsError, speechError,
-    // deepLinkKey. Independent 36th handle registry.
-    external fun settingsFeedbackStateNew(restoreJson: String?): Long
-    external fun settingsFeedbackStateFree(handle: Long)
-    external fun settingsFeedbackStateDispatch(handle: Long, eventJson: String): String?
-    external fun settingsFeedbackStateSnapshot(handle: Long): String?
-
-    // Rust-owned wallpaper editor save/remove/crop-reset state
-    // (chat-ui::wallpaper_edit_state): removed, saving, imageAction.
-    // Independent 37th handle registry.
-    external fun wallpaperEditStateNew(restoreJson: String?): Long
-    external fun wallpaperEditStateFree(handle: Long)
-    external fun wallpaperEditStateDispatch(handle: Long, eventJson: String): String?
-    external fun wallpaperEditStateSnapshot(handle: Long): String?
 
     // Rust-owned input-panel expansion/menu visibility
     // (chat-ui::input_panel_ui_state): legendExpanded, compactionMenuOpen,

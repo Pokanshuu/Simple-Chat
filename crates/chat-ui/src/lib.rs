@@ -281,19 +281,12 @@ pub mod path_scroll;
 pub mod scroll_follow;
 pub mod text_layout;
 pub mod service_form_state;
-pub mod settings_dialogs;
-pub mod settings_api_state;
 pub mod settings_backup_state;
-pub mod settings_feedback_state;
-pub mod settings_nav;
-pub mod settings_overlays;
 pub mod share_export;
 pub mod share_render;
 pub mod share_selection;
 pub mod sync_settings;
-pub mod theme_editor_state;
 pub mod thinking_overrides;
-pub mod wallpaper_edit_state;
 pub use chat_presentation::{
     deletion_message_ids, message_list_entries, message_share_groups, DeletionMessageIdsRequest,
     DeletionMessageIdsResponse, ListEntryMessageLite, MessageListEntriesRequest,
@@ -346,23 +339,10 @@ pub use onboarding_feedback::{OnboardingFeedbackEvent, OnboardingFeedbackState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
 pub use service_form_state::{ServiceFormEvent, ServiceFormState, TestStatus};
-pub use settings_dialogs::{
-    SettingsDialogTarget, SettingsDialogsEvent, SettingsDialogsState,
-};
-pub use settings_api_state::{SettingsApiEvent, SettingsApiState};
 pub use settings_backup_state::{SettingsBackupEvent, SettingsBackupState};
-pub use settings_feedback_state::{
-    DeepLinkKeyWire, SettingsFeedbackEvent, SettingsFeedbackState,
-};
-pub use settings_nav::{SettingsNavEvent, SettingsNavState, SettingsPage};
-pub use settings_overlays::{SettingsOverlaysEvent, SettingsOverlaysState};
-pub use theme_editor_state::{
-    FontSlotWire, ThemeEditTabWire, ThemeEditorEvent, ThemeEditorState, ThemeTextPaneWire,
-};
 pub use thinking_overrides::{
     ThinkingOverride, ThinkingOverridesEvent, ThinkingOverridesState, THINKING_OVERRIDE_LIMIT,
 };
-pub use wallpaper_edit_state::{WallpaperEditEvent, WallpaperEditState};
 pub use share_export::{
     share_file_name, share_file_name_utf16, shared_markdown, shared_plain_text,
     ShareExportAttachment, ShareExportGroup, ShareExportMessage, ShareExportRequest,

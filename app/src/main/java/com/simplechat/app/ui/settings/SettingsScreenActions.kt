@@ -301,7 +301,7 @@ internal fun rememberSettingsSpeechState(
         stored.apiKey,
         stored.baseUrl,
     )
-    /** 朗读相关的报错（引擎缺失 / 合成失败）归 Rust feedback；显示在音色页说明位置。 */
+    /** 朗读相关的报错（引擎缺失 / 合成失败）归 Kotlin `SettingsFeedbackStateController`；显示在音色页说明位置。 */
     LaunchedEffect(speaker.error) {
         speaker.error?.let {
             feedback.showSpeechError(it)

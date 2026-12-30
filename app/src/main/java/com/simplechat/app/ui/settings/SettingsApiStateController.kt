@@ -4,16 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::settings_api_state`. */
+/** Snapshot of the API connection-test and service auto-save feedback state. */
 @Serializable
 data class SettingsApiStateDto(
     val testing: Boolean = false,
@@ -29,125 +24,88 @@ internal val SettingsApiStateJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust API connection-test / service-save
- * feedback state (`chat_ui::settings_api_state`, the 28th stateful registry).
+ * Compose-facing holder for API connection-test / service-save feedback state.
  *
- * Rust owns `testing`, `testResult`, `profileError` and `savingService` and
- * their transitions. Compose still owns the network call/store mutation,
+ * The state machine lives in Kotlin (`SettingsApiStateMachine.kt`): the
+ * controller owns `testing`, `testResult`, `profileError` and `savingService`
+ * and their transitions. Compose still owns the network call/store mutation,
  * staleness checks, coroutine scope, formatted message strings and rendering.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the indicators like the old handle release did.
  */
 class SettingsApiStateController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
-
-    var state: SettingsApiStateDto by mutableStateOf(SettingsApiStateDto())
+    /** Latest snapshot. */
+    var state: SettingsApiStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            SettingsApiStateDto()
+        } else {
+            decodeSettingsApiState(restoreJson) ?: SettingsApiStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "SettingsApiStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). API test/service feedback state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.settingsApiStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.settingsApiStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.settingsApiStateSnapshot(created)
-                ?: error("NativeCore.settingsApiStateSnapshot returned null for a fresh handle")
-            state = SettingsApiStateJson.decodeFromString(SettingsApiStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.settingsApiStateFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    val closed: Boolean get() = isClosed
 
     val testing: Boolean get() = state.testing
     val testResult: String? get() = state.testResult
     val profileError: String? get() = state.profileError
     val savingService: Boolean get() = state.savingService
 
-    fun dispatch(eventJson: String): SettingsApiStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.settingsApiStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = SettingsApiStateJson.decodeFromString(SettingsApiStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`beginTest` / `finishTest` / `failProfile` /
+     * `clear*` / `setSaving` / `reset` / `close`) and publishes the result.
+     * Malformed events return `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): SettingsApiStateDto? {
+        if (isClosed) return null
+        val event = parseSettingsApiEvent(eventJson) ?: return null
+        return publish(event)
+    }
+
+    private fun publish(event: SettingsApiEvent): SettingsApiStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
     }
 
     /** Start a connection test: in-flight true, stale test result cleared. */
-    fun beginTest(): SettingsApiStateDto? = dispatch("""{"type":"beginTest"}""")
+    fun beginTest(): SettingsApiStateDto? = publish(SettingsApiEvent.BeginTest)
 
     /**
      * Finish a connection test: clears in-flight; a non-blank [result] sets
      * the test message and a non-blank [error] sets the profile error.
-     * Omitted/null values leave the respective message untouched.
+     * Omitted/null/blank values leave the respective message untouched.
      */
-    fun finishTest(result: String? = null, error: String? = null): SettingsApiStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "finishTest")
-            put("result", result?.let(::JsonPrimitive) ?: JsonNull)
-            put("error", error?.let(::JsonPrimitive) ?: JsonNull)
-        }.toString(),
-    )
+    fun finishTest(result: String? = null, error: String? = null): SettingsApiStateDto? =
+        publish(SettingsApiEvent.FinishTest(result = result, error = error))
 
     /** Set a profile mutation/test exception message (blank clears it). */
-    fun failProfile(message: String): SettingsApiStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "failProfile")
-            put("message", message)
-        }.toString(),
-    )
+    fun failProfile(message: String): SettingsApiStateDto? =
+        publish(SettingsApiEvent.FailProfile(message))
 
-    fun clearProfileError(): SettingsApiStateDto? = dispatch("""{"type":"clearProfileError"}""")
+    fun clearProfileError(): SettingsApiStateDto? = publish(SettingsApiEvent.ClearProfileError)
 
-    fun clearTestResult(): SettingsApiStateDto? = dispatch("""{"type":"clearTestResult"}""")
+    fun clearTestResult(): SettingsApiStateDto? = publish(SettingsApiEvent.ClearTestResult)
 
     /** Clear both test result and profile error messages. */
-    fun clearFeedback(): SettingsApiStateDto? = dispatch("""{"type":"clearFeedback"}""")
+    fun clearFeedback(): SettingsApiStateDto? = publish(SettingsApiEvent.ClearFeedback)
 
     /** Service auto-save in-flight indicator (`onSavingChange`). */
-    fun setSaving(value: Boolean): SettingsApiStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "setSaving")
-            put("value", value)
-        }.toString(),
-    )
+    fun setSaving(value: Boolean): SettingsApiStateDto? = publish(SettingsApiEvent.SetSaving(value))
 
-    /** Clear all indicators while keeping the handle usable. */
-    fun reset(): SettingsApiStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear all indicators while keeping the controller usable. */
+    fun reset(): SettingsApiStateDto? = publish(SettingsApiEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.settingsApiStateSnapshot(current) else null
-        snapshot ?: SettingsApiStateJson.encodeToString(SettingsApiStateDto.serializer(), state)
-    }
+    fun saveJson(): String = SettingsApiStateJson.encodeToString(SettingsApiStateDto.serializer(), state)
 
+    /** Stops accepting events and clears all indicators. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = SettingsApiStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.settingsApiStateFree(current)
-        }
+        isClosed = true
+        state = SettingsApiStateDto()
     }
 
     companion object {

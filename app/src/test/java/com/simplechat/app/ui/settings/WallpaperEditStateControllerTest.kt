@@ -1,30 +1,165 @@
 package com.simplechat.app.ui.settings
 
 import androidx.compose.runtime.saveable.SaverScope
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Cross-language contract + lifecycle for Rust `chat_ui::wallpaper_edit_state` (registry 37). */
+/**
+ * Pure-JVM contract and lifecycle tests for the Kotlin wallpaper-edit state
+ * machine and controller (formerly Rust `chat_ui::wallpaper_edit_state`,
+ * registry 37).
+ *
+ * Ported from the former Rust tests
+ * (`default_pick_and_remove_increment_action_and_toggle_removed`,
+ * `save_progress_is_independent_and_idempotent`,
+ * `malformed_events_and_reset_close_are_safe`,
+ * `restore_defaults_blanks_and_rejects_bad_shapes`) plus the former
+ * JNI-backed controller tests (closed flag, Saver, independent controllers).
+ */
 class WallpaperEditStateControllerTest {
     private companion object {
         const val DEFAULT_JSON = """{"removed":false,"saving":false,"imageAction":0}"""
     }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native wallpaper-edit tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
+    private fun WallpaperEditStateDto.applyJson(json: String): WallpaperEditStateDto? =
+        parseWallpaperEditEvent(json)?.let { apply(it) }
+
+    private fun WallpaperEditStateDto.toJson(): String =
+        WallpaperEditStateJson.encodeToString(WallpaperEditStateDto.serializer(), this)
+
+    private fun restore(json: String): WallpaperEditStateDto? = decodeWallpaperEditState(json)
+
+    private fun applyChecked(state: WallpaperEditStateDto, json: String): WallpaperEditStateDto {
+        val next = requireNotNull(state.applyJson(json)) { "valid event rejected: $json" }
+        assertTrue("broken invariants: $next", next.invariantsHold())
+        assertEquals("transition must return a normalized snapshot", next, next.normalized())
+        return next
+    }
+
+    // ── Rust test ports ──────────────────────────────────────────────────────
+
+    @Test
+    fun defaultPickAndRemoveIncrementActionAndToggleRemoved() {
+        val state = WallpaperEditStateDto()
+        assertEquals(DEFAULT_JSON, state.toJson())
+        assertTrue(state.invariantsHold())
+
+        val picked = applyChecked(state, """{"type":"pickNewImage"}""")
+        assertEquals("""{"removed":false,"saving":false,"imageAction":1}""", picked.toJson())
+        // Removing clears a picked new image and bumps the crop reset key.
+        val removed = applyChecked(picked, """{"type":"removeImage"}""")
+        assertEquals("""{"removed":true,"saving":false,"imageAction":2}""", removed.toJson())
+        // Removing again still bumps the action counter (old onRemove always ++).
+        val removedAgain = applyChecked(removed, """{"type":"removeImage"}""")
+        assertTrue(removedAgain.removed)
+        assertEquals(3, removedAgain.imageAction)
+        // Picking a replacement clears removed and bumps again.
+        val replaced = applyChecked(removedAgain, """{"type":"pickNewImage"}""")
+        assertFalse(replaced.removed)
+        assertEquals(4, replaced.imageAction)
     }
 
     @Test
-    fun defaultPickRemoveAndActionCounter() {
-        requireNative()
+    fun saveProgressIsIndependentAndIdempotent() {
+        val state = WallpaperEditStateDto()
+        val saving = applyChecked(state, """{"type":"beginSave"}""")
+        assertEquals("""{"removed":false,"saving":true,"imageAction":0}""", saving.toJson())
+        assertEquals(saving, applyChecked(saving, """{"type":"beginSave"}"""))
+        // Removing/picking while save is in flight does not clear saving.
+        val removedDuringSave = applyChecked(saving, """{"type":"removeImage"}""")
+        assertTrue(removedDuringSave.removed && removedDuringSave.saving)
+        assertEquals(1, removedDuringSave.imageAction)
+        val done = applyChecked(removedDuringSave, """{"type":"finishSave"}""")
+        assertFalse(done.saving)
+        assertTrue(done.removed)
+        assertEquals(1, done.imageAction)
+        assertEquals(done, applyChecked(done, """{"type":"finishSave"}"""))
+    }
+
+    @Test
+    fun malformedEventsAndResetCloseAreSafe() {
+        val dirty = applyChecked(
+            applyChecked(WallpaperEditStateDto(), """{"type":"removeImage"}"""),
+            """{"type":"beginSave"}""",
+        )
+        for (bad in listOf(
+            """{"type":"unknown"}""",
+            "[]",
+            "null",
+            "",
+            "not json",
+            """{"type":"finishSave"} trailing""",
+        )) {
+            assertNull("bad event must be rejected: $bad", dirty.applyJson(bad))
+        }
+        assertEquals(1, dirty.imageAction)
+        assertTrue(dirty.removed && dirty.saving)
+        // Unknown fields on valid events are ignored; events still apply.
+        val finished = applyChecked(dirty, """{"type":"finishSave","future":1}""")
+        assertFalse(finished.saving)
+        assertTrue(finished.removed)
+        assertEquals(1, finished.imageAction)
+        for (kind in listOf("reset", "close")) {
+            val cleared = applyChecked(dirty, """{"type":"$kind"}""")
+            assertEquals(WallpaperEditStateDto(), cleared)
+            assertEquals(DEFAULT_JSON, cleared.toJson())
+            assertEquals(cleared, applyChecked(cleared, """{"type":"$kind"}"""))
+        }
+    }
+
+    @Test
+    fun restoreDefaultsBlanksAndRejectsBadShapes() {
+        for (blank in listOf("  ", "\t\n", "{}", DEFAULT_JSON)) {
+            assertEquals(WallpaperEditStateDto(), restore(blank))
+        }
+        for (bad in listOf(
+            "[]",
+            "not json",
+            "{",
+            "null",
+            """{"removed":"yes"}""",
+            """{"saving":1}""",
+            """{"imageAction":-1}""",
+            """{"imageAction":"2"}""",
+            """{"imageAction":1.5}""",
+            """{"imageAction":4294967296}""",
+            """{"removed":null}""",
+            """{"saving":null}""",
+        )) {
+            assertNull("restore must reject $bad", restore(bad))
+        }
+        val restored = checkNotNull(restore(
+            """{"removed":true,"saving":true,"imageAction":7,"future":1}""",
+        ))
+        assertTrue(restored.removed && restored.saving)
+        assertEquals(7, restored.imageAction)
+        assertEquals(
+            """{"removed":true,"saving":true,"imageAction":7}""",
+            restored.toJson(),
+        )
+        assertTrue(restored.invariantsHold())
+    }
+
+    @Test
+    fun imageActionSaturatesInsteadOfWrapping() {
+        val nearMax = WallpaperEditStateDto(imageAction = Int.MAX_VALUE - 1)
+        val atMax = applyChecked(nearMax, """{"type":"pickNewImage"}""")
+        assertEquals(Int.MAX_VALUE, atMax.imageAction)
+        val stillMax = applyChecked(atMax, """{"type":"removeImage"}""")
+        assertEquals(Int.MAX_VALUE, stillMax.imageAction)
+        assertTrue(stillMax.removed)
+        // Negative raw counters (not reachable from decoded snapshots) normalize to 0.
+        val negative = WallpaperEditStateDto(imageAction = -5).normalized()
+        assertEquals(0, negative.imageAction)
+    }
+
+    // ── Controller lifecycle (former JNI-backed tests) ───────────────────────
+
+    @Test
+    fun defaultControllerPickRemoveAndActionCounter() {
         val controller = WallpaperEditStateController()
         try {
             assertFalse(controller.removed || controller.saving)
@@ -61,7 +196,6 @@ class WallpaperEditStateControllerTest {
 
     @Test
     fun saveProgressAndClosedControllerAreIdempotent() {
-        requireNative()
         val controller = WallpaperEditStateController()
         try {
             controller.beginSave()
@@ -98,8 +232,7 @@ class WallpaperEditStateControllerTest {
     }
 
     @Test
-    fun invalidEventsRestoreSaverAndIndependentControllers() {
-        requireNative()
+    fun invalidEventsControllerRestoreSaverAndIndependentControllers() {
         val controller = WallpaperEditStateController()
         try {
             controller.removeImage()
@@ -145,7 +278,7 @@ class WallpaperEditStateControllerTest {
         )) {
             val fallback = WallpaperEditStateController(bad)
             try {
-                assertEquals(DEFAULT_JSON, fallback.saveJson())
+                assertEquals("fallback for $bad", DEFAULT_JSON, fallback.saveJson())
             } finally {
                 fallback.close()
             }
@@ -159,6 +292,7 @@ class WallpaperEditStateControllerTest {
         try {
             assertTrue(roundTrip.removed && roundTrip.saving)
             assertEquals(1, roundTrip.imageAction)
+            assertEquals(encoded, roundTrip.saveJson())
         } finally {
             roundTrip.close()
         }

@@ -4,12 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::settings_overlays`: whole-page/dialog overlay targets. */
+/** Snapshot of the settings whole-page/dialog overlay targets. */
 @Serializable
 data class SettingsOverlaysStateDto(
     val themeEditorOpen: Boolean = false,
@@ -23,98 +22,76 @@ internal val SettingsOverlaysJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust settings overlay targets
- * (`chat_ui::settings_overlays`, the 27th stateful UI registry).
+ * Compose-facing holder for settings overlay targets.
  *
- * `SettingsScreen` previously kept two `rememberSaveable` booleans:
- * the custom theme editor page and the "icon changed, restart to apply"
- * confirmation. Rust owns both targets (mutually exclusive; restoring a
- * conflict keeps the theme editor); theme-editing state/UI, dialog rendering
- * and app-icon restart wiring remain in Compose. Use through
+ * `SettingsScreen` keeps two `rememberSaveable` targets: the custom theme
+ * editor page and the "icon changed, restart to apply" confirmation. The pure
+ * state machine lives in `SettingsOverlaysStateMachine.kt`: the targets are
+ * mutually exclusive (opening one closes the other) and restoring a
+ * conflicting snapshot keeps the theme editor. Theme-editing state/UI, dialog
+ * rendering and app-icon restart wiring remain in Compose. Use through
  * `rememberSaveable(saver = SettingsOverlaysController.saver)` so the targets
  * survive Activity recreation like the old booleans.
+ *
+ * The controller keeps no native handle; [close] is a pure Kotlin lifecycle
+ * flag that clears the targets like the old handle release did.
  */
 class SettingsOverlaysController(restoreJson: String? = null) : Closeable {
-    private val lock = Any()
-
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
-
-    var state: SettingsOverlaysStateDto by mutableStateOf(SettingsOverlaysStateDto())
+    /** Latest snapshot. */
+    var state: SettingsOverlaysStateDto by mutableStateOf(
+        if (restoreJson == null) {
+            SettingsOverlaysStateDto()
+        } else {
+            decodeSettingsOverlaysState(restoreJson) ?: SettingsOverlaysStateDto()
+        },
+    )
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "SettingsOverlaysController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Settings overlay targets live in Rust and are not duplicated in Kotlin."
-        }
-        val created = NativeCore.settingsOverlaysNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.settingsOverlaysNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.settingsOverlaysSnapshot(created)
-                ?: error("NativeCore.settingsOverlaysSnapshot returned null for a fresh handle")
-            state = SettingsOverlaysJson.decodeFromString(SettingsOverlaysStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.settingsOverlaysFree(created)
-            throw failure
-        }
-        handle = created
-    }
+    private var isClosed = false
 
-    val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+    /** `true` once [close] has been called. */
+    val closed: Boolean get() = isClosed
 
     val themeEditorOpen: Boolean get() = state.themeEditorOpen
     val iconRestartOpen: Boolean get() = state.iconRestartOpen
 
-    fun dispatch(eventJson: String): SettingsOverlaysStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
-            null
-        } else {
-            val snapshot = NativeCore.settingsOverlaysDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = SettingsOverlaysJson.decodeFromString(SettingsOverlaysStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
-        }
+    /**
+     * Applies one JSON event (`openThemeEditor` / `closeThemeEditor` /
+     * `openIconRestart` / `closeIconRestart` / `reset` / `close`) and publishes
+     * the result. Malformed events return `null` without changing [state].
+     */
+    fun dispatch(eventJson: String): SettingsOverlaysStateDto? {
+        if (isClosed) return null
+        val event = parseSettingsOverlaysEvent(eventJson) ?: return null
+        return publish(event)
+    }
+
+    private fun publish(event: SettingsOverlaysEvent): SettingsOverlaysStateDto? {
+        if (isClosed) return null
+        val next = state.apply(event)
+        state = next
+        return next
     }
 
     /** Open the custom theme editor page (closes any restart confirmation). */
-    fun openThemeEditor(): SettingsOverlaysStateDto? = dispatch("""{"type":"openThemeEditor"}""")
+    fun openThemeEditor(): SettingsOverlaysStateDto? = publish(SettingsOverlaysEvent.OpenThemeEditor)
 
-    fun closeThemeEditor(): SettingsOverlaysStateDto? = dispatch("""{"type":"closeThemeEditor"}""")
+    fun closeThemeEditor(): SettingsOverlaysStateDto? = publish(SettingsOverlaysEvent.CloseThemeEditor)
 
     /** Open the icon-restart confirmation (closes the theme editor). */
-    fun openIconRestart(): SettingsOverlaysStateDto? = dispatch("""{"type":"openIconRestart"}""")
+    fun openIconRestart(): SettingsOverlaysStateDto? = publish(SettingsOverlaysEvent.OpenIconRestart)
 
-    fun closeIconRestart(): SettingsOverlaysStateDto? = dispatch("""{"type":"closeIconRestart"}""")
+    fun closeIconRestart(): SettingsOverlaysStateDto? = publish(SettingsOverlaysEvent.CloseIconRestart)
 
-    /** Clear both overlay targets while keeping the handle usable. */
-    fun reset(): SettingsOverlaysStateDto? = dispatch("""{"type":"reset"}""")
+    /** Clear both overlay targets while keeping the controller usable. */
+    fun reset(): SettingsOverlaysStateDto? = publish(SettingsOverlaysEvent.Reset)
 
-    fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.settingsOverlaysSnapshot(current) else null
-        snapshot ?: SettingsOverlaysJson.encodeToString(SettingsOverlaysStateDto.serializer(), state)
-    }
+    fun saveJson(): String = SettingsOverlaysJson.encodeToString(SettingsOverlaysStateDto.serializer(), state)
 
+    /** Stops accepting events and clears both targets. Idempotent. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            state = SettingsOverlaysStateDto()
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.settingsOverlaysFree(current)
-        }
+        isClosed = true
+        state = SettingsOverlaysStateDto()
     }
 
     companion object {

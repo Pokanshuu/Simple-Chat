@@ -89,9 +89,9 @@ internal fun CustomThemeEditor(
     var draft by remember(stored.fontScale, stored.followSystemFont, stored.typography, stored.uiFontId, stored.userFontId, stored.assistantFontId) { mutableStateOf(com.simplechat.app.data.TypographyDraft(
         stored.fontScale, stored.followSystemFont, stored.uiFontId, stored.userFontId, stored.assistantFontId, stored.typography,
     )) }
-    // 预览明暗 / 主标签 / 文字子页 / 待导入字体槽 / 字体库弹窗 归 Rust
-    // `chat_ui::theme_editor_state`（第 35 个注册表）所有；TypographyDraft、字体文件、
-    // 文档选择器与预览渲染仍在 Compose。
+    // 预览明暗 / 主标签 / 文字子页 / 待导入字体槽 / 字体库弹窗 归 Kotlin
+    // `ThemeEditorStateController` / `ThemeEditorStateMachine` 所有；TypographyDraft、
+    // 字体文件、文档选择器与预览渲染仍在 Compose。
     val editorState = rememberSaveable(saver = ThemeEditorStateController.saver) {
         ThemeEditorStateController(initialDark = currentDark)
     }
@@ -165,7 +165,7 @@ internal fun ConversationWallpaperEditor(
      * 于是单对话壁纸**进不了「调节」页** —— 选完图之后模糊/亮度/对比度全都调不了。
      * 已有壁纸时直接进「调节」（用户是来改参数的），没有壁纸时先停在「裁剪」。
      */
-    // 会话壁纸编辑 tab 复用 Rust `chat_ui::theme_editor_state` 的 mainTab；
+    // 会话壁纸编辑 tab 复用 Kotlin `ThemeEditorStateController` 的 mainTab；
     // 输入 key `current?.fileName` 变化时按是否有壁纸重置（沿用旧 rememberSaveable 语义）。
     val editorState = rememberSaveable(current?.fileName, saver = ThemeEditorStateController.saver) {
         ThemeEditorStateController(initialTab = if (current != null) EditTab.ADJUST else EditTab.CROP)
@@ -221,8 +221,8 @@ private fun WallpaperEditDialog(
     val scope = rememberCoroutineScope()
     var original by remember(path) { mutableStateOf<WallpaperFiles.CropSource?>(null) }
     var picked by remember { mutableStateOf<Bitmap?>(null) }
-    // 移除/保存在途/裁剪重置计数 归 Rust `chat_ui::wallpaper_edit_state`（第 37 个注册表）；
-    // 位图/原始图资产、加载请求、裁剪几何与保存 I/O 留在 Compose。
+    // 移除/保存在途/裁剪重置计数 归 Kotlin `WallpaperEditStateController` /
+    // `WallpaperEditStateMachine`；位图/原始图资产、加载请求、裁剪几何与保存 I/O 留在 Compose。
     val editState = remember { WallpaperEditStateController() }
     DisposableEffect(editState) { onDispose { editState.close() } }
     var loadOriginal by remember(path) { mutableStateOf(false) }

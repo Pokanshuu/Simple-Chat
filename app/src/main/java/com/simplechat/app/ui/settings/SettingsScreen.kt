@@ -247,15 +247,15 @@ enum class SettingsPage(private val parentName: String?) {
     val depth: Int get() = parent?.let { it.depth + 1 } ?: 0
 
     /**
-     * 与 Rust `chat_ui::settings_nav::SettingsPage` 共用的 wire id：
+     * 设置导航状态机使用的 wire id：
      * 枚举名小写（`API_PROFILES` → `api_profiles`，`COT_STYLE` → `cot_style`）。
-     * Rust 的 parent 表与合法页集合由单测锁定；`SettingsNavControllerTest`
-     * 会把每个枚举项经真实 JNI 走一遍 `open` / `back`，确保两边一致。
+     * parent 表、深度与合法页集合由 `SettingsNavControllerTest` 锁定；测试会把
+     * 每个枚举项走一遍 `open` / `back`，确保状态机与页面表一致。
      */
     val wire: String get() = name.lowercase()
 
     companion object {
-        /** 未知/损坏的 wire id 一律回落到首页（Rust 侧 restore 也回落到 root）。 */
+        /** 未知/损坏的 wire id 一律回落到首页（恢复快照时也回落到 root）。 */
         fun fromWire(id: String): SettingsPage = entries.firstOrNull { it.wire == id } ?: ROOT
     }
 }
@@ -294,8 +294,9 @@ internal sealed interface SettingsDialog {
 
 /**
  * 对话框目标的 Compose 投影：状态本体（当前打开哪一个、profile/preset id、
- * copyCurrent、能力字段名、分享临时文件路径）归 Rust `chat_ui::settings_dialogs`
- * 所有；这里只把 id 解析成当前 `stored`/`presets` 对象，并把带 `ShareStream`
+ * copyCurrent、能力字段名、分享临时文件路径）归 Kotlin
+ * `SettingsDialogsController` / `SettingsDialogsStateMachine` 所有；这里只把
+ * id 解析成当前 `stored`/`presets` 对象，并把带 `ShareStream`
  * 导入计划的分享预览资产挂在本地 `sharePreview` 槽。赋值时反向映射为
  * `SettingsDialogsController` 的语义事件，保持原有 `dialog = ...` 调用点不变。
  */
