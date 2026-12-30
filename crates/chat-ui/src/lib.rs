@@ -263,8 +263,6 @@ pub mod composer;
 pub mod composer_edit;
 pub mod composer_ui;
 pub mod conversation_transition;
-pub mod history_groups;
-pub mod history_search;
 pub mod input_panel_ui_state;
 pub mod loading_words_sheet;
 pub mod message_index;
@@ -282,8 +280,6 @@ pub mod outline;
 pub mod path_scroll;
 pub mod scroll_follow;
 pub mod text_layout;
-pub mod row_menu_state;
-pub mod selection;
 pub mod service_form_state;
 pub mod settings_dialogs;
 pub mod settings_api_state;
@@ -332,7 +328,6 @@ pub use conversation_transition::{
     ConversationTransitionEvent, ConversationTransitionState,
 };
 pub use composer_ui::{ComposerPanel, ComposerUiEvent, ComposerUiState};
-pub use history_search::{HistorySearchEvent, HistorySearchState};
 pub use input_panel_ui_state::{InputPanelUiEvent, InputPanelUiState};
 pub use loading_words_sheet::{LoadingWordsSheetEvent, LoadingWordsSheetState};
 pub use message_index::{
@@ -350,8 +345,6 @@ pub use onboarding::{
 pub use onboarding_feedback::{OnboardingFeedbackEvent, OnboardingFeedbackState};
 pub use path_scroll::{PathRowAnchor, PathScrollEvent, PathScrollRequest, PathScrollState};
 pub use scroll_follow::{ScrollFollowEvent, ScrollFollowState};
-pub use row_menu_state::{RowMenuEvent, RowMenuState};
-pub use selection::{SelectionEvent, SelectionState};
 pub use service_form_state::{ServiceFormEvent, ServiceFormState, TestStatus};
 pub use settings_dialogs::{
     SettingsDialogTarget, SettingsDialogsEvent, SettingsDialogsState,

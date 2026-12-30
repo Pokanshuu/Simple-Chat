@@ -302,8 +302,8 @@ internal fun highlightedTitle(
 
 
 /**
- * 按时间分组。置顶恒在最前；分组规则由 Rust `chat-ui::history_groups` 经无状态 JNI
- * 派生（见 [HistoryGrouping.kt]），Kotlin 只保留这个签名并映射回原始会话对象。
+ * 按时间分组。置顶恒在最前；分组规则由纯 Kotlin `HistoryGrouping.kt` 派生，
+ * 这里只保留这个签名并映射回原始会话对象。
  */
 
 fun groupConversations(

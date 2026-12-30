@@ -57,14 +57,14 @@ class HistoryViewModel(
 
     /**
      * 搜索页生命周期（query / 分页 limit / isLoading / hasMore / failed /
-     * generation）由 Rust `chat-ui::history_search::HistorySearchState` 持有。
+     * generation）由纯 Kotlin 状态机 `HistorySearchState.kt`（[search]）持有。
      * Kotlin 只保留命中数据 [hitsFlow] 与数据库/设置副作用。
      */
     private val search = HistorySearchController()
 
     /**
-     * 搜索命中数据（Room 负载）：仍然留在 Kotlin，通过 [searchPage] 与 Rust
-     * 快照组合发布。它不是 UI 状态机的一部分。
+     * 搜索命中数据（Room 负载）：仍然留在 Kotlin，通过 [searchPage] 与搜索
+     * 状态快照组合发布。它不是 UI 状态机的一部分。
      */
     private val hitsFlow = MutableStateFlow<List<ConversationSearchHit>>(emptyList())
 
@@ -85,7 +85,7 @@ class HistoryViewModel(
      * 关键词为空时直接给空列表、不查库 —— 搜索页在空关键词下本来就只显示一句提示。
      *
      * 这是只读派生投影，不是第二份状态：`query` 与 `hasMore` / `isLoading` /
-     * `failed` 来自 Rust 快照，`hits` 来自 Kotlin 数据流。`value` 同步由两者
+     * `failed` 来自搜索状态快照，`hits` 来自 Kotlin 数据流。`value` 同步由两者
      * 计算（`updateQuery` 返回后立即读 `.value` 就能看到新 query/loading 与清空
      * 后的 hits），`collect` 则是两者的 `combine`，Compose 与 `first { ... }`
      * 因此都能观察到变化。`SearchPage` 的公开字段与旧实现完全兼容。
@@ -117,7 +117,7 @@ class HistoryViewModel(
     }
 
     /**
-     * 按 Rust 已经准备好的快照启动一次数据库搜索。状态转移（isLoading /
+     * 按状态机已经准备好的快照启动一次数据库搜索。状态转移（isLoading /
      * generation / limit）已经在 dispatch 时完成，这里只做副作用：取消旧
      * Job、debounce、读取选项、调用 repository、按 generation 提交结果。
      */
@@ -148,7 +148,7 @@ class HistoryViewModel(
     }
 
     /**
-     * 同一 query 重搜（选项变化 / 失败重试）：Rust `restart` 保留 query 与
+     * 同一 query 重搜（选项变化 / 失败重试）：`restart` 保留 query 与
      * 已展开的 limit 并 bump generation；keepHits=false 时清空 hits 并重新
      * debounce，keepHits=true 时保留页面且不等待 debounce。
      */
@@ -165,14 +165,14 @@ class HistoryViewModel(
     }
 
     /**
-     * 多选状态由 Rust `chat_ui::selection::SelectionState` 持有（见 [selection]）。
+     * 多选状态由纯 Kotlin 状态机 `SelectionState.kt`（见 [selection]）持有。
      * 两个 getter 读取 controller 的 Compose 快照：`RootScreen` 原先的
      * `selectionMode` / `selectedIds.toList()` / `.size` / `in` 用法保持不变，
-     * 但状态只来自 Rust，Kotlin 侧不再有第二份 shadow state。
+     * 但状态只来自该状态机，Kotlin 侧不再有第二份 shadow state。
      */
     private val selection = SelectionController()
 
-    /** 多选模式（兼容 RootScreen 读取；随 Rust 快照变化重组）。 */
+    /** 多选模式（兼容 RootScreen 读取；随状态快照变化重组）。 */
     val selectionMode: Boolean get() = selection.active
 
     /** 已选会话 id，保持选中顺序；类型为 `List<String>`，只读快照。 */
@@ -188,7 +188,7 @@ class HistoryViewModel(
         searchJob?.cancel()
         searchJob = null
         // 新 query 绝不能再展示旧 query 的 hits（空白 query 也一样清空，
-        // 且不查库）。Rust 快照已把 isLoading 设为 keyword 非空、limit 重置为
+        // 且不查库）。状态快照已把 isLoading 设为 keyword 非空、limit 重置为
         // 100、hasMore/failed 清零并 bump generation。
         hitsFlow.value = emptyList()
         if (next.query.isBlank()) return
@@ -251,7 +251,7 @@ class HistoryViewModel(
     }
 
     override fun onCleared() {
-        // Release both Rust handles with the ViewModel. Coroutines that finish
+        // Release both state holders with the ViewModel. Coroutines that finish
         // after this still call into the closed controllers; a closed
         // controller rejects the event and keeps its last snapshot, so nothing
         // crashes and no late database answer can resurrect the search page.
@@ -261,8 +261,9 @@ class HistoryViewModel(
     }
 
     companion object {
-        // The page size (100, +100 per load-more) lives in Rust
-        // (`chat_ui::history_search::PAGE_SIZE`); only the UI debounce stays here.
+        // The page size (100, +100 per load-more) lives in Kotlin
+        // (`HISTORY_SEARCH_PAGE_SIZE` in `HistorySearchState.kt`); only the UI
+        // debounce stays here.
         private const val SearchDebounceMs = 180L
 
         fun factory(repository: ChatRepository, settingsStore: SettingsStore): ViewModelProvider.Factory = viewModelFactory {
@@ -272,10 +273,10 @@ class HistoryViewModel(
 }
 
 /**
- * 把当前 generation 的数据结果提交回 Rust，再发布 Kotlin 的 hits 负载。
+ * 把当前 generation 的数据结果提交回搜索状态机，再发布 Kotlin 的 hits 负载。
  *
  * 与 [HistoryViewModel] 的数据库回调共用（不是测试专用副本），因此
- * `HistorySearchControllerTest` 可以用真实 JNI 控制器直接覆盖「过期
+ * `HistorySearchControllerTest` 可以直接覆盖「过期
  * generation 的结果不得触碰当前 hits」的提交协议，而不需要 Android/ViewModel
  * 运行环境。
  */
@@ -286,7 +287,7 @@ internal fun HistorySearchController.commitResults(
     rows: List<ConversationSearchHit>,
 ) {
     val next = results(generation, received = rows.size) ?: return
-    // 过期 generation：Rust 忽略后返回的是当前快照（generation 不同），
+    // 过期 generation：状态机忽略后返回的是当前快照（generation 不同），
     // 旧请求的 hits 也不能碰当前页面。
     if (next.generation != generation) return
     // repository 查的是 limit + 1 行，多出的一行只用来决定 hasMore；
@@ -296,7 +297,7 @@ internal fun HistorySearchController.commitResults(
 }
 
 /**
- * 把当前 generation 的失败提交回 Rust；keepHits 时保留已有命中。
+ * 把当前 generation 的失败提交回搜索状态机；keepHits 时保留已有命中。
  *
  * 只有「加载更多」失败且屏幕上有旧命中时才保留它们（hasMore 也保留，用户可
  * 再次点加载更多重试）；其余失败是普通 failed 页。与 [HistoryViewModel] 共用，
@@ -314,13 +315,13 @@ internal fun HistorySearchController.commitFailure(
 }
 
 /**
- * 搜索页的只读 `StateFlow` 投影：Rust 拥有 query / limit / isLoading /
+ * 搜索页的只读 `StateFlow` 投影：搜索状态机拥有 query / limit / isLoading /
  * hasMore / failed，Kotlin 拥有 hits 负载。它自身不存储任何状态，所有读取与
  * 发射都由这两个来源派生。
  *
  * `value` 同步计算：在 `updateQuery` / `loadMoreSearchResults` 返回后立即读
  * `searchPage.value`（设备回归就是这样断言 `isLoading` 与 `hits.isEmpty()` 的）
- * 能直接看到最新 Rust 快照和最新 hits，不依赖收集协程何时被调度。`collect`
+ * 能直接看到最新状态快照和最新 hits，不依赖收集协程何时被调度。`collect`
  * 就是两个 `StateFlow` 的 `combine`，所以 `first { ... }`、
  * `collectAsStateWithLifecycle` 等收集者能观察到每一次变化。
  */

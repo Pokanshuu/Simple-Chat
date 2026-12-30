@@ -37,19 +37,10 @@ internal object NativeCore {
     external fun composerUiDispatch(handle: Long, eventJson: String): String?
     external fun composerUiSnapshot(handle: Long): String?
 
-    // Rust-owned multi-select state machine (chat-ui::selection): owner,
-    // active mode and selected ids shared by the drawer and favorites page.
-    // Same opaque process-local handle contract; ids are scoped to the
-    // selection registry and never alias the other registries.
-    external fun selectionNew(restoreJson: String?): Long
-    external fun selectionFree(handle: Long)
-    external fun selectionDispatch(handle: Long, eventJson: String): String?
-    external fun selectionSnapshot(handle: Long): String?
-
     // Rust-owned chat share / multi-select delete group selection
     // (chat-ui::share_selection): active mode and selected share-group ids.
     // Same opaque process-local handle contract; ids are scoped to the
-    // share-selection registry and never alias the other two. The
+    // share-selection registry and never alias the other registries. The
     // `close` event resets state without releasing the handle; `shareSelectionFree`
     // releases it.
     external fun shareSelectionNew(restoreJson: String?): Long
@@ -57,22 +48,11 @@ internal object NativeCore {
     external fun shareSelectionDispatch(handle: Long, eventJson: String): String?
     external fun shareSelectionSnapshot(handle: Long): String?
 
-    // Rust-owned history-search page lifecycle (chat-ui::history_search):
-    // query, page limit, loading/hasMore/failed flags and the generation token
-    // that rejects stale database answers. Same opaque process-local handle
-    // contract; ids are scoped to the history-search registry and never alias
-    // the other three. The hits payload and Room searches stay in
-    // Kotlin.
-    external fun historySearchNew(restoreJson: String?): Long
-    external fun historySearchFree(handle: Long)
-    external fun historySearchDispatch(handle: Long, eventJson: String): String?
-    external fun historySearchSnapshot(handle: Long): String?
-
     // Rust-owned settings-page navigation state (chat-ui::settings_nav): the
     // current page, the remembered API-profile editor id and the service-page
     // visit counter that drives a fresh visit. Same opaque process-local handle
     // contract; ids are scoped to the settings-nav registry and never alias the
-    // other five. The settings payload, dialogs and all page content
+    // other registries. The settings payload, dialogs and all page content
     // stay in Kotlin.
     external fun settingsNavNew(restoreJson: String?): Long
     external fun settingsNavFree(handle: Long)
@@ -83,7 +63,7 @@ internal object NativeCore {
     // step, raw API key, model/theme/import-mode selections, backup-import
     // flags and the Round-8 cross-chat-memory / thinking-display switches.
     // Same opaque process-local handle contract; ids are scoped to the
-    // onboarding registry and never alias the other six. The transient
+    // onboarding registry and never alias the other registries. The transient
     // busy/error/pendingFile values, file I/O, key verification and the
     // SettingsStore writes in finish() stay in Kotlin.
     external fun onboardingNew(restoreJson: String?): Long
@@ -97,7 +77,7 @@ internal object NativeCore {
     // (`deleteSelectionMode`) and the message owning the active text selection
     // (`textSelectionMessageId`). Same opaque process-local handle contract as
     // above; ids are scoped to the chat-selection registry and never alias the
-    // other seven. The `close` event resets the snapshot without releasing the
+    // other registries. The `close` event resets the snapshot without releasing the
     // handle; `chatSelectionFree` releases it. Compose `SelectionState`,
     // messages, drafts and the share/delete group selection stay in Kotlin.
     external fun chatSelectionNew(restoreJson: String?): Long
@@ -481,17 +461,11 @@ internal object NativeCore {
     external fun inputPanelUiStateDispatch(handle: Long, eventJson: String): String?
     external fun inputPanelUiStateSnapshot(handle: Long): String?
 
-    // Rust-owned page-level open-row menu target
-    // (chat-ui::row_menu_state): openTarget. Independent 39th handle registry.
-    external fun rowMenuStateNew(restoreJson: String?): Long
-    external fun rowMenuStateFree(handle: Long)
-    external fun rowMenuStateDispatch(handle: Long, eventJson: String): String?
-    external fun rowMenuStateSnapshot(handle: Long): String?
-
     // Stateless chat-presentation derivations (chat-ui::chat_presentation):
     // share groups, multi-select delete expansion and the rendered message-row
     // list. No handle, no registry and no retained state — one request JSON in,
-    // one response JSON out — so the nine stateful registries above stay nine.
+    // one response JSON out — so the remaining stateful registries above stay
+    // unchanged.
     // An invalid request returns null. Message bodies stay in Kotlin; only ids,
     // indices and flags cross the bridge. `messageShareGroups`,
     // `deletionMessageIds` and `messageListEntries` remain the public Kotlin
@@ -503,8 +477,9 @@ internal object NativeCore {
     // Stateless message-index entry derivation (chat-ui::message_index): USER
     // filtering, deletedNavigation exclusion, favourite attribution, ordering
     // and preview text in one pure Rust call. No handle, no registry and no
-    // retained state — one request JSON in, one response JSON out — so the nine
-    // stateful registries above stay nine. `messages` carries ids, roles, full
+    // retained state — one request JSON in, one response JSON out — so the
+    // remaining stateful registries above stay unchanged. `messages` carries
+    // ids, roles, full
     // bodies and attachment `isImage`/`name` only (attachment data never
     // crosses); `favoriteIds` is set membership; `labels` carries the localized
     // strings resolved in Kotlin (`empty`/`image` final, `attachments`/`file`
@@ -512,19 +487,11 @@ internal object NativeCore {
     // There is no Kotlin fallback; see MessageIndexModel.kt.
     external fun messageIndexEntries(requestJson: String): String?
 
-    // Stateless history-drawer time grouping (chat-ui::history_groups): pinned
-    // conversations first, then TODAY / YESTERDAY / LAST_7_DAYS / EARLIER by
-    // how long ago each non-pinned conversation was updated. No handle, no
-    // registry and no retained state — one request JSON in, one response JSON
-    // out — so the nine stateful registries above stay nine. An invalid request
-    // returns null. Only ids, pinned flags and updatedAt timestamps cross the
-    // bridge; the conversations and their rendering stay in Kotlin.
-    external fun historyGroups(requestJson: String): String?
-
     // Stateless share-export derivations (chat-ui::share_export): the share
     // file name, the clipboard plain text and the exported Markdown document.
     // No handle, no registry and no retained state — one pure call in and the
-    // complete result out — so the nine stateful registries above stay nine.
+    // complete result out — so the remaining stateful registries above stay
+    // unchanged.
     // `sharePlainText` / `shareMarkdown` take one request JSON and return the
     // export text itself (not JSON); an invalid request returns null.
     // `shareFileName` takes the title as a raw Java string and returns the

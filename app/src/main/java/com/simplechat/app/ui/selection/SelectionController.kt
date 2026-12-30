@@ -3,27 +3,20 @@ package com.simplechat.app.ui.selection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
 /**
- * Immutable multi-select snapshot owned and produced by Rust
- * (`chat_ui::selection::SelectionState`).
+ * Immutable multi-select snapshot produced by the pure Kotlin state machine in
+ * [SelectionState.kt] (formerly `chat_ui::selection::SelectionState`).
  *
- * Property order and defaults are aligned with the Rust struct: encoding the
- * default DTO is byte-identical to the native default snapshot (locked by
- * `SelectionControllerTest` and `selection.rs`). All fields are read-only; the
- * only way to change them is dispatching an event through [SelectionController],
- * which returns a fresh native snapshot.
+ * Property order and defaults are aligned with the former Rust struct: encoding
+ * the default DTO is byte-identical to the historical default snapshot (locked
+ * by `SelectionControllerTest`), so saved state written by older builds still
+ * restores. All fields are read-only; the only way to change them is applying a
+ * [SelectionEvent] through [SelectionController], which returns a fresh
+ * snapshot.
  *
  * Field mapping to the state the drawer and favorites page used to own locally:
  * - [owner] ↔ `selectionMode`'s owning screen (`history` / `favorites`)
@@ -38,10 +31,10 @@ data class SelectionStateDto(
 )
 
 /**
- * JSON dialect shared with Rust. `encodeDefaults` keeps default fields on the
- * wire (so the Kotlin default encodes exactly like the Rust default);
- * `ignoreUnknownKeys` lets an older Kotlin layer read snapshots after Rust adds
- * fields.
+ * JSON dialect of saved snapshots. `encodeDefaults` keeps default fields on the
+ * wire (so the Kotlin default encodes exactly like the former Rust default);
+ * `ignoreUnknownKeys` lets an older Kotlin layer read snapshots written after
+ * new fields were added.
  */
 internal val SelectionJson: Json = Json {
     encodeDefaults = true
@@ -49,25 +42,27 @@ internal val SelectionJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around the Rust multi-select state machine
- * (`chat_ui::selection::SelectionState`).
+ * Compose-facing holder for the multi-select state machine.
  *
- * The controller is thin on purpose: it owns one native handle, turns each
- * semantic method into an explicit `{"type": ...}` JSON event, and publishes the
- * snapshot Rust returns. Defaults, transitions and invariants live only in
- * Rust; nothing here retains an Android `Context`, `ViewModel` or `Activity`.
+ * This used to be a thin wrapper around the Rust `chat_ui::selection` state
+ * machine and a JNI handle. The state machine now lives in Kotlin
+ * ([SelectionEvent], [apply], [normalized]); the controller keeps one immutable
+ * [SelectionStateDto] snapshot in a Compose `mutableStateOf`, turns each
+ * semantic method into a typed event and publishes the resulting snapshot.
+ * Nothing here retains an Android `Context`, `ViewModel`, `Activity` or native
+ * handle.
  *
  * ### Reading state
  * `state` is a Compose `mutableStateOf` snapshot, so `active`, `owner` and
  * `selectedIds` below are backed by it: reading them inside composition
- * subscribes the composable to Rust snapshot changes. HistoryViewModel exposes
+ * subscribes the composable to snapshot changes. HistoryViewModel exposes
  * `selectionMode` / `selectedIds` getters over these properties so `RootScreen`
  * keeps its existing reads; `FavoritesScreen` derives `selectionActive` and a
- * `Set` from them. It changes only after a successful [dispatch]; a closed
+ * `Set` from them. It changes only after a successful dispatch; a closed
  * controller or a rejected event leaves it untouched.
  *
- * ### Side effects Rust cannot perform
- * Rust owns only the selection snapshot. Pinning/deleting/assigning folders to
+ * ### Side effects the state machine cannot perform
+ * It owns only the selection snapshot. Pinning/deleting/assigning folders to
  * the selected ids, the derived "visible items" that decide when to prune, and
  * opening dialogs stay at the call sites.
  *
@@ -82,48 +77,23 @@ internal val SelectionJson: Json = Json {
  * cannot crash. Closing one controller never affects the shell, composer or
  * another selection controller.
  *
- * ### Native availability
- * A real native library is required. If [NativeCore.enabled] is `false`
- * construction throws a clear [IllegalStateException] instead of silently
- * keeping a second Kotlin state machine in sync. Corrupt or incompatible restore
- * JSON is *not* an error: Rust starts from `Default` so a stale saved state
- * never blocks startup.
+ * ### Restore
+ * Corrupt or incompatible restore JSON is *not* an error: the controller starts
+ * from the defaults so a stale saved state never blocks startup.
  */
 class SelectionController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    /** 0 until construction succeeds and after [close]; never reused. */
-    private var handle: Long = 0L
+    /** `true` once [close] has been called; never reused. */
+    private var closedFlag = false
 
-    /** Latest snapshot produced by Rust. */
-    var state: SelectionStateDto by mutableStateOf(SelectionStateDto())
+    /** Latest immutable snapshot. */
+    var state: SelectionStateDto by mutableStateOf(restoreSelectionState(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "SelectionController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). The selection state machine lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.selectionNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.selectionNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.selectionSnapshot(created)
-                ?: error("NativeCore.selectionSnapshot returned null for a fresh handle")
-            state = SelectionJson.decodeFromString(SelectionStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            // Never leak the native handle if construction fails after selectionNew.
-            NativeCore.selectionFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
-    /** `true` once [close] has released the native handle. */
+    /** `true` once [close] has released this controller (idempotent). */
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     /** Screen that owns the current session, or `""` while inactive. */
     val owner: String get() = state.owner
@@ -138,50 +108,37 @@ class SelectionController(restoreJson: String? = null) : Closeable {
     val count: Int get() = state.selectedIds.size
 
     /**
-     * Applies one JSON event (`{"type":"..."}`, see `chat_ui::selection::SelectionEvent`)
-     * and publishes the resulting snapshot.
+     * Applies one JSON event (`{"type":"..."}`, see [SelectionEvent]) and
+     * publishes the resulting snapshot.
      *
-     * @return the new [state], or `null` when the controller is closed or Rust
-     *   rejected the event (malformed JSON, unknown `type`, missing/wrong
+     * @return the new [state], or `null` when the controller is closed or the
+     *   event is rejected (malformed JSON, unknown `type`, missing/wrong
      *   field). In that case [state] is unchanged.
      */
     fun dispatch(eventJson: String): SelectionStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
+        if (closedFlag) {
             null
         } else {
-            val snapshot = NativeCore.selectionDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = SelectionJson.decodeFromString(SelectionStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
+            val event = parseSelectionEvent(eventJson)
+            if (event == null) null else publishLocked(state.apply(event))
         }
     }
 
     /**
-     * Snapshot to persist (for example in `rememberSaveable`). Uses the
-     * authoritative Rust snapshot while open; after [close] it re-encodes the
-     * last published [state] so a save during disposal is still valid.
+     * Snapshot to persist (for example in `rememberSaveable`). Encodes the
+     * current [state]; after [close] it re-encodes the last published [state]
+     * so a save during disposal is still valid.
      */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.selectionSnapshot(current) else null
-        snapshot ?: SelectionJson.encodeToString(SelectionStateDto.serializer(), state)
+        SelectionJson.encodeToString(SelectionStateDto.serializer(), state)
     }
 
-    /** Releases the native handle. Idempotent; subsequent dispatches return `null`. */
+    /**
+     * Releases this controller. Idempotent; subsequent dispatches return `null`
+     * while the last published snapshot stays readable and saveable.
+     */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
-            previous
-        }
-        if (current != 0L) {
-            NativeCore.selectionFree(current)
-        }
+        synchronized(lock) { closedFlag = true }
     }
 
     // ── Selection events ─────────────────────────────────────────────────────
@@ -193,20 +150,17 @@ class SelectionController(restoreJson: String? = null) : Closeable {
      * ("enter with this id") and "manage selection" ("enter with none") call.
      */
     fun enter(owner: String, initial: String? = null): SelectionStateDto? =
-        dispatch(selectionEvent("enter") {
-            put("owner", owner)
-            put("initial", initial?.let(::JsonPrimitive) ?: JsonNull)
-        })
+        dispatchEvent(SelectionEvent.Enter(owner, initial))
 
     /**
      * `{"type":"toggle","id":"..."}`: add [id] to the end of the selection or
      * remove it, keeping the order of the rest. Ignored while inactive.
      */
     fun toggle(id: String): SelectionStateDto? =
-        dispatch(selectionEvent("toggle") { put("id", id) })
+        dispatchEvent(SelectionEvent.Toggle(id))
 
     /** `{"type":"exit"}`: leave selection mode and clear the ids and owner. */
-    fun exit(): SelectionStateDto? = dispatch(selectionEvent("exit"))
+    fun exit(): SelectionStateDto? = dispatchEvent(SelectionEvent.Exit)
 
     /**
      * `{"type":"setSelected","ids":[...]}`: replace the selection with [ids],
@@ -214,7 +168,7 @@ class SelectionController(restoreJson: String? = null) : Closeable {
      * Ignored while inactive; an empty list keeps an active session open.
      */
     fun setSelected(ids: Collection<String>): SelectionStateDto? =
-        dispatch(selectionEvent("setSelected") { put("ids", jsonStrings(ids)) })
+        dispatchEvent(SelectionEvent.SetSelected(ids.toList()))
 
     /**
      * `{"type":"prune","validIds":[...]}`: keep only the still-valid ids, in
@@ -222,7 +176,16 @@ class SelectionController(restoreJson: String? = null) : Closeable {
      * session active; call [exit] when the visible set disappears entirely.
      */
     fun prune(validIds: Collection<String>): SelectionStateDto? =
-        dispatch(selectionEvent("prune") { put("validIds", jsonStrings(validIds)) })
+        dispatchEvent(SelectionEvent.Prune(validIds.toList()))
+
+    private fun dispatchEvent(event: SelectionEvent): SelectionStateDto? = synchronized(lock) {
+        if (closedFlag) null else publishLocked(state.apply(event))
+    }
+
+    private fun publishLocked(next: SelectionStateDto): SelectionStateDto {
+        state = next
+        return next
+    }
 
     companion object {
         /** `owner` for the conversation drawer (`HistoryViewModel`). */
@@ -233,24 +196,11 @@ class SelectionController(restoreJson: String? = null) : Closeable {
 
         /**
          * Restores a controller from [saveJson] output. `null`, blank or corrupt
-         * JSON starts from the Rust defaults instead of failing.
+         * JSON starts from the defaults instead of failing.
          */
         fun restore(savedJson: String?): SelectionController = SelectionController(savedJson)
+
+        private fun restoreSelectionState(savedJson: String?): SelectionStateDto =
+            if (savedJson == null) SelectionStateDto() else decodeSelectionState(savedJson) ?: SelectionStateDto()
     }
 }
-
-/**
- * Builds one event object with explicit keys, in the exact shape Rust's
- * internally-tagged `SelectionEvent` expects. `buildJsonObject` is used instead
- * of serializing a Kotlin event class so the wire names are visible at each call
- * site and cannot drift through serializer defaults.
- */
-private fun selectionEvent(type: String, fields: JsonObjectBuilder.() -> Unit = {}): String =
-    buildJsonObject {
-        put("type", type)
-        fields()
-    }.toString()
-
-/** Encodes a list of ids as a JSON string array for `ids` / `validIds`. */
-private fun jsonStrings(values: Collection<String>): JsonArray =
-    buildJsonArray { values.forEach { add(JsonPrimitive(it)) } }

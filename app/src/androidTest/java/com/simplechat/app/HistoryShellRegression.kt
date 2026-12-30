@@ -380,9 +380,10 @@ internal object HistoryShellRegression {
             checkNotNull(repo.favoriteMessage(question.id))
             node("saved message") { it.text?.contains("Review the fixture code") == true }
             save("favorites").recycle()
-            // Favorites search state is Rust-owned (query + generation); drive
-            // the real field and verify results follow Rust snapshots, stale
-            // rows disappear for a miss, and clearing restores the full list.
+            // Favorites search state is owned by the Kotlin UI state machine
+            // (query + generation); drive the real field and verify results
+            // follow snapshots, stale rows disappear for a miss, and clearing
+            // restores the full list.
             val favoritesSearch = node("favorites search input") { it.isEditable && it.isVisibleToUser }
             check(favoritesSearch.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Review the fixture")
@@ -424,7 +425,7 @@ internal object HistoryShellRegression {
             tap(named(R.string.favorites_group_conversation))
             withTimeout(5_000) { store.flow.first { it.favoritesSortId == "NEWEST" && it.favoritesGroupModeId == "CONVERSATION" } }
             passed("$variant Favorites menu: Rust sort/group updates through UI, persists to settings and restores")
-            // Group collapse is Rust FavoritesUiState.collapsedGroupKeys: the
+            // Group collapse is Kotlin FavoritesUiState.collapsedGroupKeys: the
             // group header toggles it and hides/restores the favorite rows.
             tap(node("favorites group header") { it.viewIdResourceName == "favorites-group-header" })
             withTimeout(5_000) {

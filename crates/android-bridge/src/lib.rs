@@ -907,386 +907,6 @@ mod composer_ui {
     }
 }
 
-/// Opaque multi-select handles for the JNI control surface.
-///
-/// The Kotlin `SelectionController` owns one `jlong` per instance. Handles are
-/// monotonically increasing ids into this process-local registry rather than
-/// raw pointers: `0`, any never-issued value, a freed handle and a double
-/// `selectionFree` are all rejected without dereferencing memory. Each state is
-/// a `Box<Mutex<SelectionState>>`; the registry lock is held while a state is
-/// used, so `selectionFree` can never race a dispatch/snapshot on the same
-/// handle. No Android, Activity or Context object is retained here.
-///
-/// This registry is independent of `mod composer_ui`: each starts its own id
-/// sequence at 1, and an id is only ever passed to the JNI family that issued
-/// it. The state machines are separate values and cannot alias each other. The
-/// pattern is intentionally kept beside the other registries instead of
-/// refactoring the already-shipped composer path.
-mod selection {
-    use chat_ui::SelectionState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<SelectionState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<SelectionState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            // A panic elsewhere while holding the registry lock must not turn
-            // every later selection call into a failure; the map is only touched
-            // by short, non-panicking insert/remove/lookup operations.
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// Runs one JNI entry point without letting a panic cross the FFI
-    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
-    /// malformed or incompatible restore JSON all start from `Default`.
-    /// Selection state is a rebuildable UI snapshot, so a corrupt saved state
-    /// must never block startup. Returns `0` only if a handle cannot be
-    /// allocated.
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => SelectionState::restore(json).unwrap_or_default(),
-            None => SelectionState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                // Counter wrapped (never in practice); restart without reusing 0.
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    /// Applies one event JSON and returns the new snapshot JSON. A malformed
-    /// event or a dead handle returns `None` and leaves the state untouched.
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        // Serialize before committing so a (theoretical) encoding failure
-        // cannot advance Rust while reporting null to Kotlin.
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    /// Returns the current state JSON without mutating anything.
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    /// Releases a handle. Returns `false` for 0, unknown and already-freed
-    /// handles; repeated frees are safe.
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use chat_ui::SelectionEvent;
-
-        const DEFAULT_JSON: &str = r#"{"owner":"","active":false,"selectedIds":[]}"#;
-        const ACTIVE_JSON: &str = r#"{"owner":"history","active":true,"selectedIds":["a","b"]}"#;
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0), "free(0) must always be false");
-            assert_eq!(dispatch(0, r#"{"type":"toggle","id":"a"}"#), None);
-            assert_eq!(snapshot(0), None);
-            // These ids are never issued (ids start at 1 and only increase), so
-            // they cannot belong to another test's live handle. Avoid small
-            // positive guesses: tests share this process-local registry.
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(dispatch(bad, r#"{"type":"toggle","id":"a"}"#), None);
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-            // Freeing an unknown handle twice is harmless.
-            assert!(!free(4_000_000_000));
-            assert!(!free(4_000_000_000));
-        }
-
-        #[test]
-        fn lifecycle_create_dispatch_snapshot_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let entered = dispatch(
-                handle,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            );
-            assert_eq!(
-                entered.as_deref(),
-                Some(r#"{"owner":"history","active":true,"selectedIds":["a"]}"#)
-            );
-            assert_eq!(snapshot(handle), entered);
-
-            let toggled = dispatch(handle, r#"{"type":"toggle","id":"b"}"#);
-            assert_eq!(toggled.as_deref(), Some(ACTIVE_JSON));
-            assert_eq!(snapshot(handle), toggled);
-
-            // Malformed event: null result, state unchanged.
-            for bad in [
-                "not json",
-                r#"{"type":"explode"}"#,
-                r#"{"type":"toggle"}"#,
-                r#"{"type":"enter","owner":"history","initial":7}"#,
-                r#"{"type":"prune","valid_ids":["a"]}"#,
-                "",
-            ] {
-                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
-            }
-            assert_eq!(snapshot(handle).as_deref(), Some(ACTIVE_JSON));
-
-            let exited = dispatch(handle, r#"{"type":"exit"}"#);
-            assert_eq!(exited.as_deref(), Some(DEFAULT_JSON));
-            assert_eq!(snapshot(handle), exited);
-
-            assert!(free(handle));
-            assert_eq!(snapshot(handle), None);
-            assert_eq!(dispatch(handle, r#"{"type":"enter","owner":"history"}"#), None);
-            assert!(!free(handle), "double free must be safe and report false");
-
-            // Handle ids are not reused immediately, so a stale id stays dead.
-            let fresh = create(None);
-            assert_ne!(fresh, 0);
-            assert_ne!(fresh, handle);
-            assert!(free(fresh));
-        }
-
-        #[test]
-        fn restore_uses_saved_state_and_falls_back_to_default() {
-            let handle = create(Some(ACTIVE_JSON));
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(ACTIVE_JSON));
-            assert!(free(handle));
-
-            // Blank, malformed and wrong-shape snapshots all start clean.
-            for bad in [
-                "",
-                "   ",
-                "not json",
-                "{",
-                "[]",
-                r#"{"selectedIds":"a"}"#,
-                r#"{"active":"yes"}"#,
-                r#"{"selectedIds":[1]}"#,
-            ] {
-                let handle = create(Some(bad));
-                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
-                assert_eq!(
-                    snapshot(handle).as_deref(),
-                    Some(DEFAULT_JSON),
-                    "restore fallback for {bad}"
-                );
-                assert!(free(handle));
-            }
-
-            // Inconsistent but well-typed JSON is repaired on the way in.
-            let repaired = create(Some(
-                r#"{"owner":"history","active":false,"selectedIds":["a"]}"#,
-            ));
-            assert_eq!(snapshot(repaired).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(repaired));
-
-            let deduped = create(Some(
-                r#"{"owner":"favorites","active":true,"selectedIds":["b","a","b"]}"#,
-            ));
-            assert_eq!(
-                snapshot(deduped).as_deref(),
-                Some(r#"{"owner":"favorites","active":true,"selectedIds":["b","a"]}"#)
-            );
-            assert!(free(deduped));
-        }
-
-        #[test]
-        fn handles_are_independent() {
-            let a = create(None);
-            let b = create(None);
-            assert_ne!(a, b);
-            let a_next = dispatch(
-                a,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
-            assert!(a_next.contains(r#""selectedIds":["a"]"#));
-            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(a));
-            let b_next = dispatch(
-                b,
-                r#"{"type":"enter","owner":"favorites","initial":"x"}"#,
-            )
-            .unwrap();
-            assert!(b_next.contains(r#""owner":"favorites""#));
-            assert!(b_next.contains(r#""selectedIds":["x"]"#));
-            assert!(free(b));
-        }
-
-        #[test]
-        fn selection_registry_does_not_alias_composer() {
-            let selection = create(None);
-            let composer = super::super::composer_ui::create(None);
-            assert_ne!(selection, 0);
-            assert_ne!(composer, 0);
-
-            // Events through one family never change another state.
-            let entered = dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
-            assert!(entered.contains(r#""selectedIds":["a"]"#));
-            assert_eq!(
-                super::super::composer_ui::snapshot(composer).as_deref(),
-                Some(concat!(
-                    r#"{"conversationKey":"","panel":"none","composerExpanded":false,"#,
-                    r#""imageMode":false,"imageAspectRatio":null,"pickedImageModel":null}"#
-                ))
-            );
-            // Even though every registry starts numbering at 1, a selection
-            // handle is not a valid composer handle and vice versa: the lookup
-            // rejects ids that were never issued by that registry.
-            let foreign_id = composer + 10_000_000;
-            assert_eq!(snapshot(foreign_id), None);
-            assert!(!free(foreign_id));
-
-            // Freeing the selection handle does not invalidate the live others.
-            assert!(free(selection));
-            let composer_next = super::super::composer_ui::dispatch(
-                composer,
-                r#"{"type":"toggleExpanded"}"#,
-            )
-            .unwrap();
-            assert!(composer_next.contains(r#""composerExpanded":true"#));
-            assert!(super::super::composer_ui::free(composer));
-        }
-
-        #[test]
-        fn concurrent_dispatch_on_one_handle_is_serialized() {
-            let handle = create(None);
-            dispatch(
-                handle,
-                r#"{"type":"enter","owner":"history","initial":"seed"}"#,
-            )
-            .unwrap();
-            // Every worker toggles "a". An even total (4 * 25) returns to the
-            // active session with only "seed"; a lost update would leave "a".
-            let workers: Vec<_> = (0..4)
-                .map(|_| {
-                    std::thread::spawn(move || {
-                        for _ in 0..25 {
-                            let next = dispatch(handle, r#"{"type":"toggle","id":"a"}"#)
-                                .expect("toggle must succeed");
-                            let parsed: SelectionState =
-                                serde_json::from_str(&next).expect("valid snapshot");
-                            assert!(parsed.invariants_hold());
-                        }
-                    })
-                })
-                .collect();
-            for worker in workers {
-                worker.join().expect("worker must not panic");
-            }
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"owner":"history","active":true,"selectedIds":["seed"]}"#)
-            );
-            assert!(free(handle));
-        }
-
-        #[test]
-        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
-            let handle = create(None);
-            let entered = dispatch(
-                handle,
-                r#"{"type":"enter","owner":"favorites","initial":"b"}"#,
-            )
-            .unwrap();
-            let parsed: SelectionState = serde_json::from_str(&entered).unwrap();
-            assert_eq!(parsed.owner, "favorites");
-            assert!(parsed.active);
-            assert_eq!(parsed.selected_ids, vec!["b"]);
-            assert_eq!(
-                parsed,
-                SelectionState::default().apply(&SelectionEvent::Enter {
-                    owner: "favorites".into(),
-                    initial: Some("b".into()),
-                })
-            );
-
-            // Toggle keeps insertion order; SetSelected dedupes.
-            let toggled = dispatch(handle, r#"{"type":"toggle","id":"a"}"#).unwrap();
-            assert_eq!(
-                toggled,
-                r#"{"owner":"favorites","active":true,"selectedIds":["b","a"]}"#
-            );
-            let set = dispatch(
-                handle,
-                r#"{"type":"setSelected","ids":["c","b","c","a"]}"#,
-            )
-            .unwrap();
-            assert_eq!(
-                set,
-                r#"{"owner":"favorites","active":true,"selectedIds":["c","b","a"]}"#
-            );
-            let pruned = dispatch(handle, r#"{"type":"prune","validIds":["a","c"]}"#).unwrap();
-            assert_eq!(
-                pruned,
-                r#"{"owner":"favorites","active":true,"selectedIds":["c","a"]}"#
-            );
-
-            // Re-entering the same owner resets the ids rather than merging.
-            let reset = dispatch(
-                handle,
-                r#"{"type":"enter","owner":"favorites","initial":null}"#,
-            )
-            .unwrap();
-            assert_eq!(
-                reset,
-                r#"{"owner":"favorites","active":true,"selectedIds":[]}"#
-            );
-            // Toggle while inactive is a no-op; Exit returns to the default.
-            let exited = dispatch(handle, r#"{"type":"exit"}"#).unwrap();
-            assert_eq!(exited, DEFAULT_JSON);
-            let after_exit = dispatch(handle, r#"{"type":"toggle","id":"a"}"#).unwrap();
-            assert_eq!(after_exit, DEFAULT_JSON);
-            assert!(free(handle));
-        }
-    }
-}
-
 /// Opaque chat share / multi-select delete group-selection handles for the JNI
 /// control surface.
 ///
@@ -1299,8 +919,8 @@ mod selection {
 /// snapshot on the same handle. No Android, Activity or Context object is
 /// retained here.
 ///
-/// This registry is independent of `mod composer_ui` and the history/favorites
-/// `mod selection`: each starts its own id sequence at 1, and an id is only
+/// This registry is independent of `mod composer_ui` and the other remaining
+/// stateful registries: each starts its own id sequence at 1, and an id is only
 /// ever passed to the JNI family that issued it. The state machines are
 /// separate values and cannot alias each other. A `Close` *event*
 /// (`{"type":"close"}`) only resets the state; the handle stays alive for a
@@ -1582,19 +1202,13 @@ mod share_selection {
         #[test]
         fn share_selection_registry_does_not_alias_other_registries() {
             let share = create(None);
-            let selection = super::super::selection::create(None);
             let composer = super::super::composer_ui::create(None);
             assert_ne!(share, 0);
-            assert_ne!(selection, 0);
             assert_ne!(composer, 0);
 
             // Events through one family never change another state.
             let opened = dispatch(share, &begin("m1")).unwrap();
             assert!(opened.contains(r#""selectedIds":["g1"]"#));
-            assert_eq!(
-                super::super::selection::snapshot(selection).as_deref(),
-                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
-            );
             assert_eq!(
                 super::super::composer_ui::snapshot(composer).as_deref(),
                 Some(concat!(
@@ -1611,17 +1225,10 @@ mod share_selection {
 
             // Freeing the share handle does not invalidate the live others.
             assert!(free(share));
-            let selection_next = super::super::selection::dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
-            assert!(selection_next.contains(r#""owner":"history""#));
             let composer_next =
                 super::super::composer_ui::dispatch(composer, r#"{"type":"toggleExpanded"}"#)
                     .unwrap();
             assert!(composer_next.contains(r#""composerExpanded":true"#));
-            assert!(super::super::selection::free(selection));
             assert!(super::super::composer_ui::free(composer));
         }
 
@@ -1798,60 +1405,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_composerUiSnapsho
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    selection::guarded(0, || {
-        // `null`, an unreadable string or an exception all read as "no restore".
-        let restore = string(&env, &restore_json);
-        selection::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = selection::guarded(false, || selection::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    selection::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = selection::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_selectionSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    selection::guarded(null_mut(), || {
-        let Some(snapshot) = selection::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareSelectionNew(
     env: JNIEnv,
     _: JObject,
@@ -1905,572 +1458,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_shareSelectionSna
     })
 }
 
-/// Opaque history-search lifecycle handles for the JNI control surface.
-///
-/// The Kotlin `HistorySearchController` owns one `jlong` per instance. Handles
-/// are monotonically increasing ids into this process-local registry rather
-/// than raw pointers: `0`, any never-issued value, a freed handle and a double
-/// `historySearchFree` are all rejected without dereferencing memory. Each
-/// state is a `Box<Mutex<HistorySearchState>>`; the registry lock is held
-/// while a state is used, so `historySearchFree` can never race a dispatch or
-/// snapshot on the same handle. No Android, Activity or Context object is
-/// retained here.
-///
-/// This registry is independent of `mod composer_ui`, `mod selection` and
-/// `mod share_selection`: each starts its own id sequence at 1, and an id is
-/// only ever passed to the JNI family that issued it. The state machines are
-/// separate values and cannot alias each other. Closing the Kotlin controller
-/// releases the handle for good; there is no `close` event (a cleared search
-/// box is the `updateQuery` event with a blank value).
-mod history_search {
-    use chat_ui::HistorySearchState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<HistorySearchState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<HistorySearchState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            // A panic elsewhere while holding the registry lock must not turn
-            // every later history-search call into a failure; the map is only
-            // touched by short, non-panicking insert/remove/lookup operations.
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// Runs one JNI entry point without letting a panic cross the FFI
-    /// boundary. Rust panics inside `extern "system"` would otherwise abort.
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    /// Creates a handle. `None` (Java `null`/unreadable restore) and blank,
-    /// malformed or incompatible restore JSON all start from `Default`.
-    /// Search page state is a rebuildable UI snapshot, so a corrupt saved state
-    /// must never block startup. Returns `0` only if a handle cannot be
-    /// allocated.
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => HistorySearchState::restore(json).unwrap_or_default(),
-            None => HistorySearchState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                // Counter wrapped (never in practice); restart without reusing 0.
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    /// Applies one event JSON and returns the new snapshot JSON. A malformed
-    /// event or a dead handle returns `None` and leaves the state untouched.
-    /// Stale-generation `results`/`failed` events are well-formed events that
-    /// Rust ignores: they return the unchanged current snapshot rather than
-    /// `None`, so the caller can compare `generation` and skip its hits commit.
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        // Serialize before committing so a (theoretical) encoding failure
-        // cannot advance Rust while reporting null to Kotlin.
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    /// Returns the current state JSON without mutating anything.
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    /// Releases a handle. Returns `false` for 0, unknown and already-freed
-    /// handles; repeated frees are safe.
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use chat_ui::HistorySearchEvent;
-
-        const DEFAULT_JSON: &str = r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#;
-        const SEARCHING_JSON: &str = r#"{"query":"needle","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#;
-        const MORE_JSON: &str = r#"{"query":"needle","limit":100,"isLoading":false,"hasMore":true,"failed":false,"generation":1}"#;
-        const PAGING_JSON: &str = r#"{"query":"needle","limit":200,"isLoading":true,"hasMore":true,"failed":false,"generation":2}"#;
-        const FAILED_KEPT_JSON: &str = r#"{"query":"needle","limit":200,"isLoading":false,"hasMore":true,"failed":true,"generation":2}"#;
-        const GROUPS_JSON: &str = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0), "free(0) must always be false");
-            assert_eq!(dispatch(0, r#"{"type":"updateQuery","value":"needle"}"#), None);
-            assert_eq!(snapshot(0), None);
-            // These ids are never issued (ids start at 1 and only increase), so
-            // they cannot belong to another test's live handle. Avoid small
-            // positive guesses: tests share this process-local registry.
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(
-                    dispatch(bad, r#"{"type":"updateQuery","value":"needle"}"#),
-                    None
-                );
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-            // Freeing an unknown handle twice is harmless.
-            assert!(!free(4_000_000_000));
-            assert!(!free(4_000_000_000));
-        }
-
-        #[test]
-        fn lifecycle_create_dispatch_snapshot_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let searching = dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#);
-            assert_eq!(searching.as_deref(), Some(SEARCHING_JSON));
-            assert_eq!(snapshot(handle), searching);
-
-            let more = dispatch(handle, r#"{"type":"results","generation":1,"received":101}"#);
-            assert_eq!(more.as_deref(), Some(MORE_JSON));
-            assert_eq!(snapshot(handle), more);
-
-            let paging = dispatch(handle, r#"{"type":"loadMore"}"#);
-            assert_eq!(paging.as_deref(), Some(PAGING_JSON));
-            assert_eq!(snapshot(handle), paging);
-
-            let kept = dispatch(
-                handle,
-                r#"{"type":"failed","generation":2,"keepHits":true}"#,
-            );
-            assert_eq!(kept.as_deref(), Some(FAILED_KEPT_JSON));
-            assert_eq!(snapshot(handle), kept);
-
-            // A stale generation is well-formed: the snapshot comes back
-            // unchanged instead of null, so the caller can notice and skip the
-            // hits commit.
-            let stale = dispatch(handle, r#"{"type":"results","generation":1,"received":5}"#);
-            assert_eq!(stale.as_deref(), Some(FAILED_KEPT_JSON));
-            let stale_failure = dispatch(handle, r#"{"type":"failed","generation":1}"#);
-            assert_eq!(stale_failure.as_deref(), Some(FAILED_KEPT_JSON));
-            assert_eq!(snapshot(handle).as_deref(), Some(FAILED_KEPT_JSON));
-
-            // Malformed events: null result, state unchanged.
-            for bad in [
-                "",
-                "not json",
-                "[]",
-                r#"{"type":"explode"}"#,
-                r#"{"type":"updateQuery"}"#,
-                r#"{"type":"updateQuery","value":1}"#,
-                r#"{"type":"results","generation":2}"#,
-                r#"{"type":"results","generation":2,"received":-1}"#,
-                r#"{"type":"failed","generation":"2"}"#,
-                r#"{"type":"restart","keepHits":"yes"}"#,
-            ] {
-                assert_eq!(dispatch(handle, bad), None, "bad event: {bad}");
-            }
-            assert_eq!(snapshot(handle).as_deref(), Some(FAILED_KEPT_JSON));
-
-            // `keepHits` is optional: a plain failed event is a failed page.
-            let restarted = dispatch(handle, r#"{"type":"restart"}"#).unwrap();
-            assert_eq!(
-                restarted,
-                r#"{"query":"needle","limit":200,"isLoading":true,"hasMore":false,"failed":false,"generation":3}"#
-            );
-            let answered = dispatch(handle, r#"{"type":"results","generation":3,"received":10}"#);
-            assert_eq!(
-                answered.as_deref(),
-                Some(r#"{"query":"needle","limit":200,"isLoading":false,"hasMore":false,"failed":false,"generation":3}"#)
-            );
-
-            // Clearing the query is an event, not a close: the handle stays live.
-            let cleared = dispatch(handle, r#"{"type":"updateQuery","value":""}"#);
-            assert_eq!(
-                cleared.as_deref(),
-                Some(r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":4}"#)
-            );
-            assert_eq!(snapshot(handle), cleared);
-
-            assert!(free(handle));
-            assert_eq!(snapshot(handle), None);
-            assert_eq!(
-                dispatch(handle, r#"{"type":"updateQuery","value":"needle"}"#),
-                None
-            );
-            assert!(!free(handle), "double free must be safe and report false");
-
-            // Handle ids are not reused immediately, so a stale id stays dead.
-            let fresh = create(None);
-            assert_ne!(fresh, 0);
-            assert_ne!(fresh, handle);
-            assert!(free(fresh));
-        }
-
-        #[test]
-        fn restore_uses_saved_state_and_falls_back_to_default() {
-            let handle = create(Some(FAILED_KEPT_JSON));
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(FAILED_KEPT_JSON));
-            // A restored handle is a live state machine on its own.
-            let retried = dispatch(handle, r#"{"type":"loadMore"}"#).unwrap();
-            assert_eq!(
-                retried,
-                r#"{"query":"needle","limit":300,"isLoading":true,"hasMore":true,"failed":false,"generation":3}"#
-            );
-            assert!(free(handle));
-
-            // Blank, malformed and wrong-shape snapshots all start clean.
-            for bad in [
-                "",
-                "   ",
-                "not json",
-                "{",
-                "[]",
-                r#"{"query":1}"#,
-                r#"{"limit":"100"}"#,
-                r#"{"generation":-1}"#,
-                r#"{"isLoading":"yes"}"#,
-            ] {
-                let handle = create(Some(bad));
-                assert_ne!(handle, 0, "restore fallback must still create a handle: {bad}");
-                assert_eq!(
-                    snapshot(handle).as_deref(),
-                    Some(DEFAULT_JSON),
-                    "restore fallback for {bad}"
-                );
-                assert!(free(handle));
-            }
-
-            // Inconsistent but well-typed JSON is repaired on the way in.
-            let blank = create(Some(
-                r#"{"query":"  ","limit":300,"isLoading":true,"hasMore":true,"failed":true,"generation":7}"#,
-            ));
-            assert_eq!(
-                snapshot(blank).as_deref(),
-                Some(r#"{"query":"  ","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":7}"#)
-            );
-            assert!(free(blank));
-
-            let repaired = create(Some(
-                r#"{"query":"needle","limit":150,"isLoading":true,"hasMore":true,"failed":true,"generation":4}"#,
-            ));
-            assert_eq!(
-                snapshot(repaired).as_deref(),
-                Some(r#"{"query":"needle","limit":100,"isLoading":true,"hasMore":true,"failed":false,"generation":4}"#)
-            );
-            assert!(free(repaired));
-        }
-
-        #[test]
-        fn handles_are_independent() {
-            let a = create(None);
-            let b = create(None);
-            assert_ne!(a, b);
-            let a_next = dispatch(a, r#"{"type":"updateQuery","value":"alpha"}"#).unwrap();
-            assert!(a_next.contains(r#""query":"alpha""#));
-            assert_eq!(snapshot(b).as_deref(), Some(DEFAULT_JSON));
-
-            let b_next = dispatch(b, r#"{"type":"updateQuery","value":"beta"}"#).unwrap();
-            assert!(b_next.contains(r#""query":"beta""#));
-            assert_eq!(
-                snapshot(a).as_deref(),
-                Some(r#"{"query":"alpha","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#)
-            );
-            assert_eq!(
-                snapshot(b).as_deref(),
-                Some(r#"{"query":"beta","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#)
-            );
-
-            // Generation history and paging are per handle.
-            dispatch(a, r#"{"type":"results","generation":1,"received":101}"#).unwrap();
-            let a_paging = dispatch(a, r#"{"type":"loadMore"}"#).unwrap();
-            assert!(a_paging.contains(r#""limit":200"#));
-            assert!(a_paging.contains(r#""generation":2"#));
-            assert_eq!(
-                snapshot(b).as_deref(),
-                Some(r#"{"query":"beta","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}"#)
-            );
-
-            // Closing one handle never invalidates the other.
-            assert!(free(a));
-            assert_eq!(snapshot(a), None);
-            let b_answered = dispatch(b, r#"{"type":"results","generation":1,"received":2}"#).unwrap();
-            assert!(b_answered.contains(r#""isLoading":false"#));
-            assert!(b_answered.contains(r#""query":"beta""#));
-            assert!(free(b));
-        }
-
-        #[test]
-        fn history_search_registry_does_not_alias_other_registries() {
-            let history = create(None);
-            let selection = super::super::selection::create(None);
-            let share = super::super::share_selection::create(None);
-            let composer = super::super::composer_ui::create(None);
-            assert_ne!(history, 0);
-            assert_ne!(selection, 0);
-            assert_ne!(share, 0);
-            assert_ne!(composer, 0);
-
-            // Events through the history handle never change another state.
-            let searching =
-                dispatch(history, r#"{"type":"updateQuery","value":"needle"}"#).unwrap();
-            assert_eq!(searching, SEARCHING_JSON);
-            assert_eq!(
-                super::super::selection::snapshot(selection).as_deref(),
-                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
-            );
-            assert_eq!(
-                super::super::share_selection::snapshot(share).as_deref(),
-                Some(r#"{"active":false,"selectedIds":[]}"#)
-            );
-            let composer_json = super::super::composer_ui::snapshot(composer).unwrap();
-            assert!(composer_json.contains(r#""panel":"none""#));
-            assert!(!composer_json.contains("needle"));
-
-            // Even though every registry starts numbering at 1, a history
-            // handle is not a valid handle in any other family and vice versa:
-            // the lookup rejects ids that were never issued by that registry.
-            let foreign_id = composer + 10_000_000;
-            assert_eq!(snapshot(foreign_id), None);
-            assert!(!free(foreign_id));
-
-            // Events in the other families do not touch the history state.
-            super::super::selection::dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
-            super::super::share_selection::dispatch(
-                share,
-                &format!(r#"{{"type":"begin","messageId":"m1","groups":{GROUPS_JSON}}}"#),
-            )
-            .unwrap();
-            assert_eq!(snapshot(history).as_deref(), Some(SEARCHING_JSON));
-
-            // Freeing the history handle does not invalidate the live others.
-            assert!(free(history));
-            assert!(super::super::selection::snapshot(selection)
-                .unwrap()
-                .contains(r#""selectedIds":["a"]"#));
-            assert!(super::super::share_selection::snapshot(share)
-                .unwrap()
-                .contains(r#""selectedIds":["g1"]"#));
-            let composer_next = super::super::composer_ui::dispatch(
-                composer,
-                r#"{"type":"toggleExpanded"}"#,
-            )
-            .unwrap();
-            assert!(composer_next.contains(r#""composerExpanded":true"#));
-            assert!(super::super::selection::free(selection));
-            assert!(super::super::share_selection::free(share));
-            assert!(super::super::composer_ui::free(composer));
-        }
-
-        #[test]
-        fn concurrent_dispatch_on_one_handle_is_serialized() {
-            let handle = create(None);
-            dispatch(handle, r#"{"type":"updateQuery","value":"q"}"#).unwrap();
-            dispatch(handle, r#"{"type":"results","generation":1,"received":101}"#).unwrap();
-
-            // Every worker tries to page once and then reports the current
-            // (generation 2) answer. Only the first loadMore can win: it bumps
-            // limit to 200 and the generation to 2; the others see isLoading
-            // and are ignored, and once a results event lands hasMore is false
-            // so no later loadMore is accepted either. `results` with
-            // generation 2 is idempotent (150 <= 200), so the final state is
-            // deterministic no matter how the workers interleave.
-            let workers: Vec<_> = (0..4)
-                .map(|_| {
-                    std::thread::spawn(move || {
-                        for _ in 0..25 {
-                            dispatch(handle, r#"{"type":"loadMore"}"#).expect("loadMore must succeed");
-                            let next = dispatch(
-                                handle,
-                                r#"{"type":"results","generation":2,"received":150}"#,
-                            )
-                            .expect("results must succeed");
-                            let parsed: HistorySearchState =
-                                serde_json::from_str(&next).expect("valid snapshot");
-                            assert!(parsed.invariants_hold());
-                        }
-                    })
-                })
-                .collect();
-            for worker in workers {
-                worker.join().expect("worker must not panic");
-            }
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"query":"q","limit":200,"isLoading":false,"hasMore":false,"failed":false,"generation":2}"#)
-            );
-            assert!(free(handle));
-        }
-
-        #[test]
-        fn events_cross_the_handle_with_the_rust_state_machine_semantics() {
-            let handle = create(None);
-
-            // updateQuery -> results -> loadMore -> failed(keepHits) -> retry
-            // loadMore -> results -> restart -> results, comparing every
-            // snapshot with the direct Rust transition.
-            let mut expected = HistorySearchState::default();
-            let steps: Vec<(&str, HistorySearchEvent)> = vec![
-                (
-                    r#"{"type":"updateQuery","value":"needle"}"#,
-                    HistorySearchEvent::UpdateQuery {
-                        value: "needle".into(),
-                    },
-                ),
-                (
-                    r#"{"type":"results","generation":1,"received":101}"#,
-                    HistorySearchEvent::Results {
-                        generation: 1,
-                        received: 101,
-                    },
-                ),
-                (
-                    r#"{"type":"loadMore"}"#,
-                    HistorySearchEvent::LoadMore,
-                ),
-                (
-                    r#"{"type":"failed","generation":2,"keepHits":true}"#,
-                    HistorySearchEvent::Failed {
-                        generation: 2,
-                        keep_hits: true,
-                    },
-                ),
-                (
-                    r#"{"type":"loadMore"}"#,
-                    HistorySearchEvent::LoadMore,
-                ),
-                (
-                    r#"{"type":"results","generation":3,"received":120}"#,
-                    HistorySearchEvent::Results {
-                        generation: 3,
-                        received: 120,
-                    },
-                ),
-                (
-                    r#"{"type":"restart","keepHits":false}"#,
-                    HistorySearchEvent::Restart { keep_hits: false },
-                ),
-                (
-                    r#"{"type":"results","generation":4,"received":3}"#,
-                    HistorySearchEvent::Results {
-                        generation: 4,
-                        received: 3,
-                    },
-                ),
-            ];
-            for (json, event) in steps {
-                let actual = dispatch(handle, json).expect("well-formed event");
-                expected = expected.apply(&event);
-                assert!(expected.invariants_hold());
-                assert_eq!(actual, expected.to_json().unwrap(), "event {json}");
-                assert_eq!(snapshot(handle).as_deref(), Some(actual.as_str()));
-            }
-            assert_eq!(
-                snapshot(handle).as_deref(),
-                Some(r#"{"query":"needle","limit":300,"isLoading":false,"hasMore":false,"failed":false,"generation":4}"#)
-            );
-
-            // Stale answers from generations 1..3 leave that final snapshot
-            // exactly as it was.
-            for stale in [
-                r#"{"type":"results","generation":1,"received":101}"#,
-                r#"{"type":"results","generation":2,"received":250}"#,
-                r#"{"type":"results","generation":3,"received":250}"#,
-                r#"{"type":"failed","generation":3,"keepHits":true}"#,
-            ] {
-                let unchanged = dispatch(handle, stale).expect("stale event is well-formed");
-                assert_eq!(
-                    unchanged,
-                    r#"{"query":"needle","limit":300,"isLoading":false,"hasMore":false,"failed":false,"generation":4}"#,
-                    "stale event {stale}"
-                );
-            }
-            assert!(free(handle));
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    history_search::guarded(0, || {
-        // `null`, an unreadable string or an exception all read as "no restore".
-        let restore = string(&env, &restore_json);
-        history_search::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = history_search::guarded(false, || history_search::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    history_search::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = history_search::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    history_search::guarded(null_mut(), || {
-        let Some(snapshot) = history_search::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
 /// Opaque settings-navigation handles for the JNI control surface.
 ///
 /// The Kotlin `SettingsNavController` owns one `jlong` per instance. Handles
@@ -2481,9 +1468,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historySearchSnap
 /// is used, so `settingsNavFree` can never race a dispatch or snapshot on the
 /// same handle. No Android, Activity or Context object is retained here.
 ///
-/// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection` and `mod history_search`: each
-/// starts its own id sequence at 1, and an id is only ever passed to the JNI
+/// This registry is independent of `mod composer_ui`, `mod share_selection`
+/// and the other remaining registries: each starts its own id sequence at 1,
+/// and an id is only ever passed to the JNI
 /// family that issued it. The state machines are separate values and cannot
 /// alias each other. Closing the Kotlin controller releases the handle for
 /// good; there is no `close` event (leaving the editor is `back`, and
@@ -2829,29 +1816,15 @@ mod settings_nav {
         #[test]
         fn settings_nav_registry_does_not_alias_other_registries() {
             let settings = create(None);
-            let history = super::super::history_search::create(None);
-            let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
             let composer = super::super::composer_ui::create(None);
             assert_ne!(settings, 0);
-            assert_ne!(history, 0);
-            assert_ne!(selection, 0);
             assert_ne!(share, 0);
             assert_ne!(composer, 0);
 
             // Events through the settings handle never change another state.
             let opened = dispatch(settings, r#"{"type":"openProfile","id":"p-1"}"#).unwrap();
             assert_eq!(opened, PROFILE_JSON);
-            assert_eq!(
-                super::super::history_search::snapshot(history).as_deref(),
-                Some(
-                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
-                )
-            );
-            assert_eq!(
-                super::super::selection::snapshot(selection).as_deref(),
-                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
-            );
             assert_eq!(
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
@@ -2863,21 +1836,11 @@ mod settings_nav {
             // Even though every registry starts numbering at 1, a handle is
             // only meaningful to the family that issued it: ids never issued
             // by the settings-navigation registry are rejected.
-            let foreign_id = history + 10_000_000;
+            let foreign_id = share + 10_000_000;
             assert_eq!(snapshot(foreign_id), None);
             assert!(!free(foreign_id));
 
             // Events in the other families do not touch the settings state.
-            super::super::history_search::dispatch(
-                history,
-                r#"{"type":"updateQuery","value":"other"}"#,
-            )
-            .unwrap();
-            super::super::selection::dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
             let groups = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
             super::super::share_selection::dispatch(
                 share,
@@ -2892,20 +1855,12 @@ mod settings_nav {
             // Freeing the settings handle does not invalidate the live others.
             assert!(free(settings));
             assert_eq!(snapshot(settings), None);
-            assert!(super::super::history_search::snapshot(history)
-                .unwrap()
-                .contains(r#""query":"other""#));
-            assert!(super::super::selection::snapshot(selection)
-                .unwrap()
-                .contains(r#""selectedIds":["a"]"#));
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
             assert!(super::super::composer_ui::snapshot(composer)
                 .unwrap()
                 .contains(r#""composerExpanded":true"#));
-            assert!(super::super::history_search::free(history));
-            assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
             assert!(super::super::composer_ui::free(composer));
         }
@@ -3144,9 +2099,9 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_settingsNavSnapsh
 /// is used, so `onboardingFree` can never race a dispatch or snapshot on the
 /// same handle. No Android, Activity or Context object is retained here.
 ///
-/// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection`, `mod history_search` and
-/// `mod settings_nav`: each starts its own id sequence at 1, and an id is only
+/// This registry is independent of `mod composer_ui`, `mod share_selection`
+/// and `mod settings_nav`: each starts its own id sequence at 1, and an id is
+/// only
 /// ever passed to the JNI family that issued it. The state machines are
 /// separate values and cannot alias each other. Closing the Kotlin controller
 /// releases the handle for good; there is no `close` event (leaving the wizard
@@ -3678,14 +2633,10 @@ mod onboarding {
         #[test]
         fn onboarding_registry_does_not_alias_other_registries() {
             let onboarding = create(None);
-            let history = super::super::history_search::create(None);
-            let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
             let composer = super::super::composer_ui::create(None);
             let settings = super::super::settings_nav::create(None);
-            for handle in [
-                onboarding, history, selection, share, composer, settings,
-            ] {
+            for handle in [onboarding, share, composer, settings] {
                 assert_ne!(handle, 0);
             }
 
@@ -3701,16 +2652,6 @@ mod onboarding {
             assert_eq!(parsed(onboarding).step, OnboardingStep::Key);
             assert_eq!(parsed(onboarding).selected_theme_id, OnboardingTheme::Green);
             assert_eq!(
-                super::super::history_search::snapshot(history).as_deref(),
-                Some(
-                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
-                )
-            );
-            assert_eq!(
-                super::super::selection::snapshot(selection).as_deref(),
-                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
-            );
-            assert_eq!(
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
             );
@@ -3725,22 +2666,12 @@ mod onboarding {
             // Even though every registry starts numbering at 1, a handle is
             // only meaningful to the family that issued it: ids never issued
             // by the onboarding registry are rejected.
-            let foreign_id = history + 10_000_000;
+            let foreign_id = share + 10_000_000;
             assert_eq!(snapshot(foreign_id), None);
             assert!(!free(foreign_id));
             assert_eq!(dispatch(foreign_id, r#"{"type":"next"}"#), None);
 
             // Events in the other families do not touch onboarding state.
-            super::super::history_search::dispatch(
-                history,
-                r#"{"type":"updateQuery","value":"other"}"#,
-            )
-            .unwrap();
-            super::super::selection::dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
             let groups = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
             super::super::share_selection::dispatch(
                 share,
@@ -3763,12 +2694,6 @@ mod onboarding {
             // Freeing the onboarding handle does not invalidate the live others.
             assert!(free(onboarding));
             assert_eq!(snapshot(onboarding), None);
-            assert!(super::super::history_search::snapshot(history)
-                .unwrap()
-                .contains(r#""query":"other""#));
-            assert!(super::super::selection::snapshot(selection)
-                .unwrap()
-                .contains(r#""selectedIds":["a"]"#));
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
@@ -3779,8 +2704,6 @@ mod onboarding {
                 super::super::settings_nav::snapshot(settings).as_deref(),
                 Some(r#"{"page":"api_profile","editingProfileId":"p-1","serviceVisit":0}"#)
             );
-            assert!(super::super::history_search::free(history));
-            assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
             assert!(super::super::composer_ui::free(composer));
             assert!(super::super::settings_nav::free(settings));
@@ -4080,8 +3003,7 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_onboardingSnapsho
 /// snapshot on the same handle. No Android, Activity or Context object is
 /// retained here.
 ///
-/// This registry is independent of `mod composer_ui`, `mod selection`,
-/// `mod share_selection`, `mod history_search`,
+/// This registry is independent of `mod composer_ui`, `mod share_selection`,
 /// `mod settings_nav` and `mod onboarding`: each starts its own id sequence at
 /// 1, and an id is only ever passed to the JNI family that issued it. The state
 /// machines are separate values and cannot alias each other. The `close` event
@@ -4405,14 +3327,10 @@ mod chat_selection {
         fn chat_selection_registry_does_not_alias_other_registries() {
             let chat = create(None);
             let composer = super::super::composer_ui::create(None);
-            let selection = super::super::selection::create(None);
             let share = super::super::share_selection::create(None);
-            let history = super::super::history_search::create(None);
             let settings = super::super::settings_nav::create(None);
             let onboarding = super::super::onboarding::create(None);
-            for handle in [
-                chat, composer, selection, share, history, settings, onboarding,
-            ] {
+            for handle in [chat, composer, share, settings, onboarding] {
                 assert_ne!(handle, 0);
             }
 
@@ -4425,16 +3343,6 @@ mod chat_selection {
             dispatch(chat, r#"{"type":"setDeleteSelectionMode","value":true}"#).unwrap();
             dispatch(chat, r#"{"type":"beginTextSelection","messageId":"m1"}"#).unwrap();
             assert_eq!(snapshot(chat).as_deref(), Some(FULL_JSON));
-            assert_eq!(
-                super::super::history_search::snapshot(history).as_deref(),
-                Some(
-                    r#"{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"#
-                )
-            );
-            assert_eq!(
-                super::super::selection::snapshot(selection).as_deref(),
-                Some(r#"{"owner":"","active":false,"selectedIds":[]}"#)
-            );
             assert_eq!(
                 super::super::share_selection::snapshot(share).as_deref(),
                 Some(r#"{"active":false,"selectedIds":[]}"#)
@@ -4461,16 +3369,6 @@ mod chat_selection {
             assert!(!free(foreign_id));
 
             // Events in the other families do not touch chat state.
-            super::super::history_search::dispatch(
-                history,
-                r#"{"type":"updateQuery","value":"other"}"#,
-            )
-            .unwrap();
-            super::super::selection::dispatch(
-                selection,
-                r#"{"type":"enter","owner":"history","initial":"a"}"#,
-            )
-            .unwrap();
             let groups = r#"[{"id":"g1","available":true,"messageIds":["m1"]}]"#;
             super::super::share_selection::dispatch(
                 share,
@@ -4492,12 +3390,6 @@ mod chat_selection {
             // Freeing the chat handle does not invalidate the live others.
             assert!(free(chat));
             assert_eq!(snapshot(chat), None);
-            assert!(super::super::history_search::snapshot(history)
-                .unwrap()
-                .contains(r#""query":"other""#));
-            assert!(super::super::selection::snapshot(selection)
-                .unwrap()
-                .contains(r#""selectedIds":["a"]"#));
             assert!(super::super::share_selection::snapshot(share)
                 .unwrap()
                 .contains(r#""selectedIds":["g1"]"#));
@@ -4511,8 +3403,6 @@ mod chat_selection {
             assert!(super::super::onboarding::snapshot(onboarding)
                 .unwrap()
                 .contains(r#""step":"key""#));
-            assert!(super::super::history_search::free(history));
-            assert!(super::super::selection::free(selection));
             assert!(super::super::share_selection::free(share));
             assert!(super::super::composer_ui::free(composer));
             assert!(super::super::settings_nav::free(settings));
@@ -4875,9 +3765,8 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatSelectionSnap
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
 /// `NEXT_HANDLE`, no map and nothing retained between calls, so the
-/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay unchanged. Every call parses one
+/// stateful JNI registries (`composer_ui`, `share_selection`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay unchanged. Every call parses one
 /// request JSON, runs one pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -5146,177 +4035,13 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_chatMessageListEn
     })
 }
 
-/// Stateless history-drawer time grouping (`chat-ui::history_groups`): pinned
-/// conversations first, then TODAY / YESTERDAY / LAST_7_DAYS / EARLIER by how
-/// long ago each non-pinned conversation was updated.
-///
-/// This module is deliberately **not** a state registry: there is no handle, no
-/// `NEXT_HANDLE`, no map and nothing retained between calls, so the
-/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay unchanged. Every call parses one
-/// request JSON, runs the pure derivation and returns one response JSON; there
-/// is no shared mutable state, so it is safe from any thread and safe to call
-/// concurrently.
-///
-/// A null Java string, malformed JSON, a missing required field or a wrong
-/// field type returns Java `null`. A panic is caught at the FFI boundary and
-/// also returns `null`, without affecting any other call.
-mod history_groups {
-    use chat_ui::history_groups::{history_groups, HistoryGroupsRequest};
-
-    /// Parses one request JSON, derives the history groups and serializes the
-    /// response. `None` for an invalid request (or a serialization failure,
-    /// which cannot happen for the owned response structs).
-    pub(super) fn derive(request_json: &str) -> Option<String> {
-        let request: HistoryGroupsRequest = serde_json::from_str(request_json).ok()?;
-        let response = history_groups(&request);
-        serde_json::to_string(&response).ok()
-    }
-
-    /// Runs one JNI entry point without letting a panic cross the FFI boundary.
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        const REQUEST: &str = concat!(
-            r#"{"conversations":["#,
-            r#"{"id":"old","pinned":false,"updatedAt":1699395200000},"#,
-            r#"{"id":"p1","pinned":true,"updatedAt":1699999000000},"#,
-            r#"{"id":"today","pinned":false,"updatedAt":1699999999999},"#,
-            r#"{"id":"yesterday","pinned":false,"updatedAt":1699913600000},"#,
-            r#"{"id":"week","pinned":false,"updatedAt":1699827200000},"#,
-            r#"{"id":"p2","pinned":true,"updatedAt":0},"#,
-            r#"{"id":"today2","pinned":false,"updatedAt":1699999500000}"#,
-            r#"],"now":1700000000000}"#,
-        );
-
-        #[test]
-        fn history_groups_round_trip_through_the_wire_json() {
-            assert_eq!(
-                derive(REQUEST).as_deref(),
-                Some(concat!(
-                    r#"{"groups":["#,
-                    r#"{"group":"PINNED","ids":["p1","p2"]},"#,
-                    r#"{"group":"TODAY","ids":["today","today2"]},"#,
-                    r#"{"group":"YESTERDAY","ids":["yesterday"]},"#,
-                    r#"{"group":"LAST_7_DAYS","ids":["week"]},"#,
-                    r#"{"group":"EARLIER","ids":["old"]}]}"#,
-                )),
-            );
-        }
-
-        #[test]
-        fn exact_boundaries_and_pinned_priority_round_trip() {
-            // now = 1_000_000_000_000; updatedAt = now - DAY / -2*DAY / -7*DAY
-            // land in YESTERDAY / LAST_7_DAYS / EARLIER, and a pinned future
-            // conversation stays PINNED instead of falling into TODAY.
-            let json = concat!(
-                r#"{"conversations":["#,
-                r#"{"id":"pinned-future","pinned":true,"updatedAt":9999999999999},"#,
-                r#"{"id":"today","pinned":false,"updatedAt":9999999999999},"#,
-                r#"{"id":"yesterday","pinned":false,"updatedAt":999913600000},"#,
-                r#"{"id":"week","pinned":false,"updatedAt":999827200000},"#,
-                r#"{"id":"earlier","pinned":false,"updatedAt":999395200000}"#,
-                r#"],"now":1000000000000}"#,
-            );
-            assert_eq!(
-                derive(json).as_deref(),
-                Some(concat!(
-                    r#"{"groups":["#,
-                    r#"{"group":"PINNED","ids":["pinned-future"]},"#,
-                    r#"{"group":"TODAY","ids":["today"]},"#,
-                    r#"{"group":"YESTERDAY","ids":["yesterday"]},"#,
-                    r#"{"group":"LAST_7_DAYS","ids":["week"]},"#,
-                    r#"{"group":"EARLIER","ids":["earlier"]}]}"#,
-                )),
-            );
-        }
-
-        #[test]
-        fn empty_conversations_round_trip_to_no_groups() {
-            assert_eq!(
-                derive(r#"{"conversations":[],"now":0}"#).as_deref(),
-                Some(r#"{"groups":[]}"#),
-            );
-        }
-
-        #[test]
-        fn unknown_fields_are_ignored() {
-            let json = concat!(
-                r#"{"future":1,"conversations":["#,
-                r#"{"id":"t1","pinned":false,"updatedAt":1700000000000,"future":true}"#,
-                r#"],"now":1700000000000,"futureNow":false}"#,
-            );
-            assert_eq!(
-                derive(json).as_deref(),
-                Some(r#"{"groups":[{"group":"TODAY","ids":["t1"]}]}"#),
-            );
-        }
-
-        #[test]
-        fn invalid_requests_return_none_without_panicking() {
-            for bad in [
-                "",
-                "   ",
-                "not json",
-                "null",
-                "[]",
-                "{}",
-                // Missing required fields.
-                r#"{"conversations":[]}"#,
-                r#"{"now":1700000000000}"#,
-                r#"{"conversations":[{"id":"a","updatedAt":0}],"now":0}"#,
-                r#"{"conversations":[{"id":"a","pinned":false}],"now":0}"#,
-                r#"{"conversations":[{"pinned":false,"updatedAt":0}],"now":0}"#,
-                // Wrong field types.
-                r#"{"conversations":"nope","now":0}"#,
-                r#"{"conversations":[],"now":"0"}"#,
-                r#"{"conversations":[],"now":0.5}"#,
-                r#"{"conversations":[{"id":"a","pinned":"false","updatedAt":0}],"now":0}"#,
-                r#"{"conversations":[{"id":"a","pinned":false,"updatedAt":"0"}],"now":0}"#,
-            ] {
-                assert_eq!(derive(bad), None, "bad request: {bad}");
-            }
-        }
-
-        #[test]
-        fn guarded_catches_a_panic_at_the_ffi_boundary() {
-            assert_eq!(guarded(7_u32, || panic!("simulated derivation panic")), 7);
-            assert_eq!(guarded(7_u32, || 11), 11);
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_historyGroups(
-    env: JNIEnv,
-    _: JObject,
-    request_json: JString,
-) -> jstring {
-    history_groups::guarded(null_mut(), || {
-        let Some(request_json) = string(&env, &request_json) else {
-            return null_mut();
-        };
-        match history_groups::derive(&request_json) {
-            Some(response) => output(&env, &response),
-            None => null_mut(),
-        }
-    })
-}
-
 /// Stateless share-export derivations (`chat-ui::share_export`): share file
 /// name, plain text and Markdown.
 ///
 /// This module is deliberately **not** a state registry: there is no handle,
 /// no `NEXT_HANDLE`, no map and nothing retained between calls, so the
-/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay unchanged. Every call is a pure
+/// stateful JNI registries (`composer_ui`, `share_selection`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay unchanged. Every call is a pure
 /// function of its arguments; there is no shared mutable state, so it is safe
 /// from any thread and safe to call concurrently.
 ///
@@ -5853,9 +4578,8 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_textChunksFree(
 ///
 /// This module is deliberately **not** a state registry: there is no handle, no
 /// `NEXT_HANDLE`, no map and nothing retained between calls, so the
-/// stateful JNI registries (`composer_ui`, `selection`, `share_selection`,
-/// `history_search`, `settings_nav`, `onboarding`,
-/// `chat_selection`) stay unchanged. Every call parses one
+/// stateful JNI registries (`composer_ui`, `share_selection`, `settings_nav`,
+/// `onboarding`, `chat_selection`) stay unchanged. Every call parses one
 /// request JSON, runs the pure derivation and returns one response JSON; there
 /// is no shared mutable state, so it is safe from any thread and safe to call
 /// concurrently.
@@ -13251,201 +11975,6 @@ pub extern "system" fn Java_com_simplechat_app_data_NativeCore_inputPanelUiState
 ) -> jstring {
     input_panel_ui_state::guarded(null_mut(), || {
         let Some(snapshot) = input_panel_ui_state::snapshot(handle) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-mod row_menu_state {
-    use chat_ui::RowMenuState;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicI64, Ordering};
-    use std::sync::{Mutex, MutexGuard, OnceLock};
-
-    static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
-    static HANDLES: OnceLock<Mutex<HashMap<i64, Box<Mutex<RowMenuState>>>>> = OnceLock::new();
-
-    fn registry() -> MutexGuard<'static, HashMap<i64, Box<Mutex<RowMenuState>>>> {
-        HANDLES
-            .get_or_init(|| Mutex::new(HashMap::new()))
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub(super) fn guarded<T>(fallback: T, body: impl FnOnce() -> T) -> T {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or(fallback)
-    }
-
-    pub(super) fn create(restore_json: Option<&str>) -> i64 {
-        let state = match restore_json {
-            Some(json) => RowMenuState::restore(json).unwrap_or_default(),
-            None => RowMenuState::default(),
-        };
-        let mut handles = registry();
-        let mut id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        while id <= 0 || handles.contains_key(&id) {
-            if id <= 0 {
-                NEXT_HANDLE.store(1, Ordering::Relaxed);
-            }
-            id = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
-        }
-        handles.insert(id, Box::new(Mutex::new(state)));
-        id
-    }
-
-    pub(super) fn dispatch(handle: i64, event_json: &str) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let mut state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.apply_json(event_json).ok()?;
-        let snapshot = next.to_json().ok()?;
-        *state = next;
-        Some(snapshot)
-    }
-
-    pub(super) fn snapshot(handle: i64) -> Option<String> {
-        if handle == 0 {
-            return None;
-        }
-        let handles = registry();
-        let cell = handles.get(&handle)?;
-        let state = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.to_json().ok()
-    }
-
-    pub(super) fn free(handle: i64) -> bool {
-        if handle == 0 {
-            return false;
-        }
-        registry().remove(&handle).is_some()
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        const DEFAULT_JSON: &str = r#"{"openTarget":null}"#;
-
-        #[test]
-        fn zero_and_unknown_handles_are_rejected_without_panicking() {
-            assert!(!free(0));
-            assert_eq!(dispatch(0, r#"{"type":"open","target":"favorite:1"}"#), None);
-            assert_eq!(snapshot(0), None);
-            for bad in [-1, 4_000_000_000, i64::MAX, i64::MIN] {
-                assert_eq!(dispatch(bad, r#"{"type":"open","target":"favorite:1"}"#), None);
-                assert_eq!(snapshot(bad), None);
-                assert!(!free(bad));
-            }
-        }
-
-        #[test]
-        fn lifecycle_open_replace_close_and_free() {
-            let handle = create(None);
-            assert_ne!(handle, 0);
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-
-            let favorite = dispatch(handle, r#"{"type":"open","target":"favorite:1"}"#).unwrap();
-            assert_eq!(favorite, r#"{"openTarget":"favorite:1"}"#);
-            let folder = dispatch(handle, r#"{"type":"open","target":"folder:f1"}"#).unwrap();
-            assert_eq!(folder, r#"{"openTarget":"folder:f1"}"#);
-            // Malformed event rejected, state unchanged.
-            assert_eq!(dispatch(handle, r#"{"type":"open","target":7}"#), None);
-            assert_eq!(snapshot(handle).as_deref(), Some(folder.as_str()));
-
-            let closed = dispatch(handle, r#"{"type":"close","future":1}"#).unwrap();
-            assert_eq!(closed, DEFAULT_JSON);
-            assert_eq!(dispatch(handle, r#"{"type":"close"}"#).as_deref(), Some(DEFAULT_JSON));
-            // Blank target is same as no open menu.
-            let _ = dispatch(handle, r#"{"type":"open","target":"folder:f2"}"#);
-            assert_eq!(dispatch(handle, r#"{"type":"open","target":"   "}"#).as_deref(), Some(DEFAULT_JSON));
-            assert_eq!(dispatch(handle, r#"{"type":"reset"}"#).as_deref(), Some(DEFAULT_JSON));
-
-            assert!(free(handle));
-            assert!(!free(handle));
-            assert_eq!(snapshot(handle), None);
-            assert_eq!(dispatch(handle, r#"{"type":"open","target":"favorite:1"}"#), None);
-        }
-
-        #[test]
-        fn restore_cleans_and_bad_restore_falls_back() {
-            for bad in [
-                "",
-                "  ",
-                "[]",
-                "not json",
-                r#"{"openTarget":7}"#,
-                r#"{"openTarget":false}"#,
-                r#"{"openTarget":[]}"#,
-            ] {
-                let handle = create(Some(bad));
-                assert_ne!(handle, 0);
-                assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-                assert!(free(handle));
-            }
-
-            let handle = create(Some(r#"{"openTarget":"   ","future":1}"#));
-            assert_eq!(snapshot(handle).as_deref(), Some(DEFAULT_JSON));
-            assert!(free(handle));
-            let handle = create(Some(r#"{"openTarget":"history:conv-1","future":1}"#));
-            assert_eq!(snapshot(handle).as_deref(), Some(r#"{"openTarget":"history:conv-1"}"#));
-            let reset = dispatch(handle, r#"{"type":"reset"}"#).unwrap();
-            assert_eq!(reset, DEFAULT_JSON);
-            assert!(free(handle));
-        }
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rowMenuStateNew(
-    env: JNIEnv,
-    _: JObject,
-    restore_json: JString,
-) -> jlong {
-    row_menu_state::guarded(0, || {
-        let restore = string(&env, &restore_json);
-        row_menu_state::create(restore.as_deref())
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rowMenuStateFree(
-    _: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) {
-    let _ = row_menu_state::guarded(false, || row_menu_state::free(handle));
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rowMenuStateDispatch(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-    event_json: JString,
-) -> jstring {
-    row_menu_state::guarded(null_mut(), || {
-        let Some(event_json) = string(&env, &event_json) else {
-            return null_mut();
-        };
-        let Some(snapshot) = row_menu_state::dispatch(handle, &event_json) else {
-            return null_mut();
-        };
-        output(&env, &snapshot)
-    })
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_simplechat_app_data_NativeCore_rowMenuStateSnapshot(
-    env: JNIEnv,
-    _: JObject,
-    handle: jlong,
-) -> jstring {
-    row_menu_state::guarded(null_mut(), || {
-        let Some(snapshot) = row_menu_state::snapshot(handle) else {
             return null_mut();
         };
         output(&env, &snapshot)

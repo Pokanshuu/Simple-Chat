@@ -1,6 +1,5 @@
 package com.simplechat.app.ui.history
 
-import com.simplechat.app.data.NativeCore
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.ConversationSearchHit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,31 +11,33 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Cross-language contract + controller behaviour for the Rust history-search
- * page lifecycle (`chat_ui::history_search::HistorySearchState`), and the
- * compatibility projection the `HistoryViewModel` publishes as `searchPage`.
+ * Pure-JVM behaviour tests for the Kotlin history-search page lifecycle
+ * (`HistorySearchState.kt`) and its Compose-facing controller, plus the
+ * compatibility projection `HistoryViewModel` publishes as `searchPage`.
  *
- * The DTO/wire tests run everywhere. The controller and page-flow tests exercise
- * the real `android-bridge` JNI library and therefore only run where NativeCore
- * is enabled (the `:android-app` module); a module with `RUST_ENABLED=false`
- * skips them via JUnit assumptions.
- *
- * `HistoryViewModel` itself needs Android's `Main` dispatcher, `android.util.Log`
- * and a Room-backed `ChatRepository`, none of which are available in this plain
- * JUnit setup. The last group therefore drives the production
- * [HistorySearchPageFlow] and the production commit helpers
- * (`HistorySearchController.commitResults` / `commitFailure`, shared with the
- * ViewModel) through the same sequences the device regressions use
- * (`HotfixRegression` 100→109, immediate loading/cleared hits, empty result;
- * `SearchNavigationRegression` 25/24-hit pages and `history.query`).
+ * Two full suites live in this file so the JNI boundary removal dropped no
+ * assertion:
+ * - the 35 former Rust `history_search.rs` tests (wire shapes, updateQuery /
+ *   loadMore / results / failed / restart transitions, generation staleness,
+ *   paging arithmetic, restore normalization and event rejection), ported
+ *   one-for-one to the pure state machine;
+ * - the 33 former controller tests (DTO encoding, raw event dispatch, paging,
+ *   failure/retry, restart, save/restore, corrupt restore, closed controller,
+ *   independent controllers, and the `HistorySearchPageFlow` + `commitResults`
+ *   / `commitFailure` production protocol). They are now plain JUnit with no
+ *   `Assume` gates: `HistoryViewModel` itself still needs Android's `Main`
+ *   dispatcher / `android.util.Log` / a Room-backed repository, so the page-flow
+ *   tests drive the production projection and commit helpers directly through
+ *   the same sequences the device regressions use (`HotfixRegression`
+ *   100→109, immediate loading/cleared hits, empty result;
+ *   `SearchNavigationRegression` 25/24-hit pages and `history.query`).
  */
 class HistorySearchControllerTest {
     private companion object {
-        // Byte-for-byte shapes locked in `crates/chat-ui/src/history_search.rs`
+        // Byte-for-byte shapes locked in the former `history_search.rs`
         // (`default_state_json_is_locked` / `searching_state_json_is_locked_...`).
         const val DEFAULT_JSON =
             """{"query":"","limit":100,"isLoading":false,"hasMore":false,"failed":false,"generation":0}"""
@@ -48,13 +49,6 @@ class HistorySearchControllerTest {
             """{"query":"needle","limit":200,"isLoading":true,"hasMore":true,"failed":false,"generation":2}"""
         const val FAILED_KEPT_JSON =
             """{"query":"needle","limit":200,"isLoading":false,"hasMore":true,"failed":true,"generation":2}"""
-    }
-
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; native history-search tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
     }
 
     /** [count] distinct hits with stable ids, mirroring Room's `limit + 1` lookahead rows. */
@@ -76,10 +70,786 @@ class HistorySearchControllerTest {
         messageCreatedAt = 1_000L + index,
     )
 
-    // ── DTO ↔ Rust wire contract (pure Kotlin, no native library) ────────────
+    // ── State-machine helpers ─────────────────────────────────────────────────
+
+    private fun state(json: String): HistorySearchStateDto =
+        decodeHistorySearchState(json) ?: error("expected valid state json: $json")
+
+    private fun save(state: HistorySearchStateDto): String =
+        HistorySearchJson.encodeToString(HistorySearchStateDto.serializer(), state)
+
+    private fun event(json: String): HistorySearchEvent =
+        parseHistorySearchEvent(json) ?: error("expected valid event json: $json")
+
+    private fun apply(state: HistorySearchStateDto, event: HistorySearchEvent): HistorySearchStateDto {
+        val next = state.apply(event)
+        assertTrue("invariant broken by $event: $next", next.invariantsHold())
+        return next
+    }
+
+    /** Applies one wire-shape event to [state] and checks the invariants. */
+    private fun on(state: HistorySearchStateDto, json: String): HistorySearchStateDto =
+        apply(state, event(json))
+
+    private fun query(value: String): HistorySearchEvent = HistorySearchEvent.UpdateQuery(value)
+
+    private fun results(generation: Long, received: Int): HistorySearchEvent =
+        HistorySearchEvent.Results(generation, received)
+
+    private fun failed(generation: Long, keepHits: Boolean): HistorySearchEvent =
+        HistorySearchEvent.Failed(generation, keepHits)
+
+    private fun restart(keepHits: Boolean): HistorySearchEvent = HistorySearchEvent.Restart(keepHits)
+
+    /** Search "needle" and accept a first page of [limit] rows out of `limit + 1` fetched. */
+    private fun sampleFirstPage(limit: Int): HistorySearchStateDto {
+        var next = apply(HistorySearchStateDto(), query("needle"))
+        next = apply(next, results(1, limit + 1))
+        return next
+    }
+
+    // ══ Pure state machine: former Rust `history_search` tests ═══════════════
+
+    // ── Wire shape ────────────────────────────────────────────────────────────
 
     @Test
-    fun defaultDtoMatchesRustDefaultsAndEncodesByteForByte() {
+    fun defaultStateJsonIsLocked() {
+        val default = HistorySearchStateDto()
+        assertEquals(default, state(DEFAULT_JSON))
+        assertEquals(DEFAULT_JSON, save(default))
+        assertTrue(default.invariantsHold())
+    }
+
+    @Test
+    fun searchingStateJsonIsLockedAndCamelCase() {
+        val loading = apply(HistorySearchStateDto(), query("needle"))
+        assertEquals(
+            """{"query":"needle","limit":100,"isLoading":true,"hasMore":false,"failed":false,"generation":1}""",
+            save(loading),
+        )
+        assertEquals(loading, state(save(loading)))
+
+        val more = apply(loading, results(1, 101))
+        assertEquals(
+            """{"query":"needle","limit":100,"isLoading":false,"hasMore":true,"failed":false,"generation":1}""",
+            save(more),
+        )
+        val paging = apply(more, HistorySearchEvent.LoadMore)
+        assertEquals(
+            """{"query":"needle","limit":200,"isLoading":true,"hasMore":true,"failed":false,"generation":2}""",
+            save(paging),
+        )
+        val keptFailure = apply(paging, failed(2, true))
+        assertEquals(
+            """{"query":"needle","limit":200,"isLoading":false,"hasMore":true,"failed":true,"generation":2}""",
+            save(keptFailure),
+        )
+        val restarted = apply(keptFailure, restart(false))
+        assertEquals(
+            """{"query":"needle","limit":200,"isLoading":true,"hasMore":false,"failed":false,"generation":3}""",
+            save(restarted),
+        )
+    }
+
+    @Test
+    fun eventJsonShapesAreLocked() {
+        val cases = listOf(
+            query("needle") to """{"type":"updateQuery","value":"needle"}""",
+            HistorySearchEvent.LoadMore to """{"type":"loadMore"}""",
+            results(2, 150) to """{"type":"results","generation":2,"received":150}""",
+            failed(2, true) to """{"type":"failed","generation":2,"keepHits":true}""",
+            failed(2, false) to """{"type":"failed","generation":2,"keepHits":false}""",
+            restart(false) to """{"type":"restart","keepHits":false}""",
+            restart(true) to """{"type":"restart","keepHits":true}""",
+        )
+        for ((value, json) in cases) {
+            assertEquals(json, value.toJson())
+            assertEquals(value, event(json))
+        }
+
+        // `keepHits` is optional on the two retry-ish events; omitting it means
+        // "do not keep hits" (plain failed page / options re-search).
+        assertEquals(failed(2, false), event("""{"type":"failed","generation":2}"""))
+        assertEquals(restart(false), event("""{"type":"restart"}"""))
+    }
+
+    // ── updateQuery ───────────────────────────────────────────────────────────
+
+    @Test
+    fun updateQueryStartsASearchAndPreservesTheRawValue() {
+        val next = apply(HistorySearchStateDto(), query("  needle  "))
+        assertEquals("  needle  ", next.query)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, next.limit)
+        assertTrue(next.isLoading)
+        assertFalse(next.hasMore)
+        assertFalse(next.failed)
+        assertEquals(1L, next.generation)
+    }
+
+    @Test
+    fun sameQueryIsANoOp() {
+        val failedPage = apply(sampleFirstPage(100), failed(1, false))
+        // Same raw value after a failure: no retry, no reset, no bump.
+        assertEquals(failedPage, apply(failedPage, query("needle")))
+        // Even when the current state is loading a first page.
+        val loading = apply(HistorySearchStateDto(), query("needle"))
+        assertEquals(loading, apply(loading, query("needle")))
+    }
+
+    @Test
+    fun whitespaceQueryIsBlankButPreserved() {
+        val next = apply(HistorySearchStateDto(), query("   "))
+        assertEquals("   ", next.query)
+        assertEquals(next, HistorySearchStateDto().apply(query("   ")))
+        assertFalse(next.isLoading)
+        assertFalse(next.hasMore)
+        assertFalse(next.failed)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, next.limit)
+        assertEquals(1L, next.generation)
+        assertTrue(next.invariantsHold())
+
+        // Typing after whitespace is a new query that starts loading.
+        val typed = apply(next, query("  x"))
+        assertEquals("  x", typed.query)
+        assertTrue(typed.isLoading)
+        assertEquals(2L, typed.generation)
+    }
+
+    @Test
+    fun blankQueryResetsToAnIdleEmptyPage() {
+        val loaded = apply(sampleFirstPage(100), HistorySearchEvent.LoadMore)
+        val cleared = apply(loaded, query(""))
+        assertEquals("", cleared.query)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, cleared.limit)
+        assertFalse(cleared.isLoading)
+        assertFalse(cleared.hasMore)
+        assertFalse(cleared.failed)
+        assertEquals(3L, cleared.generation)
+
+        // Blanking an already blank search is the same value: a no-op that
+        // neither bumps the generation nor revives anything.
+        val twice = apply(cleared, query(""))
+        assertEquals(cleared, twice)
+        assertEquals(3L, twice.generation)
+        assertFalse(twice.isLoading)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, twice.limit)
+
+        // A whitespace-only value differs from the empty string: it is stored
+        // raw and still is an idle blank page.
+        val spaces = apply(cleared, query("   "))
+        assertEquals("   ", spaces.query)
+        assertEquals(4L, spaces.generation)
+        assertFalse(spaces.isLoading)
+        assertFalse(spaces.hasMore)
+        assertFalse(spaces.failed)
+    }
+
+    @Test
+    fun newQueryResetsPagingAndDropsThePreviousPage() {
+        val loaded = apply(sampleFirstPage(100), HistorySearchEvent.LoadMore)
+        val withMore = apply(loaded, results(2, 201))
+        assertTrue(withMore.invariantsHold())
+        assertTrue(withMore.hasMore)
+        assertEquals(200, withMore.limit)
+
+        val next = apply(withMore, query("other"))
+        assertEquals("other", next.query)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, next.limit)
+        assertTrue(next.isLoading)
+        assertFalse("the old page's hasMore must not leak", next.hasMore)
+        assertFalse(next.failed)
+        assertEquals(3L, next.generation)
+    }
+
+    @Test
+    fun updateQuerySameValueAfterFailureDoesNotRetry() {
+        val loading = apply(HistorySearchStateDto(), query("needle"))
+        val failedPage = apply(loading, failed(1, false))
+        assertTrue(failedPage.failed)
+        assertEquals(failedPage, apply(failedPage, query("needle")))
+        // A real retry is `restart`.
+        val retried = apply(failedPage, restart(false))
+        assertTrue(retried.isLoading)
+        assertFalse(retried.failed)
+        assertEquals(2L, retried.generation)
+    }
+
+    // ── loadMore ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun loadMoreRequiresMoreResultsAndAnIdlePage() {
+        // Fresh page: nothing more to load.
+        val fresh = HistorySearchStateDto()
+        assertEquals(fresh, apply(fresh, HistorySearchEvent.LoadMore))
+
+        // First page fully consumed: hasMore is false.
+        val exhausted = apply(sampleFirstPage(100), results(1, 100))
+        assertFalse(exhausted.hasMore)
+        assertEquals(exhausted, apply(exhausted, HistorySearchEvent.LoadMore))
+
+        // While the first page is still loading.
+        val loading = apply(HistorySearchStateDto(), query("needle"))
+        assertEquals(loading, apply(loading, HistorySearchEvent.LoadMore))
+    }
+
+    @Test
+    fun loadMoreGrowsLimitAndGeneration() {
+        val first = sampleFirstPage(100)
+        assertTrue(first.hasMore)
+        val more = apply(first, HistorySearchEvent.LoadMore)
+        assertEquals("needle", more.query)
+        assertEquals(200, more.limit)
+        assertTrue(more.isLoading)
+        assertTrue("the button stays until the next page answers", more.hasMore)
+        assertFalse(more.failed)
+        assertEquals(2L, more.generation)
+
+        // A second page with 150 rows is the last one: limit 200, no more.
+        val last = apply(more, results(2, 150))
+        assertEquals(200, last.limit)
+        assertFalse(last.isLoading)
+        assertFalse(last.hasMore)
+        assertFalse(last.failed)
+        assertEquals(2L, last.generation)
+    }
+
+    @Test
+    fun loadMoreIsIgnoredWhileAlreadyLoading() {
+        val first = sampleFirstPage(100)
+        val loadingMore = apply(first, HistorySearchEvent.LoadMore)
+        assertEquals(
+            loadingMore,
+            apply(loadingMore, HistorySearchEvent.LoadMore),
+        )
+        assertEquals(200, loadingMore.limit)
+        assertEquals(2L, loadingMore.generation)
+    }
+
+    @Test
+    fun loadMoreCanWalkAcrossSeveralPages() {
+        val first = sampleFirstPage(100)
+        val secondLoading = apply(first, HistorySearchEvent.LoadMore)
+        val second = apply(secondLoading, results(2, 201))
+        assertEquals(200, second.limit)
+        assertTrue("201 fetched > 200 kept", second.hasMore)
+
+        val thirdLoading = apply(second, HistorySearchEvent.LoadMore)
+        assertEquals(300, thirdLoading.limit)
+        assertEquals(3L, thirdLoading.generation)
+        val third = apply(thirdLoading, results(3, 300))
+        assertFalse("exactly `limit` rows: no lookahead row", third.hasMore)
+        assertEquals(300, third.limit)
+
+        val afterLast = apply(third, HistorySearchEvent.LoadMore)
+        assertEquals(third, afterLast)
+    }
+
+    // ── results ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun resultsAcceptTheCurrentGenerationAndComputeHasMore() {
+        var current = apply(HistorySearchStateDto(), query("needle"))
+
+        // `limit + 1` rows fetched: the extra row becomes hasMore = true.
+        current = apply(current, results(1, 101))
+        assertFalse(current.isLoading)
+        assertTrue(current.hasMore)
+        assertFalse(current.failed)
+        assertEquals("needle", current.query)
+        assertEquals(100, current.limit)
+
+        // Exactly `limit` rows: nothing more.
+        val exact = apply(sampleFirstPage(100), results(1, 100))
+        assertFalse(exact.hasMore)
+        assertFalse(exact.isLoading)
+
+        // Nothing found still finishes the load (no stuck spinner).
+        val empty = apply(sampleFirstPage(100), results(1, 0))
+        assertFalse(empty.isLoading)
+        assertFalse(empty.hasMore)
+        assertFalse(empty.failed)
+        assertEquals(1L, empty.generation)
+
+        // The boundary follows the current limit, not a hard-coded 100.
+        val paging = apply(sampleFirstPage(100), HistorySearchEvent.LoadMore)
+        val atLimit = apply(paging, results(2, 200))
+        assertFalse(atLimit.hasMore)
+        val overLimit = apply(paging, results(2, 201))
+        assertTrue(overLimit.hasMore)
+    }
+
+    @Test
+    fun resultsForTheSameGenerationCanRefreshThePage() {
+        // A Room flow may re-emit for the same in-flight search after a DB
+        // change; each emission replaces the page, exactly like the old collect.
+        val first = sampleFirstPage(100)
+        val fewer = apply(first, results(1, 50))
+        assertEquals(100, fewer.limit)
+        assertFalse(fewer.isLoading)
+        assertFalse(fewer.hasMore)
+        assertEquals(1L, fewer.generation)
+
+        val moreAgain = apply(fewer, results(1, 150))
+        assertTrue(moreAgain.hasMore)
+        assertFalse(moreAgain.failed)
+    }
+
+    @Test
+    fun staleResultsAreIgnored() {
+        // Loading "other" (generation 2): an answer for generation 1 arrives
+        // late and must not finish the current load or set hasMore.
+        val loading = apply(
+            apply(HistorySearchStateDto(), query("first")),
+            query("other"),
+        )
+        val stale = apply(loading, results(1, 101))
+        assertEquals(loading, stale)
+        assertTrue(stale.isLoading)
+        assertFalse(stale.hasMore)
+
+        // A future/unknown generation is ignored too.
+        val future = apply(loading, results(3, 101))
+        assertEquals(loading, future)
+        // Generation 0 was never a request generation.
+        val zero = apply(loading, results(0, 101))
+        assertEquals(loading, zero)
+    }
+
+    @Test
+    fun resultsAreIgnoredForABlankQuery() {
+        val default = HistorySearchStateDto()
+        assertEquals(default, apply(default, results(0, 101)))
+
+        val blank = apply(apply(default, query("x")), query(""))
+        assertFalse(blank.isLoading)
+        assertEquals(blank, apply(blank, results(blank.generation, 101)))
+    }
+
+    @Test
+    fun oldQueryResultsCannotOverwriteANewQuery() {
+        val first = sampleFirstPage(100)
+        val secondQuery = apply(first, query("second"))
+        assertTrue(secondQuery.isLoading)
+        assertEquals(2L, secondQuery.generation)
+
+        // Old generation: ignored, new query keeps loading with no hasMore.
+        assertEquals(secondQuery, apply(secondQuery, results(1, 101)))
+
+        // Current generation: accepted under the new query.
+        val answered = apply(secondQuery, results(2, 3))
+        assertEquals("second", answered.query)
+        assertFalse(answered.isLoading)
+        assertFalse(answered.hasMore)
+        assertEquals(2L, answered.generation)
+    }
+
+    @Test
+    fun staleLoadMoreResultsCannotOverwriteANewQuery() {
+        val first = sampleFirstPage(100)
+        val paging = apply(first, HistorySearchEvent.LoadMore)
+        assertEquals(200, paging.limit)
+        assertEquals(2L, paging.generation)
+
+        // User types a new keyword while the second page is in flight.
+        val nextQuery = apply(paging, query("second"))
+        assertEquals(100, nextQuery.limit)
+        assertTrue(nextQuery.isLoading)
+        assertEquals(3L, nextQuery.generation)
+
+        // The old load-more answer (generation 2) arrives late: ignored.
+        val late = apply(nextQuery, results(2, 250))
+        assertEquals(nextQuery, late)
+        assertEquals(100, late.limit)
+        assertEquals("second", late.query)
+
+        // The new query's own answer is accepted with its own page size.
+        val answered = apply(late, results(3, 25))
+        assertFalse(answered.isLoading)
+        assertFalse(answered.hasMore)
+        assertEquals("second", answered.query)
+        assertEquals(100, answered.limit)
+    }
+
+    @Test
+    fun staleLoadMoreResultsCannotOverwriteARestartedSearch() {
+        val first = sampleFirstPage(100)
+        val paging = apply(first, HistorySearchEvent.LoadMore)
+        assertEquals(2L, paging.generation)
+
+        // Options changed while the load-more was in flight: same query, reset
+        // page, new generation. The limit stays where the user expanded it.
+        val restarted = apply(paging, restart(false))
+        assertEquals("needle", restarted.query)
+        assertEquals(200, restarted.limit)
+        assertTrue(restarted.isLoading)
+        assertFalse(restarted.hasMore)
+        assertEquals(3L, restarted.generation)
+
+        // The old load-more answer (generation 2) must not flip the restart.
+        assertEquals(restarted, apply(restarted, results(2, 250)))
+
+        // The restarted request (generation 3) is accepted.
+        val answered = apply(restarted, results(3, 150))
+        assertFalse(answered.isLoading)
+        assertFalse(answered.hasMore)
+        assertEquals(200, answered.limit)
+    }
+
+    // ── failed ────────────────────────────────────────────────────────────────
+
+    @Test
+    fun failedFirstPageIsAPlainFailedPage() {
+        val loading = apply(HistorySearchStateDto(), query("needle"))
+        val plain = apply(loading, failed(1, false))
+        assertEquals(
+            """{"query":"needle","limit":100,"isLoading":false,"hasMore":false,"failed":true,"generation":1}""",
+            save(plain),
+        )
+        assertTrue(plain.invariantsHold())
+
+        // Omitting `keepHits` on the wire is the same as false.
+        assertEquals(plain, on(loading, """{"type":"failed","generation":1}"""))
+    }
+
+    @Test
+    fun failedLoadMoreKeepsHasMoreAndCanBeRetried() {
+        val first = sampleFirstPage(100)
+        val paging = apply(first, HistorySearchEvent.LoadMore)
+        val kept = apply(paging, failed(2, true))
+        assertFalse(kept.isLoading)
+        assertTrue(kept.failed)
+        assertTrue("the kept page can still be paginated / retried", kept.hasMore)
+        assertEquals(200, kept.limit)
+        assertEquals(2L, kept.generation)
+
+        // Retry: allowed even though failed, because loading is done and
+        // hasMore is still set. A new attempt clears the failure.
+        val retried = apply(kept, HistorySearchEvent.LoadMore)
+        assertEquals(300, retried.limit)
+        assertTrue(retried.isLoading)
+        assertFalse(retried.failed)
+        assertTrue(retried.hasMore)
+        assertEquals(3L, retried.generation)
+
+        // Answer for the retry clears everything and ends paging.
+        val answered = apply(retried, results(3, 120))
+        assertFalse(answered.isLoading)
+        assertFalse(answered.failed)
+        assertFalse(answered.hasMore)
+        assertEquals(300, answered.limit)
+        assertEquals(3L, answered.generation)
+    }
+
+    @Test
+    fun failedWithoutKeptHitsClearsHasMore() {
+        // Even if a previous page had more, a failure that does not keep the
+        // hits becomes a plain failed page (old `SearchPage(query, failed=true)`).
+        val first = sampleFirstPage(100)
+        val paging = apply(first, HistorySearchEvent.LoadMore)
+        val plain = apply(paging, failed(2, false))
+        assertFalse(plain.isLoading)
+        assertTrue(plain.failed)
+        assertFalse(plain.hasMore)
+        assertEquals(200, plain.limit)
+
+        // No load-more retry is offered from a plain failed page.
+        assertEquals(plain, apply(plain, HistorySearchEvent.LoadMore))
+
+        // The same holds for a failure on a refreshed page for the same
+        // generation (first page had hasMore, a later emission failed).
+        val refreshed = apply(first, failed(1, false))
+        assertTrue(refreshed.failed)
+        assertFalse(refreshed.hasMore)
+    }
+
+    @Test
+    fun staleFailureIsIgnored() {
+        // Old query failing after the user already typed a new one.
+        val first = apply(HistorySearchStateDto(), query("first"))
+        val second = apply(first, query("second"))
+        assertEquals(second, apply(second, failed(1, false)))
+        assertEquals(second, apply(second, failed(1, true)))
+        assertTrue(second.isLoading)
+        assertFalse(second.failed)
+
+        // Old load-more failing after an options restart.
+        val firstPage = sampleFirstPage(100)
+        val paging = apply(firstPage, HistorySearchEvent.LoadMore)
+        val restarted = apply(paging, restart(false))
+        val stale = apply(restarted, failed(2, true))
+        assertEquals(restarted, stale)
+        assertTrue(stale.isLoading)
+        assertFalse(stale.failed)
+        assertFalse(stale.hasMore)
+
+        // Unknown/future generation is ignored as well.
+        assertEquals(restarted, apply(restarted, failed(99, false)))
+    }
+
+    @Test
+    fun failureIsIgnoredForABlankQuery() {
+        val default = HistorySearchStateDto()
+        assertEquals(default, apply(default, failed(0, false)))
+
+        val blank = apply(apply(default, query("x")), query(""))
+        assertEquals(blank, apply(blank, failed(blank.generation, true)))
+        assertFalse(blank.failed)
+    }
+
+    // ── restart / options re-search ───────────────────────────────────────────
+
+    @Test
+    fun restartClearsThePageButKeepsLimitAndQuery() {
+        val first = sampleFirstPage(100)
+        val paging = apply(first, HistorySearchEvent.LoadMore)
+        val second = apply(paging, results(2, 150))
+        assertEquals(200, second.limit)
+
+        val restarted = apply(second, restart(false))
+        assertEquals("needle", restarted.query)
+        assertEquals(200, restarted.limit)
+        assertTrue(restarted.isLoading)
+        assertFalse(restarted.hasMore)
+        assertFalse(restarted.failed)
+        assertEquals(3L, restarted.generation)
+    }
+
+    @Test
+    fun restartWithKeepHitsPreservesHasMore() {
+        val paging = apply(sampleFirstPage(100), HistorySearchEvent.LoadMore)
+        val kept = apply(paging, failed(2, true))
+
+        val retried = apply(kept, restart(true))
+        assertEquals("needle", retried.query)
+        assertEquals(200, retried.limit)
+        assertTrue(retried.isLoading)
+        assertTrue("kept hits stay paginatable", retried.hasMore)
+        assertFalse("a new attempt clears the previous failure", retried.failed)
+        assertEquals(3L, retried.generation)
+
+        // Answer for the retry is accepted and finishes the page.
+        val answered = apply(retried, results(3, 120))
+        assertFalse(answered.isLoading)
+        assertFalse(answered.hasMore)
+        assertFalse(answered.failed)
+    }
+
+    @Test
+    fun restartRecoversFromAFailedFirstPage() {
+        val loading = apply(HistorySearchStateDto(), query("needle"))
+        val failedPage = apply(loading, failed(1, false))
+        val retried = apply(failedPage, restart(false))
+        assertTrue(retried.isLoading)
+        assertFalse(retried.failed)
+        assertFalse(retried.hasMore)
+        assertEquals(100, retried.limit)
+        assertEquals(2L, retried.generation)
+
+        val answered = apply(retried, results(2, 101))
+        assertFalse(answered.isLoading)
+        assertTrue(answered.hasMore)
+        assertFalse(answered.failed)
+        assertEquals(2L, answered.generation)
+    }
+
+    @Test
+    fun restartOnABlankQueryResetsToIdle() {
+        val default = HistorySearchStateDto()
+        val restarted = apply(default, restart(false))
+        assertEquals("", restarted.query)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, restarted.limit)
+        assertFalse(restarted.isLoading)
+        assertFalse(restarted.hasMore)
+        assertFalse(restarted.failed)
+        assertEquals(1L, restarted.generation)
+
+        val blank = apply(apply(default, query("x")), query("  "))
+        val normalized = apply(blank, restart(true))
+        assertEquals("  ", normalized.query)
+        assertFalse(normalized.isLoading)
+        assertFalse(normalized.hasMore)
+        assertFalse(normalized.failed)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, normalized.limit)
+        assertEquals(blank.generation + 1, normalized.generation)
+    }
+
+    @Test
+    fun restartInvalidatesThePreviousGeneration() {
+        val first = sampleFirstPage(100)
+        assertTrue(first.hasMore)
+        val restarted = apply(first, restart(false))
+        assertEquals(2L, restarted.generation)
+
+        // In-flight first-page refresh for generation 1 arrives late.
+        assertEquals(restarted, apply(restarted, results(1, 101)))
+        // The restarted attempt itself can answer.
+        val answered = apply(restarted, results(2, 101))
+        assertTrue(answered.hasMore)
+        assertEquals("needle", answered.query)
+    }
+
+    // ── generation accounting ─────────────────────────────────────────────────
+
+    @Test
+    fun generationIsMonotonicAndIgnoredEventsDoNotBumpIt() {
+        var current = HistorySearchStateDto()
+        assertEquals(0L, current.generation)
+
+        current = apply(current, query("a")) // 1
+        current = apply(current, results(1, 101)) // unchanged
+        assertEquals(1L, current.generation)
+
+        // Rejected events: stale result, stale failure, loadMore while loading
+        // (state is settled here, so force loading first).
+        assertEquals(1L, apply(current, results(0, 10)).generation)
+        assertEquals(1L, apply(current, failed(0, false)).generation)
+
+        current = apply(current, HistorySearchEvent.LoadMore) // 2
+        assertEquals(2L, current.generation)
+        assertEquals(2L, apply(current, HistorySearchEvent.LoadMore).generation)
+
+        current = apply(current, failed(2, true)) // unchanged
+        current = apply(current, restart(false)) // 3
+        assertEquals(3L, current.generation)
+        current = apply(current, results(3, 10)) // unchanged
+        current = apply(current, query("b")) // 4
+        current = apply(current, query("")) // 5
+        current = apply(current, restart(false)) // 6 (blank restart still bumps)
+        assertEquals(6L, current.generation)
+        current = apply(current, query("c")) // 7
+        assertEquals(7L, current.generation)
+        assertTrue(current.isLoading)
+    }
+
+    // ── restore ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun restoreRoundTripsAMidSearchSnapshot() {
+        val first = sampleFirstPage(100)
+        val paging = apply(first, HistorySearchEvent.LoadMore)
+        val snapshot = apply(paging, failed(2, true))
+        val json = save(snapshot)
+
+        val restored = state(json)
+        assertEquals(snapshot, restored)
+        assertTrue(restored.invariantsHold())
+        // A restored snapshot is still a live state machine: its generation is
+        // the one Kotlin would submit results for.
+        assertEquals(2L, restored.generation)
+        val retried = apply(restored, HistorySearchEvent.LoadMore)
+        assertEquals(3L, retried.generation)
+        assertEquals(300, retried.limit)
+    }
+
+    @Test
+    fun restoreRejectsMalformedOrWrongShapedJson() {
+        // Blank restores the default.
+        assertEquals(HistorySearchStateDto(), state(""))
+        assertEquals(HistorySearchStateDto(), state("   "))
+
+        for (bad in listOf(
+            "not json",
+            "{",
+            "[]",
+            "null",
+            "\"needle\"",
+            "100",
+            """{"query":1}""",
+            """{"limit":"100"}""",
+            """{"isLoading":"yes"}""",
+            """{"hasMore":1}""",
+            """{"failed":null}""",
+            """{"generation":-1}""",
+            """{"generation":1.5}""",
+            """{"limit":-100}""",
+        )) {
+            assertNull("expected restore to reject $bad", decodeHistorySearchState(bad))
+        }
+    }
+
+    @Test
+    fun restoreRepairsInconsistentSnapshots() {
+        // Unknown fields are ignored, missing fields take defaults.
+        val partial = state("""{"query":"needle","futureField":{"nested":true}}""")
+        assertEquals(HistorySearchStateDto(query = "needle"), partial)
+
+        // A blank query drops the limit and every active flag, but keeps the
+        // generation.
+        val blank = state(
+            """{"query":"   ","limit":300,"isLoading":true,"hasMore":true,"failed":true,"generation":9}""",
+        )
+        assertEquals("   ", blank.query)
+        assertEquals(HISTORY_SEARCH_PAGE_SIZE, blank.limit)
+        assertFalse(blank.isLoading)
+        assertFalse(blank.hasMore)
+        assertFalse(blank.failed)
+        assertEquals(9L, blank.generation)
+        assertTrue(blank.invariantsHold())
+
+        // A limit that is not a positive multiple of the page size falls back.
+        for (badLimit in listOf(0, 1, 99, 101, 150, 250)) {
+            val repaired = state("""{"query":"needle","limit":$badLimit}""")
+            assertEquals(HISTORY_SEARCH_PAGE_SIZE, repaired.limit)
+            assertTrue(repaired.invariantsHold())
+        }
+
+        // Loading and failed together: the in-flight attempt wins and the
+        // stale failure is dropped.
+        val both = state(
+            """{"query":"needle","limit":200,"isLoading":true,"hasMore":true,"failed":true,"generation":4}""",
+        )
+        assertTrue(both.isLoading)
+        assertFalse(both.failed)
+        assertTrue(both.hasMore)
+        assertEquals(200, both.limit)
+        assertEquals(4L, both.generation)
+        assertTrue(both.invariantsHold())
+
+        // A consistent snapshot survives untouched.
+        val active = state(
+            """{"query":"needle","limit":200,"isLoading":false,"hasMore":true,"failed":true,"generation":4}""",
+        )
+        assertFalse(active.isLoading)
+        assertTrue(active.hasMore)
+        assertTrue(active.failed)
+        assertEquals(200, active.limit)
+        assertEquals(4L, active.generation)
+        assertTrue(active.invariantsHold())
+    }
+
+    @Test
+    fun applyJsonRejectsMalformedEvents() {
+        val current = sampleFirstPage(100)
+        for (bad in listOf(
+            "",
+            "not json",
+            "{}",
+            "[]",
+            "null",
+            """{"type":"explode"}""",
+            """{"type":"updateQuery"}""",
+            """{"type":"updateQuery","value":1}""",
+            """{"type":"update_query","value":"x"}""",
+            """{"type":"results"}""",
+            """{"type":"results","generation":1}""",
+            """{"type":"results","generation":1,"received":-1}""",
+            """{"type":"results","generation":1,"received":"101"}""",
+            """{"type":"results","received":101}""",
+            """{"type":"failed"}""",
+            """{"type":"failed","generation":"1"}""",
+            """{"type":"failed","generation":1,"keepHits":"yes"}""",
+            """{"type":"restart","keepHits":1}""",
+        )) {
+            assertNull("bad event: $bad", parseHistorySearchEvent(bad))
+            // Parsing fails before any transition, so the state is untouched.
+            assertEquals(current, sampleFirstPage(100))
+        }
+    }
+
+    // ══ Controller behaviour: former JNI-backed tests, now pure JVM ══════════
+
+    @Test
+    fun defaultDtoMatchesDefaultsAndEncodesByteForByte() {
         val dto = HistorySearchStateDto()
         assertEquals("", dto.query)
         assertEquals(100, dto.limit)
@@ -94,26 +864,23 @@ class HistorySearchControllerTest {
 
     @Test
     fun dtoDecodesASearchingSnapshotAndUnknownFutureFields() {
-        val state = HistorySearchJson.decodeFromString(HistorySearchStateDto.serializer(), FAILED_KEPT_JSON)
-        assertEquals("needle", state.query)
-        assertEquals(200, state.limit)
-        assertFalse(state.isLoading)
-        assertTrue(state.hasMore)
-        assertTrue(state.failed)
-        assertEquals(2L, state.generation)
-        assertEquals(FAILED_KEPT_JSON, HistorySearchJson.encodeToString(HistorySearchStateDto.serializer(), state))
+        val decoded = HistorySearchJson.decodeFromString(HistorySearchStateDto.serializer(), FAILED_KEPT_JSON)
+        assertEquals("needle", decoded.query)
+        assertEquals(200, decoded.limit)
+        assertFalse(decoded.isLoading)
+        assertTrue(decoded.hasMore)
+        assertTrue(decoded.failed)
+        assertEquals(2L, decoded.generation)
+        assertEquals(FAILED_KEPT_JSON, HistorySearchJson.encodeToString(HistorySearchStateDto.serializer(), decoded))
 
-        // A newer Rust may add fields; an older Kotlin layer must still read it.
+        // A newer writer may add fields; an older reader must still read it.
         val future =
             """{"futureField":{"nested":true},"query":"needle","limit":200,"isLoading":false,"hasMore":true,"failed":true,"generation":2,"later":1}"""
-        assertEquals(state, HistorySearchJson.decodeFromString(HistorySearchStateDto.serializer(), future))
+        assertEquals(decoded, HistorySearchJson.decodeFromString(HistorySearchStateDto.serializer(), future))
     }
 
-    // ── Controller + JNI + Rust state machine ────────────────────────────────
-
     @Test
-    fun freshControllerStartsFromRustDefaultAndNativeSnapshotMatchesDto() {
-        requireNative()
+    fun freshControllerStartsFromDefaultAndSnapshotMatchesDto() {
         HistorySearchController().use { search ->
             assertEquals(HistorySearchStateDto(), search.state)
             assertEquals(HistorySearchStateDto(), search.stateFlow.value)
@@ -130,7 +897,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun updateQueryStartsSearchingAndSameValueIsANoOp() {
-        requireNative()
         HistorySearchController().use { search ->
             val searching = search.updateQuery("needle")
             assertNotNull(searching)
@@ -165,7 +931,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun newQueryClearsThePreviousPageAndResetsLimit() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -209,7 +974,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun blankQueryResetsToAnIdleEmptyPageAndNoOpWhenAlreadyBlank() {
-        requireNative()
         HistorySearchController().use { search ->
             // Blanking an already blank page: same value, no-op.
             assertEquals(HistorySearchStateDto(), search.updateQuery(""))
@@ -248,8 +1012,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun resultsAcceptTheCurrentGenerationAndComputeHasMore() {
-        requireNative()
+    fun resultsAcceptTheCurrentGenerationAndComputeHasMoreThroughController() {
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             // limit + 1 rows fetched: the extra row becomes hasMore = true.
@@ -286,8 +1049,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun resultsForTheSameGenerationCanRefreshThePage() {
-        requireNative()
+    fun resultsForTheSameGenerationCanRefreshThePageThroughController() {
         HistorySearchController().use { search ->
             // A Room flow can re-emit for the same in-flight search after a DB
             // change; each emission replaces the page, like the old collect.
@@ -306,7 +1068,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun staleResultsAreIgnoredCompletely() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("first")!!
             val second = search.updateQuery("second")!!
@@ -334,7 +1095,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun loadMoreOnlyRunsWhenHasMoreAndIdle() {
-        requireNative()
         HistorySearchController().use { search ->
             // Fresh page: nothing more to load.
             val fresh = search.loadMore()!!
@@ -375,7 +1135,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun loadMoreWalksAcrossSeveralPagesAndStopsAtTheLastOne() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -403,8 +1162,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun staleLoadMoreResultsCannotOverwriteANewQuery() {
-        requireNative()
+    fun staleLoadMoreResultsCannotOverwriteANewQueryThroughController() {
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -436,8 +1194,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun staleLoadMoreResultsCannotOverwriteARestartedSearch() {
-        requireNative()
+    fun staleLoadMoreResultsCannotOverwriteARestartedSearchThroughController() {
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -468,8 +1225,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun failedFirstPageIsAPlainFailedPage() {
-        requireNative()
+    fun failedFirstPageIsAPlainFailedPageThroughController() {
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             val plain = search.failed(first.generation)!! // keepHits defaults to false
@@ -500,7 +1256,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun failedLoadMoreKeepsHitsAndHasMoreAndCanBeRetried() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -538,7 +1293,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun failedLoadMoreWithoutKeptHitsClearsHasMore() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -564,8 +1318,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun staleFailureIsIgnored() {
-        requireNative()
+    fun staleFailureIsIgnoredThroughController() {
         HistorySearchController().use { search ->
             // Old query failing after the user already typed a new one.
             val first = search.updateQuery("first")!!
@@ -597,7 +1350,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun restartClearsThePageButKeepsQueryAndExpandedLimit() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -627,7 +1379,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun restartWithKeepHitsPreservesHasMoreForARetry() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             search.results(first.generation, received = 101)
@@ -653,7 +1404,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun restartRecoversFromAFailedFirstPageAndBumpsGeneration() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             val failed = search.failed(first.generation)!!
@@ -676,7 +1426,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun restartOnABlankQueryNormalizesToIdle() {
-        requireNative()
         HistorySearchController().use { search ->
             // Fresh blank page: restart is a no-op search that still bumps the
             // generation so any older answer becomes stale.
@@ -702,7 +1451,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun updateQueryWithTheSameValueAfterAFailureDoesNotRetry() {
-        requireNative()
         HistorySearchController().use { search ->
             val first = search.updateQuery("needle")!!
             val failed = search.failed(first.generation)!!
@@ -725,8 +1473,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun generationIsMonotonicAndIgnoredEventsDoNotBumpIt() {
-        requireNative()
+    fun generationIsMonotonicAndIgnoredEventsDoNotBumpItThroughController() {
         HistorySearchController().use { search ->
             assertEquals(0L, search.generation)
 
@@ -764,7 +1511,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun restartRoundTripsThroughSaveJsonAndConstructor() {
-        requireNative()
         val saved = HistorySearchController().use { original ->
             val first = original.updateQuery("needle")!!
             original.results(first.generation, received = 101)
@@ -785,7 +1531,7 @@ class HistorySearchControllerTest {
             assertEquals(2L, restored.generation)
             assertEquals("needle", restored.query)
 
-            // The restored controller is a live state machine on its own handle.
+            // The restored controller is a live state machine of its own.
             val retried = restored.loadMore()!!
             assertEquals(300, retried.limit)
             assertEquals(3L, retried.generation)
@@ -810,8 +1556,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun corruptOrMissingRestoreFallsBackToRustDefaults() {
-        requireNative()
+    fun corruptOrMissingRestoreFallsBackToDefaults() {
         for (bad in listOf(
             null,
             "",
@@ -838,8 +1583,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun inconsistentRestoreIsNormalizedByRust() {
-        requireNative()
+    fun inconsistentRestoreIsNormalized() {
         // A blank query drops limit and every active flag, but keeps generation.
         HistorySearchController.restore(
             """{"query":"   ","limit":300,"isLoading":true,"hasMore":true,"failed":true,"generation":9}""",
@@ -897,10 +1641,9 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun rawDispatchAcceptsRustWireEventsAndRejectsInvalidOnes() {
-        requireNative()
+    fun rawDispatchAcceptsWireEventsAndRejectsInvalidOnes() {
         HistorySearchController().use { search ->
-            // The exact event shapes locked in `history_search.rs`.
+            // The exact event shapes locked in the former `history_search.rs`.
             assertNotNull(search.dispatch("""{"type":"updateQuery","value":"needle"}"""))
             assertEquals(SEARCHING_JSON, search.saveJson())
             assertNotNull(search.dispatch("""{"type":"results","generation":1,"received":101}"""))
@@ -946,15 +1689,31 @@ class HistorySearchControllerTest {
             )) {
                 assertNull("event must be rejected: $bad", search.dispatch(bad))
                 assertEquals("rejected event must not change state: $bad", before, search.state)
-                assertEquals("rejected event must not change native state: $bad", beforeJson, search.saveJson())
+                assertEquals("rejected event must not change saved state: $bad", beforeJson, search.saveJson())
                 assertEquals(before, search.stateFlow.value)
             }
         }
     }
 
     @Test
+    fun negativeUnsignedEventValuesAreRejectedByTypedMethods() {
+        HistorySearchController().use { search ->
+            val first = search.updateQuery("needle")!!
+            val before = search.state
+            val beforeJson = search.saveJson()
+            assertNull(search.results(-1L, received = 10))
+            assertNull(search.results(first.generation, received = -1))
+            assertNull(search.failed(-1L, keepHits = true))
+            assertNull(search.failed(-1L, keepHits = false))
+            assertEquals(before, search.state)
+            assertEquals(beforeJson, search.saveJson())
+            // A stale-but-valid generation is still accepted as a no-op.
+            assertEquals(before, search.results(0L, received = 10))
+        }
+    }
+
+    @Test
     fun closeIsIdempotentAndRejectsLaterDispatchesWithoutLosingLastState() {
-        requireNative()
         val search = HistorySearchController()
         val first = search.updateQuery("needle")!!
         search.results(first.generation, received = 101)
@@ -996,8 +1755,7 @@ class HistorySearchControllerTest {
     }
 
     @Test
-    fun controllersOwnIndependentNativeHandles() {
-        requireNative()
+    fun controllersOwnIndependentState() {
         HistorySearchController().use { first ->
             HistorySearchController().use { second ->
                 first.updateQuery("alpha")
@@ -1026,7 +1784,7 @@ class HistorySearchControllerTest {
                 assertFalse(second.isLoading)
                 assertTrue(first.hasMore)
 
-                // Closing one must not invalidate the other's handle or state.
+                // Closing one must not invalidate the other's state.
                 first.close()
                 assertTrue(first.closed)
                 assertFalse(second.closed)
@@ -1044,8 +1802,7 @@ class HistorySearchControllerTest {
     // ── searchPage projection + VM commit protocol (production helpers) ──────
 
     @Test
-    fun pageFlowValueIsSynchronousWithRustAndTheLocalHits() {
-        requireNative()
+    fun pageFlowValueIsSynchronousWithTheStateMachineAndTheLocalHits() {
         HistorySearchController().use { search ->
             val hits = MutableStateFlow<List<ConversationSearchHit>>(emptyList())
             val page = HistorySearchPageFlow(search.stateFlow, hits)
@@ -1053,8 +1810,8 @@ class HistorySearchControllerTest {
             assertEquals(SearchPage(), page.value)
             assertEquals(listOf(page.value), page.replayCache)
 
-            // updateQuery: Rust is loading and the caller cleared hits, so even a
-            // synchronous `searchPage.value` read sees the new query, the
+            // updateQuery: the state is loading and the caller cleared hits, so
+            // even a synchronous `searchPage.value` read sees the new query, the
             // loading flag and the empty hits (HotfixRegression L257-258).
             val searching = search.updateQuery("needle")!!
             hits.value = emptyList()
@@ -1116,7 +1873,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun pageFlowCollectsTheOldPagingLifecycleThroughFirst() = runBlocking {
-        requireNative()
         HistorySearchController().use { search ->
             val hits = MutableStateFlow<List<ConversationSearchHit>>(emptyList())
             val page = HistorySearchPageFlow(search.stateFlow, hits)
@@ -1196,7 +1952,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun pageFlowFailureRetainsOrClearsHitsLikeTheOldViewModel() {
-        requireNative()
         HistorySearchController().use { search ->
             val hits = MutableStateFlow<List<ConversationSearchHit>>(emptyList())
             val page = HistorySearchPageFlow(search.stateFlow, hits)
@@ -1274,7 +2029,6 @@ class HistorySearchControllerTest {
 
     @Test
     fun pageFlowOptionsRestartClearsThePageAndIgnoresStaleAnswers() {
-        requireNative()
         HistorySearchController().use { search ->
             val hits = MutableStateFlow<List<ConversationSearchHit>>(emptyList())
             val page = HistorySearchPageFlow(search.stateFlow, hits)
@@ -1290,7 +2044,7 @@ class HistorySearchControllerTest {
             assertEquals(200, page.value.hits.size)
 
             // Search options changed: restart(keepHits = false). The caller
-            // drops the hits; Rust keeps query + expanded limit, clears
+            // drops the hits; the state keeps query + expanded limit, clears
             // hasMore, and bumps the generation.
             val restarted = search.restart(keepHits = false)!!
             hits.value = emptyList()

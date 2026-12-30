@@ -4,19 +4,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
-import com.simplechat.app.data.NativeCore
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.io.Closeable
 
-/** Rust snapshot for `chat_ui::row_menu_state`. */
+/** Snapshot of the page-level open-row context-menu target (formerly `chat_ui::row_menu_state`). */
 @Serializable
 data class RowMenuStateDto(
     val openTarget: String? = null,
 )
 
+/** JSON dialect of saved snapshots (camelCase, explicit null, unknown keys ignored). */
 internal val RowMenuStateJson: Json = Json {
     encodeDefaults = true
     explicitNulls = true
@@ -24,97 +22,87 @@ internal val RowMenuStateJson: Json = Json {
 }
 
 /**
- * Compose-facing wrapper around Rust page-level open-row menu target
- * (`chat_ui::row_menu_state`, the 39th stateful UI registry).
+ * Compose-facing holder for the page-level open-row menu target (formerly
+ * Rust `chat_ui::row_menu_state`, the 39th stateful UI registry).
  *
- * One handle per list/sheet page identifies which row's context menu is open;
- * rows call [isOpen] with their stable key and [open]/[close] on interaction.
- * This replaces one Compose `remember { menuOpen }` per row without creating
- * a Rust handle per row (which would add JNI work while scrolling).
+ * One holder per list/sheet page identifies which row's context menu is open;
+ * rows call [isOpen] with their stable key and [open]/[dismiss] on interaction.
+ * This replaces one Compose `remember { menuOpen }` per row without creating a
+ * state holder per row while scrolling. The pure state machine lives in
+ * [RowMenuStateMachine.kt] ([RowMenuEvent], [apply], [normalized]); menu
+ * layout, press position, animation, callbacks and rendering stay Compose.
+ *
+ * ### Lifecycle
+ * Create with `remember { RowMenuStateController() }` and release it from a
+ * `DisposableEffect` via [close] (the former native handle lifecycle is gone;
+ * closing now just marks the holder closed and clears the snapshot to the
+ * default, exactly like the former handle release). [saveJson] / [restore] /
+ * [saver] keep the `rememberSaveable` snapshot semantics. Corrupt or
+ * incompatible restore JSON is not an error: the controller starts from the
+ * defaults.
  */
 class RowMenuStateController(restoreJson: String? = null) : Closeable {
     private val lock = Any()
 
-    private var handle: Long = 0L
+    /** `true` once [close] has been called; never reused. */
+    private var closedFlag = false
 
-    var state: RowMenuStateDto by mutableStateOf(RowMenuStateDto())
+    /** Latest immutable snapshot. */
+    var state: RowMenuStateDto by mutableStateOf(restoreRowMenuState(restoreJson))
         private set
 
-    init {
-        check(NativeCore.enabled) {
-            "RowMenuStateController requires the Rust android_bridge library, but NativeCore.enabled is false " +
-                "(RUST_ENABLED=false). Row menu state lives in Rust and is not duplicated in Kotlin."
-        }
-        val created = NativeCore.rowMenuStateNew(restoreJson)
-        check(created != 0L) {
-            "NativeCore.rowMenuStateNew returned an invalid handle (0); restoreJson was " +
-                (if (restoreJson == null) "null" else "${restoreJson.length} chars")
-        }
-        try {
-            val snapshot = NativeCore.rowMenuStateSnapshot(created)
-                ?: error("NativeCore.rowMenuStateSnapshot returned null for a fresh handle")
-            state = RowMenuStateJson.decodeFromString(RowMenuStateDto.serializer(), snapshot)
-        } catch (failure: Throwable) {
-            NativeCore.rowMenuStateFree(created)
-            throw failure
-        }
-        handle = created
-    }
-
     val closed: Boolean
-        get() = synchronized(lock) { handle == 0L }
+        get() = synchronized(lock) { closedFlag }
 
     val openTarget: String? get() = state.openTarget
 
     /** True while [target]'s row is the one whose menu is open. */
-    fun isOpen(target: String): Boolean =
-        target.isNotBlank() && state.openTarget == target
+    fun isOpen(target: String): Boolean = state.isOpen(target)
 
+    /**
+     * Applies one JSON event (`{"type":"..."}`, see [RowMenuEvent]).
+     *
+     * @return the new [state], or `null` when the controller is closed or the
+     *   event is rejected (malformed JSON, unknown `type`, missing/wrong
+     *   field). In that case [state] is unchanged.
+     */
     fun dispatch(eventJson: String): RowMenuStateDto? = synchronized(lock) {
-        val current = handle
-        if (current == 0L) {
+        if (closedFlag) {
             null
         } else {
-            val snapshot = NativeCore.rowMenuStateDispatch(current, eventJson)
-            if (snapshot == null) {
-                null
-            } else {
-                val next = RowMenuStateJson.decodeFromString(RowMenuStateDto.serializer(), snapshot)
-                state = next
-                next
-            }
+            val event = parseRowMenuEvent(eventJson)
+            if (event == null) null else publishLocked(state.apply(event))
         }
     }
 
     /** Open [target]'s menu (replaces any other row's open target; blank clears). */
-    fun open(target: String): RowMenuStateDto? = dispatch(
-        buildJsonObject {
-            put("type", "open")
-            put("target", target)
-        }.toString(),
-    )
+    fun open(target: String): RowMenuStateDto? = dispatchEvent(RowMenuEvent.Open(target))
 
     /** Dismiss/select closed the open menu (no row open). */
-    fun dismiss(): RowMenuStateDto? = dispatch("""{"type":"close"}""")
+    fun dismiss(): RowMenuStateDto? = dispatchEvent(RowMenuEvent.Close)
 
-    fun reset(): RowMenuStateDto? = dispatch("""{"type":"reset"}""")
+    fun reset(): RowMenuStateDto? = dispatchEvent(RowMenuEvent.Reset)
 
+    /** Snapshot to persist (for example in `rememberSaveable`). */
     fun saveJson(): String = synchronized(lock) {
-        val current = handle
-        val snapshot = if (current != 0L) NativeCore.rowMenuStateSnapshot(current) else null
-        snapshot ?: RowMenuStateJson.encodeToString(RowMenuStateDto.serializer(), state)
+        RowMenuStateJson.encodeToString(RowMenuStateDto.serializer(), state)
     }
 
+    /** Releases this holder. Idempotent; subsequent dispatches return `null`. */
     override fun close() {
-        val current = synchronized(lock) {
-            val previous = handle
-            handle = 0L
+        synchronized(lock) {
+            closedFlag = true
             state = RowMenuStateDto()
-            previous
         }
-        if (current != 0L) {
-            NativeCore.rowMenuStateFree(current)
-        }
+    }
+
+    private fun dispatchEvent(event: RowMenuEvent): RowMenuStateDto? = synchronized(lock) {
+        if (closedFlag) null else publishLocked(state.apply(event))
+    }
+
+    private fun publishLocked(next: RowMenuStateDto): RowMenuStateDto {
+        state = next
+        return next
     }
 
     companion object {
@@ -124,5 +112,8 @@ class RowMenuStateController(restoreJson: String? = null) : Closeable {
             save = { it.saveJson() },
             restore = { RowMenuStateController.restore(it) },
         )
+
+        private fun restoreRowMenuState(savedJson: String?): RowMenuStateDto =
+            if (savedJson == null) RowMenuStateDto() else decodeRowMenuState(savedJson) ?: RowMenuStateDto()
     }
 }

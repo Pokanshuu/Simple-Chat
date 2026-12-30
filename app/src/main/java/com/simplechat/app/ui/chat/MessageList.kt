@@ -255,7 +255,7 @@ fun MessageList(
     val shareGroupByMessage = remember(shareGroups) {
         shareGroups.flatMap { group -> group.messages.map { it.id to group } }.toMap()
     }
-    // 气泡长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄，不逐行创建句柄）。
+    // 气泡长按菜单目标归页面级 RowMenuStateController（纯 Kotlin 状态）所有（单句柄，不逐行创建）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
 

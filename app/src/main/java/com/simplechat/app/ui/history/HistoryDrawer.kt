@@ -145,7 +145,7 @@ fun HistoryDrawerContent(
     search: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
-    // 会话行长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
+    // 会话行长按菜单目标归页面级 RowMenuStateController 所有（单句柄）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
     val historyList = rememberLazyListState()

@@ -159,14 +159,14 @@ fun FavoritesScreen(
     val deleteTarget = overlays.deleteTargetId?.let { id -> favorites.firstOrNull { it.id == id } }
     val viewerFavorite = overlays.viewerFavoriteId?.let { id -> favorites.firstOrNull { it.id == id } }
     /*
-     * 多选状态只由 Rust `chat_ui::selection::SelectionState` 持有：页面没有本地
+     * 多选状态只由纯 Kotlin SelectionController（`SelectionState.kt`）持有：页面没有本地
      * `selectionMode` / `selectedIds` shadow state。`selectionActive` 与 `selected`
-     * 是本次组合对 Rust 快照的派生读取；controller 的 `state` 是 Compose state，
+     * 是本次组合对状态快照的派生读取；controller 的 `state` 是 Compose state，
      * 所以分发事件后这里会带着新快照重组。
      */
     val selection = remember { SelectionController() }
     DisposableEffect(selection) { onDispose { selection.close() } }
-    // 收藏行/收藏夹面板行的长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
+    // 收藏行/收藏夹面板行的长按菜单目标归页面级 RowMenuStateController 所有（单句柄）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
     val selectionActive = selection.active
@@ -180,7 +180,7 @@ fun FavoritesScreen(
      * 不清空多选的话，批量操作会作用到屏幕上看不见的条目（§48.10.5）。
      */
     LaunchedEffect(vm.folderFilter, vm.query, groupMode) {
-        // 可见集合变了就退出多选（Rust Exit 同时清空 owner / ids 并关闭模式；
+        // 可见集合变了就退出多选（Exit 同时清空 owner / ids 并关闭模式；
         // 未进入时幂等，不会留下一条「已选择 0 项」的空操作栏）。
         selection.exit()
     }
@@ -286,7 +286,7 @@ fun FavoritesScreen(
                                     onChooseFolders = { overlays.openSheetSingle(favorite.id) },
                                     onEditNote = { overlays.openNote(favorite.id) },
                                     onEnterSelection = {
-                                        // 以这条收藏为初始选中进入 Rust 多选会话。
+                                        // 以这条收藏为初始选中进入多选会话。
                                         selection.enter(SelectionController.OWNER_FAVORITES, favorite.id)
                                     },
                                     onDelete = { overlays.openDelete(favorite.id) },

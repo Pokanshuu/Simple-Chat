@@ -87,7 +87,7 @@ fun ConversationSearchPage(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    // 搜索结果会话行长按菜单目标归 Rust `chat_ui::row_menu_state` 所有（页面级单句柄）。
+    // 搜索结果会话行长按菜单目标归页面级 RowMenuStateController 所有（单句柄）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
 
