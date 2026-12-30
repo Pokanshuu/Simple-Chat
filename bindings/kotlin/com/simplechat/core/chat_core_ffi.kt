@@ -877,6 +877,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_web_search_state_plan(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_share_file_name(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_share_markdown(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_share_plain_text(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message(
@@ -1149,6 +1155,12 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_func_uses_gemini_interactions(`model`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): Byte
     external fun uniffi_chat_core_ffi_fn_func_web_search_state_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_share_file_name(`title`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_share_markdown(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_share_plain_text(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun ffi_chat_core_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -1483,6 +1495,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_web_search_state_plan() and 0xFFFF) != 62809) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_share_file_name() and 0xFFFF) != 4057) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_share_markdown() and 0xFFFF) != 554) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_share_plain_text() and 0xFFFF) != 44515) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() and 0xFFFF) != 38781) {
@@ -7980,6 +8001,62 @@ public object FfiConverterMapStringInt: FfiConverterRustBuffer<Map<kotlin.String
             return FfiConverterTypeWebSearchStatePlan.lift(
     uniffiRustCallWithError(SettingsException) { _status ->
     UniffiLib.uniffi_chat_core_ffi_fn_func_web_search_state_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `shareFileName(title)`: sanitize the title into the exported file
+         * name (without the `.md` suffix).
+         *
+         * Replaces `\ / : * ? " < > |` and Java's US-ASCII `\p{Cntrl}` with `_`,
+         * applies Kotlin `trim()`, `trim('.')`, `take(70)` UTF-16 code units and
+         * `ifBlank { "SimpleChat" }`. Never returns `null`/`nil`.
+         */ fun `shareFileName`(`title`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_share_file_name(
+
+
+        FfiConverterString.lower(`title`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `writeSharedMarkdown(document, me, assistant, image)`: the complete
+         * Markdown document for one export request JSON.
+         *
+         * Same camelCase wire contract as [`share_plain_text`]. Returns `None` for an
+         * invalid request; never panics.
+         */ fun `shareMarkdown`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_share_markdown(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * The old `sharedPlainText(document, me, assistant, image)`: the clipboard
+         * text for one export request JSON.
+         *
+         * The request uses the camelCase wire contract (`title`, `groups[].messages[]`,
+         * `me`, `assistant`, `image`; unknown fields are ignored). Returns `None` for
+         * an invalid request; never panics.
+         */ fun `sharePlainText`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_share_plain_text(
 
 
         FfiConverterString.lower(`requestJson`),_status)

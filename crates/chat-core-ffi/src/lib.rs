@@ -12,6 +12,7 @@ use chat_core::model_catalog as core_catalog;
 pub mod conversation_rules;
 pub mod conversation_runtime;
 pub mod settings;
+pub mod share_export;
 
 /// Ordered model IDs plus their advertised capabilities.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

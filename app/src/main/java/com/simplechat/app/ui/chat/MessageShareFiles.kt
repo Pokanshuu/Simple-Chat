@@ -23,17 +23,18 @@ internal fun shareDirectory(context: Context): File {
 }
 
 /**
- * The sanitized share file name through the stateless Rust JNI function
- * `NativeCore.shareFileName` (`chat_ui::share_export::share_file_name_utf16`).
+ * The sanitized share file name through the generated UniFFI function
+ * `com.simplechat.core.shareFileName` (`chat_core::share_export`).
  *
  * Same rules and same signature as the old Kotlin expression: replace
  * `\ / : * ? " < > |` and Java's ASCII-only `\p{Cntrl}` with `_`, Kotlin
  * `trim()`, `trim('.')`, `take(70)` **UTF-16 code units** and
- * `ifBlank { "SimpleChat" }`. The JNI function works on raw UTF-16 so emoji
- * boundaries, combining marks and a lone surrogate left by the 70-unit cut are
+ * `ifBlank { "SimpleChat" }`. `shareExportFileName` keeps raw UTF-16 semantics
+ * across the UniFFI string boundary, so emoji boundaries, combining marks, an
+ * input lone surrogate and a lone surrogate left by the 70-unit cut stay
  * byte-identical to the old implementation. Throws [IllegalStateException]
- * when native is disabled, the call fails or Rust returns `null`; there is no
- * Kotlin fallback (see `ShareExport.kt`).
+ * when the call fails or Rust returns `null`; there is no Kotlin fallback (see
+ * `ShareExport.kt`).
  */
 internal fun shareFileName(title: String): String = shareExportFileName(title)
 

@@ -147,8 +147,8 @@ internal fun shareImagePageHeight(mode: ShareImageMode, memoryClassMb: Int): Int
     else (memoryClassMb.toLong() * 1024 * 1024 / 8 / (1080 * 4)).toInt().coerceIn(2400, 12_000)
 
 /**
- * Writes the complete Markdown export through the stateless Rust JNI function
- * `NativeCore.shareMarkdown` (`chat_ui::share_export::shared_markdown`).
+ * Writes the complete Markdown export through the generated UniFFI function
+ * `com.simplechat.core.shareMarkdown` (`chat_core::share_export::shared_markdown`).
  *
  * The signature and the output are the old Kotlin writer's: the title and
  * attachment names replace `\n` / `\r` with spaces, groups are separated by
@@ -160,16 +160,16 @@ internal fun shareImagePageHeight(mode: ShareImageMode, memoryClassMb: Int): Int
  * per-piece appends). The file name and the `File` are still decided in
  * `MessageShareFiles.exportSharedMarkdown`, which owns the I/O.
  *
- * Throws [IllegalStateException] when native is disabled, the call fails or
- * Rust returns `null`; there is no Kotlin fallback (see `ShareExport.kt`).
+ * Throws [IllegalStateException] when the call fails or Rust returns `null`;
+ * there is no Kotlin fallback (see `ShareExport.kt`).
  */
 internal fun writeSharedMarkdown(document: MessageShareDocument, writer: Writer, me: String, assistant: String, image: String) {
     writer.append(shareExportMarkdown(document, me, assistant, image))
 }
 
 /**
- * The plain-text export through the stateless Rust JNI function
- * `NativeCore.sharePlainText` (`chat_ui::share_export::shared_plain_text`).
+ * The plain-text export through the generated UniFFI function
+ * `com.simplechat.core.sharePlainText` (`chat_core::share_export::shared_plain_text`).
  *
  * The signature and the output are the old `buildString`'s: title + newline,
  * then for every message (flattened across groups in order) a blank line, the
@@ -177,8 +177,8 @@ internal fun writeSharedMarkdown(document: MessageShareDocument, writer: Writer,
  * `"<image>: <name>"`, files as `"<name>\n<data>"` — with every line ending in
  * `\n` and nothing trimmed or escaped.
  *
- * Throws [IllegalStateException] when native is disabled, the call fails or
- * Rust returns `null`; there is no Kotlin fallback (see `ShareExport.kt`).
+ * Throws [IllegalStateException] when the call fails or Rust returns `null`;
+ * there is no Kotlin fallback (see `ShareExport.kt`).
  */
 internal fun sharedPlainText(document: MessageShareDocument, me: String, assistant: String, image: String): String =
     shareExportPlainText(document, me, assistant, image)

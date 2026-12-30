@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 pub mod model_catalog;
 pub mod reply_accumulator;
+pub mod share_export;
 
 /// Sentinel `parent_id` used by root messages. Matches Kotlin's
 /// `MessageEntity.ROOT_PARENT` (an empty string, not a non-empty placeholder).

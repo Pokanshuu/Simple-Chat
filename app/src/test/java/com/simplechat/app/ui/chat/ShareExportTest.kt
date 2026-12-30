@@ -2,6 +2,9 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.NativeCore
+import com.simplechat.core.shareFileName as nativeShareFileName
+import com.simplechat.core.shareMarkdown as nativeShareMarkdown
+import com.simplechat.core.sharePlainText as nativeSharePlainText
 import java.io.StringWriter
 import java.util.Random
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -15,20 +18,20 @@ import org.junit.Test
 
 /**
  * Contract + equivalence tests for the three stateless Rust share-export
- * derivations (`chat_ui::share_export`): the share file name, the clipboard
- * plain text and the Markdown export, reached through the real `android-bridge`
- * JNI functions `NativeCore.shareFileName`, `NativeCore.sharePlainText` and
- * `NativeCore.shareMarkdown`.
+ * derivations (`chat_core::share_export`): the share file name, the clipboard
+ * plain text and the Markdown export, reached through the generated UniFFI
+ * functions `com.simplechat.core.shareFileName`, `sharePlainText` and
+ * `shareMarkdown` (aliased `nativeShare*` below) and the public Kotlin wrappers.
  *
  * The DTO/wire and failure-policy tests run everywhere; the export tests
- * require `NativeCore.enabled` (`:android-app` always builds with
- * `RUST_ENABLED=true`) and skip via JUnit assumptions otherwise. The exact
- * rules are unit-tested in `crates/chat-ui/src/share_export.rs`; these tests
- * lock the Kotlin boundary and compare the JNI result with the **verbatim old
- * Kotlin implementation** kept below as a test-only oracle (`legacy*`). The
- * legacy functions are never used in production: `ShareExport.kt` has no
- * Kotlin fallback. The existing `MessageShareTest` behavioural suite also runs
- * unchanged through the Rust implementation.
+ * require the native library (`NativeCore.enabled`; `:android-app` always
+ * builds with `RUST_ENABLED=true`) and skip via JUnit assumptions otherwise.
+ * The exact rules are unit-tested in `crates/chat-core/src/share_export.rs`;
+ * these tests lock the Kotlin boundary and compare the result with the
+ * **verbatim old Kotlin implementation** kept below as a test-only oracle
+ * (`legacy*`). The legacy functions are never used in production:
+ * `ShareExport.kt` has no Kotlin fallback. The existing `MessageShareTest`
+ * behavioural suite also runs unchanged through the Rust implementation.
  *
  * `\p{Cntrl}` note: the old expression is a Kotlin `Regex`, i.e.
  * `java.util.regex.Pattern.compile("[\\\\/:*?\"<>|\\p{Cntrl}]")` with no flags.
@@ -206,33 +209,34 @@ class ShareExportTest {
         )
     }
 
-    // ── Raw JNI boundary: exact wire JSON, invalid requests → null ────────────
+    // ── Generated UniFFI boundary: exact wire JSON, invalid requests → null ───
 
     @Test
-    fun rawJniFunctionsReturnTheExactExportForTheWireRequest() {
+    fun generatedFunctionsReturnTheExactExportForTheWireRequest() {
         requireNative()
         val request = """
             {"title":"标题\n第二行","groups":[{"messages":[{"role":"USER","content":"问题\r\n**加粗**","attachments":[{"isImage":true,"name":"photo.png","data":"SECRET_IMAGE_DATA"},{"isImage":false,"name":"notes.txt","data":"````\noriginal"}]},{"role":"ASSISTANT","content":"# 回答","attachments":[]}]},{"messages":[{"role":"ASSISTANT","content":"","attachments":[{"isImage":false,"name":"empty.txt","data":""}]}]}],"me":"我","assistant":"AI","image":"图片附件"}
         """.trimIndent()
-        // Raw UTF-16 string → raw UTF-16 string, not JSON.
-        assertEquals("我的_聊天_ _记录__", NativeCore.shareFileName("  我的/聊天: \"记录\"?  "))
+        // A plain title (not JSON) → the sanitized name. This title carries no
+        // surrogate code unit, so the generated UTF-8 boundary is exact.
+        assertEquals("我的_聊天_ _记录__", nativeShareFileName("  我的/聊天: \"记录\"?  "))
         assertEquals(
             "标题\n第二行\n\n我\n问题\r\n**加粗**\n图片附件: photo.png\nnotes.txt\n````\noriginal\n\nAI\n# 回答\n\nAI\n\nempty.txt\n\n",
-            NativeCore.sharePlainText(request),
+            nativeSharePlainText(request),
         )
         assertEquals(
             "# 标题 第二行\n\n## 我\n\n问题\r\n**加粗**\n\n> 图片附件: photo.png\n\n" +
                 "### notes.txt\n\n`````text\n````\noriginal\n`````\n\n## AI\n\n# 回答\n\n---\n\n" +
                 "## AI\n\n\n\n### empty.txt\n\n```text\n\n```\n\n",
-            NativeCore.shareMarkdown(request),
+            nativeShareMarkdown(request),
         )
         // Image data is not part of either export even when the raw request carries it.
-        assertFalse(NativeCore.sharePlainText(request)!!.contains("SECRET"))
-        assertFalse(NativeCore.shareMarkdown(request)!!.contains("SECRET"))
+        assertFalse(nativeSharePlainText(request)!!.contains("SECRET"))
+        assertFalse(nativeShareMarkdown(request)!!.contains("SECRET"))
     }
 
     @Test
-    fun invalidRequestsReturnNullFromTheRawJniFunctions() {
+    fun invalidRequestsReturnNullFromTheGeneratedFunctions() {
         requireNative()
         val badRequests = listOf(
             "", "   ", "not json", "null", "[]", "{}",
@@ -252,16 +256,16 @@ class ShareExportTest {
             """{"title":"T","groups":[{"messages":[{"role":"USER","content":"c","attachments":[{"is_image":false,"name":"n","data":"d"}]}]}],"me":"M","assistant":"A","image":"I"}""",
         )
         for (bad in badRequests) {
-            assertNull("sharePlainText($bad)", NativeCore.sharePlainText(bad))
-            assertNull("shareMarkdown($bad)", NativeCore.shareMarkdown(bad))
+            assertNull("sharePlainText($bad)", nativeSharePlainText(bad))
+            assertNull("shareMarkdown($bad)", nativeShareMarkdown(bad))
         }
         // A well-formed minimal request is not invalid: the title alone succeeds.
         val minimal = """{"title":"T","groups":[],"me":"M","assistant":"A","image":"I"}"""
-        assertEquals("T\n", NativeCore.sharePlainText(minimal))
-        assertEquals("# T\n\n", NativeCore.shareMarkdown(minimal))
+        assertEquals("T\n", nativeSharePlainText(minimal))
+        assertEquals("# T\n\n", nativeShareMarkdown(minimal))
         // shareFileName is not a JSON function: JSON-looking text is an ordinary title.
-        assertEquals("{}", NativeCore.shareFileName("{}"))
-        assertEquals("null", NativeCore.shareFileName("null"))
+        assertEquals("{}", nativeShareFileName("{}"))
+        assertEquals("null", nativeShareFileName("null"))
     }
 
     @Test
@@ -270,8 +274,8 @@ class ShareExportTest {
         val json = """
             {"future":1,"title":"T","groups":[{"futureGroup":true,"messages":[{"futureMessage":1,"role":"USER","content":"c","attachments":[{"isImage":false,"name":"f.txt","data":"d","futureAttachment":2}]}]}],"me":"M","assistant":"A","image":"I","futureTop":true}
         """.trimIndent()
-        assertEquals("T\n\nM\nc\nf.txt\nd\n", NativeCore.sharePlainText(json))
-        assertEquals("# T\n\n## M\n\nc\n\n### f.txt\n\n```text\nd\n```\n\n", NativeCore.shareMarkdown(json))
+        assertEquals("T\n\nM\nc\nf.txt\nd\n", nativeSharePlainText(json))
+        assertEquals("# T\n\n## M\n\nc\n\n### f.txt\n\n```text\nd\n```\n\n", nativeShareMarkdown(json))
     }
 
     // ── File name: exact old Kotlin behaviour ─────────────────────────────────
@@ -866,41 +870,57 @@ class ShareExportTest {
     // ── Failure policy + statelessness ────────────────────────────────────────
 
     @Test
-    fun nativeDisabledFailsLoudlyForEveryShareExportOperation() {
+    fun fileNameWrapperKeepsLoneSurrogatesThatCannotCrossTheUniFfiStringBoundary() {
         requireNative()
-        // Production helpers read NativeCore.enabled (true in :android-app) and
-        // pass; the test seam locks the disabled branch's message.
-        for (operation in listOf("shareFileName", "sharedPlainText", "sharedMarkdown")) {
-            requireShareExportNative(operation, enabled = true)
-            val failure = assertThrows(IllegalStateException::class.java) {
-                requireShareExportNative(operation, enabled = false)
-            }
-            assertTrue(failure.message!!.contains(operation))
-            assertTrue(failure.message!!.contains("NativeCore.enabled is false"))
-            assertTrue(failure.message!!.contains("RUST_ENABLED=false"))
+        // A UniFFI String is UTF-8 on the wire: the generated shareFileName
+        // rejects a title with a lone surrogate, and a take(70) cut that splits
+        // a surrogate pair comes back as U+FFFD. The public wrapper maps
+        // surrogate code units around the call, so the old raw-UTF-16 behavior
+        // (including the lone high surrogate at the 70-unit cut) is preserved.
+        val cut = "a".repeat(69) + "😀"
+        assertEquals("a".repeat(69) + "\uD83D", shareFileName(cut))
+        assertEquals("legacy must keep the same lone surrogate", legacyShareFileName(cut), shareFileName(cut))
+        for (title in listOf(
+            "\uD83D",
+            "a\uD83Db",
+            " . \uD83D. ",
+            "  .  \uDE00  ",
+            "\uD800\uD83D\uDC00\uDFFF",
+            "a".repeat(69) + "\uD800",
+            "a".repeat(69) + "\uD83D\uDE00",
+        )) {
+            assertEquals(
+                "title=${title.map { "%04X".format(it.code) }}",
+                legacyShareFileName(title),
+                shareFileName(title),
+            )
         }
+        // The generated function itself is the UTF-8 boundary: a bare call is
+        // lossy at the cut, which is why the wrapper adapts surrogate units.
+        assertEquals("a".repeat(69) + "\uFFFD", nativeShareFileName(cut))
     }
 
     @Test
     fun nullNativeResultsAreRejectedInsteadOfReturningEmptyText() {
-        // Rust answers null for invalid requests / caught panic / JNI failure;
-        // the helper maps that to a named IllegalStateException. (The raw JNI
-        // null path itself is covered by invalidRequestsReturnNullFromTheRawJniFunctions.)
-        for ((operation, jniName) in listOf(
-            "shareFileName" to "shareFileName",
-            "sharedPlainText" to "sharePlainText",
-            "sharedMarkdown" to "shareMarkdown",
+        // Rust answers None for an invalid request; the generated functions are
+        // nullable and the helper maps null to a named IllegalStateException.
+        // (The generated null path itself is covered by
+        // invalidRequestsReturnNullFromTheGeneratedFunctions.)
+        for ((operation, functionName) in listOf(
+            "shareFileName" to "com.simplechat.core.shareFileName",
+            "sharedPlainText" to "com.simplechat.core.sharePlainText",
+            "sharedMarkdown" to "com.simplechat.core.shareMarkdown",
         )) {
             val failure = assertThrows(IllegalStateException::class.java) {
-                requireShareExportResult(operation, jniName, null)
+                requireShareExportResult(operation, functionName, null)
             }
             assertTrue(failure.message!!.contains(operation))
-            assertTrue(failure.message!!.contains("NativeCore.$jniName"))
+            assertTrue(failure.message!!.contains(functionName))
             assertTrue(failure.message!!.contains("returned null"))
             assertTrue(failure.message!!.contains("only implementation"))
             // A non-null result is passed through untouched (empty is not null).
-            assertEquals("", requireShareExportResult(operation, jniName, ""))
-            assertEquals("value", requireShareExportResult(operation, jniName, "value"))
+            assertEquals("", requireShareExportResult(operation, functionName, ""))
+            assertEquals("value", requireShareExportResult(operation, functionName, "value"))
         }
     }
 

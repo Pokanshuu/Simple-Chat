@@ -9,14 +9,16 @@
 //! ```
 //!
 //! All three are pure functions of a snapshot plus the caller's localized
-//! labels, so they now live here and are reached through three **stateless**
-//! JNI functions — `NativeCore.shareFileName(title)`,
-//! `NativeCore.sharePlainText(requestJson)` and
-//! `NativeCore.shareMarkdown(requestJson)`: no handle, no registry and no
-//! retained state (the nine stateful UI registries stay nine), safe from any
-//! thread and safe to call concurrently. File I/O (`exportSharedMarkdown`),
-//! attachment materialization, localized string lookup and the length guard
-//! for copying stay in Kotlin.
+//! labels. The rules live here in `chat-core` and are exposed to Android and
+//! iOS as three **stateless** free UniFFI functions in `chat-core-ffi` —
+//! `share_file_name(title: String) -> String`,
+//! `share_plain_text(request_json: String) -> Option<String>` and
+//! `share_markdown(request_json: String) -> Option<String>` (generated Kotlin
+//! names: `shareFileName`, `sharePlainText`, `shareMarkdown`): no handle, no
+//! registry and no retained state, safe from any thread and safe to call
+//! concurrently. File I/O (`exportSharedMarkdown`), attachment
+//! materialization, localized string lookup, the length guard for copying and
+//! the JSON request encoding stay in Kotlin.
 //!
 //! ## Wire request (camelCase, fixed and covered by tests)
 //!
@@ -68,15 +70,20 @@
 //!
 //! Unknown request fields are ignored at every nesting level (forward
 //! compatibility); a missing required field or a wrong field type is a
-//! deserialization error and the JNI entry point answers Java `null`.
+//! deserialization error and [`shared_plain_text_from_json`] /
+//! [`shared_markdown_from_json`] answer `None`. The generated Kotlin functions
+//! are nullable and return `null`; the Kotlin wrapper treats that as a broken
+//! native contract (`IllegalStateException`), never an empty export.
 //!
-//! Text fields travel through JSON and then through the bridge's existing
-//! `string()` (`String::from_utf16_lossy`), so an **unpaired UTF-16 surrogate**
-//! inside the title, content or attachment name becomes U+FFFD (it cannot
-//! exist in a Rust `String` nor in UTF-8 JSON). That is the same boundary as
-//! every other JSON-based Rust derivation; only the file-name path below
-//! carries lone surrogates, because it is read and written as raw UTF-16
-//! units. Real titles/contents/file bodies are valid Unicode and unaffected.
+//! Text fields travel through JSON as UTF-8. UniFFI's Kotlin lowering rejects
+//! an **unpaired UTF-16 surrogate** in a `String`, so the Kotlin wrapper first
+//! applies the old JNI boundary's `String::from_utf16_lossy` rule to the
+//! encoded request JSON: an unpaired surrogate inside the title, content,
+//! attachment name or label becomes U+FFFD (it cannot exist in a Rust `String`
+//! nor in UTF-8 JSON). That is the same boundary as every other JSON-based
+//! Rust derivation; only the file-name path below carries lone surrogates,
+//! because its algorithm is defined on raw UTF-16 code units. Real
+//! titles/contents/file bodies are valid Unicode and unaffected.
 //!
 //! ## Plain text — byte-for-byte the old `buildString`
 //!
@@ -187,23 +194,29 @@
 //! Because `take(70)` counts UTF-16 units, `"a".repeat(69) + "😀"` becomes 69
 //! `a`s plus the **unpaired high surrogate** `0xD83D`. A Rust `String` cannot
 //! hold an unpaired surrogate, so the exact algorithm lives in
-//! [`share_file_name_utf16`] (`&[u16] -> Vec<u16>`) and the JNI entry point
-//! writes its result straight into a Java `String` with `NewString` (UTF-16
-//! units), not `NewStringUTF`. [`share_file_name`] is the convenient `&str ->
-//! String` wrapper: it is exact for every result that is valid UTF-16 and
-//! substitutes U+FFFD for a lone surrogate left at the cut (the JNI path never
-//! uses that lossy wrapper). Input may itself contain lone surrogates; they
-//! are neither replaced, trimmed nor treated as blank, exactly like Kotlin
-//! `Char.isWhitespace()` on such a unit.
+//! [`share_file_name_utf16`] (`&[u16] -> Vec<u16>`). [`share_file_name`] is
+//! the convenient `&str -> String` wrapper used by the UniFFI entry point: it
+//! is exact for every result that is valid UTF-16 and substitutes U+FFFD for a
+//! lone surrogate left at the cut. The Android wrapper (`ShareExport.kt`)
+//! keeps the old raw-UTF-16 behavior: a UniFFI `String` is UTF-8 on the wire
+//! and cannot carry an unpaired surrogate in either direction, so it maps
+//! surrogate code units inside the 70-unit window to opaque BMP sentinels
+//! before calling `shareFileName` and maps them back afterwards (see
+//! `shareExportFileName` there). That preserves both an input that already
+//! contains lone surrogates — they are neither replaced, trimmed nor treated
+//! as blank, exactly like Kotlin `Char.isWhitespace()` on such a unit — and a
+//! cut that lands inside a surrogate pair, which still returns the lone high
+//! surrogate the old Kotlin `take(70)` produced.
 //!
 //! ## Failure policy
 //!
 //! These functions are total over valid requests: they never panic and never
-//! return an error (`String`/`Vec<u16>` always), so the only failure modes are
-//! the JNI boundary's (null Java string, invalid request JSON, caught panic →
-//! Java `null`) and the Kotlin side treats `null` as a fatal contract violation
-//! with a clear `IllegalStateException` (there is no Kotlin fallback
-//! implementation).
+//! return an error (`String`/`Vec<u16>` always). `share_markdown` and
+//! `share_plain_text` answer `None` only for an invalid request JSON
+//! (malformed, a missing required field or a wrong field type); the Kotlin
+//! wrappers treat a `None`/`null` for a request built by the app as a fatal
+//! contract violation with a clear `IllegalStateException` (there is no Kotlin
+//! fallback implementation).
 
 use serde::{Deserialize, Serialize};
 
@@ -257,7 +270,8 @@ pub struct ShareExportGroup {
     pub messages: Vec<ShareExportMessage>,
 }
 
-/// Request of `NativeCore.sharePlainText` / `NativeCore.shareMarkdown`.
+/// Request of the UniFFI functions `share_plain_text` / `share_markdown`
+/// (generated Kotlin names `sharePlainText` / `shareMarkdown`).
 ///
 /// Field order mirrors the Kotlin DTO and the old arguments: the document
 /// snapshot (`title`, `groups`) plus the already-localized labels (`me`,
@@ -381,8 +395,9 @@ pub fn share_file_name_utf16(title: &[u16]) -> Vec<u16> {
 /// Exact for every result that is valid UTF-16. Because Rust `String` cannot
 /// hold an unpaired surrogate, a `take(70)` cut inside a supplementary
 /// character (e.g. 69 ASCII chars followed by an emoji) is represented as
-/// U+FFFD here; the JNI entry point uses [`share_file_name_utf16`] instead so
-/// the Java string keeps the lone high surrogate the old Kotlin produced.
+/// U+FFFD here; [`share_file_name_utf16`] keeps the lone high surrogate the
+/// old Kotlin produced, and the Android wrapper uses a surrogate-safe encoding
+/// to preserve that unit through the UniFFI `String` boundary.
 pub fn share_file_name(title: &str) -> String {
     let units: Vec<u16> = title.encode_utf16().collect();
     String::from_utf16_lossy(&share_file_name_utf16(&units))
@@ -512,6 +527,28 @@ pub fn shared_markdown(request: &ShareExportRequest) -> String {
         }
     }
     out
+}
+
+/// Parses one `share_plain_text` request JSON and renders the complete plain
+/// text (the old `sharedPlainText` output).
+///
+/// `None` for an invalid request: malformed JSON, a missing required field or
+/// a wrong field type. The UniFFI `share_plain_text` entry point maps this to
+/// `null` for Kotlin and `nil` for Swift.
+pub fn shared_plain_text_from_json(request_json: &str) -> Option<String> {
+    let request: ShareExportRequest = serde_json::from_str(request_json).ok()?;
+    Some(shared_plain_text(&request))
+}
+
+/// Parses one `share_markdown` request JSON and renders the complete Markdown
+/// document as a string (the old `writeSharedMarkdown` output).
+///
+/// `None` for an invalid request: malformed JSON, a missing required field or
+/// a wrong field type. The UniFFI `share_markdown` entry point maps this to
+/// `null` for Kotlin and `nil` for Swift.
+pub fn shared_markdown_from_json(request_json: &str) -> Option<String> {
+    let request: ShareExportRequest = serde_json::from_str(request_json).ok()?;
+    Some(shared_markdown(&request))
 }
 
 #[cfg(test)]
@@ -820,7 +857,7 @@ mod tests {
             "result is deliberately not valid UTF-16"
         );
         // The &str wrapper cannot represent the lone surrogate and documents
-        // U+FFFD as its lossy stand-in. The JNI path uses the units above.
+        // U+FFFD as its lossy stand-in. The raw UTF-16 path uses the units above.
         assert_eq!(
             share_file_name(&title),
             format!("{}\u{FFFD}", "a".repeat(69))

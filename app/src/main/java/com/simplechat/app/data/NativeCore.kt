@@ -163,20 +163,6 @@ internal object NativeCore {
     external fun chatboxParseCopilots(manifestJson: String, now: Long): String
     external fun chatboxParseSession(sessionJson: String, now: Long): String?
 
-    // Stateless share-export derivations (chat-ui::share_export): the share
-    // file name, the clipboard plain text and the exported Markdown document.
-    // No handle, no registry and no retained state — one pure call in and the
-    // complete result out — so the remaining stateful registries above stay
-    // unchanged.
-    // `sharePlainText` / `shareMarkdown` take one request JSON and return the
-    // export text itself (not JSON); an invalid request returns null.
-    // `shareFileName` takes the title as a raw Java string and returns the
-    // sanitized name as raw UTF-16 units, so a `take(70)` cut may leave a lone
-    // high surrogate exactly like the old Kotlin. These derivations have no
-    // Kotlin fallback; see ShareExport.kt.
-    external fun shareFileName(title: String): String?
-    external fun sharePlainText(requestJson: String): String?
-    external fun shareMarkdown(requestJson: String): String?
     external fun imageResponse(adapter: String, body: String): Array<Any?>?
     external fun imageHttpError(body: String): String?
     external fun imageRequestPlan(requestJson: String): String?

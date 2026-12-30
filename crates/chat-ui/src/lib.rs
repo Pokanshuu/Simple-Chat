@@ -252,7 +252,6 @@ pub mod cross_chat_memory;
 pub(crate) mod cross_chat_memory_text;
 pub mod compaction_plan;
 pub mod compaction_batch;
-pub mod share_export;
 pub use chat_flags_state::{ChatFlagsEvent, ChatFlagsState};
 pub use chat_transient_state::{ChatTransientEvent as ChatUsageEvent, ChatTransientState as ChatUsageState};
 pub use chat_compaction_state::{ChatCompactionEvent, ChatCompactionState};
@@ -266,9 +265,4 @@ pub use chat_context_stats_state::{ChatContextStatsEvent, ChatContextStatsState,
 pub use chat_favorites_state::{
     ChatFavoritesEvent, ChatFavoritesSnapshot, ChatFavoritesState, FavoriteFolderData, FavoriteItemData,
     FavoriteMembershipData,
-};
-pub use share_export::{
-    share_file_name, share_file_name_utf16, shared_markdown, shared_plain_text,
-    ShareExportAttachment, ShareExportGroup, ShareExportMessage, ShareExportRequest,
-    DEFAULT_SHARE_FILE_NAME, MAX_SHARE_FILE_NAME_UNITS,
 };

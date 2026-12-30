@@ -5909,6 +5909,53 @@ public func webSearchStatePlan(requestJson: String)throws  -> WebSearchStatePlan
     )
 })
 }
+/**
+ * The old `shareFileName(title)`: sanitize the title into the exported file
+ * name (without the `.md` suffix).
+ *
+ * Replaces `\ / : * ? " < > |` and Java's US-ASCII `\p{Cntrl}` with `_`,
+ * applies Kotlin `trim()`, `trim('.')`, `take(70)` UTF-16 code units and
+ * `ifBlank { "SimpleChat" }`. Never returns `null`/`nil`.
+ */
+public func shareFileName(title: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_share_file_name(
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `writeSharedMarkdown(document, me, assistant, image)`: the complete
+ * Markdown document for one export request JSON.
+ *
+ * Same camelCase wire contract as [`share_plain_text`]. Returns `None` for an
+ * invalid request; never panics.
+ */
+public func shareMarkdown(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_share_markdown(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `sharedPlainText(document, me, assistant, image)`: the clipboard
+ * text for one export request JSON.
+ *
+ * The request uses the camelCase wire contract (`title`, `groups[].messages[]`,
+ * `me`, `assistant`, `image`; unknown fields are ignored). Returns `None` for
+ * an invalid request; never panics.
+ */
+public func sharePlainText(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_share_plain_text(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -6139,6 +6186,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_web_search_state_plan() != 62809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_share_file_name() != 4057) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_share_markdown() != 554) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_share_plain_text() != 44515) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() != 38781) {
