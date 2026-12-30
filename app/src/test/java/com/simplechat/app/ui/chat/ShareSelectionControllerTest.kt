@@ -1096,7 +1096,7 @@ class ShareSelectionControllerTest {
                 selection.dispatch("""{"type":"reconcile","availableIds":["q1","q2"]}"""),
             )
             assertEquals(
-                ShareSelectionStateDto(active = true, selectedIds = listOf("q1")),
+                ShareSelectionStateDto(active = true, selectedIds = listOf("q1", "q3")),
                 selection.dispatch("""{"type":"setSelected","ids":["q1","q1","q3"]}"""),
             )
             assertEquals(

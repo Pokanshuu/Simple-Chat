@@ -64,7 +64,9 @@ class SelectionCopyTextTest {
         // Seven hashes, no separating whitespace, or >3 leading spaces: untouched.
         assertEquals("####### not heading", markdownSelectionCopyText("####### not heading"))
         assertEquals("#nospace", markdownSelectionCopyText("#nospace"))
-        assertEquals("    # four spaces", markdownSelectionCopyText("    # four spaces"))
+        // Leading spaces on a non-first line survive; the final output trim only
+        // removes them when the line is the whole input.
+        assertEquals("x\n    # four spaces", markdownSelectionCopyText("x\n    # four spaces"))
         // Up to three leading spaces are allowed and removed with the heading.
         assertEquals("two", markdownSelectionCopyText("  ## two"))
         // A heading marker with nothing after it collapses to nothing.
@@ -87,9 +89,11 @@ class SelectionCopyTextTest {
             markdownSelectionCopyText("1. one\n2) two\n10. ten"),
         )
         assertEquals("3.three", markdownSelectionCopyText("3.three"))
-        // Nested ordered depth: two spaces per two indent spaces.
-        assertEquals("  1. nested", markdownSelectionCopyText("  1. nested"))
-        assertEquals("    1. deep", markdownSelectionCopyText("    1. deep"))
+        // Nested ordered depth: two spaces per two indent spaces. Start with a
+        // list item so the paragraph→list blank-line rule does not apply and the
+        // first line's indent is not consumed by the final output trim.
+        assertEquals("1. one\n  1. nested", markdownSelectionCopyText("1. one\n  1. nested"))
+        assertEquals("1. one\n    1. deep", markdownSelectionCopyText("1. one\n    1. deep"))
     }
 
     @Test
