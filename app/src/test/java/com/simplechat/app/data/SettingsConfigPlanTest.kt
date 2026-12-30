@@ -16,11 +16,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for Rust-planned sync/location/image/voice configuration writes
+ * UniFFI contract for Rust-planned sync/location/image/voice configuration writes
  * (`chat_ui::settings_config`, Round 187).
  */
 class SettingsConfigPlanTest {
@@ -29,12 +28,6 @@ class SettingsConfigPlanTest {
     private fun settingsPlan(command: SettingsCommand): String? =
         try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; config plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun call(prefs: JsonObject, op: String, value: JsonElement? = null, files: Boolean? = null): String {
         val request = buildJsonObject {
@@ -66,7 +59,6 @@ class SettingsConfigPlanTest {
 
     @Test
     fun imageAndVoiceConfigsValidateAndPreserveFields() {
-        requireNative()
         val prefs = JsonObject(emptyMap())
         val validImage = ImageGenConfig(
             enabled = true,
@@ -134,7 +126,6 @@ class SettingsConfigPlanTest {
 
     @Test
     fun syncNormalizesAndLogoutRemovesCredentialsButKeepsDevice() {
-        requireNative()
         var prefs = JsonObject(
             mapOf(
                 "sync_device_id" to JsonPrimitive("dev-1"),
@@ -180,7 +171,6 @@ class SettingsConfigPlanTest {
 
     @Test
     fun locationRegionIsNormalizedAndMalformedRequestsReject() {
-        requireNative()
         val prefs = JsonObject(emptyMap())
         val next = applyPatches(
             prefs,
@@ -196,7 +186,6 @@ class SettingsConfigPlanTest {
 
     @Test
     fun serviceApiValidatesParametersAndSelectsSearchOrFilesKey() {
-        requireNative()
         val prefs = JsonObject(emptyMap())
         val config = ServiceApiConfig(
             enabled = true,

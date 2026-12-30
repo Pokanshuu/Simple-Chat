@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `voice_rules` (Round 214). */
+/** UniFFI contract for Rust `voice_rules` (Round 214). */
 class VoiceApiConfigTest {
     @Test
     fun `readiness requires enabled valid endpoint and matching key mode`() {

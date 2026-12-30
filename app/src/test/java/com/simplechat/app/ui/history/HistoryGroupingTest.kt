@@ -14,7 +14,7 @@ private const val NOW = 1_700_000_000_000L
 
 /**
  * Pure-JVM behaviour tests for the Kotlin history-drawer grouping (formerly
- * Rust `chat_ui::history_groups`, reached through stateless JNI).
+ * Rust `chat_ui::history_groups`).
  *
  * Two full suites live in this file:
  * - the 14 former Rust `history_groups.rs` tests (locked camelCase wire shape

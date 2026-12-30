@@ -8,7 +8,7 @@
 //! `now` timestamps, and owns DataStore, SecretBox, OkHttp and UI state.
 //!
 //! `chat-core-ffi` re-exports this domain through UniFFI objects/functions;
-//! `android-bridge` must not grow new JNI entry points for these modules.
+//! the retired hand-written JNI bridge must not be reintroduced.
 
 #![recursion_limit = "512"]
 

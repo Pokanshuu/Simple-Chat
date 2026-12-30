@@ -1,10 +1,9 @@
 //! P1-2a CORE-R UniFFI surface.
 //!
-//! These functions replace the 31 JNI entry points that used to live in
-//! `android-bridge` for the reply/request-assembly rules. The rules themselves
-//! are pure and live in `chat-runtime`; this module only widens the arguments
-//! and results into UniFFI types. Time and locale pieces are always supplied by
-//! the host.
+//! These functions replace the former hand-written JNI entry points for the
+//! reply/request-assembly rules. The rules themselves are pure and live in
+//! `chat-runtime`; this module only widens the arguments and results into
+//! UniFFI types. Time and locale pieces are always supplied by the host.
 //!
 //! Typing boundary:
 //! - primitives, optionals, and the attachment / generated-image / time-context

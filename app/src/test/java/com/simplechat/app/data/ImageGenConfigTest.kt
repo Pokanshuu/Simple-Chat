@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `image_route` (Round 211). */
+/** UniFFI contract for Rust `image_route` (Round 211). */
 class ImageGenConfigTest {
     @Test
     fun `preview aspect ratio handles adapters and rejects invalid dimensions`() {

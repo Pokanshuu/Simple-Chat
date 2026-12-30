@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Static guards for the native (post-Simple_UI) UI dependency boundary.
+"""Static guards for the post-cutover native UI boundary.
 
-B5 removed the last `dev.simpleui.*` imports, the theme/ripple bridges, the
-debug gallery and the Gradle project pin/dependency.  This script keeps that
-state from silently regressing and locks the hand-written JNI bridge boundary
-while P1-2 retires exports.
+The hand-written JNI bridge (`crates/android-bridge`), the Rust UI crate
+(`crates/chat-ui`) and `NativeCore` were deleted after P1-3 moved the last
+exports to `chat-core-ffi`. The app now ships only `libchat_core_ffi.so` (the
+UniFFI cdylib) plus JNA's `libjnidispatch.so`. This script locks that state and
+the earlier Simple_UI/Liquid removal.
 
 Checks:
 1. `dev.simpleui` must not appear anywhere under `app/`, `android-app/` or the
@@ -15,46 +16,57 @@ Checks:
 3. Gradle build files must not reference the removed Simple_UI project/pin
    (`:simple-ui-android`, `simpleUiRoot`, `expectedSimpleUiCommit`,
    `SIMPLE_UI_ROOT`); the app must build without a sibling checkout.
-4. The hand-written JNI bridge (`crates/android-bridge/src/lib.rs`) and
-   `NativeCore`'s `external fun` declarations must describe the same set of
-   functions, and the count must not exceed `NATIVE_UI_BASELINE`.
-   P1-2 is expected to keep retiring exports; when the count drops, run
-   `python scripts/check_native_ui_guards.py --update-baseline` to ratchet the
-   baseline down.  Raising the baseline requires `--update-baseline --force`
-   and should be rare (the bridge is frozen).
+4. Retired bridge paths are gone: `crates/android-bridge`, `crates/chat-ui`
+   and `app/src/main/java/com/simplechat/app/data/NativeCore.kt` must not exist,
+   and the root `Cargo.toml` must not list either crate as a workspace member.
+5. No hand-written JNI / legacy bridge residue: `app/`, `android-app/` and
+   `crates/` contain no `external fun`, no `Java_com_simplechat_app_data_NativeCore_`
+   and no Rust `extern "system" fn Java_` exports; `NativeCore`, `android_bridge`,
+   `libandroid_bridge`, `android-bridge` and `RUST_ENABLED` must not appear in
+   `app/`, `android-app/` or the Gradle build files.
+6. The only application native library is `chat_core_ffi`: Gradle builds
+   `-p chat-core-ffi` and packages `libchat_core_ffi.so`, the generated Kotlin
+   binding's `findLibraryName` returns `chat_core_ffi`, and the checked-in
+   bindings contain no `android_bridge` reference.
+7. JNI baseline is 0: hand-written JNI exports and `external fun` declarations
+   must both be zero. The bridge is retired; do not raise this baseline.
+   (The `chat-core-ffi` cdylib + generated bindings are the only FFI path.)
 
 Usage:
     python scripts/check_native_ui_guards.py
-    python scripts/check_native_ui_guards.py --update-baseline [--force]
 
-Exit code 0 on success, 1 on any violation.  No third-party dependencies.
+Exit code 0 on success, 1 on any violation. No third-party dependencies.
 """
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Number of hand-written JNI exports == NativeCore `external fun` declarations
-# when B5 landed (2.0.0-r, 2026-12-30).  This is a ceiling, not an exact target:
-# P1-2 may lower it (then ratchet with --update-baseline); it must never grow.
-NATIVE_UI_BASELINE = 115
+# Hand-written JNI is retired: no exports and no `external fun` may remain.
+NATIVE_UI_BASELINE = 0
 
 APP_DIR = ROOT / "app"
 ANDROID_APP_DIR = ROOT / "android-app"
+CRATES_DIR = ROOT / "crates"
+BINDINGS_DIR = ROOT / "bindings"
 GRADLE_FILES = [
     ROOT / "settings.gradle.kts",
     ROOT / "build.gradle.kts",
     ROOT / "android-app" / "build.gradle.kts",
     ROOT / "gradle" / "libs.versions.toml",
 ]
-NATIVE_CORE_KT = APP_DIR / "src" / "main" / "java" / "com" / "simplechat" / "app" / "data" / "NativeCore.kt"
-ANDROID_BRIDGE_RS = ROOT / "crates" / "android-bridge" / "src" / "lib.rs"
-JNI_PREFIX = "Java_com_simplechat_app_data_NativeCore_"
+GRADLE_APP_FILE = ROOT / "android-app" / "build.gradle.kts"
+ROOT_CARGO_TOML = ROOT / "Cargo.toml"
+RETIRED_PATHS = [
+    CRATES_DIR / "android-bridge",
+    CRATES_DIR / "chat-ui",
+    APP_DIR / "src" / "main" / "java" / "com" / "simplechat" / "app" / "data" / "NativeCore.kt",
+]
+KOTLIN_BINDING = BINDINGS_DIR / "kotlin" / "com" / "simplechat" / "core" / "chat_core_ffi.kt"
 
 SKIP_DIR_NAMES = {"build", ".gradle", ".kotlin", ".cxx", "target", "__pycache__", ".git"}
 SKIP_FILE_SUFFIXES = {
@@ -70,8 +82,14 @@ LEGACY_STYLE_PATTERNS = {
     "theme_liquid_*": re.compile(r"\btheme_liquid_[A-Za-z0-9_]*\b"),
 }
 GRADLE_SIMPLE_UI_RE = re.compile(r"simple-ui|simpleUi|SIMPLE_UI|SimpleUi|simple_ui")
-NATIVE_EXTERNAL_RE = re.compile(r"^\s*external\s+fun\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
-JNI_EXPORT_RE = re.compile(r'pub\s+extern\s+"system"\s+fn\s+(Java_[A-Za-z0-9_]+)')
+EXTERNAL_FUN_RE = re.compile(r"\bexternal\s+fun\b")
+LEGACY_JNI_PREFIX_RE = re.compile(r"Java_com_simplechat_app_data_NativeCore_")
+RUST_JNI_EXPORT_RE = re.compile(r'pub\s+extern\s+"system"\s+fn\s+Java_[A-Za-z0-9_]+')
+LEGACY_BRIDGE_REST_RE = re.compile(r"NativeCore|android_bridge|libandroid_bridge|android-bridge|RUST_ENABLED")
+FIND_LIBRARY_RE = re.compile(
+    r"private fun findLibraryName\(componentName: String\): String \{.*?return \"([^\"]+)\"",
+    re.DOTALL,
+)
 
 
 def fail(message: str) -> None:
@@ -109,6 +127,10 @@ def iter_files(base: Path):
 def source_files():
     yield from iter_files(APP_DIR)
     yield from iter_files(ANDROID_APP_DIR)
+
+
+def crate_files():
+    yield from iter_files(CRATES_DIR)
 
 
 def search(files, pattern: re.Pattern):
@@ -149,127 +171,96 @@ def check_gradle_wiring() -> None:
     print("gradle wiring: no Simple_UI module/include/pin in settings/build/libs.versions.toml")
 
 
-def unescape_jni_name(suffix: str) -> str:
-    """Decode JNI short-name escaping (only the characters valid in Kotlin names)."""
-    out = []
-    index = 0
-    while index < len(suffix):
-        char = suffix[index]
-        if char == "_" and index + 1 < len(suffix) and suffix[index + 1] in "123":
-            code = suffix[index + 1]
-            if code == "1":
-                out.append("_")
-            elif code == "2":
-                out.append(";")
-            elif code == "3":
-                out.append("[")
-            index += 2
-            continue
-        out.append(char)
-        index += 1
-    return "".join(out)
+def check_retired_paths_gone() -> None:
+    present = [str(path.relative_to(ROOT)) for path in RETIRED_PATHS if path.exists()]
+    if present:
+        fail("retired bridge paths reappeared: " + ", ".join(present))
+    members = ROOT_CARGO_TOML.read_text(encoding="utf-8")
+    for retired in ("crates/android-bridge", "crates/chat-ui"):
+        if retired in members:
+            fail(f"root Cargo.toml still lists retired workspace member {retired!r}")
+    print("retired bridge paths: crates/android-bridge, crates/chat-ui, NativeCore.kt absent")
 
 
-def read_native_bridge():
-    if not NATIVE_CORE_KT.is_file():
-        fail(f"missing {NATIVE_CORE_KT.relative_to(ROOT)}")
-    if not ANDROID_BRIDGE_RS.is_file():
-        fail(f"missing {ANDROID_BRIDGE_RS.relative_to(ROOT)}")
-    kt_text = NATIVE_CORE_KT.read_text(encoding="utf-8")
-    rust_text = ANDROID_BRIDGE_RS.read_text(encoding="utf-8")
-
-    externals = NATIVE_EXTERNAL_RE.findall(kt_text)
-    exports = JNI_EXPORT_RE.findall(rust_text)
-
-    # Duplicate declarations would silently skew the count; surface them.
-    for label, names in (("NativeCore external fun", externals), ("android-bridge JNI export", exports)):
-        duplicates = sorted({name for name in names if names.count(name) > 1})
-        if duplicates:
-            fail(f"duplicate {label} names: {duplicates}")
-
-    foreign = [name for name in exports if not name.startswith(JNI_PREFIX)]
-    if foreign:
+def check_hand_written_jni_gone() -> None:
+    hits = []
+    for label, pattern, files in (
+        ("external fun", EXTERNAL_FUN_RE, source_files()),
+        ("legacy JNI symbol", LEGACY_JNI_PREFIX_RE, source_files()),
+        ("legacy JNI symbol", LEGACY_JNI_PREFIX_RE, crate_files()),
+        ("hand-written JNI export", RUST_JNI_EXPORT_RE, crate_files()),
+    ):
+        for hit in search(files, pattern):
+            hits.append(f"[{label}] {hit}")
+    if hits:
+        duplicates = sorted(set(hits))
+        fail("hand-written JNI / NativeCore residue is forbidden:\n  " + "\n  ".join(duplicates))
+    externals = sum(len(EXTERNAL_FUN_RE.findall(path.read_text(encoding="utf-8", errors="replace")))
+                    for path in source_files())
+    exports = sum(len(RUST_JNI_EXPORT_RE.findall(path.read_text(encoding="utf-8", errors="replace")))
+                  for path in crate_files())
+    if externals > NATIVE_UI_BASELINE or exports > NATIVE_UI_BASELINE:
         fail(
-            "JNI exports outside NativeCore; extend this guard if another class is intended:\n  "
-            + "\n  ".join(foreign)
+            f"JNI baseline is {NATIVE_UI_BASELINE}: {externals} external fun, {exports} JNI exports; "
+            "the hand-written bridge is retired — use UniFFI"
         )
-    exported_functions = [unescape_jni_name(name[len(JNI_PREFIX):]) for name in exports]
-    return externals, exported_functions
-
-
-def check_native_bridge(update_baseline: bool, force: bool) -> None:
-    externals, exported = read_native_bridge()
-    external_set, exported_set = set(externals), set(exported)
-
-    if external_set != exported_set:
-        missing_in_rust = sorted(external_set - exported_set)
-        missing_in_kotlin = sorted(exported_set - external_set)
-        details = []
-        if missing_in_rust:
-            details.append("NativeCore external without JNI export: " + ", ".join(missing_in_rust))
-        if missing_in_kotlin:
-            details.append("JNI export without NativeCore external: " + ", ".join(missing_in_kotlin))
-        fail("JNI bridge and NativeCore are out of sync:\n  " + "\n  ".join(details))
-
-    if len(externals) != len(exported):
-        fail(f"JNI bridge count mismatch: {len(exported)} Rust exports vs {len(externals)} NativeCore externals")
-
-    count = len(externals)
-    if update_baseline:
-        if count > NATIVE_UI_BASELINE and not force:
-            fail(
-                f"refusing to raise JNI baseline {NATIVE_UI_BASELINE} -> {count} without --force "
-                "(the hand-written bridge is frozen; use UniFFI for new APIs)"
-            )
-        script = Path(__file__).resolve()
-        text = script.read_text(encoding="utf-8")
-        updated, replaced = re.subn(
-            r"^NATIVE_UI_BASELINE = \d+$",
-            f"NATIVE_UI_BASELINE = {count}",
-            text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-        if replaced != 1:
-            fail("could not find `NATIVE_UI_BASELINE = <n>` in this script")
-        script.write_text(updated, encoding="utf-8", newline="\n")
-        print(f"JNI baseline updated: {NATIVE_UI_BASELINE} -> {count}")
-        return
-
-    if count > NATIVE_UI_BASELINE:
-        fail(
-            f"{count} JNI exports exceed the locked baseline {NATIVE_UI_BASELINE}; "
-            "new hand-written JNI is frozen (extend via UniFFI) or run --update-baseline --force"
-        )
-    note = ""
-    if count < NATIVE_UI_BASELINE:
-        note = f" (below baseline {NATIVE_UI_BASELINE}; ratchet with --update-baseline)"
     print(
-        f"JNI bridge: {count} Rust exports == {count} NativeCore external fun, "
-        f"<= baseline {NATIVE_UI_BASELINE}{note}"
+        f"hand-written JNI: {exports} Rust JNI exports, {externals} external fun, "
+        f"<= baseline {NATIVE_UI_BASELINE}"
+    )
+
+
+def check_legacy_library_name_gone() -> None:
+    gradle_files = [path for path in GRADLE_FILES if path.is_file()]
+    hits = []
+    hits += [f"[app] {hit}" for hit in search(source_files(), LEGACY_BRIDGE_REST_RE)]
+    hits += [f"[gradle] {hit}" for hit in search(gradle_files, LEGACY_BRIDGE_REST_RE)]
+    hits += [f"[crates] {hit}" for hit in search(crate_files(), LEGACY_BRIDGE_REST_RE)]
+    if hits:
+        fail("legacy bridge/library-name residue is forbidden:\n  " + "\n  ".join(sorted(set(hits))))
+    print(
+        "legacy names: 0 NativeCore / RUST_ENABLED / android_bridge / android-bridge "
+        "references in app/, android-app/, Gradle files and crates/"
+    )
+
+
+def check_single_uniffi_library() -> None:
+    app_gradle = GRADLE_APP_FILE.read_text(encoding="utf-8")
+    required_gradle = [
+        '"-p", "chat-core-ffi"',
+        "libchat_core_ffi.so",
+        'System.mapLibraryName("chat_core_ffi")',
+    ]
+    missing = [needle for needle in required_gradle if needle not in app_gradle]
+    if missing:
+        fail("android-app/build.gradle.kts lost the chat-core-ffi wiring: " + ", ".join(missing))
+    if app_gradle.count('"chat-core-ffi"') < 3:
+        fail("android-app/build.gradle.kts must build chat-core-ffi for rustBuild*, hostBridge and Uniffi tooling")
+    if not KOTLIN_BINDING.is_file():
+        fail(f"missing generated Kotlin binding {KOTLIN_BINDING.relative_to(ROOT)}")
+    binding_text = KOTLIN_BINDING.read_text(encoding="utf-8")
+    match = FIND_LIBRARY_RE.search(binding_text)
+    if not match:
+        fail("could not locate findLibraryName in the generated Kotlin binding")
+    if match.group(1) != "chat_core_ffi":
+        fail(f"generated Kotlin findLibraryName must return 'chat_core_ffi', got {match.group(1)!r}")
+    binding_hits = search(iter_files(BINDINGS_DIR), re.compile(r"android_bridge|libandroid_bridge"))
+    if binding_hits:
+        fail("legacy android_bridge library name reappeared in bindings:\n  " + "\n  ".join(binding_hits))
+    print(
+        "single native library: Gradle -> libchat_core_ffi.so, "
+        "Kotlin findLibraryName -> chat_core_ffi, bindings free of android_bridge"
     )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument(
-        "--update-baseline",
-        action="store_true",
-        help="rewrite NATIVE_UI_BASELINE in this script to the current JNI count (only lowers unless --force)",
-    )
-    parser.add_argument(
-        "--force",
-        action="store_true",
-        help="with --update-baseline, allow raising the baseline (frozen bridge: avoid)",
-    )
-    args = parser.parse_args()
-    if args.force and not args.update_baseline:
-        parser.error("--force is only meaningful with --update-baseline")
-
     check_simple_ui_removed()
     check_legacy_style_symbols()
     check_gradle_wiring()
-    check_native_bridge(args.update_baseline, args.force)
+    check_retired_paths_gone()
+    check_hand_written_jni_gone()
+    check_legacy_library_name_gone()
+    check_single_uniffi_library()
     print("NATIVE_UI_GUARDS_PASSED")
     return 0
 

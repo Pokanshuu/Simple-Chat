@@ -32,7 +32,7 @@ internal data class RemoteModelCatalog(
 /**
  * 模型发现响应解析：data/models 形态、ID 顺序与上限、上下文/输出窗口取最小、
  * vision/thinking/effort/wire 元数据推导由 Rust `model_catalog` 拥有，经 UniFFI
- * 生成的 Kotlin 绑定调用（与旧 JNI 共用同一个 `libandroid_bridge.so`）。
+ * 生成的 Kotlin 绑定调用（经唯一的 `libchat_core_ffi.so`）。
  */
 internal fun parseRemoteModelCatalog(raw: String): RemoteModelCatalog {
     val catalog = try {

@@ -13,14 +13,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
  * Raw DataStore preferences → Rust `settings_decode` → `StoredSettings` wire
  * contract (Round 179). Android's DataStore adapter is covered by API29
  * services/onboarding/appearanceMatrix; this test pins schema, defaults,
- * migrations and clamping across JNI.
+ * migrations and clamping across UniFFI.
  */
 class SettingsDecodeTest {
     private val settingsCore by lazy { SettingsCore(null) }
@@ -31,12 +30,6 @@ class SettingsDecodeTest {
     private fun settingsDecode(payload: String): String? =
         try { settingsCore.decode(payload) } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; settings decode tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun decode(
         prefs: Map<String, JsonElement> = emptyMap(),
@@ -55,7 +48,6 @@ class SettingsDecodeTest {
 
     @Test
     fun emptyPreferencesUseRustDefaultsAndLegacyProfile() {
-        requireNative()
         val settings = decode()!!
         assertEquals("DEEPSEEK", settings.providerId)
         assertEquals("https://api.deepseek.com", settings.baseUrl)
@@ -80,7 +72,6 @@ class SettingsDecodeTest {
 
     @Test
     fun rawKeysMigrateClampAndBridgeToTypedStoredSettings() {
-        requireNative()
         val prefs = mapOf(
             "provider_id" to JsonPrimitive("DEEPSEEK"),
             "base_url" to JsonPrimitive("https://api.deepseek.com/v1/chat/completions"),
@@ -138,7 +129,6 @@ class SettingsDecodeTest {
 
     @Test
     fun explicitProfilesNormalizeModelIdsAndCorruptRegistriesFailClosed() {
-        requireNative()
         val registry = """[{"id":"p1","name":"P1","providerId":"CUSTOM","baseUrl":"https://api.deepseek.com","modelId":"deepseek-v4.1-flash"}]"""
         val settings = decode(mapOf("api_profiles_v1" to JsonPrimitive(registry)))!!
         assertEquals("p1", settings.apiProfiles.single().id)

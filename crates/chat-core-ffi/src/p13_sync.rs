@@ -1,9 +1,9 @@
 //! UniFFI exports for P1-3 package D (context compaction thresholds,
 //! compaction fingerprint and sync/WebDAV rules).
 //!
-//! Fifteen stateless free functions replace the hand-written JNI entry points
-//! that used to live in `android-bridge`. The rules themselves live in
-//! `chat_runtime::p13_sync`; this module only widens them into UniFFI types:
+//! Fifteen stateless free functions replace the former hand-written JNI entry
+//! points. The rules themselves live in `chat_runtime::p13_sync`; this module
+//! only widens them into UniFFI types:
 //!
 //! - six `context_compact_*` threshold helpers. The pure math is `f32`, exactly
 //!   as the old `jfloat` JNI surface. UniFFI exposes the two percentage results

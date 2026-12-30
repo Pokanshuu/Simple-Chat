@@ -1,7 +1,5 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.NativeCore
-
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween

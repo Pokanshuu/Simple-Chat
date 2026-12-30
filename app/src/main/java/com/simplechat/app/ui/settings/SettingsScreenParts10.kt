@@ -234,38 +234,9 @@ internal fun AboutPage(
         updateNotice = context.getString(R.string.update_cache_cleared, formatSize(freed))
     }
 
-    /** 发起一次检查：面板先亮"检查中"，再按结果切换形态。 */
+    /** R 迁移版尚未开放独立更新通道：不请求原版发布源，只给出提示。 */
     fun beginUpdateCheck() {
-        if (BuildConfig.RUST_ENABLED) {
-            updateNotice = context.getString(R.string.rust_update_channel_unavailable)
-            return
-        }
-        val requestId = updateGate.tryBegin() ?: return
-        updateNotice = null
-        updateState = UpdateFlowState.Checking(requestId)
-        scope.launch {
-            try {
-                val result = UpdateChecker.check(BuildConfig.VERSION_NAME)
-                if (!updateGate.isActive(requestId)) return@launch
-                updateState = when (result) {
-                    is UpdateChecker.Result.Newer -> UpdateFlowState.Available(requestId, result.release)
-                    UpdateChecker.Result.UpToDate -> UpdateFlowState.CheckResult(requestId, UpdateCheckState.UpToDate)
-                    is UpdateChecker.Result.Failed ->
-                        UpdateFlowState.CheckResult(requestId, UpdateCheckState.Failed(result.reason))
-                }
-            } catch (cancel: CancellationException) {
-                if (updateGate.isActive(requestId)) updateState = UpdateFlowState.Idle
-                throw cancel
-            } catch (error: Throwable) {
-                if (updateGate.isActive(requestId)) {
-                    updateState = UpdateFlowState.CheckResult(
-                        requestId, UpdateCheckState.Failed(error.message.orEmpty()),
-                    )
-                }
-            } finally {
-                updateGate.finish(requestId)
-            }
-        }
+        updateNotice = context.getString(R.string.rust_update_channel_unavailable)
     }
 
     /**
@@ -426,7 +397,7 @@ internal fun AboutPage(
     /*
      * 检查中 / 检查结果共用同一个 [UpdateCheckDialog] 调用点（与重构前一致）：
      * Checking 阶段也显示“检查中”面板，结果回来后在原地切换形态。
-     * （main e49c4a2 只渲染 CheckResult；R 这里保留原有检查中面板，RUST_ENABLED 分支不受影响。）
+     * （main e49c4a2 只渲染 CheckResult；R 这里保留原有检查中面板；R 版没有独立更新通道。）
      */
     val checkDialogState: UpdateCheckState? = when (val flow = updateState) {
         is UpdateFlowState.Checking -> UpdateCheckState.Checking

@@ -1,9 +1,9 @@
 //! P3-X `share_export` UniFFI surface.
 //!
-//! These three free functions replace the last three stateless share JNI
-//! entry points (`shareFileName`, `sharePlainText`, `shareMarkdown`) that used
-//! to live in `android-bridge`. The rules themselves are pure and live in
-//! `chat-core::share_export`; this module only widens them into UniFFI types:
+//! These three free functions replace the last three stateless share JNI entry
+//! points (`shareFileName`, `sharePlainText`, `shareMarkdown`). The rules
+//! themselves are pure and live in `chat-core::share_export`; this module only
+//! widens them into UniFFI types:
 //!
 //! - `share_file_name(title)` — the sanitized `"<name>.md"` file name. It
 //!   takes the title as a plain `String`; see [`chat_core::share_export`] for

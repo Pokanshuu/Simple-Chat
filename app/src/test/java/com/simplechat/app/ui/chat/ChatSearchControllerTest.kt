@@ -19,8 +19,8 @@ import org.junit.Test
  * stateful UI registry).
  *
  * Ports all 10 former Rust tests (`chat_search.rs`) one-for-one plus all 7
- * former JNI-backed controller tests, now running on the plain JVM (no
- * `NativeCore`, no assumptions).
+ * former JNI-backed controller tests, now running on the plain JVM (pure
+ * Kotlin state, no assumptions).
  */
 class ChatSearchControllerTest {
     private companion object {

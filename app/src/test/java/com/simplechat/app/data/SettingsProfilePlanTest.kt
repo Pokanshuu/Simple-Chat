@@ -18,12 +18,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for the Rust-planned API-profile registry transactions
- * (`chat_ui::settings_profiles`, Round 180). The Kotlin DataStore adapter
+ * UniFFI contract for the Rust-planned API-profile registry transactions
+ * (Round 180). The Kotlin DataStore adapter
  * applies these patches; API29 services covers that end-to-end path.
  */
 class SettingsProfilePlanTest {
@@ -32,12 +31,6 @@ class SettingsProfilePlanTest {
     private fun settingsPlan(command: SettingsCommand): String? =
         try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; profile plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun plan(prefs: JsonObject, op: String, vararg extras: Pair<String, JsonElement>): JsonObject? {
         val request = buildJsonObject {
@@ -74,7 +67,6 @@ class SettingsProfilePlanTest {
 
     @Test
     fun ensureThenCreateCopyAndSelectFlowThroughPatches() {
-        requireNative()
         var prefs = JsonObject(
             mapOf(
                 "provider_id" to JsonPrimitive("DEEPSEEK"),
@@ -126,7 +118,6 @@ class SettingsProfilePlanTest {
 
     @Test
     fun providerSwitchUsesNewProfileIdAndBlankNamesAreRejected() {
-        requireNative()
         var prefs = JsonObject(
             mapOf(
                 "provider_id" to JsonPrimitive("DEEPSEEK"),
@@ -153,7 +144,6 @@ class SettingsProfilePlanTest {
 
     @Test
     fun legacySeedMigrationKeepsOnboardingOnlyWhenSettingsExist() {
-        requireNative()
         val empty = JsonObject(emptyMap())
         val seed = apply(empty, plan(empty, "migrateLegacySeed")!!)
         assertEquals("false", seed.getValue("onboarding_complete").jsonPrimitive.content)

@@ -14,7 +14,7 @@ import org.junit.Test
  *
  * These are pure JVM tests: the state machine is Kotlin (`ShellStateMachine.kt`)
  * and the controller no longer owns a native handle, so nothing here needs a
- * native library, `RUST_ENABLED` or JUnit assumptions. The historical Rust
+ * native library or JUnit assumptions. The historical Rust
  * wire shapes are kept as literal JSON because saved Activity state must keep
  * restoring byte-for-byte.
  */

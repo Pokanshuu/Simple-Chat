@@ -28,7 +28,7 @@ import org.junit.Test
  * - all 21 former Rust tests (`chat_selection.rs`) one-for-one, against the
  *   pure [ChatSelectionMachine] + strict JSON readers;
  * - all 24 former JNI-backed controller/[MessageTextSelection] tests, now
- *   running on the plain JVM (no `NativeCore`, no assumptions).
+ *   running on the plain JVM (pure Kotlin state, no assumptions).
  *
  * Nothing here needs the native library: the former Rust wire JSON is only
  * consumed by raw [ChatSelectionController.dispatch].
@@ -1458,11 +1458,11 @@ class ChatSelectionControllerTest {
     // ── Pure-Kotlin guarantee ────────────────────────────────────────────────
 
     @Test
-    fun controllerWorksWithoutNativeCore() {
-        // The controller no longer touches NativeCore; this is the same code
-        // path as production when the native library is absent. (Every test in
-        // this class already runs on the plain JVM; this is an explicit smoke
-        // test of the semantic API without any native setup.)
+    fun controllerWorksWithoutNativeBridge() {
+        // The controller is pure Kotlin with no native bridge or native
+        // library dependency. (Every test in this class already runs on the
+        // plain JVM; this is an explicit smoke test of the semantic API
+        // without any native setup.)
         ChatSelectionController().use { chat ->
             assertEquals("conv-1", chat.setComposerOwner("conv-1")?.composerOwner)
             assertEquals("m1", chat.beginTextSelection("m1")?.textSelectionMessageId)

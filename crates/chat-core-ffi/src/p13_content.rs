@@ -1,9 +1,8 @@
 //! UniFFI exports for P1-3 package C (content/archive/image/favorite rules).
 //!
-//! These 39 exports replace the hand-written JNI entry points that used to live
-//! in `android-bridge`. The pure rules live in `chat_runtime::p13_content` and
-//! `chat_runtime::api_image`; this module only widens arguments/results into
-//! UniFFI types:
+//! These 39 exports replace the former hand-written JNI entry points. The pure
+//! rules live in `chat_runtime::p13_content` and `chat_runtime::api_image`;
+//! this module only widens arguments/results into UniFFI types:
 //!
 //! - JSON facades keep their camelCase wire contracts and their `Option`
 //!   results (`None` was the old JNI `null`: malformed JSON, missing required

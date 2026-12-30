@@ -26,8 +26,7 @@ class CleartextTrafficConfigTest {
 
     @Test
     fun `清单引用了网络安全配置`() {
-        val module = if (com.simplechat.app.BuildConfig.RUST_ENABLED) "android-app" else "app"
-        val manifest = parse("$module/src/main/AndroidManifest.xml")
+        val manifest = parse("android-app/src/main/AndroidManifest.xml")
         val application = manifest.getElementsByTagName("application").item(0) as? Element
             ?: error("AndroidManifest.xml 里没有 <application>")
         assertEquals(

@@ -201,10 +201,10 @@ class FavoritesViewTest {
         }
     }
 
-    // ── CONVERSATION mode through real JNI ───────────────────────────────────
+    // ── CONVERSATION mode through the production derivation ──────────────────
 
     @Test
-    fun conversationModeSortsVisibleAndGroupsRowsThroughRealJni() {
+    fun conversationModeSortsVisibleAndGroupsRowsThroughTheDerivation() {
         val favorites = listOf(
             favorite("a", conversationId = "c1", conversationTitle = "Old c1 title", createdAt = 100, messageCreatedAt = 1_000, content = "content-a"),
             favorite("b", conversationId = "c2", conversationTitle = "Two", createdAt = 400, messageCreatedAt = 4_000),
@@ -222,7 +222,7 @@ class FavoritesViewTest {
         assertEquals(listOf("b", "d"), newest.itemIds("c2"))
         assertEquals(listOf("c", "a"), newest.itemIds("c1"))
         // The mapped rows are the real FavoriteEntity objects from the pool,
-        // with every field intact — only ids crossed the JNI boundary.
+        // with every field intact — only ids crossed the derivation boundary.
         assertSame(favorites[1], newest.group("c2").items[0])
         assertEquals("content-a", newest.group("c1").items[1].content)
         assertEquals(1_000L, newest.group("c1").items[1].messageCreatedAt)
@@ -253,7 +253,7 @@ class FavoritesViewTest {
         assertEquals(listOf("z", "w"), result.itemIds("c2"))
     }
 
-    // ── FOLDER mode through real JNI ─────────────────────────────────────────
+    // ── FOLDER mode through the production derivation ────────────────────────
 
     @Test
     fun folderModeListsEveryFolderInOrderKeepsEmptyGroupsAndAppendsUnfiledLast() {
@@ -444,7 +444,7 @@ class FavoritesViewTest {
         assertTrue(filtered.groups.isEmpty())
     }
 
-    // ── Search results through real JNI ──────────────────────────────────────
+    // ── Search results through the production derivation ─────────────────────
 
     @Test
     fun searchResultsRestrictTheVisibleSetAndAreStillSortedByTheActiveSort() {
@@ -549,7 +549,7 @@ class FavoritesViewTest {
         assertTrue(miss.group("f1").items.isEmpty())
     }
 
-    // ── Enum ids ↔ Rust accepted ids, raw JNI failure contract ───────────────
+    // ── Enum ids ↔ accepted wire ids, failure contract ───────────────────────
 
     @Test
     fun everyGroupModeAndSortIdIsAcceptedByRustWithTheExpectedDerivation() {
@@ -567,8 +567,8 @@ class FavoritesViewTest {
             FavoriteSort.MESSAGE_OLDEST to listOf("b", "c", "a"),
         )
         // The map above must cover every Kotlin enum entry: each `.id` goes
-        // through the real JNI request and must be recognized by Rust (an
-        // unknown id would fall back to NEWEST and fail the OLDEST assertion).
+        // through the production request and must be recognized (an unknown id
+        // would fall back to NEWEST and fail the OLDEST assertion).
         assertEquals(FavoriteSort.entries.toSet(), sortOrders.keys)
 
         for ((sort, expected) in sortOrders) {

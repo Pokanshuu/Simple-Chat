@@ -4,16 +4,18 @@ UniFFI 0.33 shared business core for Simple Chat 2.0.0-r.
 
 ## Contract
 
-- `crate-type = ["lib", "staticlib"]`; Swift consumes the static library through
-  an XCFramework and generated Swift bindings. Android keeps `android-bridge`
-  as the single `cdylib`/`.so` and exposes the UniFFI symbols from the same
-  artifact; generated Kotlin bindings load it via JNA.
+- `crate-type = ["lib", "staticlib", "cdylib"]`; Swift consumes the static
+  library through an XCFramework and generated Swift bindings. Android ships
+  the `cdylib` as the single `libchat_core_ffi.so`; generated Kotlin bindings
+  load `chat_core_ffi` via JNA (JNA's own `libjnidispatch.so` is bundled by
+  the JNA AAR).
 - Only coarse, synchronous business APIs are exported. UI, navigation, state
   machines, permissions, lifecycle, networking, filesystem and platform SDKs
   stay in the Kotlin/Swift adapters.
-- The current API is `parse_model_listing(raw) -> Result<ModelCatalog, CatalogError>`.
-  It parses `data`, `models` arrays or a gateway `models` map into ordered IDs,
-  context windows and advertised metadata. Callers switch threads on mobile.
+- The API covers the shared business core: model-listing parsing, settings
+  planning, routing/agent-session rules, the runtime state machines, speech /
+  PCM rules, archive / image / favorite helpers, share export and the
+  context-compaction / WebDAV rules. Callers switch threads on mobile.
 - Error variants are language-level types (`CatalogError.InvalidListing`,
   `CatalogError.MissingCollection` in Kotlin; `CatalogError.InvalidListing`,
   `CatalogError.MissingCollection` in Swift). UI copy/localization belongs to
@@ -43,6 +45,7 @@ cargo build -p chat-core-ffi --release --offline
 python scripts/check_core_boundaries.py
 ```
 
-The `chat-core-ffi` release build emits `chat_core_ffi.lib` (staticlib) and an
-rlib; `scripts/gen-bindings.sh` runs `uniffi-bindgen` against the staticlib in
-library mode.
+The `chat-core-ffi` release build emits `chat_core_ffi.lib` (staticlib), an
+rlib and `chat_core_ffi.dll` (cdylib); `scripts/gen-bindings.sh` runs
+`uniffi-bindgen` against the staticlib in library mode. Android cross-builds
+the same crate's cdylib to `libchat_core_ffi.so` for `arm64-v8a` and `x86_64`.

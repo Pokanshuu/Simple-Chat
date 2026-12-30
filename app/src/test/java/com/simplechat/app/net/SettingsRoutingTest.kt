@@ -1,10 +1,8 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -12,16 +10,9 @@ import org.junit.Test
  * `chat_ui::settings_routing` in Round 176.
  */
 class SettingsRoutingTest {
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; routing tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     @Test
     fun officialEndpointsRequireExactHostSchemeAndNoLookalikes() {
-        requireNative()
         assertTrue(isOfficialDeepSeekEndpoint("https://api.deepseek.com"))
         assertTrue(isOfficialDeepSeekEndpoint("  https://API.DEEPSEEK.COM:443/v1  "))
         assertTrue(isOfficialDeepSeekEndpoint("https://api.deepseek.com?x=1"))
@@ -39,7 +30,6 @@ class SettingsRoutingTest {
 
     @Test
     fun apiStyleResolvesExplicitAndAutoRoutes() {
-        requireNative()
         assertEquals(
             ApiStyle.OPENAI_RESPONSES,
             ApiStyle.resolve(ProviderKind.DEEPSEEK, "OPENAI_RESPONSES", "https://api.deepseek.com"),
@@ -80,7 +70,6 @@ class SettingsRoutingTest {
 
     @Test
     fun legacyModelAliasOnlyAppliesOnOfficialHost() {
-        requireNative()
         val official = "https://api.deepseek.com/v1/chat/completions"
         assertEquals("deepseek-flash", effectiveModelId(official, "deepseek-v4-flash"))
         assertEquals("deepseek-flash", effectiveModelId(official, "deepseek-v4.1-flash"))

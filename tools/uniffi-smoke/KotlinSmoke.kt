@@ -7,7 +7,8 @@ import com.simplechat.core.parseModelListing
  * Standalone smoke for the UniFFI-generated Kotlin binding.
  *
  * Run through scripts/gen-bindings.sh (or the equivalent PowerShell flow) with
- * a host `android_bridge` library that exports the chat-core-ffi symbols.
+ * the host `chat_core_ffi` library (target/debug) that exports the
+ * chat-core-ffi symbols; the generated binding loads it through JNA.
  */
 private const val SAMPLE = """{
   "models": {

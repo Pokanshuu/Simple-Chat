@@ -6,7 +6,7 @@ publish = false
 
 [lib]
 name = "chat_core_ffi"
-crate-type = ["lib", "staticlib"]
+crate-type = ["lib", "staticlib", "cdylib"]
 
 [dependencies]
 chat-core = { path = "../chat-core" }

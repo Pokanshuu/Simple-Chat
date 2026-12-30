@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `agent_session_plan` (Round 213). */
+/** UniFFI contract for Rust `agent_session_plan` (Round 213). */
 class AgentSessionPlanTest {
     private fun freeze(
         baseUrl: String = "https://api.deepseek.com",

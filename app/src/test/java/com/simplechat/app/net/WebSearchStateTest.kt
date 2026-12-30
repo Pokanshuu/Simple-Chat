@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `web_search_state` (Round 215). */
+/** UniFFI contract for Rust `web_search_state` (Round 215). */
 class WebSearchStateTest {
     private fun state(
         baseUrl: String = "https://api.deepseek.com",

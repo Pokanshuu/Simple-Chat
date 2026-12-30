@@ -14,8 +14,8 @@ import org.junit.Test
  *
  * Ported one-for-one from the 32 former Rust `settings_nav` tests (the module
  * was removed from `crates/chat-ui` in P3-4) plus the former JNI-backed
- * controller tests (`SettingsNavControllerTest`). No native library,
- * `RUST_ENABLED` or JUnit assumption is involved.
+ * controller tests (`SettingsNavControllerTest`). No native library or JUnit
+ * assumption is involved.
  *
  * The important cross-language assertions are kept as wire-contract checks:
  * - `pageTableMatchesKotlinSettingsPageOrder` — the Kotlin enum's `wire` ids

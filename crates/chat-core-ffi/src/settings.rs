@@ -1,8 +1,8 @@
 //! P1-1 `SettingsCore` UniFFI surface.
 //!
 //! `SettingsCore` owns the settings read snapshot and the chat-domain stored
-//! settings root; the stateless routing/rules below used to be 48 JNI entry
-//! points in `android-bridge`. Every function here is synchronous and pure
+//! settings root; the stateless routing/rules below used to be hand-written
+//! JNI entry points. Every function here is synchronous and pure
 //! (clock values are passed in by the host). Payload/response JSON is kept for
 //! the large `StoredSettings` DTO and existing preference-request dialects;
 //! the command/plan/error envelope is typed.

@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `conversation_title_plan` (Round 209). */
+/** UniFFI contract for Rust `conversation_title_plan` (Round 209). */
 class ConversationTitlePlanTest {
     private val fallback = "新对话"
     private val firstTurn = listOf(

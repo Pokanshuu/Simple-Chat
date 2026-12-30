@@ -10,7 +10,8 @@ plugins {
 }
 
 // The Rust application is the only product module. Legacy :app has been retired:
-// all verification builds RUST_ENABLED=true, one version source, one database.
+// one version source, one database. The shared Rust core is chat-core-ffi's
+// cdylib (`libchat_core_ffi.so`), loaded through the generated UniFFI binding.
 val appVersionCode = 200
 val appVersionName = "2.0.0-r"
 
@@ -33,7 +34,6 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        buildConfigField("boolean", "RUST_ENABLED", "true")
         applicationId = "com.simplechat.rust"
         minSdk = 26
         targetSdk = 37
@@ -120,7 +120,8 @@ kotlin {
     }
 }
 
-// Rebuild JNI from the Cargo lockfile, not from checked-in .so files.
+// Rebuild the single UniFFI cdylib from the Cargo lockfile, not from checked-in
+// .so files.
 val sdkDir = androidComponents.sdkComponents.sdkDirectory
 val rustOutput = layout.buildDirectory.dir("generated/rustJni")
 val rustTargets = mapOf("aarch64-linux-android" to "arm64-v8a", "x86_64-linux-android" to "x86_64")
@@ -136,17 +137,25 @@ val nativeTasks = rustTargets.map { (triple, abi) ->
         }
         val bin = sdkDir.get().asFile.resolve("ndk/${android.ndkVersion}/toolchains/llvm/prebuilt/$host/bin")
         val linker = bin.resolve("${triple}26-clang" + if (windows) ".cmd" else "")
-        inputs.files(rootProject.fileTree("crates") { include("**/Cargo.toml", "**/*.rs") })
+        // Any file under crates/** (sources, manifests, uniffi.toml, README) can
+        // change the cdylib or its generated bindings; track the whole tree.
+        inputs.files(rootProject.fileTree("crates"))
         inputs.files(rootProject.files("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))
         inputs.property("linker", linker.absolutePath)
-        outputs.file(outputDir.resolve("libandroid_bridge.so"))
+        outputs.file(outputDir.resolve("libchat_core_ffi.so"))
         workingDir(rootProject.projectDir)
         environment("CARGO_TARGET_${triple.uppercase().replace('-', '_')}_LINKER", linker.absolutePath)
-        commandLine("cargo", "build", "--locked", "--release", "--target-dir", targetDir, "--target", triple, "-p", "android-bridge")
+        commandLine("cargo", "build", "--locked", "--release", "--target-dir", targetDir, "--target", triple, "-p", "chat-core-ffi")
+        doFirst {
+            // Drop anything left by earlier bridge builds so the packaged
+            // jniLibs directory contains only libchat_core_ffi.so.
+            outputDir.deleteRecursively()
+            outputDir.mkdirs()
+        }
         doLast {
             outputDir.mkdirs()
-            targetDir.resolve("$triple/release/libandroid_bridge.so")
-                .copyTo(outputDir.resolve("libandroid_bridge.so"), overwrite = true)
+            targetDir.resolve("$triple/release/libchat_core_ffi.so")
+                .copyTo(outputDir.resolve("libchat_core_ffi.so"), overwrite = true)
         }
     }
 }
@@ -204,16 +213,17 @@ dependencies {
 val nativeHostDir = rootProject.file("target/debug")
 val hostBridge by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
-    inputs.files(rootProject.fileTree("crates") { include("**/Cargo.toml", "**/*.rs") })
+    inputs.files(rootProject.fileTree("crates"))
     inputs.files(rootProject.files("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"))
-    outputs.file(nativeHostDir.resolve(System.mapLibraryName("android_bridge")))
-    commandLine("cargo", "build", "--locked", "--target-dir", rootProject.file("target"), "-p", "android-bridge")
+    outputs.file(nativeHostDir.resolve(System.mapLibraryName("chat_core_ffi")))
+    commandLine("cargo", "build", "--locked", "--target-dir", rootProject.file("target"), "-p", "chat-core-ffi")
 }
 tasks.withType<Test>().configureEach {
     dependsOn(hostBridge)
     systemProperty("java.library.path", nativeHostDir.absolutePath)
     // JNA (UniFFI Kotlin binding) uses its own lookup path before falling back
-    // to java.library.path; both point at the single host bridge artifact.
+    // to java.library.path; both point at the single host `chat_core_ffi`
+    // library in target/debug.
     systemProperty("jna.library.path", nativeHostDir.absolutePath)
 }
 

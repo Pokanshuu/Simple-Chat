@@ -17,7 +17,7 @@ enum class MessageDeletionScope {
  *
  * Kotlin 这里只做类型/骨架适配：把 `MessageEntity` / `MessageLight` 压成
  * `NativeTree` 的轻量行，调用 Rust 规则，再把返回的 id 映射回调用方对象。
- * 不再保留 `NativeCore.enabled` 的 Kotlin fallback 树遍历实现。
+ * 不再保留 Kotlin fallback 树遍历实现；唯一实现经 UniFFI 走 chat-core-ffi。
  *
  * 树的行走逻辑一旦错就是"顺序全乱 / 分支切错"这种极难查的问题，因此所有规则
  * 都由 Rust 单测 + `MessageTreeTest` 双层覆盖。

@@ -1,7 +1,6 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
-import com.simplechat.app.data.NativeCore
 import com.simplechat.core.shareFileName as nativeShareFileName
 import com.simplechat.core.shareMarkdown as nativeShareMarkdown
 import com.simplechat.core.sharePlainText as nativeSharePlainText
@@ -13,7 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -23,9 +21,9 @@ import org.junit.Test
  * functions `com.simplechat.core.shareFileName`, `sharePlainText` and
  * `shareMarkdown` (aliased `nativeShare*` below) and the public Kotlin wrappers.
  *
- * The DTO/wire and failure-policy tests run everywhere; the export tests
- * require the native library (`NativeCore.enabled`; `:android-app` always
- * builds with `RUST_ENABLED=true`) and skip via JUnit assumptions otherwise.
+ * All tests run on the plain JVM against the generated UniFFI binding and the
+ * host `chat_core_ffi` library built by Gradle (`hostBridge`); there is no
+ * native-enable flag or JUnit assumption gate.
  * The exact rules are unit-tested in `crates/chat-core/src/share_export.rs`;
  * these tests lock the Kotlin boundary and compare the result with the
  * **verbatim old Kotlin implementation** kept below as a test-only oracle
@@ -41,12 +39,6 @@ import org.junit.Test
  * `fileNameReplacesOnlyAsciiControls...` locks the C1 range explicitly.
  */
 class ShareExportTest {
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false in this module; share-export tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     // ── Test-only legacy oracle: the old Kotlin code, verbatim ──────────────
 
@@ -213,7 +205,6 @@ class ShareExportTest {
 
     @Test
     fun generatedFunctionsReturnTheExactExportForTheWireRequest() {
-        requireNative()
         val request = """
             {"title":"标题\n第二行","groups":[{"messages":[{"role":"USER","content":"问题\r\n**加粗**","attachments":[{"isImage":true,"name":"photo.png","data":"SECRET_IMAGE_DATA"},{"isImage":false,"name":"notes.txt","data":"````\noriginal"}]},{"role":"ASSISTANT","content":"# 回答","attachments":[]}]},{"messages":[{"role":"ASSISTANT","content":"","attachments":[{"isImage":false,"name":"empty.txt","data":""}]}]}],"me":"我","assistant":"AI","image":"图片附件"}
         """.trimIndent()
@@ -237,7 +228,6 @@ class ShareExportTest {
 
     @Test
     fun invalidRequestsReturnNullFromTheGeneratedFunctions() {
-        requireNative()
         val badRequests = listOf(
             "", "   ", "not json", "null", "[]", "{}",
             // Missing required top-level fields.
@@ -270,7 +260,6 @@ class ShareExportTest {
 
     @Test
     fun unknownRequestFieldsAreIgnoredButWrongCaseRequiredFieldsAreNot() {
-        requireNative()
         val json = """
             {"future":1,"title":"T","groups":[{"futureGroup":true,"messages":[{"futureMessage":1,"role":"USER","content":"c","attachments":[{"isImage":false,"name":"f.txt","data":"d","futureAttachment":2}]}]}],"me":"M","assistant":"A","image":"I","futureTop":true}
         """.trimIndent()
@@ -282,7 +271,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameReplacesOnlyAsciiControlsAndForbiddenCharactersAndKeepsC1Controls() {
-        requireNative()
         // The old regex class: \ / : * ? " < > | plus Java's default POSIX
         // \p{Cntrl}, which is US-ASCII only: U+0000-U+001F and U+007F.
         val forbidden = "\\/:*?\"<>|"
@@ -321,7 +309,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameTrimsKotlinWhitespaceButNotLookalikes() {
-        requireNative()
         // Character.isWhitespace || Character.isSpaceChar on the test JDK:
         // U+0009-U+000D, U+001C-U+001F, U+0020, U+00A0, U+1680,
         // U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000.
@@ -351,7 +338,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameTrimsDotsOnlyAfterWhitespaceTrimAndOnlyAtTheEnds() {
-        requireNative()
         val cases = listOf(
             "..title.." to "title",
             "...title" to "title",
@@ -379,7 +365,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameFallsBackToSimpleChatOnlyWhenTheFinalUnitsAreBlank() {
-        requireNative()
         val defaults = listOf(
             "", " ", "\u3000\u00A0", ".", "...", " . . ", " \u3000.\u2028.\u00A0 ",
             "\u2028\u2029\u2007", ".".repeat(80), " ".repeat(200),
@@ -398,7 +383,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameTakesSeventyUtf16UnitsAcrossEmojiAndCombiningBoundaries() {
-        requireNative()
         val seventy = "a".repeat(70)
         assertEquals(seventy, shareFileName(seventy))
         assertEquals(seventy, shareFileName("${seventy}b"))
@@ -445,7 +429,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameMatchesTheOldKotlinForEveryBmpCodeUnit() {
-        requireNative()
         for (code in 0..0xFFFF) {
             val ch = code.toChar()
             val label = "U+%04X".format(code)
@@ -466,7 +449,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameMatchesTheOldKotlinOnDeterministicRandomTitles() {
-        requireNative()
         val random = Random(20261223)
         val pieces = listOf(
             "a", "Z", "0", "中", "文", " ", "  ", "\t", "\n", "\r", "\u0000", "\u0007", "\u001F", "\u007F",
@@ -501,7 +483,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextMatchesTheOldBuildStringCharacterForCharacter() {
-        requireNative()
         val document = canonicalDocument()
         val expected = "标题\n第二行\n" +
             "\n我\n问题\n第二行\n" +
@@ -516,7 +497,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextEmptyDocumentIsTitlePlusNewlineAndGroupsAreFlattened() {
-        requireNative()
         assertEquals("\n", sharedPlainText(exportDocument("", emptyList()), me, assistant, imageLabel))
         assertEquals("Title\n", sharedPlainText(exportDocument("Title", emptyList()), me, assistant, imageLabel))
         assertEquals(
@@ -541,7 +521,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextUsesTheUserLabelOnlyForTheExactUserRole() {
-        requireNative()
         for (role in listOf(MessageRole.ASSISTANT, MessageRole.USER)) {
             val document = exportDocument("T", listOf(UiMessage("m", role, "c")))
             val label = if (role == MessageRole.USER) me else assistant
@@ -555,7 +534,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextAttachmentLinesUseImageLabelOrFileNameAndFileBody() {
-        requireNative()
         val document = exportDocument(
             "T",
             listOf(
@@ -584,7 +562,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextPreservesContentNewlinesAndNeverLeaksPrivateMetadata() {
-        requireNative()
         val document = exportDocument(
             "a\r\nb",
             listOf(
@@ -601,7 +578,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextKeepsEmojiNulAndCombiningCharactersVerbatim() {
-        requireNative()
         val title = "😀\u0000e\u0301"
         val content = "中\u0000文😀\u200D👩\u200D👩"
         val name = "😀\u0000.txt"
@@ -614,7 +590,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextMatchesTheOldBuildStringAcrossADeterministicMatrix() {
-        requireNative()
         val random = Random(0x0F1E)
         repeat(60) { iteration ->
             val document = randomDocument(random)
@@ -627,7 +602,6 @@ class ShareExportTest {
 
     @Test
     fun plainTextLargeBodyIsNotTruncated() {
-        requireNative()
         val body = "中文😀\n".repeat(20_000)
         val document = exportDocument("large", listOf(user("u1", body)))
         val expected = "large\n\n我\n$body\n"
@@ -641,7 +615,6 @@ class ShareExportTest {
 
     @Test
     fun markdownMatchesTheOldWriterCharacterForCharacter() {
-        requireNative()
         val document = canonicalDocument()
         val expected = "# 标题 第二行\n\n" +
             "## 我\n\n问题\n第二行\n\n" +
@@ -660,7 +633,6 @@ class ShareExportTest {
 
     @Test
     fun markdownReplacesCrAndLfOnlyInTheTitleAndAttachmentNames() {
-        requireNative()
         val name = "a\nb\rc\r\nd"
         val document = exportDocument(
             "a\nb\rc\r\nd\n",
@@ -691,7 +663,6 @@ class ShareExportTest {
 
     @Test
     fun markdownEmptyDocumentAndEmptyGroupsEmitSeparatorsByGroupIndex() {
-        requireNative()
         val m1 = user("u1", "c1")
         val m2 = answer("a1", "c2")
         fun markdown(vararg groups: List<UiMessage>): String {
@@ -715,7 +686,6 @@ class ShareExportTest {
 
     @Test
     fun markdownFenceIsMaxOfThreeAndLongestBacktickRunPlusOne() {
-        requireNative()
         val run20 = "`".repeat(20)
         val cases = listOf(
             "" to 3,
@@ -759,7 +729,6 @@ class ShareExportTest {
 
     @Test
     fun markdownFileAttachmentNewlineLayoutIsUnconditional() {
-        requireNative()
         fun markdownFor(data: String): String {
             val writer = StringWriter()
             val document = exportDocument("T", listOf(answer("a1", "c", listOf(textFile("f.txt", data)))))
@@ -783,7 +752,6 @@ class ShareExportTest {
 
     @Test
     fun markdownUsesTheUserLabelOnlyForTheExactUserRole() {
-        requireNative()
         for (role in listOf(MessageRole.USER, MessageRole.ASSISTANT)) {
             val document = exportDocument("T", listOf(UiMessage("m", role, "c", attachments = listOf(textFile("f.txt", "d")))))
             val label = if (role == MessageRole.USER) me else assistant
@@ -797,7 +765,6 @@ class ShareExportTest {
 
     @Test
     fun markdownImageReferenceUsesLabelsAndNameVerbatimAndIgnoresImageData() {
-        requireNative()
         val document = exportDocument(
             "T",
             listOf(
@@ -829,7 +796,6 @@ class ShareExportTest {
 
     @Test
     fun markdownKeepsEmojiNulAndCombiningContentVerbatim() {
-        requireNative()
         val title = "😀\u0000e\u0301"
         val content = "中\u0000文😀\u200D👩\u200D👩\r\n"
         val name = "😀\u0000.txt"
@@ -844,7 +810,6 @@ class ShareExportTest {
 
     @Test
     fun markdownMatchesTheOldWriterAcrossADeterministicMatrix() {
-        requireNative()
         val random = Random(0x0E71)
         repeat(60) { iteration ->
             val document = randomDocument(random)
@@ -857,7 +822,6 @@ class ShareExportTest {
 
     @Test
     fun markdownLargeBodyIsNotTruncated() {
-        requireNative()
         val body = "中文😀\n".repeat(20_000)
         val document = exportDocument("large", listOf(user("u1", body)))
         val expected = "# large\n\n## 我\n\n$body\n\n"
@@ -871,7 +835,6 @@ class ShareExportTest {
 
     @Test
     fun fileNameWrapperKeepsLoneSurrogatesThatCannotCrossTheUniFfiStringBoundary() {
-        requireNative()
         // A UniFFI String is UTF-8 on the wire: the generated shareFileName
         // rejects a title with a lone surrogate, and a take(70) cut that splits
         // a surrogate pair comes back as U+FFFD. The public wrapper maps
@@ -926,7 +889,6 @@ class ShareExportTest {
 
     @Test
     fun statelessExportsDoNotRetainStateBetweenCalls() {
-        requireNative()
         val docA = exportDocument("Alpha", listOf(user("u1", "one", listOf(textFile("a.txt", "A")))))
         val docB = exportDocument("Beta\nline", listOf(answer("a1", "two", listOf(imageFile("b.png", "x")))))
         val plainA = sharedPlainText(docA, me, assistant, imageLabel)
@@ -950,7 +912,6 @@ class ShareExportTest {
 
     @Test
     fun concurrentShareExportsAreIndependentAndThreadSafe() {
-        requireNative()
         val doc = canonicalDocument()
         val expectedName = shareFileName("  我的/聊天: \"记录\"?  ")
         val expectedText = sharedPlainText(doc, me, assistant, imageLabel)

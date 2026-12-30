@@ -31,7 +31,7 @@ import org.junit.Test
  * 2. the former controller tests (Kotlin enum/wire consistency, DTO round
  *    trips, wizard walks, import-mode dialog, thinking policy, save/restore,
  *    closed controller, raw dispatch, independent controllers), now pure JVM
- *    without `NativeCore` / `assumeTrue`.
+ *    with no native library / `assumeTrue`.
  *
  * The wizard snapshot, wire ids and step order are locked against the former
  * Rust contract; strict type checks (`"true"`/`1`/`null`/missing subfields)

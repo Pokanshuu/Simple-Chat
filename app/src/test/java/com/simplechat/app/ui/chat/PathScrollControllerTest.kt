@@ -20,8 +20,8 @@ import org.junit.Test
  * registry).
  *
  * Ports all 11 former Rust tests (`path_scroll.rs`) one-for-one plus all 7
- * former JNI-backed controller tests, now running on the plain JVM (no
- * `NativeCore`, no assumptions).
+ * former JNI-backed controller tests, now running on the plain JVM (pure
+ * Kotlin state, no assumptions).
  */
 class PathScrollControllerTest {
     private companion object {

@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** JNI contract for Rust `voice_catalog` (Round 221). */
+/** UniFFI contract for Rust `voice_catalog` (Round 221). */
 class VoiceCatalogRulesTest {
 
     @Test

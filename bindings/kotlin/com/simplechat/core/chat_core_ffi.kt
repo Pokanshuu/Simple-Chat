@@ -450,7 +450,7 @@ private fun findLibraryName(componentName: String): String {
     if (libOverride != null) {
         return libOverride
     }
-    return "android_bridge"
+    return "chat_core_ffi"
 }
 
 // Define FFI callback types

@@ -18,12 +18,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for Rust-planned custom theme and typography drafts
- * (`chat_ui::settings_theme`, Round 184).
+ * UniFFI contract for Rust-planned custom theme and typography drafts
+ * (Round 184).
  */
 class SettingsThemePlanTest {
     private val settingsCore by lazy { SettingsCore(null) }
@@ -31,12 +30,6 @@ class SettingsThemePlanTest {
     private fun settingsPlan(command: SettingsCommand): String? =
         try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; theme plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun plan(prefs: JsonObject, extras: JsonObject): JsonObject {
         val request = buildJsonObject {
@@ -86,7 +79,6 @@ class SettingsThemePlanTest {
 
     @Test
     fun customThemeClampsFieldsAndClearsClassicLiquidState() {
-        requireNative()
         val prefs = buildJsonObject {
             put("ui_style", "SIMPLE")
             put("wallpaper_glass_panel", true)
@@ -139,7 +131,6 @@ class SettingsThemePlanTest {
 
     @Test
     fun liquidThemeUsesSharedMinimumAndWritesTypographyAtomically() {
-        requireNative()
         val prefs = buildJsonObject {
             put("ui_style", "LIQUID")
             put("wallpaper_glass_panel", true)
@@ -207,7 +198,6 @@ class SettingsThemePlanTest {
 
     @Test
     fun typographyClearsFontSlotsAndRejectsInvalidScales() {
-        requireNative()
         val prefs = buildJsonObject {
             put("ui_font", "old-ui")
             put("user_font", "old-user")

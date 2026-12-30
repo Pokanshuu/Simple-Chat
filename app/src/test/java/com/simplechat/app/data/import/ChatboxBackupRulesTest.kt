@@ -51,7 +51,7 @@ class ChatboxBackupRulesTest {
     }
 
     @Test
-    fun `copilot object insertion order drives sort order across JNI`() {
+    fun `copilot object insertion order drives sort order across UniFFI`() {
         val backup = """
             {"format":"chatbox-backup",
              "data":{"copilots":{

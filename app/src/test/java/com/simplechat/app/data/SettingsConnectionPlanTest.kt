@@ -17,11 +17,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for Rust-planned connection/model/API-key/web-search settings
+ * UniFFI contract for Rust-planned connection/model/API-key/web-search settings
  * writes (`chat_ui::settings_connection`, Round 181).
  */
 class SettingsConnectionPlanTest {
@@ -30,12 +29,6 @@ class SettingsConnectionPlanTest {
     private fun settingsPlan(command: SettingsCommand): String? =
         try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; connection plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun apply(prefs: JsonObject, op: String, vararg extras: Pair<String, JsonElement>): JsonObject {
         val request = buildJsonObject {
@@ -72,7 +65,6 @@ class SettingsConnectionPlanTest {
 
     @Test
     fun endpointRulesInvalidateCatalogAndRefreshActiveProfile() {
-        requireNative()
         var prefs = base()
         prefs = apply(prefs, "setBaseUrl", "baseUrl" to JsonPrimitive("  https://api.deepseek.com  "))
         assertTrue(prefs.containsKey("model_ids"))
@@ -96,7 +88,6 @@ class SettingsConnectionPlanTest {
 
     @Test
     fun apiKeyWebSearchAndExpectedProfileGuardUseRustRules() {
-        requireNative()
         var prefs = base()
         prefs = apply(
             prefs,

@@ -1,6 +1,6 @@
 //! UniFFI exports for P1-3 package B (speech/voice/PCM rules).
 //!
-//! Replaces the 25 JNI entry points in `android-bridge`:
+//! Replaces the former 25 hand-written JNI entry points:
 //! - 15 speech/voice functions (drain budget, markdown cleanup, readiness,
 //!   endpoint/payload, secure URL, failure reason, DashScope audio URL,
 //!   catalog/labels, Qwen preset, built-in merge, system-voice listing);

@@ -6,7 +6,7 @@ import com.simplechat.core.parseModelListing
 
 /**
  * Device smoke for the generated UniFFI Kotlin binding loading the single
- * `libandroid_bridge.so` (JNA) alongside the frozen JNI exports.
+ * `libchat_core_ffi.so` via JNA.
  */
 internal object UniffiBindingRegression {
     fun run(passed: (String) -> Unit) {
@@ -67,7 +67,7 @@ internal object UniffiBindingRegression {
         check(viaAdapter.contextWindows["zeta"] == 65536)
         check(viaAdapter.metadata["zeta"]?.supportsThinking == true)
         passed(
-            "UniFFI Kotlin binding -> single libandroid_bridge.so: IDs, context windows, metadata, typed errors and production adapter",
+            "UniFFI Kotlin binding -> single libchat_core_ffi.so: IDs, context windows, metadata, typed errors and production adapter",
         )
     }
 }

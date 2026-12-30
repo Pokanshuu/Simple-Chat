@@ -2,7 +2,8 @@
 """Enforce the W3/W5 contracts for the new shared core crate.
 
 Checks:
-1. `chat-core-ffi` declares exactly `crate-type = ["lib", "staticlib"]`.
+1. `chat-core-ffi` declares exactly `crate-type = ["lib", "staticlib", "cdylib"]`
+   (the `cdylib` is the single Android `libchat_core_ffi.so`).
 2. Its direct dependencies stay limited to `chat-core`, `chat-runtime`,
    `thiserror`, `uniffi`.
 3. Its normal dependency graph excludes storage/network/UI/legacy bridge crates.
@@ -65,8 +66,8 @@ def fail(message: str) -> None:
 def check_manifest() -> None:
     manifest = tomllib.loads((FFI_DIR / "Cargo.toml").read_text(encoding="utf-8"))
     crate_types = manifest.get("lib", {}).get("crate-type")
-    if crate_types != ["lib", "staticlib"]:
-        fail(f"chat-core-ffi crate-type must be ['lib', 'staticlib'], got {crate_types!r}")
+    if crate_types != ["lib", "staticlib", "cdylib"]:
+        fail(f"chat-core-ffi crate-type must be ['lib', 'staticlib', 'cdylib'], got {crate_types!r}")
     deps = set(manifest.get("dependencies", {}))
     if deps != ALLOWED_DIRECT_DEPS:
         fail(

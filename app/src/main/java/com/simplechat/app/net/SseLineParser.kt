@@ -1,14 +1,11 @@
 package com.simplechat.app.net
 
-import com.simplechat.app.data.NativeCore
-
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * SSE 行解析器。
@@ -42,96 +39,9 @@ internal class SseLineParser(private val json: Json) {
         if (data.isEmpty()) return Result.Ignore
         if (data == DONE) return Result.Done
 
-        return Result.Events(if (NativeCore.enabled) decodeNativeEvents(data) else decode(data))
+        // 唯一实现：chat-core-ffi 的 UniFFI `decodePayload`（脏数据由 Rust 静默丢弃）。
+        return Result.Events(decodeNativeEvents(data))
     }
-
-    /** 解析一段 JSON 负载。脏数据静默丢弃，绝不因为一行坏数据中断整条流。 */
-    private fun decode(data: String): List<StreamEvent> {
-        val element = runCatching { json.parseToJsonElement(data) }.getOrNull()
-        val obj = element as? JsonObject ?: return emptyList()
-
-        // 必须先判错误对象：ChatChunkDto 开了 ignoreUnknownKeys，
-        // 会把 {"error":{...}} 成功解析成一个空 choices 的 chunk，
-        // 从而让错误被静默吞掉。
-        extractErrorMessage(obj)?.let { return listOf(StreamEvent.Error(it)) }
-
-        val chunk = runCatching {
-            json.decodeFromJsonElement(ChatChunkDto.serializer(), obj)
-        }.getOrNull() ?: return emptyList()
-
-        val events = mutableListOf<StreamEvent>()
-
-        chunk.choices.firstOrNull()?.delta?.let { delta ->
-            delta.toolCalls.forEach { call ->
-                events += StreamEvent.ToolCallDelta(call.index, call.id, call.function?.name, call.function?.arguments)
-            }
-            events += citationEvents(delta.annotations)
-            delta.title?.takeIf(String::isNotBlank)?.let { events += StreamEvent.Title(it) }
-            delta.displayReasoning()?.let { events += StreamEvent.Reasoning(it) }
-            // 有些兼容端点通过独立字段返回拒绝文本。
-            (delta.content?.takeIf(String::isNotEmpty) ?: delta.refusal.refusalDelta())
-                ?.let { events += StreamEvent.Content(it) }
-        }
-
-        chunk.usage?.let {
-            events += StreamEvent.Usage(
-                promptTokens = it.promptTokens ?: 0,
-                completionTokens = it.completionTokens ?: 0,
-                cacheHitTokens = it.cacheHitTokens ?: it.promptTokensDetails?.cachedTokens,
-            )
-        }
-
-        chunk.choices.firstOrNull()?.finishReason?.let { events += StreamEvent.Stopped(it) }
-
-        return events
-    }
-
-    private fun DeltaDto.displayReasoning(): String? {
-        // 兼容网关可能在同一帧重复发送别名。沿用传统字段优先级，只派发一份。
-        val primary = reasoningContent.stringDelta()
-        val alias = reasoning.stringDelta()
-        val textAlias = reasoningText.stringDelta()
-        if (primary != null && primary.isNotBlank()) return primary
-        if (alias != null && alias.isNotBlank()) return alias
-        if (textAlias != null && textAlias.isNotBlank()) return textAlias
-
-        val summary = reasoningSummary.summaryDelta()
-            ?: (reasoning as? JsonObject)?.get("summary").summaryDelta()
-            ?: (reasoningContent as? JsonObject)?.get("summary").summaryDelta()
-            ?: (reasoningDetails as? JsonArray)?.let { details ->
-                joinDeltas(details) { detail ->
-                    val item = detail as? JsonObject
-                    item?.get("summary").summaryDelta()
-                        ?.takeIf { item?.get("type").stringDelta() == "reasoning.summary" }
-                }
-            }
-        // 独立的空白增量可能是词间空格或换行，留给累加器合并。
-        return summary ?: primary ?: alias ?: textAlias
-    }
-
-    private fun JsonElement?.summaryDelta(): String? = when (this) {
-        is JsonArray -> joinDeltas(this) { part ->
-            val item = part as? JsonObject
-            part.stringDelta() ?: item?.get("text").stringDelta()
-                ?.takeIf { item?.get("type").stringDelta() == "summary_text" }
-        }
-        is JsonObject -> this["text"].stringDelta()
-            ?.takeIf { this["type"].stringDelta() == "summary_text" }
-        else -> stringDelta()
-    }
-
-    private fun joinDeltas(parts: JsonArray, extract: (JsonElement) -> String?): String? =
-        buildString { parts.forEach { part -> extract(part)?.let { append(it) } } }.takeIf(String::isNotEmpty)
-
-    private fun JsonElement?.refusalDelta(): String? {
-        val item = this as? JsonObject ?: return stringDelta()
-        val type = item["type"].stringDelta()
-        return item["refusal"].stringDelta()
-            ?: item["text"].stringDelta()?.takeIf { type == "refusal" }
-    }
-
-    private fun JsonElement?.stringDelta(): String? =
-        (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotEmpty)
 
     private fun extractErrorMessage(obj: JsonObject): String? =
         (obj["error"] as? JsonObject)

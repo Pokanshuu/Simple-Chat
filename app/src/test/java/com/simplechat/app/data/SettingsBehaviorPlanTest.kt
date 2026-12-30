@@ -15,11 +15,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for Rust-planned behavior/display settings writes
+ * UniFFI contract for Rust-planned behavior/display settings writes
  * (`chat_ui::settings_behavior`, Round 185).
  */
 class SettingsBehaviorPlanTest {
@@ -28,12 +27,6 @@ class SettingsBehaviorPlanTest {
     private fun settingsPlan(command: SettingsCommand): String? =
         try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; behavior plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun plan(prefs: JsonObject, extras: JsonObject): JsonObject {
         val request = buildJsonObject {
@@ -67,7 +60,6 @@ class SettingsBehaviorPlanTest {
 
     @Test
     fun thinkingPolicyMirrorsLegacyCollapseAndRejectsUnknownEnums() {
-        requireNative()
         var prefs = JsonObject(emptyMap())
         prefs = applyBehavior(
             prefs,
@@ -111,7 +103,6 @@ class SettingsBehaviorPlanTest {
 
     @Test
     fun numericThresholdsClampAndFlagsUseTheirDataStoreKeys() {
-        requireNative()
         var prefs = JsonObject(emptyMap())
         prefs = applyBehavior(prefs, "setAutoCompactThresholdPercent", buildJsonObject { put("value", 10) })
         assertEquals("25", prefs.getValue("auto_compact_threshold_percent").jsonPrimitive.content)
@@ -151,7 +142,6 @@ class SettingsBehaviorPlanTest {
 
     @Test
     fun ttsBlankClearsKeysAndPresetsDeduplicate() {
-        requireNative()
         var prefs = JsonObject(emptyMap())
         prefs = applyBehavior(prefs, "setTtsVoice", buildJsonObject { put("name", " Cherry "); put("label", "Cherry") })
         assertEquals(" Cherry ", prefs.getValue("tts_voice_name").jsonPrimitive.content)
@@ -179,7 +169,6 @@ class SettingsBehaviorPlanTest {
 
     @Test
     fun loadingWordsAddRenameRemoveNormalizeAndClearKey() {
-        requireNative()
         fun words(prefs: JsonObject): List<String> =
             apiProfileJson.parseToJsonElement(
                 prefs.getValue("loading_words").jsonPrimitive.content,

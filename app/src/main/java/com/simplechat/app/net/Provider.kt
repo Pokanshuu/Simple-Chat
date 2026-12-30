@@ -382,7 +382,7 @@ enum class ApiStyle {
          * 用户确实需要扩展能力时，在设置里把通道显式设成 Anthropic 即可。
          *
          * Round 176: the rule (including the OkHttp URL subset) lives in
-         * `chat_ui::settings_routing`; this is a thin JNI adapter only.
+         * `chat_runtime::settings_routing`; this is a thin UniFFI adapter only.
          */
         fun resolve(kind: ProviderKind, configuredId: String?, baseUrl: String): ApiStyle =
             ApiStyle.valueOf(

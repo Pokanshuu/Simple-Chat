@@ -16,12 +16,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * JNI contract for Rust-planned appearance/font/wallpaper settings writes
- * (`chat_ui::settings_appearance`, Round 183).
+ * UniFFI contract for Rust-planned appearance/font/wallpaper settings writes
+ * (`settings_appearance`, Round 183).
  */
 class SettingsAppearancePlanTest {
     private val settingsCore by lazy { SettingsCore(null) }
@@ -29,12 +28,6 @@ class SettingsAppearancePlanTest {
     private fun settingsPlan(command: SettingsCommand): String? =
         try { settingsCore.plan(command).rawJson } catch (_: SettingsException) { null }
 
-    private fun requireNative() {
-        assumeTrue(
-            "NativeCore.enabled=false; appearance plan tests need RUST_ENABLED=true",
-            NativeCore.enabled,
-        )
-    }
 
     private fun apply(prefs: JsonObject, op: String, vararg extras: Pair<String, JsonElement>): JsonObject {
         val request = buildJsonObject {
@@ -57,7 +50,6 @@ class SettingsAppearancePlanTest {
 
     @Test
     fun displayPreferencesAndShareImageUseRustPlan() {
-        requireNative()
         var prefs = JsonObject(emptyMap())
         prefs = apply(prefs, "setThemeMode", "value" to JsonPrimitive("DARK"))
         prefs = apply(prefs, "setUiStyle", "value" to JsonPrimitive("LIQUID"))
@@ -86,7 +78,6 @@ class SettingsAppearancePlanTest {
 
     @Test
     fun fontRegistrySlotsAndWallpaperOffsetRoundTrip() {
-        requireNative()
         var prefs = JsonObject(emptyMap())
         prefs = apply(
             prefs,

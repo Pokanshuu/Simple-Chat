@@ -17,7 +17,7 @@ import org.junit.Test
  * - all 26 former Rust tests (`share_selection.rs`) one-for-one, against the
  *   pure [ShareSelectionMachine] + strict JSON readers;
  * - all 15 former JNI-backed controller/[MessageShareSelection] tests, now
- *   running on the plain JVM (no `NativeCore`, no assumptions).
+ *   running on the plain JVM (pure Kotlin state, no assumptions).
  *
  * `MessageShareTest` (not gated by native) additionally drives
  * [MessageShareSelection] and the message-group derivation end-to-end.

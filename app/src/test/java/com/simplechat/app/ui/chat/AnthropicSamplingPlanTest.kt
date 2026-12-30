@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Anthropic sampling/thinking rules executed by the Rust plan over JNI. */
+/** Anthropic sampling/thinking rules executed by the Rust plan over UniFFI. */
 class AnthropicSamplingPlanTest {
     private fun user(text: String) = UiMessage(
         id = "u-$text",
