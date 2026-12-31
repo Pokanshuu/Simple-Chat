@@ -1864,9 +1864,15 @@ fun ChatScreen(
 
                 val imageRoute = vm.attachmentSettings
                 val imageConfig = imageRoute.imageGenApi
-                // G11: explicit mode is gated by the same frozen contract + route
-                // admission as the automatic tool / native direct path.
-                val imageAdmission = vm.explicitImageAdmission
+                /*
+                 * G11: explicit mode is gated by the same frozen contract + route
+                 * admission as the automatic tool / native direct path. Cache the
+                 * FFI plan across recompositions (streaming recomposes ChatScreen
+                 * frequently); recompute only when route/model/style/contract change.
+                 */
+                val imageAdmission = remember(
+                    vm, imageRoute, vm.settings.model, vm.apiStyle, vm.agentSession, vm.agentSessionInvalid,
+                ) { vm.explicitImageAdmission }
                 val showImageEntry = (imageConfig.enabled || imageConfig.nativeResponsesEnabled) &&
                     imageAdmission.allowExplicit
                 val imageModels = if (imageMode) {
