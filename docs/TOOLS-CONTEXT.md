@@ -127,7 +127,7 @@
 | G8 | 已修（**Rust 共享层** + Kotlin 薄适配） | **跨对话记忆三重门控与 UI 一致**：准入 = 契约允许（legacy 视为允许；损坏 fail-closed）∧ 全局开 ∧ 会话开 ∧ limit>0；开关 `checked` 恒等于真实准入，`toggleEnabled` 只在拨动真能改变准入时为 true，每个不可用状态给原因（全局关 / 契约冻结为否 / 契约损坏）；全局关时不再隐藏或给出假可拨开关；预取结果在发送时重新门控。 | Rust `crates/chat-runtime/src/tool_contract.rs` + FFI `toolContractPlan`；Kotlin `ToolContractUx.kt` 仅类型/JSON 适配；覆盖 `ToolContractUxTest` 12 项、`ToolContractRebuildTest` 7 项与 Rust 10 项；见 §10.8。 |
 | G9 | 已修 | **联网开关对新会话被禁用且无任何解释**（§10 已解除快照冻结）：`canToggle = supports && !automatic && !toolsFrozen`；所有新会话都有快照 → 开关永不可拨；`ThinkingPanelContent` 只禁用不解释，`strings.xml` 无「新对话生效/本会话已固定」类文案。结果反而是「用户无法在对话中切换联网」，与需求假设相反，但体验像坏了。 | `crates/chat-runtime/src/web_search_state.rs:36-61`；`ChatViewModelPartsSettings.kt:144-148`；`InputPanelsParts1.kt:139-165`；`ChatScreenParts3.kt:187-192`；`res/values/strings.xml` 检索无相关文案。 |
 | G10 | 中 | **记忆注入只改「最新一条 user」且不落库**：上一轮请求里 `u_n` 前带了记忆，下一轮重建历史时 `u_n` 恢复原文；前缀只能匹配到 `u_n` 之前（连同上一轮时间注记同理）。虽不污染落库内容、不追溯改写，但切换记忆/时间后上一轮交换也要重算，不能靠「记忆放尾部」完全保住上一轮缓存。 | 记忆：`ChatViewModelPartsRequest.kt:150-164,379-385`；Anthropic 同：`:150-164`；时间注记尾插：`net/ChatApi.kt:129-131`。影响：长对话 + 记忆开启时缓存命中低于预期；属成本/性能问题，不是正确性问题。 |
-| G11 | 中 | **生图存在绕过契约的路径**：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`（只经 `imageIntent`，而 `imageIntent` 不受该快照门控）；显式「生图模式」也不受快照门控，且入口只看图片 API 配置，不看快照；会话创建时未含 `image_generation`、之后改模型/开启图片 API 即可出现「面板可用/自动工具不可用」或反向不一致。 | `TurnToolPolicy.kt:132-146`；`ChatViewModelPartsStreamAttempt.kt:151-154`；`ChatScreen.kt:1796,2011-2020`；`ChatViewModelPartsImages.kt`（独立生图路径）。影响：会话契约只覆盖「自动模型工具」，未覆盖「原生直连/显式模式」；需产品明确边界。 |
+| G11 | 中 → **已代码修复（Round 16，共享 `imageAdmission`；真机/真实 key 未验）** | 原问题：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`；显式「生图模式」/重试不受快照门控且入口只看图片 API 配置；会话后开图片 API 可让面板与自动工具不一致。**修复**：Rust `tool_policy::plan` 新增 op `imageAdmission`（复用 `toolPolicyPlan`，不新增导出）：输入同 `TurnPolicyInput`，输出 `allowExplicit = contract ∧ route`、`allowAutoTool`（同 `resolve_turn_tool_policy` 的 `image_tool_enabled`）、`allowNativeDirect = contract ∧ native Gemini route ∧ !imageGenApi.enabled`、`contractAllowed/routeAvailable/nativeAdapter/reason`；同时 `resolve_turn_tool_policy` 的 `native_gemini_turn` 增加 `image_generation_allowed` 条件，契约拒绝时不再直连生图、回落普通文本流程。Kotlin `TurnToolPolicy.imageAdmissionPlan` + `ChatViewModel.explicitImageAdmission`；`ChatScreen` 的 `showImageEntry`/`canSubmitImage` 需 `allowExplicit`；`generateImageImpl`（含重试）入口按 `allowExplicit` 拦截，契约拒绝用新文案 `image_generation_disabled_by_contract`。legacy 无快照会话保持允许；已冻结快照不含 `image_generation` 时本会话显式/自动/直连均不可用，需新开对话。iOS 调同一 op，并在显式/重试/直连三处使用。 | `crates/chat-runtime/src/tool_policy.rs`（`image_admission`、`resolve_turn_tool_policy`）；`TurnToolPolicy.kt`（`ImageAdmission`/`imageAdmissionPlan`）；`ChatViewModel.kt`（`explicitImageAdmission`）；`ChatScreen.kt`（`showImageEntry`/`canSubmitImage`）；`ChatViewModelPartsImages.kt`（`generateImageImpl`）；`strings.xml`/`values-en`（新增文案）。测试：Rust `tool_policy` 20 项（新增 `image_admission_gates_explicit_auto_and_native_direct_paths`，并更新 Gemini frozen 断言）；Kotlin `TurnToolPolicyTest` G11 FFI 用例。全量 Rust 886 / JVM 2692 通过。真机 UI（入口隐藏、banner）与真实 key 未实测。见 §10.10。 |
 | G12 | 已修（损坏契约修复；legacy 保持不冻结） | **损坏 / 不支持快照有修复出口**：非空但解析失败 / schema 不认识 → fail-closed，仅损坏态显示「重建工具契约」入口；切换会话或重建中禁用；重建用当前设置经 `agentSessionPlan` 生成新契约，先写库成功且仍在目标会话才装入内存；写库失败保持 fail-closed。legacy（空列 / 旧会话）仍不冻结、不显示损坏提示，也不强制迁移（保持既有语义）；损坏原始串在重建前原样保留便于诊断。 | Rust `tool_contract.rs`（repair/installRebuilt）+ `agentSessionPlan`；Kotlin `ChatViewModelPartsConversation.kt` 的 `rebuildAgentSessionImpl` + `ToolContractUx.kt` 薄适配；见 §10.8。 |
 | G13 | 部分已修 | **legacy 历史与新契约的交叉**（2026-12-31 后续已统一历史只发正文、不再回放 signed `read_link`；切换模型时一次性 `model_switch_context` 造成的头部变化仍在）：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
 | G14 | 部分已修（**轮内工具预算闸门 + 单次工具结果字符预算**已进 Rust 共享层；轮内摘要/压缩后 cache 观测仍未做） | **自动压缩不处理轮内工具历史，且会引入头部 system**：自动压缩只在发送前基于消息估算；轮内多步工具结果仍进入历史。Round 12 新增共享 `toolTurnBudget`（`toolPolicyPlan` 新 op）：每轮开始前按 `window − used − liveToolHistory` 判断，剩余 ≤ `max(10% window, 1024)` 时**本轮后续不再提供任何工具**（含网页/生图），模型用已有证据收尾，并在 transcript 记 `context_budget`。**Round 15 扩展同一 op 返回 `resultCharBudget`**：未知窗口 12000；否则 `clamp((remaining − reserve) × 3, 2000, 12000)` 字符，宿主用它限制单次工具结果（独立搜索/抓取与 Flash 读链已接），长网页不再固定吃满 12k。仍不做轮内摘要；压缩摘要作为 system 插在系统提示之后，必然改变前缀（预期行为但应有提示/命中率观测）。 | `crates/chat-runtime/src/tool_policy.rs`（`tool_turn_budget`）；Kotlin `TurnToolPolicy.kt` 的 `toolTurnBudget`/`toolTurnBudgetAllowsTools` + `AgentHarness.kt` 的 `ToolTurnBudget` + `WebToolLoopParts1.kt` 的 `turnBudget` 回调 + `SearchAugmentation.kt` 的 `resultCharBudget` + `ChatViewModelPartsStreamAttempt.kt` 传入 `contextStats.windowTokens/usedTokens` 与 `liveToolHistoryTokens(history)`；`ChatViewModelPartsContextStats.kt`、`ChatViewModelPartsCompaction.kt` 仍在宿主侧。影响：极端长网页 + 大历史时仍可能触发上下文超限（预算为近似保护）；压缩后的首轮费用上升。见 §10.9。 |
@@ -507,7 +507,7 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 - 本轮未改 legacy 语义：legacy 仍“不冻结、按当前开关”，不强制迁移为新契约（G12 只提供损坏契约的“重建契约”出口；是否给 legacy 首次打开自动补契约仍属产品决策）。
 - 真实 UI 验证仅 Android（JVM + 设备）；Swift 侧需在 Mac 按 `toolContractPlan` 接入记忆开关与修复入口并复测。
-- G3 原 intent 机制已消除（Round 14 审计：部分已修；剩余 URL/开关/预算/工具次数等非 intent 逐轮变化与真实 key A/B 未完成）；G10（记忆只注入最新 user 且不落库）、G11（显式生图/直连绕过契约）仍未修；G14 已部分修复（Round 12 轮内工具预算闸门进 Rust `toolPolicyPlan` op `toolTurnBudget`，逐条工具结果截断/轮内压缩兜底仍未做）；真实 API key 的缓存/工具使用 A/B 仍未做。
+- G3 原 intent 机制已消除（Round 14 审计：部分已修；剩余 URL/开关/预算/工具次数等非 intent 逐轮变化与真实 key A/B 未完成）；G11 已代码修复（Round 16 共享 `imageAdmission`，原生直连/显式/重试全部受契约门控；真机/真实 key 未验）；G10（记忆只注入最新 user 且不落库）仍未修；G14 已部分修复（Round 12/15 轮内预算闸门 + 单次结果字符预算；轮内摘要/压缩后 cache 观测未做）；真实 API key 的缓存/工具使用 A/B 仍未做。
 
 ### 10.9 G14 轮内工具预算闸门 + 单次结果字符预算（Round 12/15，Rust 共享；G14 部分修复）
 
@@ -531,7 +531,7 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 **测试**
 
 - Rust `tool_policy` 19 项（`tool_turn_budget_allows_tools_until_the_safety_reserve_is_reached` 覆盖未知/负窗口、10% 预留、边界、超窗、8k 下限以及 `resultCharBudget`：未知→12000、充裕→12000、贴线→2000、slack 2k→6000）。Round 15 定向运行 `cargo test --offline -p chat-runtime --lib tool_policy`：19 passed。
-- Kotlin `TurnToolPolicyTest` 的 G14 FFI 契约用例同样经 `toolPolicyPlan` 往返，并断言 `resultCharBudget`（12000/2000/6000）；Round 15 定向运行该测试类通过（全量未重跑，上次全量 240 suites / 2691 tests 见 ARCHITECTURE）。
+- Kotlin `TurnToolPolicyTest` 的 G14 FFI 契约用例同样经 `toolPolicyPlan` 往返，并断言 `resultCharBudget`（12000/2000/6000）；Round 15 定向运行该测试类通过；Round 16 全量 JVM 240 suites / 2692 tests（含 G11 新用例）通过，见 ARCHITECTURE。
 - 全量 Rust / JVM / 设备计数见 [ARCHITECTURE.md](ARCHITECTURE.md) §6。
 
 **边界 / 仍未做**
@@ -539,4 +539,32 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 - Round 12 只做“何时停止继续给工具”的预算闸门；**Round 15 已补单次工具结果的动态字符预算**（`resultCharBudget`，2000–12000），独立搜索/抓取与 Flash 读链已接。仍**没有**轮内摘要/压缩，也**没有**强制模型立即收尾（若预算拒绝但模型不产出文本，循环仍会走到 `maxRounds`）；Flash 读链另有 4000 字符固定上限。
 - `usedTokens` 是发送前本地估算（`ContextStats.usedTokens`），`liveToolHistoryTokens` 是当前轮临时工具历史；两者都不含本轮模型输出 token，10% 预留与 `3 chars/token` 的字符预算都是近似保护，不是硬保证。`resultCharBudget` 只约束下一次工具结果，不追溯裁剪已产生的历史。
 - iOS 需在每轮调用同一 `toolPolicyPlan` op，传入相同窗口/估算/临时历史：`allowTools=false` 时撤回全部工具；`resultCharBudget` 同时应用到每次工具结果（独立搜索/抓取与原生读链），未知窗口沿 12000 / 读链 4000 旧上限。真实长网页 + 大历史场景仍需真实 key 验收。
-- G14 剩余：轮内摘要/压缩兜底、压缩后 cache 命中观测仍未修（单次结果字符预算已于 Round 15 补上）；G3 剩余非 intent 逐轮变化与真实 key A/B、G10、G11 仍未修。
+- G14 剩余：轮内摘要/压缩兜底、压缩后 cache 命中观测仍未修（单次结果字符预算已于 Round 15 补上）；G3 剩余非 intent 逐轮变化与真实 key A/B、G10 仍未修；G11 已于 Round 16 代码修复（真机/真实 key 未验）。
+### 10.10 G11 生图准入共享规则（Round 16，Rust 共享；已代码修复）
+
+> 触发：`完成所有任务为ios平台移植打好基础` Round 16。原 G11 问题：原生 Gemini 直连生图绕过 `imageGenerationAllowed`；显式生图模式/重试不受会话契约门控；入口只看图片 API 配置，会话后开图片 API 会出现面板与自动工具不一致。
+
+**Rust 规则（`crates/chat-runtime/src/tool_policy.rs`）**
+
+- `toolPolicyPlan` 新 op `imageAdmission`（复用现有导出，不新增绑定/record 字段）；输入沿用 `TurnPolicyInput`（`providerId`/`baseUrl`/`modelId`/`apiStyle`/`apiStyleId`/`imageGenApi`/`imageGenerationAllowed` 等）。
+- 输出：`contractAllowed`、`routeAvailable`、`nativeAdapter`、`allowExplicit = contractAllowed ∧ routeAvailable`、`allowAutoTool`（= `resolve_turn_tool_policy(...).image_tool_enabled`）、`allowNativeDirect = contractAllowed ∧ routeAvailable ∧ nativeAdapter == "GEMINI" ∧ !imageGenApi.enabled`、`reason ∈ {ok, contract_denied, route_unavailable}`。非法 `apiStyle` 返回 null。
+- `resolve_turn_tool_policy` 的 `native_gemini_turn` 增加 `input.image_generation_allowed` 条件：契约拒绝时不再直接生图；`image_tool_enabled` 本就含 `image_generation_allowed`，因此该轮回落为普通文本请求（无直连、无工具）。
+
+**Kotlin 接线**
+
+- `TurnToolPolicy.kt`：`ImageAdmission` 数据类 + `imageAdmissionPlan(settings, route, apiStyle, imageGenerationAllowed)`。
+- `ChatViewModel.explicitImageAdmission`（internal）：`imageGenerationAllowed = agentSession?.allows(image_generation) ?: true`（legacy 无快照→允许），带当前 `settings`/`stored`/`apiStyle`。
+- `ChatScreen`：`showImageEntry` 与 `canSubmitImage` 都需 `allowExplicit`；契约拒绝时生图入口隐藏且发送禁用，避免「面板可用/自动工具不可用」。
+- `ChatViewModelPartsImages.generateImageImpl`（含 retry）：入口先判 `allowExplicit`；契约拒绝 → banner `image_generation_disabled_by_contract`（中/英新增），路由不可用 → `image_model_unavailable`。
+- 自动工具与原生直连由 Rust `image_tool_enabled` / `native_gemini_turn` 直接门控，无需额外分支。
+
+**测试**
+
+- Rust：`tool_policy::image_admission_gates_explicit_auto_and_native_direct_paths`（Gemini 允许/契约拒绝/独立图片 API/无路由）；`turn_policy_tests` 更新 frozen Gemini 断言为 `!native_gemini_turn`。全工作区 **886 passed**（core 138、runtime 650、core-ffi 98，`artifacts/r16-rust-full.log`）。
+- Kotlin：`TurnToolPolicyTest` 新增 G11 FFI 用例（显式/直连/自动、契约拒绝、route_unavailable）。全量 **240 suites / 2692 tests，0 failed / 13 skipped**（`artifacts/r16-jvm-full.log`）。
+
+**边界 / 未验**
+
+- 已冻结快照不含 `image_generation` 时，本会话显式/重试/自动/直连均不可用，需新开对话启用；legacy 无快照会话维持旧行为（允许）。
+- 新增文案中文 `本对话未启用图片生成，需新开对话启用` / 英文 `Image generation is off for this chat; start a new chat to use it`。
+- 真机 UI（入口隐藏、banner、重试按钮）与真实 API key 未实测；iOS 需调同一 op，并在显式模式、重试、原生直连三处使用（`allowExplicit` / `allowNativeDirect`）。

@@ -165,6 +165,60 @@ internal fun resolveTurnToolPolicyPlan(
 }
 
 /**
+ * G11 shared image-generation admission for **all** app-initiated image paths.
+ *
+ * Rust `tool_policy::image_admission` (reusing `toolPolicyPlan`, op `imageAdmission`)
+ * combines the frozen `image_generation` contract with the current image route:
+ * - `allowExplicit`: explicit image mode / retry (contract ∧ route available);
+ * - `allowAutoTool`: automatic model tool (same rule as [resolveTurnToolPolicyPlan]);
+ * - `allowNativeDirect`: direct native Gemini image turn (contract ∧ Gemini route,
+ *   no separate image API).
+ * Swift calls the same op, so the explicit/native paths can no longer bypass the
+ * frozen contract (old G11).
+ */
+internal data class ImageAdmission(
+    val allowExplicit: Boolean,
+    val allowAutoTool: Boolean,
+    val allowNativeDirect: Boolean,
+    val contractAllowed: Boolean,
+    val routeAvailable: Boolean,
+    val reason: String,
+)
+
+internal fun imageAdmissionPlan(
+    settings: ConversationSettings,
+    route: StoredSettings,
+    apiStyle: ApiStyle,
+    imageGenerationAllowed: Boolean,
+): ImageAdmission {
+    val request = buildJsonObject {
+        put("op", "imageAdmission")
+        put("providerId", route.providerId)
+        put("baseUrl", route.baseUrl)
+        put("modelId", settings.model.id)
+        put("apiStyle", apiStyle.name)
+        put("apiStyleId", route.apiStyleId)
+        put("imageGenApi", buildJsonObject {
+            put("enabled", route.imageGenApi.enabled)
+            put("modelId", route.imageGenApi.modelId)
+            put("nativeResponsesEnabled", route.imageGenApi.nativeResponsesEnabled)
+        })
+        put("imageGenerationAllowed", imageGenerationAllowed)
+    }
+    val raw = toolPolicyPlan(request.toString())
+        ?: error("Native image admission plan returned null")
+    val plan = apiProfileJson.parseToJsonElement(raw).jsonObject
+    return ImageAdmission(
+        allowExplicit = plan.getValue("allowExplicit").jsonPrimitive.boolean,
+        allowAutoTool = plan.getValue("allowAutoTool").jsonPrimitive.boolean,
+        allowNativeDirect = plan.getValue("allowNativeDirect").jsonPrimitive.boolean,
+        contractAllowed = plan.getValue("contractAllowed").jsonPrimitive.boolean,
+        routeAvailable = plan.getValue("routeAvailable").jsonPrimitive.boolean,
+        reason = plan.getValue("reason").jsonPrimitive.content,
+    )
+}
+
+/**
  * G14 in-turn tool budget (shared rule in Rust `tool_policy::plan` op
  * `toolTurnBudget`): before each agent round, decide whether tools may still be
  * offered given the model window, the pre-turn prompt estimate and the live

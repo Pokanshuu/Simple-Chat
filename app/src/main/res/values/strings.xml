@@ -815,6 +815,7 @@
     <string name="attach_file">文件</string>
     <string name="image_size_default">默认</string>
     <string name="image_model_unavailable">当前没有可用的生图模型</string>
+    <string name="image_generation_disabled_by_contract">本对话未启用图片生成，需新开对话启用</string>
     <string name="image_capability_available">当前对话已配置生图工具，可以生成图片。</string>
     <string name="image_capability_unavailable">当前对话没有配置可用的生图模型。</string>
     <string name="image_tool_reference_missing">没有找到要修改的原图。请附上图片再试。</string>

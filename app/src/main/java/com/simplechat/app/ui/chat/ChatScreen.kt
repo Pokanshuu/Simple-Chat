@@ -1864,7 +1864,11 @@ fun ChatScreen(
 
                 val imageRoute = vm.attachmentSettings
                 val imageConfig = imageRoute.imageGenApi
-                val showImageEntry = imageConfig.enabled || imageConfig.nativeResponsesEnabled
+                // G11: explicit mode is gated by the same frozen contract + route
+                // admission as the automatic tool / native direct path.
+                val imageAdmission = vm.explicitImageAdmission
+                val showImageEntry = (imageConfig.enabled || imageConfig.nativeResponsesEnabled) &&
+                    imageAdmission.allowExplicit
                 val imageModels = if (imageMode) {
                     if (imageConfig.enabled) {
                         val matchingCatalog = runCatching { imageConfig.connectionBase(imageRoute.baseUrl) }.getOrNull() == imageConfig.modelCatalogBase
@@ -1895,7 +1899,8 @@ fun ChatScreen(
                         },
                     )
                 })
-                val canSubmitImage = imageModel != null && (imageConfig.enabled || imageRoute.hasKey)
+                val canSubmitImage = imageModel != null && (imageConfig.enabled || imageRoute.hasKey) &&
+                    imageAdmission.allowExplicit
                 fun submitImage(prompt: String) {
                     val owner = composerOwner ?: return
                     if (owner != composerKey || !canSubmitImage || prompt.isBlank()) return

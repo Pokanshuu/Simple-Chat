@@ -318,4 +318,58 @@ class TurnToolPolicyTest {
         assertEquals(2_000, toolTurnBudget(100_000, 85_000, 5_000).resultCharBudget)
         assertEquals(6_000, toolTurnBudget(100_000, 85_000, 3_000).resultCharBudget)
     }
+
+    @Test
+    fun `G11 显式生图与原生直连共用同一契约准入规则`() {
+        val geminiSettings = settings(ProviderKind.CUSTOM, "gemini-2.5-flash-image")
+        val geminiRoute = StoredSettings(
+            providerId = "CUSTOM", baseUrl = "https://gateway.example/v1",
+            modelId = "gemini-2.5-flash-image", apiKey = "sk-test",
+            imageGenApi = ImageGenConfig(nativeResponsesEnabled = true),
+        )
+        // Contract allows + native Gemini route -> explicit mode and native direct allowed.
+        val allowed = imageAdmissionPlan(geminiSettings, geminiRoute, ApiStyle.ANTHROPIC, imageGenerationAllowed = true)
+        assertTrue(allowed.allowExplicit)
+        assertTrue(allowed.allowNativeDirect)
+        assertTrue(allowed.contractAllowed)
+        assertEquals("ok", allowed.reason)
+        // Frozen contract denies image_generation -> explicit and native direct are both denied
+        // (old G11: native direct bypassed the snapshot).
+        val denied = imageAdmissionPlan(geminiSettings, geminiRoute, ApiStyle.ANTHROPIC, imageGenerationAllowed = false)
+        assertFalse(denied.allowExplicit)
+        assertFalse(denied.allowNativeDirect)
+        assertFalse(denied.allowAutoTool)
+        assertEquals("contract_denied", denied.reason)
+        val imageIntent = TurnIntentContext("帮我生成一张图片", false, false)
+        assertTrue(resolveTurnToolPolicyPlan(geminiSettings, geminiRoute, ApiStyle.ANTHROPIC, imageIntent).nativeGeminiTurn)
+        assertFalse(
+            resolveTurnToolPolicyPlan(
+                geminiSettings, geminiRoute, ApiStyle.ANTHROPIC,
+                TurnIntentContext("帮我生成一张图片", false, false, imageGenerationAllowed = false),
+            ).nativeGeminiTurn,
+        )
+        // Dedicated image API: explicit allowed, native direct not applicable.
+        val explicitRoute = StoredSettings(
+            providerId = "DEEPSEEK", baseUrl = "https://api.deepseek.com",
+            modelId = "deepseek-chat", apiKey = "sk-test",
+            imageGenApi = ImageGenConfig(enabled = true, modelId = "image-model"),
+        )
+        val explicit = imageAdmissionPlan(
+            settings(ProviderKind.DEEPSEEK, "deepseek-chat"), explicitRoute, ApiStyle.ANTHROPIC,
+            imageGenerationAllowed = true,
+        )
+        assertTrue(explicit.allowExplicit)
+        assertFalse(explicit.allowNativeDirect)
+        // No image route configured: route_unavailable even when the contract allows.
+        val noRoute = StoredSettings(
+            providerId = "DEEPSEEK", baseUrl = "https://api.deepseek.com",
+            modelId = "deepseek-chat", apiKey = "sk-test",
+        )
+        val unavailable = imageAdmissionPlan(
+            settings(ProviderKind.DEEPSEEK, "deepseek-chat"), noRoute, ApiStyle.ANTHROPIC,
+            imageGenerationAllowed = true,
+        )
+        assertFalse(unavailable.allowExplicit)
+        assertEquals("route_unavailable", unavailable.reason)
+    }
 }

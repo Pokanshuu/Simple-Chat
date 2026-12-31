@@ -359,8 +359,13 @@ pub fn resolve_turn_tool_policy(input: &TurnPolicyInput) -> Option<TurnPolicyPla
         Intent::None
     };
     let wants_image = matches!(intent, Intent::Create | Intent::Edit);
-    let native_gemini_turn =
-        wants_image && !input.image_gen_api.enabled && native_adapter.as_deref() == Some("GEMINI");
+    // G11: the frozen image_generation contract gates the native Gemini direct
+    // path too. When denied, no direct image request is issued and the turn
+    // falls through to the normal text flow (image_tool_enabled is also false).
+    let native_gemini_turn = wants_image
+        && input.image_generation_allowed
+        && !input.image_gen_api.enabled
+        && native_adapter.as_deref() == Some("GEMINI");
     let automatic_search = is_official_openai_endpoint(&base_url)
         && uses_automatic_open_ai_search(&wire_model_id, api_style.as_str());
     let image_tool_enabled = image_route_available
@@ -574,8 +579,45 @@ fn tool_turn_budget(request: &ToolPolicyRequest) -> serde_json::Value {
     })
 }
 
+/// G11: one admission decision shared by every app-initiated image path:
+/// - `allowExplicit`: explicit image mode / retry (`contract && route available`);
+/// - `allowAutoTool`: the automatic model tool (same as `resolve_turn_tool_policy`);
+/// - `allowNativeDirect`: direct native Gemini generation on an image turn
+///   (`contract && native Gemini route && no separate image API`).
+/// Returns `None` only for an invalid explicit `apiStyle` (same as the turn plan).
+fn image_admission(input: &TurnPolicyInput) -> Option<serde_json::Value> {
+    let plan = resolve_turn_tool_policy(input)?;
+    let contract_allowed = input.image_generation_allowed;
+    let route_available = plan.image_route_available;
+    let native_direct_available = route_available
+        && !input.image_gen_api.enabled
+        && plan.native_image_adapter.as_deref() == Some("GEMINI");
+    let reason = if !contract_allowed {
+        "contract_denied"
+    } else if !route_available {
+        "route_unavailable"
+    } else {
+        "ok"
+    };
+    Some(json!({
+        "contractAllowed": contract_allowed,
+        "routeAvailable": route_available,
+        "nativeAdapter": plan.native_image_adapter,
+        "allowExplicit": contract_allowed && route_available,
+        "allowAutoTool": plan.image_tool_enabled,
+        "allowNativeDirect": contract_allowed && native_direct_available,
+        "reason": reason,
+    }))
+}
+
 /// Run a tool-policy operation and return compact JSON.
 pub fn plan(input_json: &str) -> Option<String> {
+    let probe: serde_json::Value = serde_json::from_str(input_json).ok()?;
+    if probe.get("op").and_then(|op| op.as_str()) == Some("imageAdmission") {
+        let input: TurnPolicyInput = serde_json::from_str(input_json).ok()?;
+        let value = image_admission(&input)?;
+        return serde_json::to_string(&value).ok();
+    }
     let request: ToolPolicyRequest = serde_json::from_str(input_json).ok()?;
     let value = match request.op.as_str() {
         "runtimeState" => runtime_state(&request)?,
@@ -801,6 +843,62 @@ mod tests {
         }));
         assert_eq!(small_ok["remainingTokens"], json!(1_500));
         assert_eq!(small_ok["allowTools"], json!(true));
+    }
+
+    #[test]
+    fn image_admission_gates_explicit_auto_and_native_direct_paths() {
+        let admission = |question: &str, model_id: &str, allowed: bool, image_api: bool, native: bool| {
+            let request = json!({
+                "op": "imageAdmission",
+                "providerId": "CUSTOM",
+                "baseUrl": "https://gateway.example/v1",
+                "modelId": model_id,
+                "apiStyle": "ANTHROPIC",
+                "imageGenApi": {
+                    "enabled": image_api,
+                    "modelId": if image_api { "image-model" } else { "" },
+                    "nativeResponsesEnabled": native
+                },
+                "imageGenerationAllowed": allowed,
+                "question": question
+            });
+            serde_json::from_str::<serde_json::Value>(&plan(&request.to_string()).unwrap()).unwrap()
+        };
+
+        // Gemini native route, contract allows: explicit mode + native direct image
+        // turn are allowed; the turn is a direct image turn, so no client tool is
+        // exposed for that question.
+        let allowed = admission("帮我生成一张图片", "gemini-2.5-flash-image", true, false, true);
+        assert_eq!(allowed["contractAllowed"], json!(true));
+        assert_eq!(allowed["routeAvailable"], json!(true));
+        assert_eq!(allowed["allowExplicit"], json!(true));
+        assert_eq!(allowed["allowNativeDirect"], json!(true));
+        assert_eq!(allowed["allowAutoTool"], json!(false));
+        assert_eq!(allowed["reason"], json!("ok"));
+
+        // Same route with the frozen contract denying image_generation: every path
+        // is denied, including the native Gemini direct path (old G11 bypass).
+        let denied = admission("帮我生成一张图片", "gemini-2.5-flash-image", false, false, true);
+        assert_eq!(denied["contractAllowed"], json!(false));
+        assert_eq!(denied["allowExplicit"], json!(false));
+        assert_eq!(denied["allowNativeDirect"], json!(false));
+        assert_eq!(denied["allowAutoTool"], json!(false));
+        assert_eq!(denied["reason"], json!("contract_denied"));
+
+        // Explicit dedicated image API: explicit mode allowed, native direct not
+        // applicable, and the text-turn automatic tool is exposed when contract allows.
+        let explicit = admission("你好", "gemini-2.5-flash-image", true, true, false);
+        assert_eq!(explicit["allowExplicit"], json!(true));
+        assert_eq!(explicit["allowNativeDirect"], json!(false));
+        assert_eq!(explicit["allowAutoTool"], json!(true));
+
+        // No image route at all: contract allows but admission is route_unavailable.
+        let no_route = admission("你好", "deepseek-chat", true, false, false);
+        assert_eq!(no_route["contractAllowed"], json!(true));
+        assert_eq!(no_route["routeAvailable"], json!(false));
+        assert_eq!(no_route["allowExplicit"], json!(false));
+        assert_eq!(no_route["allowNativeDirect"], json!(false));
+        assert_eq!(no_route["reason"], json!("route_unavailable"));
     }
 }
 

@@ -149,6 +149,17 @@ internal fun ChatViewModel.generateImageImpl(
 ) {
     val description = prompt.trim()
     if (description.isEmpty() || isStreaming || switching) return
+    // G11: explicit image mode and retries are gated by the frozen contract
+    // (legacy sessions without a snapshot allow; a frozen snapshot must include
+    // image_generation). The shared Rust rule also checks the route is available.
+    val admission = explicitImageAdmission
+    if (!admission.allowExplicit) {
+        banner = Res.get(
+            if (!admission.contractAllowed) R.string.image_generation_disabled_by_contract
+            else R.string.image_model_unavailable,
+        )
+        return
+    }
     val route = stored
     val selectedModel = retryRequest?.modelId ?: requestedModelId?.takeIf { it.isNotBlank() }
     val nativeModel = selectedModel ?: settings.model.id

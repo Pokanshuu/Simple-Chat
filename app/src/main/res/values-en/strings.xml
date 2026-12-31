@@ -800,6 +800,7 @@
     <string name="attach_file">File</string>
     <string name="image_size_default">Default</string>
     <string name="image_model_unavailable">No image generation model is configured</string>
+    <string name="image_generation_disabled_by_contract">Image generation is off for this chat; start a new chat to use it</string>
     <string name="image_capability_available">This chat has an image generation tool configured and can generate images.</string>
     <string name="image_capability_unavailable">This chat has no image generation model configured.</string>
     <string name="image_tool_reference_missing">No reference image was found. Attach the original image and try again.</string>

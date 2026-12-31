@@ -725,10 +725,11 @@ fn native_gemini_and_independent_image_api_rules() {
     assert!(!text_turn.native_gemini_turn);
     assert!(text_turn.image_tool_enabled);
 
-    // Frozen image_generation gate suppresses the tool but not nativeGeminiTurn
-    // (old G11 behavior; kept verbatim for this migration).
+    // G11: the frozen image_generation gate now suppresses nativeGeminiTurn too;
+    // a denied image turn falls through to the normal text flow (no direct call,
+    // no client image tool).
     let frozen = plan(route("帮我生成一张图片", true, false));
-    assert!(frozen.native_gemini_turn);
+    assert!(!frozen.native_gemini_turn);
     assert!(!frozen.image_tool_enabled);
 
     // allowClientTools=false turns the intent into NONE and disables tools.

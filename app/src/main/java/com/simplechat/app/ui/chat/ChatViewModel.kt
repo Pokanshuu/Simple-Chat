@@ -366,6 +366,18 @@ class ChatViewModel(
     val automaticWebSearch: Boolean get() = webSearchStateImpl().automatic
     val supportsWebSearch: Boolean get() = webSearchStateImpl().supports
     val attachmentSettings: StoredSettings get() = stored.copy(modelId = settings.model.id)
+    /**
+     * G11: shared admission for explicit image mode / retry. Requires BOTH the
+     * frozen contract to allow `image_generation` and a configured image route —
+     * the same Rust `imageAdmission` rule that gates the native direct path.
+     */
+    internal val explicitImageAdmission: ImageAdmission
+        get() = imageAdmissionPlan(
+            settings = settings,
+            route = stored,
+            apiStyle = apiStyle,
+            imageGenerationAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_IMAGE_GENERATION) ?: true,
+        )
     internal var pendingSearchSwitch: PendingSearchSwitch?
         get() = chatTransient.pendingSearchSwitchProfileId?.let { profileId ->
             PendingSearchSwitch(profileId = profileId, enabled = chatTransient.pendingSearchSwitchEnabled, writeId = chatTransient.pendingSearchSwitchWriteId ?: "")
