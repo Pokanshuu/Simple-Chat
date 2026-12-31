@@ -65,11 +65,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.offset
@@ -81,6 +84,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -1246,8 +1250,29 @@ fun ChatScreen(
     // Haze 源里壁纸层的对齐起点（ backdrop Box 在 root 的位置，坐标变化只重绘不重组）
     val backdropCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val inputTouchBounds = remember(shareSelection.active) { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    // Limit the reading column without shrinking the wallpaper or its acrylic sampling layer.
-    val contentWidth = if (constrainContentWidth) Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 10.dp) else Modifier
+    /*
+     * 平板下顶栏必须贴聊天区左右边缘全宽铺开，而正文/输入栏仍停留在阅读列最大宽度内。
+     * 因此承载 header + composer + 正文的 Layout 现在全宽，测量时再把正文/输入栏
+     * 居中约束到原来的阅读列宽度（720dp - 左右 10dp padding），顶栏单独按全宽测量。
+     */
+    val contentMaxPx = with(LocalDensity.current) { 720.dp.roundToPx() }
+    val contentPadPx = with(LocalDensity.current) { 10.dp.roundToPx() }
+    // 平板/宽屏（窗口宽度 ≥ 600dp）：右侧「对话大纲」不做 Reveal 变换，聊天页保持原位，
+    // 大纲作为覆盖层从右侧盖上来（scrim 只盖聊天区；宽屏常驻侧栏/共享壁纸在 ChatScreen
+    // 之外，不受影响）。手机窄屏保持 .90 缩放 / .80 透明 / 底部贴底的 Reveal 动效。
+    // 用窗口宽度（不是聊天 pane 宽度）判断，宽屏布局下打开常驻侧栏不会改变判定。
+    val endOutlineOverlay = revealEndOverlayForWindowWidth(LocalConfiguration.current.screenWidthDp)
+    // 旋转/分屏跨过断点时，大纲的呈现方式会从 Reveal 变成覆盖层（页面会从被变换状态
+    // 跳回原位）；正在打开/打开时先平滑收起，避免半途换动画。
+    LaunchedEffect(endOutlineOverlay) {
+        if (reveal.side == RevealSide.END) reveal.close()
+    }
+    // 平板覆盖层下左侧常驻侧栏不被 scrim 遮挡、仍可点击：若用户在打开「对话大纲」时从
+    // 侧栏切了会话（或新建会话），收起源覆盖层，避免大纲盖着新会话停在上一级。
+    // （手机窄屏 END 打开时侧栏不可达；点大纲条目只滚动当前会话、不切会话，因此不会误触。）
+    LaunchedEffect(vm.currentConversationId) {
+        if (reveal.side == RevealSide.END) reveal.close()
+    }
     RevealScaffold(
         state = reveal,
         pageColor = colors.pageBackground,
@@ -1255,6 +1280,7 @@ fun ChatScreen(
         closeLabel = stringResource(R.string.action_close),
         modifier = modifier.onSizeChanged { revealWidth = it.width },
         startFraction = historyFraction,
+        endOverlay = endOutlineOverlay,
         canStart = true,
         canDrag = { !shareSelection.active && !textSelection.isActive && !voice.state.active },
         // Editing or dragging a control starts inside the composer and must
@@ -1313,7 +1339,7 @@ fun ChatScreen(
         ) {
         val header: @Composable () -> Unit = {
         if (shareSelection.active) {
-            Box(contentWidth.zIndex(TopBarLayer)) {
+            Box(Modifier.fillMaxWidth().zIndex(TopBarLayer)) {
                 MessageShareTopBar(
                     shareSelection,
                     shareGroups,
@@ -1361,7 +1387,7 @@ fun ChatScreen(
              * visible, and the editor preview never hit this custom Layout). Keep both top bar
              * variants above the chat body explicitly.
              */
-            modifier = contentWidth.zIndex(TopBarLayer).dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive }),
+            modifier = Modifier.fillMaxWidth().zIndex(TopBarLayer).dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive }),
         )
 
         }
@@ -1387,6 +1413,39 @@ fun ChatScreen(
                         },
                     ),
             ) {
+                /*
+                 * 有壁纸时底部渐隐改走 alpha 蒙版：只把消息内容淡出，露出的就是
+                 * 下面那张壁纸，不再盖一块实色 pageBackground（那会在屏幕底部压出
+                 * 白/黑带，所以以前干脆跳过了）。无壁纸时继续用原来的实色渐变层。
+                 */
+                val wallpaperContentFade = if (wallpaper.file != null) {
+                    Modifier
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val fade = BottomFadeHeight.toPx().coerceAtMost(size.height)
+                            if (fade > 0f) {
+                                val top = size.height - fade
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0f to Color.White,
+                                            0.35f to Color.White.copy(alpha = .72f),
+                                            0.68f to Color.White.copy(alpha = .32f),
+                                            1f to Color.Transparent,
+                                        ),
+                                        startY = top,
+                                        endY = size.height,
+                                    ),
+                                    topLeft = Offset(0f, top),
+                                    size = Size(size.width, fade),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
+                } else {
+                    Modifier
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1395,6 +1454,7 @@ fun ChatScreen(
                         .dismissKeyboardOnTouch(clearFocus = { !textSelection.isActive })
                         // 吸附遮罩要知道「消息区顶边」在哪：面板窗口坐标减它 = 滚过去的距离
                         .onGloballyPositioned { messageAreaTopPx = it.boundsInWindow().top }
+                        .then(wallpaperContentFade)
                 ) {
                     if (renderedMessages.isEmpty()) {
                         // 空态也要避开输入栏，否则"一起创作吧"会压在输入框上
@@ -1636,7 +1696,8 @@ fun ChatScreen(
                  * 会把正在读的那行字从中间洗掉，比硬边还难看。正文应该一直清晰到
                  * 输入栏的边，然后被输入栏自己盖住。
                  */
-                    // 有壁纸时不铺：渐变终点是实色页面底，会在屏幕最底部压出一条白 / 黑带（docs/32 A5）
+                    // 有壁纸时改由上面的 wallpaperContentFade（对消息内容做 alpha 蒙版）实现，
+                    // 避免实色渐变终点在底部压出白 / 黑带（docs/32 A5）。
                     if (wallpaper.file == null) Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -2064,6 +2125,10 @@ fun ChatScreen(
                         }
                         InputPanelState.STATS -> ChatContextStatsPanelPage(vm)
                         InputPanelState.SETTINGS -> {
+                            // G8：checked = 真实准入（契约 ∧ 全局 ∧ 会话），不可操作时带一行原因；
+                            // G12：契约损坏时同一行显示“重建工具契约”出口（与思考面板同一动作）。
+                            val memoryUi = vm.conversationMemoryUi
+                            val contractRepair = vm.agentContractRepair
                             ConversationSettingsPanelContent(
                                 settings = vm.settings,
                                 officialPro = vm.settings.model.id == com.simplechat.app.net.DEEPSEEK_PRO &&
@@ -2077,8 +2142,11 @@ fun ChatScreen(
                                  * 建会话时一并落库，AI 起名那条路不再覆盖它。
                                  */
                                 onTitleChange = { vm.renameCurrentConversation(it) },
-                                memoryEnabled = vm.conversationMemoryEnabled.takeIf { vm.showConversationMemorySetting },
-                                memoryToggleEnabled = !vm.switching,
+                                memoryEnabled = memoryUi.checked.takeIf { memoryUi.visible },
+                                memoryToggleEnabled = memoryUi.toggleEnabled,
+                                memoryUnavailableReason = memoryUi.reason,
+                                memoryRepairEnabled = contractRepair.rebuildEnabled,
+                                onRebuildContract = { vm.rebuildAgentSession() },
                                 onMemoryChange = vm::setConversationMemoryEnabled,
                                 onWallpaperClick = if (conversationId == null || vm.switching) null else ({
                                     dismissInput()
@@ -2102,7 +2170,7 @@ fun ChatScreen(
             LocalBubbleBackdrop provides bubbleBackdrop,
         ) {
         Layout(
-            modifier = contentWidth
+            modifier = Modifier.fillMaxWidth()
                 .weight(1f)
                 /*
                  * 滚动条拖动挂在父节点、且在索引手势**之前**：Initial 遍从外到内，
@@ -2149,11 +2217,22 @@ fun ChatScreen(
             }, header),
         ) { slots, constraints ->
             val (backdrop, backToBottom, composer, header) = slots
-            val toolbar = header.single().measure(constraints.copy(minHeight = 0))
+            val fullWidth = constraints.maxWidth
+            val outerWidth = if (constrainContentWidth) fullWidth.coerceAtMost(contentMaxPx) else fullWidth
+            val innerWidth = if (constrainContentWidth) (outerWidth - contentPadPx * 2).coerceAtLeast(0) else fullWidth
+            val contentLeft = (fullWidth - outerWidth) / 2 + if (constrainContentWidth) contentPadPx else 0
+            val toolbar = header.single().measure(
+                constraints.copy(minWidth = fullWidth, maxWidth = fullWidth, minHeight = 0),
+            )
             val reserved = toolbar.height
             val inset = 0
             if (headerInset.value != inset) headerInset.value = inset
-            val body = constraints.copy(minHeight = 0, maxHeight = (constraints.maxHeight - reserved).coerceAtLeast(0))
+            val body = Constraints(
+                minWidth = innerWidth,
+                maxWidth = innerWidth,
+                minHeight = 0,
+                maxHeight = (constraints.maxHeight - reserved).coerceAtLeast(0),
+            )
             val input = composer.single().measure(body)
             val height = input.height
             val previousHeight = Snapshot.withoutReadObservation {
@@ -2172,16 +2251,15 @@ fun ChatScreen(
                 }
                 inputAreaHeight.value = height
             }
-            val width = constraints.maxWidth
             val bodyHeight = body.maxHeight
-            val viewport = androidx.compose.ui.unit.Constraints.fixed(width, bodyHeight)
+            val viewport = Constraints.fixed(innerWidth, bodyHeight)
             val background = backdrop.single().measure(viewport)
             val scrollButton = backToBottom.single().measure(viewport)
-            layout(width, constraints.maxHeight) {
-                background.placeRelative(0, reserved)
-                toolbar.placeRelative((width - toolbar.width) / 2, 0)
-                scrollButton.placeRelative(0, reserved)
-                input.placeRelative(0, constraints.maxHeight - height)
+            layout(fullWidth, constraints.maxHeight) {
+                background.placeRelative(contentLeft, reserved)
+                toolbar.placeRelative(0, 0)
+                scrollButton.placeRelative(contentLeft, reserved)
+                input.placeRelative(contentLeft, constraints.maxHeight - height)
             }
         }
         }

@@ -1,10 +1,13 @@
-//! Conversation-title generation planning (Round 209).
+//! Conversation-title generation planning (Round 209; unified local titles 2026-12).
 //!
 //! Rust decides whether a local title may be generated (first turn, only one user
-//! message, eligible route, not streaming, title not customized, one attempt per
-//! conversation), whether the server may request an inline title, and builds the
-//! bounded user/assistant material. Network launch, resources and the concrete
-//! fallback flash model stay Kotlin.
+//! message, not streaming, title not customized, one attempt per conversation) and
+//! builds the bounded user/assistant material. **Every route is eligible**: official
+//! DeepSeek (OpenAI/Responses/Anthropic), third-party OpenAI-compatible and Anthropic
+//! endpoints all generate the title locally after the first reply, using the current
+//! chat model and protocol. The legacy `request` op ([`should_request_title`]) is kept
+//! only for compatibility; the main chat no longer asks the server for an inline title.
+//! Network launch, resources and the concrete model stay Kotlin.
 
 use crate::conversation_title::{derived_title, is_auto_title, take_utf16_units};
 use serde::Deserialize;
@@ -26,9 +29,6 @@ struct PlanInput {
     conversation_id: Option<String>,
     generated_for: Option<String>,
     streaming: bool,
-    #[serde(rename = "officialDeepSeekEndpoint")]
-    official_deepseek_endpoint: bool,
-    api_style: String,
     messages: Vec<PlanMessage>,
     current_title: Option<String>,
     fallback_default: String,
@@ -81,9 +81,6 @@ fn skip_plan() -> Value {
 }
 
 fn generation_plan(input: &PlanInput) -> Value {
-    if input.official_deepseek_endpoint || input.api_style == "ANTHROPIC" {
-        return skip_plan();
-    }
     if input
         .conversation_id
         .as_deref()

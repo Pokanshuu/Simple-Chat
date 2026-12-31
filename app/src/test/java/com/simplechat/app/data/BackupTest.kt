@@ -1,7 +1,9 @@
 package com.simplechat.app.data
 
+import com.simplechat.app.data.import.ExternalBackup
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.MessageEntity
+import com.simplechat.core.ownBackupFileJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -77,17 +79,19 @@ class BackupTest {
     fun `round trips through json without losing anything`() {
         val original = sampleFile()
 
+        // 旧 Kotlin 序列化器写出的 pretty JSON → Rust 整文件 plan → 模型逐项相等
+        //（旧 Kotlin 导出 → Rust 读取的兼容对拍）。
         val text = backupJson.encodeToString(original)
-        val decoded = backupJson.decodeFromString<BackupFile>(text)
+        val decoded = ExternalBackup.parse(text.toByteArray()).file
 
         assertEquals(original, decoded)
     }
 
     @Test
     fun `keeps every variant not just the active one`() {
-        val decoded = backupJson.decodeFromString<BackupFile>(
-            backupJson.encodeToString(sampleFile()),
-        )
+        val decoded = ExternalBackup.parse(
+            backupJson.encodeToString(sampleFile()).toByteArray(),
+        ).file
 
         val messages = decoded.conversations.single().messages
         assertEquals("同一 slot 的两个版本都必须导出", 2, messages.size)
@@ -100,7 +104,9 @@ class BackupTest {
     @Test
     fun `uses a stable format marker`() {
         // 导入时会校验这个字段；改名等于让所有老备份失效
-        assertTrue(backupJson.encodeToString(sampleFile()).contains("\"simplechat-backup\""))
+        // 生产导出 JSON 由 Rust `ownBackupFileJson` 生成。
+        val text = ownBackupFileJson(backupJson.encodeToString(sampleFile()), true)
+        assertTrue(text!!.contains("\"simplechat-backup\""))
     }
 
     @Test
@@ -149,12 +155,28 @@ class BackupTest {
 
     @Test
     fun `old backups without the attachments field still load`() {
-        // 刻意不写 attachments —— 模拟上一版的备份文件
-        val text = backupJson.encodeToString(sampleFile())
+        // 刻意不写 attachments/reasoning/status/... —— 模拟上一版的备份文件，
+        // 经生产解码路径（Rust `ownBackupFilePlan`）读入，缺省值由 Rust 补齐。
+        val text = """
+            {"format":"simplechat-backup","version":2,"exportedAt":1,
+             "conversations":[{"id":"c1","title":"t","mode":"CREATIVE","createdAt":1,"updatedAt":2,
+             "messages":[{"id":"m1","role":"user","content":"old","createdAt":3}]}]}
+        """.trimIndent()
 
-        val decoded = backupJson.decodeFromString<BackupFile>(text)
+        val decoded = ExternalBackup.parse(text.toByteArray()).file
+        val message = decoded.conversations.single().messages.single()
 
-        assertEquals(emptyList<Attachment>(), decoded.conversations.single().messages.first().attachments)
+        assertEquals(emptyList<Attachment>(), message.attachments)
+        assertEquals("", message.parentId)
+        assertEquals(0, message.variantIndex)
+        assertEquals(true, message.active)
+        assertEquals("DONE", message.status)
+        assertEquals(null, message.reasoning)
+        assertEquals(null, message.model)
+        assertEquals(false, message.imageGeneration)
+        assertEquals(false, message.isDeletedNode)
+        assertEquals(null, message.versionGroup)
+        assertTrue(message.timeline.isEmpty())
     }
 
     @Test
@@ -178,19 +200,22 @@ class BackupTest {
             },
         )
 
-        val text = backupJson.encodeToString(withAttachment)
+        val text = ownBackupFileJson(
+            apiProfileJson.encodeToString(BackupFile.serializer(), withAttachment),
+            true,
+        )!!
 
         // 嵌套列表而不是"把 JSON 塞进字符串"—— 备份是给人看的，能读能 diff
         assertTrue(text.contains("\"attachments\""))
         assertTrue(text.contains("\"设定.md\""))
 
-        val decoded = backupJson.decodeFromString<BackupFile>(text)
+        val decoded = ExternalBackup.parse(text.toByteArray()).file
         assertEquals("设定.md", decoded.conversations.single().messages.first().attachments.single().name)
     }
 
     @Test
     fun `compactions are kept as a nested list in the exported json`() {
-        val text = backupJson.encodeToString(sampleFile())
+        val text = ownBackupFileJson(backupJson.encodeToString(sampleFile()), true)!!
 
         assertTrue(text.contains("\"compactions\""))
         assertTrue(text.contains("\"前情提要\""))
@@ -221,7 +246,7 @@ class BackupTest {
              "createdAt":1,"updatedAt":2,"messages":[]}]}
         """.trimIndent()
 
-        val decoded = backupJson.decodeFromString<BackupFile>(text)
+        val decoded = ExternalBackup.parse(text.toByteArray()).file
 
         assertEquals(emptyList<BackupCompaction>(), decoded.conversations.single().compactions)
     }

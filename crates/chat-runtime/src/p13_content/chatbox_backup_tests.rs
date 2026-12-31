@@ -234,3 +234,229 @@ fn invalid_or_non_object_sessions_are_distinct_from_empty_sessions() {
         serde_json::from_str(&parse_session(r#"{"messages":"bad"}"#, 1).unwrap()).unwrap();
     assert_eq!(plan["messages"], json!([]));
 }
+
+// ---------------------------------------------------------------------------
+// P0-4: V2 mapped plan (V3-shaped tree), fallback UUIDs and titles
+// ---------------------------------------------------------------------------
+
+fn mapped_plan(session_json: &str, available: &str, now: i64) -> Value {
+    serde_json::from_str(
+        &plan_session(session_json, available, now).expect("mapped session should parse"),
+    )
+    .expect("mapped session JSON")
+}
+
+#[test]
+fn md5_and_name_based_uuid_match_java_vectors() {
+    let hex = |bytes: [u8; 16]| -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    };
+    assert_eq!(hex(md5(b"")), "d41d8cd98f00b204e9800998ecf8427e");
+    assert_eq!(hex(md5(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+    assert_eq!(
+        hex(md5(b"message digest")),
+        "f96b697d7cb7938d525a2f31aaf161d0"
+    );
+    assert_eq!(
+        hex(md5(b"abcdefghijklmnopqrstuvwxyz")),
+        "c3fcd3d76192e4007dfb496cca67e13b"
+    );
+    assert_eq!(
+        hex(md5(
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        )),
+        "d174ab98d277d9f5a5611c2c9f419d9f"
+    );
+
+    // Java `UUID.nameUUIDFromBytes`: MD5 + UUID v3 version/variant bits.
+    assert_eq!(uuid_v3_name(b"abc"), "90015098-3cd2-3fb0-9696-3f7d28e17f72");
+    assert_eq!(
+        uuid_v3_name(b""),
+        "d41d8cd9-8f00-3204-a980-0998ecf8427e"
+    );
+    let raw_messages = r#"[{"role":"user","content":"hi","timestamp":"2024-01-02T03:04:05.678Z"},{"role":"assistant","content":"yo","timestamp":1700000005000}]"#;
+    assert_eq!(
+        uuid_v3_name(raw_messages.as_bytes()),
+        "4b734416-a214-30f2-9d70-f7f00607987d"
+    );
+    assert_eq!(
+        uuid_v3_name(b"4b734416-a214-30f2-9d70-f7f00607987d#0"),
+        "8cfacb60-64db-306e-b0ad-37ad5c17da79"
+    );
+    assert_eq!(
+        uuid_v3_name(b"4b734416-a214-30f2-9d70-f7f00607987d#1"),
+        "ab25fed8-f0b1-300b-ad57-0dfb3e0a6777"
+    );
+}
+
+#[test]
+fn kotlin_messages_array_reproduces_order_numbers_and_escapes() {
+    // Key order, raw number spelling (1.50 / 1e3), escapes and non-ASCII all
+    // matter because the old fallback hashed `List<JsonObject>.toString()`.
+    let raw = r#"{
+      "name": "x",
+      "messages": [
+        {"role":"user","content":"quote \" slash \\ newline\n tab\t unicode 中文 \u0001","timestamp":"1700000000000","extra":{"b":1,"a":1.50},"n":1e3},
+        "ignored-as-non-object",
+        42,
+        {"role":"assistant","content":"yo","timestamp":1700000005000}
+      ]
+    }"#;
+    let expected = r#"[{"role":"user","content":"quote \" slash \\ newline\n tab\t unicode 中文 \u0001","timestamp":"1700000000000","extra":{"b":1,"a":1.50},"n":1e3}, {"role":"assistant","content":"yo","timestamp":1700000005000}]"#;
+    assert_eq!(kotlin_messages_array_string(raw).as_deref(), Some(expected));
+    assert_eq!(
+        fallback_session_id(raw).as_deref(),
+        Some("29f45699-7dc9-3e20-a9a5-7b885b9df493")
+    );
+    // Missing/non-array messages serialize as [] (Kotlin asObjectList()).
+    assert_eq!(kotlin_messages_array_string("{}").as_deref(), Some("[]"));
+    assert_eq!(
+        kotlin_messages_array_string(r#"{"messages":"bad"}"#).as_deref(),
+        Some("[]")
+    );
+    assert_eq!(
+        fallback_session_id("{}").as_deref(),
+        Some("d7517139-8898-3e93-b198-0363e24189ce")
+    );
+}
+
+#[test]
+fn mapped_plan_resolves_missing_ids_parent_chain_and_timestamps() {
+    // Same fixture as ChatboxBackupRulesTest `missing ids still use Kotlin name UUIDs`.
+    let session = r#"{
+        "name":"No IDs","messages":[
+          {"role":"user","content":"hi","timestamp":"2024-01-02T03:04:05.678Z"},
+          {"role":"assistant","content":"yo","timestamp":1700000005000}
+        ]
+    }"#;
+    let plan = mapped_plan(session, "[]", 4242);
+    assert_eq!(plan["id"], "013f1ce6-49ce-38bd-851e-ddf533cc874b");
+    assert_eq!(plan["name"], "No IDs");
+    assert_eq!(plan["title"], "No IDs");
+    assert_eq!(plan["provider"], "DEEPSEEK");
+    assert_eq!(plan["model"], "");
+    assert_eq!(plan["createdAt"], 1_700_000_005_000_i64);
+    assert_eq!(plan["updatedAt"], 1_704_164_645_678_i64);
+    assert_eq!(plan["missingImageCount"], 0);
+    let messages = plan["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0]["id"], "3d15a890-d7e3-3587-9454-002211e127ae");
+    assert_eq!(messages[0]["parentId"], "");
+    assert_eq!(messages[0]["variantIndex"], 0);
+    assert_eq!(messages[0]["active"], true);
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["content"], "hi");
+    assert_eq!(messages[0]["createdAt"], 1_704_164_645_678_i64);
+    assert_eq!(messages[1]["id"], "d02bf583-17cb-360d-8f7e-cf1c6f2dac62");
+    assert_eq!(messages[1]["parentId"], "3d15a890-d7e3-3587-9454-002211e127ae");
+    assert_eq!(messages[1]["variantIndex"], 0);
+    assert_eq!(messages[1]["active"], true);
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(messages[1]["content"], "yo");
+    assert_eq!(messages[1]["createdAt"], 1_700_000_005_000_i64);
+
+    // Explicit ids are kept; blank ids fall back per original message index.
+    let explicit = r#"{"id":"s1","name":"Explicit","messages":[
+        {"id":"u1","role":"user","content":"one","timestamp":10},
+        {"id":"  ","role":"assistant","content":"two","timestamp":20},
+        {"role":"user","content":"three","timestamp":5}
+    ]}"#;
+    let plan = mapped_plan(explicit, "[]", 0);
+    assert_eq!(plan["id"], "s1");
+    let messages = plan["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0]["id"], "u1");
+    assert_eq!(messages[1]["id"], uuid_v3_name(b"s1#1"));
+    assert_eq!(messages[2]["id"], uuid_v3_name(b"s1#2"));
+    assert_eq!(messages[1]["parentId"], "u1");
+    assert_eq!(messages[2]["parentId"], messages[1]["id"]);
+    assert_eq!(plan["createdAt"], 5);
+    assert_eq!(plan["updatedAt"], 20);
+}
+
+#[test]
+fn mapped_plan_filters_pure_image_messages_by_available_keys_and_counts_missing() {
+    let session = r#"{"id":"img","name":"Images","messages":[
+        {"id":"m0","role":"user","content":"text","timestamp":10},
+        {"id":"m1","role":"assistant","contentParts":[{"type":"image","storageKey":"a"}],"timestamp":20},
+        {"id":"m2","role":"user","contentParts":[{"type":"image","storageKey":"missing"},{"type":"image","storageKey":"missing2"}],"timestamp":30},
+        {"id":"m3","role":"assistant","contentParts":[{"type":"image","storageKey":"a"},{"type":"image","storageKey":"missing"}],"timestamp":40},
+        {"id":"sys","role":"system","content":"sys"},
+        {"id":"blank","role":"user","content":"   ","timestamp":50}
+    ]}"#;
+
+    // "a" resolves: m1 and m3 stay (m3's missing second key is counted), m2 is
+    // dropped and m3's parent re-links to m1; the system/blank rows never enter.
+    let plan = mapped_plan(session, r#"["a"]"#, 0);
+    let messages = plan["messages"].as_array().unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .map(|message| message["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["m0", "m1", "m3"]
+    );
+    assert_eq!(messages[0]["parentId"], "");
+    assert_eq!(messages[1]["parentId"], "m0");
+    assert_eq!(messages[2]["parentId"], "m1");
+    assert_eq!(messages[2]["imageKeys"], json!(["a", "missing"]));
+    assert_eq!(plan["missingImageCount"], 3); // m2: missing+missing2, m3: missing
+    assert_eq!(plan["createdAt"], 10);
+    assert_eq!(plan["updatedAt"], 40);
+
+    // Nothing resolves: only the text message survives; every candidate image
+    // reference (m1: a, m2: missing+missing2, m3: a+missing) is counted.
+    let plan = mapped_plan(session, "[]", 0);
+    let messages = plan["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["id"], "m0");
+    assert_eq!(plan["missingImageCount"], 5);
+    assert_eq!(plan["createdAt"], 10);
+    assert_eq!(plan["updatedAt"], 10);
+}
+
+#[test]
+fn mapped_plan_title_blank_fallback_and_empty_invalid_sessions() {
+    // Blank name -> title null (host uses localized fallback); raw name is kept
+    // for EMPTY failure rows, and times aggregate over the kept messages only.
+    let blank_name = r#"{"id":"b1","name":"   ","messages":[
+        {"id":"m1","role":"user","content":"hi","timestamp":100}
+    ]}"#;
+    let plan = mapped_plan(blank_name, "[]", 0);
+    assert_eq!(plan["name"], "   ");
+    assert!(plan["title"].is_null());
+    assert_eq!(plan["createdAt"], 100);
+    assert_eq!(plan["updatedAt"], 100);
+
+    // An image-only message whose images are missing leaves an empty plan but
+    // still reports the missing reference.
+    let image_only = r#"{"id":"b2","name":"Only image","messages":[
+        {"id":"m1","role":"user","contentParts":[{"type":"image","storageKey":"gone"}],"timestamp":100}
+    ]}"#;
+    let plan = mapped_plan(image_only, "[]", 0);
+    assert_eq!(plan["messages"], json!([]));
+    assert_eq!(plan["missingImageCount"], 1);
+    assert!(plan["createdAt"].is_null());
+    assert!(plan["updatedAt"].is_null());
+
+    // Missing/blank id falls back to the raw messages array; `{}` hashes `[]`.
+    let plan = mapped_plan("{}", "[]", 5);
+    assert_eq!(plan["id"], "d7517139-8898-3e93-b198-0363e24189ce");
+    assert_eq!(plan["messages"], json!([]));
+    assert_eq!(plan["missingImageCount"], 0);
+    assert!(plan["name"].is_null());
+    assert!(plan["title"].is_null());
+
+    // Invalid session or malformed available-keys JSON is None.
+    assert!(plan_session("not json", "[]", 1).is_none());
+    assert!(plan_session("[]", "[]", 1).is_none());
+    assert!(plan_session("{}", "not json", 1).is_none());
+    assert!(plan_session("{}", r#"{"a":1}"#, 1).is_none());
+    assert!(plan_session("{}", r#"[1,2]"#, 1).is_none());
+    // The legacy export keeps its raw/nullable id and index/timestamp shape.
+    let legacy: Value = serde_json::from_str(&parse_session(blank_name, 0).unwrap()).unwrap();
+    assert_eq!(legacy["id"], "b1");
+    assert_eq!(legacy["messages"][0]["index"], 0);
+    assert_eq!(legacy["messages"][0]["timestamp"], 100);
+    assert_eq!(legacy["messages"][0]["id"], "m1");
+}

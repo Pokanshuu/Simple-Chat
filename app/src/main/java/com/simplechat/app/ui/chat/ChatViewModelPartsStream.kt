@@ -142,7 +142,7 @@ internal fun ChatViewModel.startStreamImpl(
             hasAttachedImages = attachedImages.isNotEmpty(),
             hasPreviousGeneratedImage = previousImage != null,
             allowClientTools = prefix == null && !omitAttachmentsAndTools,
-            webSearchAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH) ?: true,
+            // 联网 live：不读快照；图片仍按会话快照冻结。
             imageGenerationAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_IMAGE_GENERATION) ?: true,
         ),
     )
@@ -166,7 +166,7 @@ internal fun ChatViewModel.startStreamImpl(
     val nativeGeminiTurn = toolPolicy.nativeGeminiTurn
     val extended = selectedApiStyle == ApiStyle.ANTHROPIC
 
-    // 与统计侧共用同一份工具政策；冻结快照的 web_search / image_generation 门控已传入。
+    // 与统计侧共用同一份工具政策；联网按实时路由/开关，只有 image_generation 仍受快照门控。
     val automaticSearch = toolPolicy.automaticSearch
     val imageToolEnabled = toolPolicy.imageToolEnabled
     val searchRoute = toolPolicy.searchRoute

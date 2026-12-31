@@ -1,9 +1,16 @@
 //! Frozen agent-session contract planning (Round 213).
 //!
-//! Rust decides which tools a new conversation freezes: effective web search
-//! (automatic route or manual switch under a supported route), image generation
-//! (independent API or native adapter) and cross-chat memory. Also owns the
-//! derived `officialFlash` and configured-search-API checks used by the plan.
+//! Rust decides which tools a new conversation records in its contract: effective
+//! web search (automatic route or manual switch under a supported route), image
+//! generation (independent API or native adapter) and cross-chat memory. Also owns
+//! the derived `officialFlash` and configured-search-API checks used by the plan.
+//!
+//! **Web search is no longer gated by this contract.** The `web_search` entry in
+//! `enabledToolIds` is historical provenance only (what the user's settings were at
+//! conversation creation); display, toggle eligibility, runtime admission and request
+//! assembly are computed live in [`crate::web_search_state`] / `tool_policy` from the
+//! current model, protocol, profile and switch. `image_generation` and
+//! `cross_chat_memory` remain frozen and are still enforced at request time.
 
 use crate::endpoint_rules::service_api_endpoint;
 use crate::image_route::native_image_adapter;
@@ -13,6 +20,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub const SCHEMA_VERSION: i32 = 1;
+/// Recorded for provenance only; request-time web-search gating is live.
 pub const TOOL_WEB_SEARCH: &str = "web_search";
 pub const TOOL_IMAGE_GENERATION: &str = "image_generation";
 pub const TOOL_CROSS_CHAT_MEMORY: &str = "cross_chat_memory";
@@ -82,6 +90,7 @@ pub fn plan(input_json: &str) -> Option<String> {
     let image_generation = input.image_gen_enabled || native_image;
 
     let mut tools = Vec::new();
+    // Historical record only: do not read this bit to gate live web search.
     if effective_web_search {
         tools.push(TOOL_WEB_SEARCH);
     }

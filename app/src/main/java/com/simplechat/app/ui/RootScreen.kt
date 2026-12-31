@@ -96,13 +96,18 @@ import com.simplechat.app.ui.favorites.FavoritesScreen
 import com.simplechat.app.ui.favorites.FavoritesViewModel
 import com.simplechat.app.ui.history.HistoryViewModel
 import com.simplechat.app.ui.history.searchResultKey
+import com.simplechat.app.ui.settings.LocalSettingsOverlayActive
+import com.simplechat.app.ui.settings.SettingsLayoutMode
 import com.simplechat.app.ui.settings.SettingsScreen
+import com.simplechat.app.ui.settings.settingsFloatingScrimAlpha
+import com.simplechat.app.ui.settings.settingsLayoutMode
 import com.simplechat.app.ui.shell.ShellController
 import com.simplechat.app.ui.shell.ShellRoute
 import com.simplechat.app.ui.shell.ShellSettingsEntry as ShellSettings
 import com.simplechat.app.ui.settings.toWallpaperState
 import com.simplechat.app.ui.onboarding.OnboardingScreen
 import com.simplechat.app.ui.theme.LocalChatColors
+import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.GlassForeground
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -197,6 +202,23 @@ internal fun ChatRootContent(
     val searchPage by historyViewModel.searchPage.collectAsStateWithLifecycle()
     val reveal = rememberRevealState()
     val configuration = LocalConfiguration.current
+    /*
+     * 设置页的呈现级别与 SettingsScreen 使用同一纯函数、同一组配置字段：
+     * 手机 <600dp（或最短边 <480dp 的横屏手机/极矮分屏）保持现状全屏；
+     * 600dp+ 走居中悬浮面板（600–839 单栏、≥840 双栏）。
+     */
+    val settingsMode = remember(
+        configuration.screenWidthDp,
+        configuration.screenHeightDp,
+        configuration.smallestScreenWidthDp,
+    ) {
+        settingsLayoutMode(
+            configuration.screenWidthDp,
+            configuration.screenHeightDp,
+            configuration.smallestScreenWidthDp,
+        )
+    }
+    val tabletSettings = settingsMode != SettingsLayoutMode.COMPACT
     val wideChatLayout = configuration.screenWidthDp >= WideChatMinWidthDp &&
         (configuration.screenWidthDp > configuration.screenHeightDp || configuration.screenWidthDp >= 1000)
     // Navigation, search and dock state live in the Kotlin `ShellController`
@@ -357,10 +379,17 @@ internal fun ChatRootContent(
             onRename = { historyOverlay.openRename(it.id) },
             onTogglePin = historyViewModel::togglePin,
             onDelete = { historyOverlay.openDelete(it.id) },
+            onDuplicate = { historyViewModel.duplicate(it.id) },
             onExitSelection = historyViewModel::exitSelection,
             onPinSelected = historyViewModel::pinSelected,
             onDeleteSelected = { historyOverlay.openBatchDelete() },
             onManageSelection = { historyViewModel.enterSelection() },
+            // 宽屏常驻侧栏不再重复放「新对话」：顶栏已有唯一入口。
+            // 平板（宽 ≥600dp，含竖屏抽屉模式）侧栏不再重复「新对话」：顶栏已有唯一入口。
+            showNewConversation = !docked && configuration.screenWidthDp < 600,
+            // 平板/宽屏抽屉（常驻侧栏或平板竖屏抽屉）底栏渐隐改为内容 alpha 蒙版：
+            // 行自己淡出、露出背后壁纸/玻璃，不再在壁纸上压一条 card 色白带；手机窄抽屉保持原 card 渐变。
+            maskFooterContent = docked || configuration.screenWidthDp >= 600,
             onNewConversation = {
                 if (!docked) closeDrawer()
                 exitSearch()
@@ -455,6 +484,22 @@ internal fun ChatRootContent(
     val parallaxWidthPx = with(LocalDensity.current) { configuration.screenWidthDp.dp.toPx() }
     val settingsActive = overlayShowing && !overlayIsFavorites
     val favoritesActive = overlayShowing && overlayIsFavorites
+    // 设置路由是否真的“已打开”：关闭动画一开始 route 就离开设置路由，设置层随即淡出；
+    // 比起等 overlayShowing 落到 false，用 route 判断更早，下一次打开必定触发默认页重置。
+    val settingsOpen = route == Route.SETTINGS || route == Route.IMAGE_SETTINGS || route == Route.API_SETTINGS
+    /*
+     * 平板/宽屏设置浮层：
+     * - 不改聊天层的位置（parallax = 0），聊天页与宽屏常驻侧栏原位保留，
+     *   壁纸在整块背景上连续可见；只由整屏 scrim 统一压暗（含侧栏），不铺不透明底。
+     * - 手机全屏设置与收藏页仍走原视差 + 整页过渡，不受影响。
+     */
+    val floatingSettingsActive = settingsActive && tabletSettings
+    val chatParallaxShift = if (floatingSettingsActive) 0f else PageParallaxShift
+    val overlayScrimAlpha = if (floatingSettingsActive) {
+        settingsFloatingScrimAlpha(LocalIsDarkTheme.current)
+    } else {
+        0.34f
+    }
     val chatLayer = if (overlayShowing) {
         // The covered chat page trails slightly in the opposite direction so
         // opening/closing Settings or Favorites reads as a parallax transition
@@ -467,15 +512,24 @@ internal fun ChatRootContent(
         // display list simply draws the existing chat content at the trailing
         // position; the overlay stays the only animated GPU layer.
         Modifier.zIndex(1f).offset {
-            IntOffset((-parallaxWidthPx * PageParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
+            IntOffset((-parallaxWidthPx * chatParallaxShift * overlayProgress.value * direction).roundToInt(), 0)
         }.semantics { hideFromAccessibility() }
     } else {
         Modifier.zIndex(2f)
     }
-    fun overlayLayer(active: Boolean): Modifier = Modifier.fillMaxSize().then(
+    /*
+     * 全屏页层（手机设置 / 收藏）：沿用从右侧滑入的平移过渡。
+     * 平板设置浮层：[floating] = true 时只做整层淡入淡出——面板居中、背景原地压暗，
+     * 不再把整层从屏幕外推进来；手机与收藏页的过渡完全不变。
+     */
+    fun overlayLayer(active: Boolean, floating: Boolean = false): Modifier = Modifier.fillMaxSize().then(
         if (active) {
-            Modifier.zIndex(2f).graphicsLayer {
-                translationX = size.width * (1f - overlayProgress.value) * direction
+            if (floating) {
+                Modifier.zIndex(2f).graphicsLayer { alpha = overlayProgress.value }
+            } else {
+                Modifier.zIndex(2f).graphicsLayer {
+                    translationX = size.width * (1f - overlayProgress.value) * direction
+                }
             }
         } else {
             Modifier.zIndex(0f).graphicsLayer { alpha = 0f }.semantics { hideFromAccessibility() }
@@ -568,6 +622,7 @@ internal fun ChatRootContent(
                                          */
                                         BoxWithConstraints(Modifier.fillMaxSize()) {
                                             val contentWidth = (maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp)
+                                            val tabletWallpaperSidebar = configuration.screenWidthDp >= 600 && bitmap != null
                                             Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
                                                 drawRect(colors.pageBackground)
                                                 bitmap?.let { drawSidebarWallpaper(it, wallpaper, colors.pageBackground) }
@@ -576,29 +631,48 @@ internal fun ChatRootContent(
                                             // 朝向前景的一侧；RTL 时 Box 的 start/end 已自动镜像。画在
                                             // 内容之前，让底栏按钮投影越出内容右缘的淡尾仍能落在补片上。
                                             Box(Modifier.align(Alignment.CenterEnd).width(RevealUnderlayOverhang).fillMaxHeight()
-                                                .floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
+                                                .then(
+                                                    if (tabletWallpaperSidebar) {
+                                                        Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                                                    } else {
+                                                        Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
+                                                    },
+                                                )
                                                 .drawBehind {
-                                                    val top = size.height - footerFadeHeight
-                                                    if (top < size.height) {
-                                                        drawRect(
-                                                            brush = Brush.verticalGradient(
-                                                                colors = listOf(
-                                                                    Color.Transparent,
-                                                                    colors.card.copy(alpha = .94f * footerFade.value),
+                                                    // 平板（宽 ≥600dp）抽屉：底栏渐隐已由 HistoryDrawerContent 的内容
+                                                    // alpha 蒙版负责（行淡出、露出壁纸/玻璃）；补片不再叠 card 渐变，
+                                                    // 避免在壁纸上留白带。手机窄抽屉（<600dp）保持原渐变。
+                                                    if (configuration.screenWidthDp < 600) {
+                                                        val top = size.height - footerFadeHeight
+                                                        if (top < size.height) {
+                                                            drawRect(
+                                                                brush = Brush.verticalGradient(
+                                                                    colors = listOf(
+                                                                        Color.Transparent,
+                                                                        colors.card.copy(alpha = .94f * footerFade.value),
+                                                                    ),
+                                                                    startY = top,
+                                                                    endY = size.height,
                                                                 ),
-                                                                startY = top,
-                                                                endY = size.height,
-                                                            ),
-                                                            topLeft = Offset(0f, top),
-                                                            size = Size(size.width, size.height - top),
-                                                        )
+                                                                topLeft = Offset(0f, top),
+                                                                size = Size(size.width, size.height - top),
+                                                            )
+                                                        }
                                                     }
                                                 })
                                             Box(Modifier.align(Alignment.CenterStart).width(contentWidth).fillMaxHeight()) {
                                                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
                                                     CompositionLocalProvider(LocalBackdropSource provides source) {
                                                         drawer(false) {
-                                                            Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source))
+                                                            Box(
+                                                                Modifier.matchParentSize().then(
+                                                                    if (tabletWallpaperSidebar) {
+                                                                        Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                                                                    } else {
+                                                                        Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
+                                                                    },
+                                                                ),
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -631,22 +705,39 @@ internal fun ChatRootContent(
             Box(
                 Modifier.matchParentSize().zIndex(1.5f).drawBehind {
                     val progress = overlayProgress.value
-                    if (progress > 0f) drawRect(Color.Black.copy(alpha = .34f * progress))
+                    if (progress > 0f) drawRect(Color.Black.copy(alpha = overlayScrimAlpha * progress))
                 },
             )
         }
 
         if (settingsMounted) {
-            Box(overlayLayer(settingsActive).background(LocalChatColors.current.pageBackground)) {
+            /*
+             * 手机：保持整页不透明底 + 右滑入场（原路径）。
+             * 平板浮层：设置层本身透明、且只做淡入淡出；聊天页与宽屏常驻侧栏原位留在
+             * 背后（不做视差位移），壁纸连续可见，整屏压暗由上面的 scrim 统一负责。
+             * 只有面板内部使用主题表面色（settingsBackground / 左栏 card）。
+             */
+            val settingsLayer = overlayLayer(settingsActive, floating = tabletSettings)
+            Box(
+                if (tabletSettings) {
+                    settingsLayer
+                } else {
+                    settingsLayer.background(LocalChatColors.current.pageBackground)
+                },
+            ) {
                 pageStates.SaveableStateProvider(Route.SETTINGS) {
-                    settings(
-                        when (shellState.settingsEntry) {
-                            ShellSettings.ImageApi -> SettingsEntry.IMAGE_API
-                            ShellSettings.ApiProfiles -> SettingsEntry.API_PROFILES
-                            ShellSettings.Root -> SettingsEntry.ROOT
-                        },
-                        { historyViewModel.updateQuery(""); shell.backToChat() },
-                    )
+                    // 用“真实已打开”（route）而不是正在播放的层状态驱动每次打开重置：
+                    // 关闭动画期间已经为 false，快速关闭再开也能识别为一次新打开。
+                    CompositionLocalProvider(LocalSettingsOverlayActive provides settingsOpen) {
+                        settings(
+                            when (shellState.settingsEntry) {
+                                ShellSettings.ImageApi -> SettingsEntry.IMAGE_API
+                                ShellSettings.ApiProfiles -> SettingsEntry.API_PROFILES
+                                ShellSettings.Root -> SettingsEntry.ROOT
+                            },
+                            { historyViewModel.updateQuery(""); shell.backToChat() },
+                        )
+                    }
                 }
             }
         }

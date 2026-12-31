@@ -45,6 +45,7 @@
     <string name="action_rename">Rename</string>
     <string name="action_pin">Pin</string>
     <string name="action_unpin">Unpin</string>
+    <string name="action_duplicate_conversation">Duplicate chat</string>
 
     <!-- ── Labels & values ──────────────────────────────── -->
     <string name="label_model">Model</string>
@@ -465,6 +466,9 @@
     <!-- ── Conversations ────────────────────────────────── -->
     <string name="conversation_fork_suffix">(copy)</string>
     <string name="conversation_fork_suffix_n">(copy %1$d)</string>
+    <!-- Quoted so the leading space survives resource compilation: "Title (Copy)". -->
+    <string name="conversation_copy_suffix">" (Copy)"</string>
+    <string name="conversation_copy_suffix_n">" (Copy %1$d)"</string>
 
     <!-- ── Chat page ────────────────────────────────────── -->
     <string name="chat_export_empty">This conversation is not saved yet; there is nothing to export</string>
@@ -1223,4 +1227,12 @@
     <string name="theme_text_color_value">Current preview text color</string>
     <string name="input_tools">Add and tools</string>
     <string name="history_manage_selection">Manage selection</string>
+
+    <!-- Tool contract UX (G8 memory gate / G12 broken snapshot repair) -->
+    <string name="memory_unavailable_global_off">Cross-chat memory is off in Settings</string>
+    <string name="memory_unavailable_contract_denied">Cross-chat memory is off for this chat; start a new chat to use it</string>
+    <string name="tool_contract_invalid_short">Tool contract broken</string>
+    <string name="tool_contract_section">Tool contract</string>
+    <string name="tool_contract_invalid">Tool contract is broken; image generation and memory are unavailable</string>
+    <string name="tool_contract_rebuild">Rebuild tool contract</string>
 </resources>

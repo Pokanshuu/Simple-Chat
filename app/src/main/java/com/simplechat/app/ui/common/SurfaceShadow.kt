@@ -27,6 +27,10 @@ import kotlin.math.sqrt
 /*
  * 全应用唯一的投影绘制入口。
  *
+ * 统一规则：**只保留一层大范围、淡的扩散投影**——不再叠加贴边/接触层。
+ * 每个元素都只画一层来自 [SurfaceShadowSpec.elevation] / ambient / spot 的主投影，
+ * 避免两层阴影叠出更实、更硬的边。
+ *
  * 为什么不能直接 `Modifier.shadow`：RenderNode 的投影永远画在内容底下。
  * 元素一旦半透明（输入栏、抽屉、菜单…），底下那层投影会从元素内部透出来，
  * 表现为中间一块发灰的圆角矩形 —— 越透明越明显。这里把投影裁在形状**外面**：
@@ -54,11 +58,6 @@ private const val MainSpread = 0.02f
  */
 private const val MainOffsetRatio = 0.75f
 
-/** 贴边层的比例：更窄、更实，负责把边缘“按”回地面。 */
-private const val ContactRadius = 0.55f
-private const val ContactSpread = 0.10f
-private const val ContactOffsetY = 0.35f
-
 /**
  * 投影面积系数：以表面的几何平均边长除以参考尺寸。
  *
@@ -75,7 +74,7 @@ internal fun shadowAreaScale(widthDp: Float, heightDp: Float): Float {
 }
 
 /**
- * 按元素底色不透明度生成两层投影。
+ * 按元素底色不透明度生成**唯一一层**大范围淡投影。
  *
  * 抽成纯函数而不是直接写在 draw 里，方便单测锁住“越透明越弱、范围越小”这条规则。
  *
@@ -88,25 +87,15 @@ internal fun SurfaceShadowSpec.layerShadows(opacity: Float, areaScale: Float = 1
     val area = areaScale.coerceIn(MinAreaScale, MaxAreaScale)
 
     val mainRadius = elevation * (MainRadius * area * strength)
-    val main = Shadow(
-        radius = mainRadius,
-        color = lerp(ambient, spot, 0.6f),
-        spread = elevation * (MainSpread * area * strength),
-        offset = DpOffset(0.dp, mainRadius * MainOffsetRatio),
-        alpha = strength,
-    )
-    val contact = if (contactElevation <= 0.dp) {
-        null
-    } else {
+    return listOf(
         Shadow(
-            radius = contactElevation * (ContactRadius * area.coerceAtMost(1.2f) * strength),
-            color = contactColor,
-            spread = contactElevation * (ContactSpread * strength),
-            offset = DpOffset(0.dp, contactElevation * (ContactOffsetY * strength)),
+            radius = mainRadius,
+            color = lerp(ambient, spot, 0.6f),
+            spread = elevation * (MainSpread * area * strength),
+            offset = DpOffset(0.dp, mainRadius * MainOffsetRatio),
             alpha = strength,
-        )
-    }
-    return listOfNotNull(main, contact)
+        ),
+    )
 }
 
 /**

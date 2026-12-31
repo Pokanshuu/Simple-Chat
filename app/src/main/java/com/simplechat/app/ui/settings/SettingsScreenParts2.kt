@@ -239,14 +239,25 @@ internal fun RootPage(
     }
 
     /*
-     * 一级只放「主题级入口 + 少量即时选择」，按改设置的意图收成 5 组、9 行：
-     *   模型与账户 → 对话 → 外观与显示 → 数据 → 关于。
+     * 一级只放「主题级入口 + 少量即时选择」，按改设置的意图收成 4 组、9 行：
+     *   连接与数据（连得上、花多少、数据进出）→ 对话 → 外观与显示 → 关于。
+     * 用户反馈「设置切得有点太细」：API、余额/用量与数据管理同属「连接外部服务与数据」，
+     * 合进一张卡就近扫读，不再分成两组；其余分组保持单一职责。
      * 具体开关（思考、自动压缩、跨对话记忆、长按说话、朗读音色……）一律收进二级页；
      * 每行右侧只留一句当前状态，避免把不同主题的入口交错堆在同一张卡里。
      */
-    SettingsSectionLabel(stringResource(R.string.settings_group_models))
+    SettingsSectionLabel(stringResource(R.string.settings_group_connection_data))
 
     SettingsCard {
+        // 用户要求：数据入口放在 API 上方；数据 → API → 余额/用量。
+        // 一级叫「数据」，二级页标题仍是「数据管理」；回收站、云同步(flag)、清空历史都在页内。
+        SettingsNavRow(
+            icon = AppIcons.Database,
+            label = stringResource(R.string.settings_data_entry),
+            value = stringResource(R.string.settings_data_summary_trash),
+            onClick = { onOpen(SettingsPage.DATA) },
+        )
+        RowDivider()
         SettingsNavRow(
             icon = AppIcons.Server,
             label = stringResource(R.string.settings_api),
@@ -310,46 +321,16 @@ internal fun RootPage(
             SettingsNavRow(
                 icon = AppIcons.Globe,
                 label = stringResource(R.string.settings_language),
-                value = when (language) {
-                    AppLanguage.SYSTEM -> stringResource(R.string.value_follow_system)
-                    AppLanguage.ZH -> stringResource(R.string.lang_chinese)
-                    AppLanguage.EN -> stringResource(R.string.lang_english)
-                },
+                value = settingsLanguageLabel(language),
                 onClick = { languageMenuOpen = true },
             )
-            AppMenu(
+            SettingsLanguageMenu(
                 expanded = languageMenuOpen,
+                language = language,
                 onDismissRequest = { languageMenuOpen = false },
-            ) {
-                listOf(
-                    AppLanguage.SYSTEM to stringResource(R.string.value_follow_system),
-                    AppLanguage.ZH to stringResource(R.string.lang_chinese),
-                    AppLanguage.EN to stringResource(R.string.lang_english),
-                ).forEach { (option, label) ->
-                    AppMenuItem(
-                        label = label,
-                        selected = option == language,
-                        singleChoice = true,
-                        onClick = {
-                            languageMenuOpen = false
-                            onLanguageChange(option)
-                        },
-                    )
-                }
-            }
+                onLanguageChange = onLanguageChange,
+            )
         }
-    }
-
-    // 数据：只留一个「数据管理」入口。回收站、云同步(flag)、清空历史都在二级页，根页不堆开关。
-    SettingsSectionLabel(stringResource(R.string.settings_group_data))
-
-    SettingsCard {
-        SettingsNavRow(
-            icon = AppIcons.Database,
-            label = stringResource(R.string.settings_data_entry),
-            value = stringResource(R.string.settings_data_summary_trash),
-            onClick = { onOpen(SettingsPage.DATA) },
-        )
     }
 
     SettingsSectionLabel(stringResource(R.string.settings_about))

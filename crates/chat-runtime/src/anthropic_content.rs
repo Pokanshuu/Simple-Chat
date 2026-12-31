@@ -2,11 +2,12 @@
 //!
 //! Rust owns user-message text/attachment assembly (text prompt blocks, file
 //! blocks before images, legal media types, text-only fallback), text blocks,
-//! cache-breakpoint injection and the inline-title size guard. Assistant
-//! timeline block construction stays in Kotlin for now.
+//! cache-breakpoint injection and the inline-title size guard. `assistant_content`
+//! is used only for the current-turn continuation `prefix` (and follow-up
+//! requests built by the caller); cross-turn history is projected to final text
+//! by `anthropic_request::plan` and never replays thinking/tool blocks.
 
 use crate::api_image;
-use chat_core::estimate_tokens;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -42,6 +43,7 @@ pub(crate) struct ContentRequest {
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[allow(dead_code)]
 pub(crate) struct HistoryMessage {
     model: Option<String>,
     timeline_json: String,
@@ -326,73 +328,13 @@ pub(crate) fn assistant_content(request: &ContentRequest) -> Value {
     Value::Array(out)
 }
 
-fn outgoing_tool_history_tokens(history: &[HistoryMessage], allowed_model: Option<&str>) -> i64 {
-    let mut total = 0i64;
-    for message in history {
-        if let (Some(allowed), Some(model)) = (allowed_model, message.model.as_deref()) {
-            if model != allowed {
-                continue;
-            }
-        }
-        let timeline: Vec<Value> = serde_json::from_str(&message.timeline_json).unwrap_or_default();
-        let unsigned: HashSet<String> = timeline
-            .iter()
-            .filter(|block| {
-                block["type"].as_str() == Some("fetch_result")
-                    && block["kind"].as_str() == Some("read_link")
-                    && !block["failed"].as_bool().unwrap_or(false)
-                    && block["signature"]
-                        .as_str()
-                        .is_none_or(|signature| signature.trim().is_empty())
-            })
-            .filter_map(|block| block["toolUseId"].as_str().map(str::to_string))
-            .collect();
-        for block in &timeline {
-            match block["type"].as_str() {
-                Some("tool_use") => {
-                    let kind = block["kind"].as_str().unwrap_or("");
-                    let id = block["id"].as_str().unwrap_or("");
-                    if kind != "read_link" || unsigned.contains(id) {
-                        continue;
-                    }
-                    let material = format!(
-                        "{}\n{}\n{}\n{}",
-                        block["name"].as_str().unwrap_or(""),
-                        kind,
-                        block["action"].as_str().unwrap_or(""),
-                        block["url"].as_str().unwrap_or("")
-                    );
-                    total += 16 + estimate_tokens(&material) as i64;
-                }
-                Some("fetch_result") => {
-                    let kind = block["kind"].as_str().unwrap_or("");
-                    let tool_use_id = block["toolUseId"].as_str().unwrap_or("");
-                    let sent = kind == "read_link"
-                        && !unsigned.contains(tool_use_id)
-                        && !block["failed"].as_bool().unwrap_or(false)
-                        && block["signature"]
-                            .as_str()
-                            .is_some_and(|signature| !signature.trim().is_empty());
-                    if !sent {
-                        continue;
-                    }
-                    let material = format!(
-                        "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                        tool_use_id,
-                        kind,
-                        block["url"].as_str().unwrap_or(""),
-                        block["title"].as_str().unwrap_or(""),
-                        block["publishedAt"].as_str().unwrap_or(""),
-                        block["snippet"].as_str().unwrap_or(""),
-                        block["siteName"].as_str().unwrap_or("")
-                    );
-                    total += 32 + estimate_tokens(&material) as i64;
-                }
-                _ => {}
-            }
-        }
-    }
-    total
+/// 历史里回传的工具块 token 数。
+///
+/// 跨轮历史投影只发送最终回答文本（见 `anthropic_request::plan`），不再回放历史
+/// thinking / 搜索 / `read_link` 工具块，因此这里恒为 0。op 与 FFI 适配保留用于
+/// 统计契约兼容；当前轮内尚未落库的临时工具历史由 `liveToolHistoryTokens` 单独计量。
+fn outgoing_tool_history_tokens(_history: &[HistoryMessage], _allowed_model: Option<&str>) -> i64 {
+    0
 }
 
 /// Build an Anthropic content fragment / predicate result as JSON.

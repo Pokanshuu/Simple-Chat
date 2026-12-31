@@ -24,3 +24,24 @@ internal fun deniesSearchCapability(text: String): Boolean = searchCapabilityDen
 internal fun hasSuccessfulWebSearch(blocks: List<ReplyBlock>): Boolean = blocks.any {
     it is ReplyBlock.SearchResult && !it.failed && it.results.isNotEmpty()
 }
+
+/**
+ * 联网一致性守卫拦截答复时写入的 stopReason。
+ *
+ * 被拦截后落库的正文是本地提示（“本轮已成功联网搜索…没有显示这段回答”），
+ * 不是模型输出；它只用于展示，绝不能再作为 assistant 历史回传给模型。
+ */
+internal const val SEARCH_CONTRADICTION_STOP_REASON = "search_contradiction"
+
+/**
+ * 这条历史是不是「被联网守卫拦截后的本地提示」。
+ *
+ * 新记录靠 [SEARCH_CONTRADICTION_STOP_REASON] 标记；旧版本没有标记，按中英文
+ * 守卫文案前缀识别（旧会话无需迁移，下一次发送即自动从上下文剔除）。
+ */
+internal fun isWithheldSearchAnswer(content: String, stopReason: String?): Boolean {
+    if (stopReason == SEARCH_CONTRADICTION_STOP_REASON) return true
+    val text = content.trim()
+    return text.startsWith("本轮已成功联网搜索，结果和来源显示在上方，但模型给出了") ||
+        text.startsWith("Web search succeeded this turn; results and sources are shown above, but the model incorrectly claimed")
+}

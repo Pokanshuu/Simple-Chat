@@ -1,6 +1,7 @@
 package com.simplechat.app.data
 
 import com.simplechat.core.tokenWeight
+import com.simplechat.core.tokenEstimateFromWeight
 import kotlin.math.roundToInt
 
 /**
@@ -26,8 +27,10 @@ object TokenEstimate {
         return tokenWeight(text).also { check(it >= 0) }
     }
 
-    internal fun fromWeight(weight: Long): Int = if (weight == 0L) 0
-        else (weight / 12.0).roundToInt().coerceAtLeast(1)
+    // Rounding (including the "non-zero weight => at least 1" floor) is a shared
+    // rule in Rust (`chat-runtime::p13_content::context_stats::from_weight`);
+    // there is no Kotlin fallback.
+    internal fun fromWeight(weight: Long): Int = tokenEstimateFromWeight(weight)
 
     fun of(text: String): Int = fromWeight(weight(text))
 

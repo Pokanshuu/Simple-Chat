@@ -13,6 +13,7 @@ import com.simplechat.app.data.BackupMessage
 import com.simplechat.app.data.BackupPreset
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.archive.ChatArchive
+import com.simplechat.core.ownBackupFilePlan
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -39,7 +40,8 @@ import kotlinx.serialization.json.longOrNull
  * | 来源 | 载体 | 说明 |
  * |---|---|---|
  * | 本应用 | JSON | 原样透传 |
- * | **Chatbox 完整备份** | **ZIP**（`manifest.json` + 每个会话一个 JSON 条目 + 图片资源） | 见设计文档 §12.2 |
+ * | **Chatbox 完整备份（V3，当前默认）** | **ZIP**（`manifest.json` + 每会话 JSONL + 图片资源） | 见 `docs/CHATBOX-BACKUP.md` |
+ * | Chatbox 完整备份（V2，1.23.x） | ZIP（`manifest.json` + 每个会话一个 JSON 条目 + 图片资源） | 见设计文档 §12.2 |
  * | Chatbox 备份（已解开的 JSON） | JSON | 有些版本导出的是单个 JSON |
  *
  * **不支持** Chatbox 的 Markdown 导出：那份格式是给人看的，
@@ -149,16 +151,28 @@ object ExternalBackup {
 
         val format = root["format"]?.jsonPrimitive?.contentOrNull
         if (format == BackupFile.FORMAT) {
-            val file = json.decodeFromString<BackupFile>(text)
+            // 字段缺省、必填校验与格式/版本门在 Rust `ownBackupFilePlan`；这里只解
+            // 规范化后的备份模型（内存路径，不在此处落盘图片）。
+            val plan = decodeOwnBackupFilePlan(ownBackupFilePlan(text))
+                ?: throw AppTextException(R.string.err_unrecognised_file)
+            plan.gate.failure()?.let { error(it) }
+            val file = plan.file ?: throw AppTextException(R.string.err_unrecognised_file)
             return Parsed(Source.SIMPLE_CHAT, file)
         }
         if (format == CHATBOX_FORMAT) {
+            // 官方 V3 只以 ZIP 发布；只拿 manifest.json 或解开的单文件没有会话正文。
+            // 路由规则在 Rust（manifest layout/formatVersion），这里只做分支。
+            val archive = ChatboxV3.planArchive(root, emptyList())
+            if (archive.mode == "v3") {
+                throw AppTextException(R.string.err_chatbox_v3_zip_only)
+            }
             // 单文件形态：没有 ZIP 条目可用，图片只能放弃
             return buildParsed(
                 sessions = root["sessions"].asObjectList().map { it.toString() },
                 manifest = root,
                 imageOf = { null },
                 naming = naming,
+                availableImageKeys = emptySet(),
             )
         }
 
@@ -276,30 +290,42 @@ object ExternalBackup {
                     throw AppTextException(R.string.err_not_chatbox, format ?: "null")
                 }
 
+                // V2/V3 路由与入口/资源归类由 Rust `chatboxPlanArchive` 给出：
+                // V3（layout=rows 或 formatVersion>=3）走 JSONL + resources.jsonl；
+                // V2 继续走 sessions/**/*.json + manifest.resources。
+                val entryNames = ChatboxV3.entryNames(zip)
+                val archive = ChatboxV3.planArchive(manifest, entryNames)
+                if (archive.mode == "v3") {
+                    if (!archive.supported) {
+                        throw AppTextException(
+                            R.string.err_chatbox_backup_unsupported,
+                            archive.formatVersionLabel,
+                            archive.layoutLabel,
+                        )
+                    }
+                    return ChatboxV3.parse(zip, archive, entryNames, naming)
+                }
+
                 // 真实路径是 sessions/<id>/session.json（带一层子目录）。保留原始文本，
                 // 由 Rust 解析字段；坏 JSON 在 buildParsed 里按无效条目跳过。
-                val sessions = zip.entries().asSequence()
-                    .filter {
-                        !it.isDirectory && it.name.startsWith("sessions/") && it.name.endsWith(".json")
-                    }
-                    .mapNotNull { entry ->
-                        runCatching { zip.getInputStream(entry).readBytes().decodeToString() }.getOrNull()
-                    }
-                    .toList()
+                val sessions = archive.v2Sessions.mapNotNull { name ->
+                    val entry = zip.getEntry(name) ?: return@mapNotNull null
+                    runCatching { zip.getInputStream(entry).readBytes().decodeToString() }.getOrNull()
+                }
 
                 // storageKey → 资源。只收 kind=image，头像（kind=avatar）不是消息附件。
                 val resources = indexResources(manifest)
 
                 /*
                  * 图片：消息里只有一个 storageKey，真正的字节在 ZIP 的 resources 里。
-                 *
-                 * ZipFile 是随机访问，所以"要先知道要哪些图、才能去读"这件事
-                 * 在这里不构成问题 —— 不需要再扫一遍包。
+                 * 资源 path 到 ZIP 条目名的解析（精确优先，兼容 file URL / 百分号 /
+                 * 大小写 / 后缀）在 Rust `chatboxResolveResources`，这里只按解析结果读字节。
                  */
                 val needed = sessions.flatMap { imageKeysOf(it) }.toSet()
+                val resolved = resolveResourceEntries(entryNames, resources, needed)
                 val images = needed.mapNotNull { key ->
                     val ref = resources[key] ?: return@mapNotNull null
-                    val entry = zip.getEntry(ref.path) ?: return@mapNotNull null
+                    val entry = resolved[key]?.let { zip.getEntry(it) } ?: return@mapNotNull null
                     // 单个图片条目读失败（包被截断）只丢这张图；数量由 Parsed.droppedImages 记账
                     val blob = runCatching { zip.getInputStream(entry).readBytes() }.getOrNull()
                         ?: return@mapNotNull null
@@ -311,6 +337,7 @@ object ExternalBackup {
             manifest = manifest,
             imageOf = images::get,
             naming = naming,
+            availableImageKeys = images.keys,
         )
     }
 

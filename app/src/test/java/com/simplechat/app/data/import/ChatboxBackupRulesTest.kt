@@ -2,12 +2,16 @@ package com.simplechat.app.data.import
 
 import com.simplechat.core.chatboxImageKeys
 import com.simplechat.core.chatboxIndexResources
+import com.simplechat.core.chatboxPlanArchive
+import com.simplechat.core.chatboxPlanSession
 import com.simplechat.core.chatboxParseSession
+import com.simplechat.core.chatboxResolveResources
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -119,5 +123,43 @@ class ChatboxBackupRulesTest {
         assertTrue(conversation.messages.all { it.parentId == "" || it.parentId in conversation.messages.map { m -> m.id } })
         assertEquals("", conversation.messages[0].parentId)
         assertEquals(conversation.messages[0].id, conversation.messages[1].parentId)
+    }
+
+    @Test
+    fun `archive and resource plans expose routing labels and tolerant resolution`() {
+        val archive = Json.parseToJsonElement(
+            chatboxPlanArchive(
+                """{"manifest":{"format":"chatbox-backup","formatVersion":4,"layout":"rows"},"entries":["sessions/%E4%B8%AD.jsonl","sessions/bad%ZZ.jsonl","sessions/v2.json","resources.jsonl","resources/000000.png"]}""",
+            )!!,
+        ).jsonObject
+        assertEquals("v3", archive["mode"]!!.jsonPrimitive.content)
+        assertEquals("4", archive["formatVersionLabel"]!!.jsonPrimitive.content)
+        assertEquals("rows", archive["layoutLabel"]!!.jsonPrimitive.content)
+        val sessions = archive["sessions"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("中", sessions[0]["hintId"]!!.jsonPrimitive.content)
+        assertNull(sessions[1]["hintId"]!!.jsonPrimitive.contentOrNull)
+        assertEquals("sessions/v2.json", archive["v2Sessions"]!!.jsonArray.single().jsonPrimitive.content)
+        assertNull(chatboxPlanArchive("not json"))
+
+        val resolved = Json.parseToJsonElement(
+            chatboxResolveResources(
+                """{"entries":["resources/000000.png"],"resources":[{"id":"a","path":"file:///tmp/out/resources/000000.png"},{"id":"b","path":"resources%2F000000.png"},{"id":"c","path":"resources/missing.png"}]}""",
+            )!!,
+        ).jsonObject["resolved"]!!.jsonObject
+        assertEquals("resources/000000.png", resolved["a"]!!.jsonObject["entry"]!!.jsonPrimitive.content)
+        assertEquals("resources/000000.png", resolved["b"]!!.jsonObject["entry"]!!.jsonPrimitive.content)
+        assertNull(resolved["c"]!!.jsonObject["entry"]!!.jsonPrimitive.contentOrNull)
+
+        val plan = Json.parseToJsonElement(
+            chatboxPlanSession(
+                """{"name":"  ","messages":[{"role":"user","content":"hi","timestamp":7}]}""",
+                "[]",
+                9,
+            )!!,
+        ).jsonObject
+        assertNull(plan["title"]!!.jsonPrimitive.contentOrNull)
+        assertEquals("7", plan["createdAt"]!!.jsonPrimitive.content)
+        assertEquals(1, plan["messages"]!!.jsonArray.size)
+        assertNull(chatboxPlanSession("not json", "[]", 1))
     }
 }

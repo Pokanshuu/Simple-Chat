@@ -58,6 +58,10 @@ interface ConversationDao {
     @Query("UPDATE conversations SET memoryEnabled = :enabled WHERE id = :id")
     suspend fun setMemoryEnabled(id: String, enabled: Boolean)
 
+    /** 重建工具契约（G12）：只更新快照列，不动其它会话设置；返回命中行数。 */
+    @Query("UPDATE conversations SET agentSession = :agentSession WHERE id = :id")
+    suspend fun setAgentSession(id: String, agentSession: String?): Int
+
     /**
      * One bounded preview per matching message; title-only hits remain visible.
      *

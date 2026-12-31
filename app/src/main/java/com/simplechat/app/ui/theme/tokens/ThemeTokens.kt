@@ -69,19 +69,17 @@ data class SpaceTokens(
 )
 
 /**
- * 一层投影的完整规格（B5 回迁的本地类型，字段与取值和迁移前一致）。
+ * 单层投影的完整规格（B5 回迁后按统一规则收敛为单层）。
  *
  * [elevation] 只描述范围，[ambient] / [spot] 的 alpha 单独描述浓淡；
- * [contactElevation] / [contactColor] 是贴边那一层。所有带阴影的界面元素
- * 都通过同一个 [com.simplechat.app.ui.common.surfaceShadow] 绘制，避免各写各的。
+ * **不再有贴边/接触的第二层**：所有带阴影的界面元素都通过同一个
+ * [com.simplechat.app.ui.common.surfaceShadow] 绘制一层大范围淡投影。
  */
 @Immutable
 data class SurfaceShadowSpec(
     val elevation: Dp,
     val ambient: Color,
     val spot: Color,
-    val contactElevation: Dp,
-    val contactColor: Color,
 )
 
 /** 阴影（§15.4）：三档全局规格，大面积表面 / 浮层 / 小控件。 */
@@ -95,24 +93,18 @@ data class ShadowTokens(
         elevation = 16.dp,
         ambient = Color.Black.copy(alpha = 0.05f),
         spot = Color.Black.copy(alpha = 0.08f),
-        contactElevation = 2.dp,
-        contactColor = Color.Black.copy(alpha = 0.07f),
     ),
     /** 抽屉 / 消息索引：整块浮在内容之上，需要更实的边界。 */
     val raised: SurfaceShadowSpec = SurfaceShadowSpec(
         elevation = 16.dp,
         ambient = Color.Black.copy(alpha = 0.14f),
         spot = Color.Black.copy(alpha = 0.20f),
-        contactElevation = 3.dp,
-        contactColor = Color.Black.copy(alpha = 0.08f),
     ),
     /** 回到底部这类小圆钮：面积小，影子要小、要轻，不能压过大面板。 */
     val floating: SurfaceShadowSpec = SurfaceShadowSpec(
         elevation = 8.dp,
         ambient = Color.Black.copy(alpha = 0.04f),
         spot = Color.Black.copy(alpha = 0.07f),
-        contactElevation = 2.dp,
-        contactColor = Color.Black.copy(alpha = 0.06f),
     ),
 )
 

@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 一级：设置首页分组 -->
-    <string name="settings_group_models">模型与账户</string>
+    <!-- 一级：设置首页分组（4 组：连接与数据 / 对话 / 外观与显示 / 关于） -->
+    <string name="settings_group_connection_data">连接与数据</string>
     <string name="settings_group_dialogue">对话</string>
     <string name="settings_group_appearance_display">外观与显示</string>
-    <string name="settings_group_data">数据</string>
 
     <!-- 一级：入口名与右侧状态摘要 -->
     <string name="settings_chat_experience">对话体验</string>

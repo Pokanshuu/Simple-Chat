@@ -72,6 +72,8 @@ internal fun SettingsDialogs(
             },
         )
 
+        // 新建配置已改为「点新建即创建并直达编辑页」（见 SettingsScreenParts1.createProfileAndOpen），
+        // 不再经过本对话框；这里仍服务重命名与复制当前配置（复制需要先确认名称）。
         is SettingsDialog.ApiProfileName -> TextInputDialog(
             title = stringResource(if (activeDialog.profile != null) R.string.api_profile_rename
                 else if (activeDialog.copyCurrent) R.string.api_profile_copy else R.string.api_profile_new),

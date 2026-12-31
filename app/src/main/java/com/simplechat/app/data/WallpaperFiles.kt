@@ -140,6 +140,34 @@ object WallpaperFiles {
         }
     }
 
+    /**
+     * 「复制对话」用：把会话壁纸（主图 + 重裁原图 + 裁剪参数）复制成一套独立文件，
+     * 返回新文件名；没有任何可复制的文件时返回 null。
+     *
+     * 删除会话 / 改裁壁纸都会按旧文件名删文件，两个会话共用同一个名字会互相删掉
+     * 对方的壁纸，所以副本必须拿到自己的文件名。文件名先经与附件相同的安全校验，
+     * 复制中途失败会清掉已写出的新文件并把异常抛给调用方（整次复制随之回滚）。
+     */
+    internal fun duplicateWallpaper(context: Context, name: String?): String? {
+        val dir = dir(context)
+        val main = attachmentFile(dir, name) ?: return null
+        val fresh = "wallpaper_${java.util.UUID.randomUUID()}.jpg"
+        val copies = buildList {
+            if (main.isFile) add(main to fileOf(context, fresh))
+            attachmentFile(dir, "source_$name")?.takeIf { it.isFile }?.let { add(it to sourceFor(context, fresh)) }
+            attachmentFile(dir, "crop_$name")?.takeIf { it.isFile }?.let { add(it to cropFile(context, fresh)) }
+        }
+        if (copies.isEmpty()) return null
+        return try {
+            dir.mkdirs()
+            copies.forEach { (from, to) -> from.copyTo(to, overwrite = false) }
+            fresh
+        } catch (error: Throwable) {
+            deleteWallpaper(context, fresh)
+            throw error
+        }
+    }
+
     /** 按最长边等比缩小；已经够小就原样返回（调用方不要 recycle 返回值以外的对象两次）。 */
     private fun scaleDown(source: Bitmap, maxSide: Int = MaxSide): Bitmap {
         val longest = maxOf(source.width, source.height)

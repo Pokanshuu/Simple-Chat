@@ -20,6 +20,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.simplechat.app.data.ChatRepository.SyncConversationInfo
+import com.simplechat.core.ownBackupFileJson
 
 // ChatRepository 的「导出：同步分片、Markdown、DeepSeek 归档、自家备份」实现（internal 扩展函数；公开入口见 ChatRepository.kt）。
 
@@ -247,7 +248,9 @@ internal suspend fun ChatRepository.exportConversationImpl(conversationId: Strin
         // 带过去只会制造一堆孤儿项
         presets = emptyList(),
     )
-    return backupJson.encodeToString(file)
+    // 字段顺序/缺省值与 pretty 布局在 Rust `ownBackupFileJson`（与导出文件同一份 schema）。
+    return ownBackupFileJson(apiProfileJson.encodeToString(BackupFile.serializer(), file), true)
+        ?: error("Native own backup export returned null")
 }
 
 /**

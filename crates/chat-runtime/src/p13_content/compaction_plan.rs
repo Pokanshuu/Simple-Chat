@@ -17,6 +17,7 @@ struct PlanRow {
     streaming: bool,
     content_blank: bool,
     has_attachments: bool,
+    context_excluded: bool,
     cost: i64,
 }
 
@@ -86,6 +87,7 @@ fn candidates(rows: &[PlanRow], compaction: Option<&CompactionRef>) -> Vec<Strin
         .filter(|(index, row)| {
             (*index as i64) > covered
                 && !row.streaming
+                && !row.context_excluded
                 && (!row.content_blank || row.has_attachments)
         })
         .map(|(_, row)| row.id.clone())

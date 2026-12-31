@@ -29,4 +29,15 @@ class SearchConsistencyTest {
         assertFalse(hasSuccessfulWebSearch(listOf(success.copy(results = emptyList()))))
         assertFalse(hasSuccessfulWebSearch(listOf(success.copy(failed = true))))
     }
+
+    @Test fun withheldSearchNoticeIsRecognizedByMarkerOrLegacyLocalizedText() {
+        val zh = "本轮已成功联网搜索，结果和来源显示在上方，但模型给出了“无法搜索”的矛盾说明。为避免误导，我没有显示这段回答。请重试，或根据上方来源查看结果。"
+        val en = "Web search succeeded this turn; results and sources are shown above, but the model incorrectly claimed it could not search. That contradictory answer was withheld to avoid misleading you. Retry or review the sources above."
+        assertTrue(isWithheldSearchAnswer(zh, null))
+        assertTrue(isWithheldSearchAnswer(en, null))
+        assertTrue(isWithheldSearchAnswer("anything", SEARCH_CONTRADICTION_STOP_REASON))
+        assertFalse(isWithheldSearchAnswer("正常回答", null))
+        assertFalse(isWithheldSearchAnswer("正常回答", "end_turn"))
+        assertFalse(isWithheldSearchAnswer("本轮已成功联网搜索的成果如下。", null))
+    }
 }

@@ -162,6 +162,10 @@ internal suspend fun ChatRepository.findConversationImpl(id: String): Conversati
 internal suspend fun ChatRepository.setConversationMemoryEnabledImpl(id: String, enabled: Boolean) =
     conversations.setMemoryEnabled(id, enabled)
 
+/** 重建工具契约（G12）：持久化新快照；返回是否命中会话行（会话已删时为 false）。 */
+internal suspend fun ChatRepository.setConversationAgentSessionImpl(id: String, agentSession: String): Boolean =
+    conversations.setAgentSession(id, agentSession) == 1
+
 internal suspend fun ChatRepository.revealSearchMessageImpl(conversationId: String, messageId: String): Boolean = db.withTransaction {
     val path = MessageTree.ancestry(MessageTree.navigable(messages.getLightFor(conversationId)), messageId)
     if (path.lastOrNull()?.let { it.id == messageId && it.visible } != true) {

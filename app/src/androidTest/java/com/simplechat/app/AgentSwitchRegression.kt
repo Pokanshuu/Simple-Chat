@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.ChatRepository
 import com.simplechat.app.data.ServiceApiConfig
 import com.simplechat.app.data.SettingsStore
@@ -76,7 +77,20 @@ internal object AgentSwitchRegression {
                 .body(stream.toResponseBody("text/event-stream".toMediaType())).build()
         }.build()
         val api = ChatApi(client, SseClient(client, json), AnthropicApi(client, json), json)
-        val conversation = repository.createConversation(ConversationMode.CREATIVE, "DEEPSEEK", DEEPSEEK_FLASH, title = "Switch matrix")
+        // Freeze a contract that does NOT allow web_search (and no other tool). Web search is a
+        // live control now, so this snapshot must neither block the toggle nor keep the wire
+        // declaration stale; switching model/protocol recomputes the route for the next turn.
+        val frozen = AgentSessionSnapshot.encode(AgentSessionSnapshot(
+            providerId = "DEEPSEEK",
+            modelId = DEEPSEEK_FLASH,
+            apiStyleId = "ANTHROPIC",
+            enabledToolIds = emptySet(),
+            createdAt = 1_700_000_000_000L,
+        ))
+        val conversation = repository.createConversation(
+            ConversationMode.CREATIVE, "DEEPSEEK", DEEPSEEK_FLASH,
+            title = "Switch matrix", agentSession = frozen,
+        )
         val vm = withContext(Dispatchers.Main) {
             ChatViewModel(api, store, repository, "agent-switch").apply { openConversation(conversation) }
         }
@@ -130,7 +144,7 @@ internal object AgentSwitchRegression {
                 if (failures.size == previousFailures) passed("case=$index model=$model search=$search requests=${wire.size} wire=$captured")
             }
             check(failures.isEmpty()) { failures.joinToString("\n") }
-            passed("17 sequential turns cover all 16 ordered transitions across the four model/search states")
+            passed("17 sequential turns cover all 16 ordered transitions across the four model/search states, even with a frozen snapshot that excludes web_search")
         } finally {
             withContext(Dispatchers.Main) { vm.viewModelScope.cancel() }
             database.close()

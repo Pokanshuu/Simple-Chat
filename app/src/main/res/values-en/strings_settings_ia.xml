@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Level 1: settings root groups -->
-    <string name="settings_group_models">Models &amp; account</string>
+    <!-- Level 1: settings root groups (4 groups: Connection &amp; data / Conversation / Appearance &amp; display / About) -->
+    <string name="settings_group_connection_data">Connection &amp; data</string>
     <string name="settings_group_dialogue">Conversation</string>
     <string name="settings_group_appearance_display">Appearance &amp; display</string>
-    <string name="settings_group_data">Data</string>
 
     <!-- Level 1: entry titles and right-hand status summaries -->
     <string name="settings_chat_experience">Chat experience</string>

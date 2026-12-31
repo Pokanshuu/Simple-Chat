@@ -1,6 +1,7 @@
 package com.simplechat.app.net
 
 import com.simplechat.core.modelListingPlan
+import com.simplechat.core.promptInstructionsPlan
 
 import com.simplechat.app.BuildConfig
 import com.simplechat.app.data.apiProfileJson
@@ -11,6 +12,9 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -117,18 +121,19 @@ class ChatApi(
         // DeepSeek native tools use `type` (not `name`); client function tools use the `name` field.
         val serverSearchEnabled = tools?.any { it.type == "deepseek_web_search" } == true || openAiSearchEnabled
         val automaticSearch = automaticWebSearchAllowed && isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(model.id, apiStyle)
-        val appInstructions = buildList {
-            if (independentWeb) add(webToolInstruction)
-            else if (webToolCompleted) add(webAnswerInstruction)
-            if (imageToolCompleted) add(imageAnswerInstruction)
-            if (agentStateInstruction.isNotBlank()) add(agentStateInstruction)
-            if (generateImageTool) add(imageToolInstruction)
-            if (serverSearchEnabled || automaticSearch) {
-                add(serverSearchInstruction)
-            }
-            // 时间上下文放在指令列表**末尾**（离最新 user 最近），每轮变化只影响尾部。
-            if (turnContextNote.isNotBlank()) add(turnContextNote)
-        }
+        val instructionPlan = buildOpenAiInstructionsPlan(
+            OpenAiInstructionsRequest(
+                roles = messages.map { it.role },
+                independentWeb = independentWeb,
+                webToolCompleted = webToolCompleted,
+                imageToolCompleted = imageToolCompleted,
+                agentStateInstruction = agentStateInstruction,
+                generateImageTool = generateImageTool,
+                serverSearchEnabled = serverSearchEnabled,
+                automaticSearch = automaticSearch,
+                turnContextNote = turnContextNote,
+            )
+        )
         /*
          * 每轮变化的指令（运行时工具状态、联网阶段、生图说明）插在**最新一条 user 消息之前**，
          * 而不是系统前缀之后。
@@ -137,12 +142,14 @@ class ChatApi(
          * 指令放在头部时，agent 的每一轮（web 结果、阶段切换）和每次拨动搜索开关都会让**整段
          * 历史**失效、全量重新 prefill。放到尾部后，失效点最多落在最后一条提问上，历史前缀
          * 仍然命中。
+         *
+         * 指令顺序、空串裁剪与插入位置（`insertIndex`）由 Rust
+         * `prompt_assembly::openai_instructions_plan` 计算；时间注记固定放在
+         * 指令列表末尾（离最新 user 最近），每轮变化只影响尾部。
          */
-        val lastUserIndex = messages.indexOfLast { it.role == "user" }
-        val instructionAt = if (lastUserIndex >= 0) lastUserIndex else messages.size
-        val requestMessages = messages.take(instructionAt) +
-            appInstructions.map { OutMessageDto("system", MessageContent.text(it)) } +
-            messages.drop(instructionAt)
+        val requestMessages = messages.take(instructionPlan.insertIndex) +
+            instructionPlan.instructions.map { OutMessageDto("system", MessageContent.text(it)) } +
+            messages.drop(instructionPlan.insertIndex)
         val title = if (flash && requestTitle && messages.sumOf {
             ((it.content as? JsonPrimitive)?.content?.length ?: 8_001).toLong() + 32
         } <= 8_000) DeepSeekTitle() else null
@@ -372,27 +379,32 @@ data class ImageInput(
     val detail: String = "high",
 )
 
-internal const val imageToolInstruction = "SimpleChat provides generate_image in this conversation, regardless of the chat model's native capabilities or earlier replies about tools. For actual image requests, including follow-ups such as 'can you draw that?', resolve the subject from the conversation and call the tool with a self-contained visual prompt. Use create for a new image and edit for a change to an existing image. For questions about this chat's abilities, report this configuration without searching the web or generating an image. Do not generate for image analysis, prompt writing, quoted requests, or explicit requests not to generate. Do not claim that an image was generated until the tool confirms success."
-
-internal const val serverSearchInstruction = "$webTargetInstruction This turn has access to the app's server-side web search tool. For current or time-sensitive questions, use the tool and base your answer on its returned results. When search tool results are present in this turn, you have searched: synthesize them and cite the supplied sources. Distinguish failed, empty or unattempted search from a disabled tool. Do not invent search results."
-
-internal val imageToolDefinition = FunctionDefinitionDto(
-    name = "generate_image",
-    description = "Create, redraw, or edit an image for the current user. Use for visual scene requests and contextual changes to an existing image. Return the intended visual result as the prompt, not a chat reply. Do not use for capability questions, image analysis, or prompt writing.",
-    parameters = buildJsonObject {
-        put("type", "object")
-        putJsonObject("properties") {
-            putJsonObject("operation") {
-                put("type", "string")
-                put("enum", buildJsonArray { add(JsonPrimitive("create")); add(JsonPrimitive("edit")) })
-                put("description", "Create a new image, or edit using an existing image as reference")
-            }
-            putJsonObject("prompt") {
-                put("type", "string")
-                put("description", "Visual description of the requested image")
-            }
-        }
-        put("required", buildJsonArray { add(JsonPrimitive("prompt")); add(JsonPrimitive("operation")) })
-        put("additionalProperties", false)
-    },
+@Serializable
+internal data class OpenAiInstructionsRequest(
+    val roles: List<String>,
+    val independentWeb: Boolean = false,
+    val webToolCompleted: Boolean = false,
+    val imageToolCompleted: Boolean = false,
+    val agentStateInstruction: String = "",
+    val generateImageTool: Boolean = false,
+    val serverSearchEnabled: Boolean = false,
+    val automaticSearch: Boolean = false,
+    val turnContextNote: String = "",
 )
+
+@Serializable
+internal data class OpenAiInstructionsPlan(
+    val instructions: List<String> = emptyList(),
+    val insertIndex: Int,
+)
+
+/**
+ * Thin Kotlin adapter over Rust `prompt_assembly::openai_instructions_plan`.
+ * The instruction order, blank checks and insertion index before the latest
+ * user message live in Rust; this only serializes the host's turn flags.
+ */
+internal fun buildOpenAiInstructionsPlan(request: OpenAiInstructionsRequest): OpenAiInstructionsPlan {
+    val raw = promptInstructionsPlan(apiProfileJson.encodeToString(request))
+        ?: error("Native prompt instructions plan returned null")
+    return apiProfileJson.decodeFromString(raw)
+}

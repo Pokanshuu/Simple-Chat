@@ -110,6 +110,11 @@ fun ConversationSettingsPanelContent(
     officialPro: Boolean = false,
     memoryEnabled: Boolean? = null,
     memoryToggleEnabled: Boolean = true,
+    /** 记忆不可用的简短原因（全局关闭 / 契约冻结为否 / 契约损坏）；可用或加载中为 null。 */
+    memoryUnavailableReason: MemoryUnavailableReason? = null,
+    /** 损坏契约时“重建工具契约”按钮是否可点（只在 reason 为 CONTRACT_INVALID 时显示按钮）。 */
+    memoryRepairEnabled: Boolean = false,
+    onRebuildContract: (() -> Unit)? = null,
     onMemoryChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalChatColors.current
@@ -146,7 +151,13 @@ fun ConversationSettingsPanelContent(
             Spacer(Modifier.size(8.dp))
             val memoryLabel = stringResource(R.string.input_conversation_memory_toggle)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(memoryLabel, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    memoryLabel,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    // 不可操作（全局关 / 契约冻结为否 / 契约损坏 / 加载中）时与开关一起置灰。
+                    color = if (memoryToggleEnabled) MaterialTheme.colorScheme.onSurface else colors.placeholder,
+                )
                 AppSwitch(
                     checked = memoryEnabled,
                     onCheckedChange = onMemoryChange,
@@ -155,8 +166,23 @@ fun ConversationSettingsPanelContent(
                 )
             }
             Spacer(Modifier.size(4.dp))
-            Text(stringResource(R.string.input_conversation_memory_hint), style = MaterialTheme.typography.labelSmall,
-                color = colors.placeholder)
+            // 不可用时用一行短原因替代通用说明（少说话，但不留“可拨却无效”的假开关）。
+            val memoryHint = when (memoryUnavailableReason) {
+                MemoryUnavailableReason.GLOBAL_OFF -> stringResource(R.string.memory_unavailable_global_off)
+                MemoryUnavailableReason.CONTRACT_DENIED -> stringResource(R.string.memory_unavailable_contract_denied)
+                MemoryUnavailableReason.CONTRACT_INVALID -> stringResource(R.string.tool_contract_invalid_short)
+                null -> stringResource(R.string.input_conversation_memory_hint)
+            }
+            Text(memoryHint, style = MaterialTheme.typography.labelSmall, color = colors.placeholder)
+            if (memoryUnavailableReason == MemoryUnavailableReason.CONTRACT_INVALID && onRebuildContract != null) {
+                Spacer(Modifier.size(8.dp))
+                CapsuleButton(
+                    text = stringResource(R.string.tool_contract_rebuild),
+                    leadingIcon = AppIcons.Refresh,
+                    enabled = memoryRepairEnabled,
+                    onClick = onRebuildContract,
+                )
+            }
             Spacer(Modifier.size(12.dp))
         }
 

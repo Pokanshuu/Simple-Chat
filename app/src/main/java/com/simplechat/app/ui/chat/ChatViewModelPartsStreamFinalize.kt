@@ -8,6 +8,7 @@ import com.simplechat.app.data.Diagnostics
 import kotlinx.coroutines.Dispatchers
 import com.simplechat.app.data.Res
 import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.SEARCH_CONTRADICTION_STOP_REASON
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -79,7 +80,7 @@ internal suspend fun StreamTurn.finalizeTurn() {
             }
         }
     }
-    val stopReason = committed?.stopReason
+    var stopReason = committed?.stopReason
 
     val status = when {
         outcomeCancelled -> MessageStatus.STOPPED
@@ -94,6 +95,9 @@ internal suspend fun StreamTurn.finalizeTurn() {
         Diagnostics.log("CHAT", "suppressed answer contradicting successful web search")
         contentText = Res.get(R.string.search_answer_contradicts_tool)
         timeline = timeline.filterNot { it is ReplyBlock.Text } + ReplyBlock.Text(contentText)
+        // 这是本地守卫提示，不是模型回答：标记后历史投影会把它从上下文剔除，
+        // 避免下一轮模型把「本轮已成功联网搜索…没有显示这段回答」当成自己说过的话。
+        stopReason = SEARCH_CONTRADICTION_STOP_REASON
     }
     val ttft = firstTokenAt?.minus(startedAt)
     val seconds = (finishedAt - startedAt).coerceAtLeast(1) / 1000f
@@ -191,15 +195,15 @@ internal suspend fun StreamTurn.finalizeTurn() {
     }
 
     /*
-     * 服务端给了标题就用它 —— 比另发一次请求让模型起名更省、更准，
-     * 而且这是官方 Chat Demo 的做法（`title.enabled` 的返回值）。
+     * 兼容旧响应：若服务端仍在流里给了标题（`title` 事件 / 旧 committed 快照），
+     * 直接采用并落库。新请求已**不再**请求官方内联 title（主请求 `requestTitle=false`，
+     * 见 docs/TITLE-GENERATION.md）；正常情况下这里为空，由下面的本地生成兜底。
      */
     val title = (serverTitle ?: committed?.title)?.trim()
     if (!title.isNullOrEmpty()) {
         withContext(NonCancellable) {
             runCatching { host.repository.renameConversation(conversationId, title) }
         }
-        host.serverTitleRequestedFor = conversationId
     }
 
     /*
@@ -222,12 +226,13 @@ internal suspend fun StreamTurn.finalizeTurn() {
     }
 
     /*
-     * 首轮回复落地后，用一个 **flash 档模型**给会话起个标题。
+     * 首轮回复落地后，用**当前对话模型**按当前协议给会话静默起个标题
+     * （不再挑 flash 档，也不再依赖官方内联 title 扩展，见 docs/TITLE-GENERATION.md）。
      *
      * 刻意放在这里而不是"发出去就生成"：拿到回复才知道这段在聊什么，
      * 只根据提问猜出来的标题经常跑偏。
      *
-     * 扩展通道已经由服务端给了标题（[serverTitle]），就不再自己发一轮请求。
+     * 旧服务端响应若已给了标题（[serverTitle]），就不再自己发一轮请求。
      */
     if (!pendingImageTool && generation == host.streamGeneration && conversationId == host.currentConversationId && status == MessageStatus.DONE && title.isNullOrEmpty()) {
         host.maybeGenerateTitleImpl(conversationId)

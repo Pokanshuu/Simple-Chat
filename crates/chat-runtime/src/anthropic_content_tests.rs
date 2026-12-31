@@ -226,7 +226,7 @@ fn signed_failed_fetch_result_emits_unavailable_error_content() {
 }
 
 #[test]
-fn outgoing_tool_history_tokens_count_only_signed_read_links_for_allowed_model() {
+fn outgoing_tool_history_tokens_are_zero_because_history_never_replays_tools() {
     let timeline = json!([
         {"type":"search_result","toolUseId":"search","kind":"web_search","results":[]},
         {"type":"tool_use","id":"unsigned","name":"fetch","kind":"read_link","action":"read_link","url":"https://unsigned.example"},
@@ -235,30 +235,23 @@ fn outgoing_tool_history_tokens_count_only_signed_read_links_for_allowed_model()
         {"type":"fetch_result","toolUseId":"signed","kind":"read_link","url":"https://signed.example",
          "title":"Signed page","signature":"signature"}
     ]);
-    let request = json!({
-        "op":"outgoingToolHistoryTokens","allowedModel":"deepseek-flash",
-        "history":[{"model":"deepseek-flash","timelineJson":timeline.to_string()}]
-    });
-    let result = assistant_value(request);
-    let tool_material = "fetch\nread_link\nread_link\nhttps://signed.example";
-    let fetch_material = "signed\nread_link\nhttps://signed.example\nSigned page\n\n\n";
-    let expected = 16
-        + chat_core::estimate_tokens(tool_material) as i64
-        + 32
-        + chat_core::estimate_tokens(fetch_material) as i64;
-    assert_eq!(result["tokens"], json!(expected));
-
-    let other = assistant_value(json!({
-        "op":"outgoingToolHistoryTokens","allowedModel":"other-model",
-        "history":[{"model":"deepseek-flash","timelineJson":timeline.to_string()}]
-    }));
-    assert_eq!(other["tokens"], json!(0));
-    let unrestricted = assistant_value(json!({
-        "op":"outgoingToolHistoryTokens",
-        "history":[
-            {"model":"deepseek-flash","timelineJson":timeline.to_string()},
-            {"timelineJson":"[]"}
-        ]
-    }));
-    assert_eq!(unrestricted["tokens"], json!(expected));
+    for request in [
+        json!({
+            "op":"outgoingToolHistoryTokens","allowedModel":"deepseek-flash",
+            "history":[{"model":"deepseek-flash","timelineJson":timeline.to_string()}]
+        }),
+        json!({
+            "op":"outgoingToolHistoryTokens","allowedModel":"other-model",
+            "history":[{"model":"deepseek-flash","timelineJson":timeline.to_string()}]
+        }),
+        json!({
+            "op":"outgoingToolHistoryTokens",
+            "history":[
+                {"model":"deepseek-flash","timelineJson":timeline.to_string()},
+                {"timelineJson":"[]"}
+            ]
+        }),
+    ] {
+        assert_eq!(assistant_value(request)["tokens"], json!(0));
+    }
 }

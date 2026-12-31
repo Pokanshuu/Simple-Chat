@@ -262,7 +262,16 @@ internal suspend fun ChatViewModel.saveDraftImpl(key: String, text: String) {
  */
 internal fun ChatViewModel.scheduleMemoryPrefetchImpl(conversationId: String, draft: String) {
     val query = draft.trim()
-    if (query.isEmpty() || conversationId.isBlank() || !stored.crossChatMemory) return
+    if (query.isEmpty() || conversationId.isBlank()) return
+    // 预取只是提前算，不能绕过准入：契约/全局/会话任一不允许就不做无用检索。
+    // 发送时仍会按当时门控再判一次（见 memoryInjectionPlan）。
+    val allowed = crossChatMemoryAllowed(
+        globalEnabled = stored.crossChatMemory,
+        conversationEnabled = if (currentConversationId == conversationId) conversationMemoryEnabled else true,
+        contract = memoryContractOf(agentSession, agentSessionInvalid),
+        limit = stored.crossChatMemoryLimit,
+    )
+    if (!allowed) return
     if (memoryPrefetch?.let { it.conversationId == conversationId && it.query == query } == true) return
     memoryPrefetchJob?.cancel()
     memoryPrefetchJob = viewModelScope.launch {

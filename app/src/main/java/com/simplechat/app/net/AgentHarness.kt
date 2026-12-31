@@ -23,7 +23,11 @@ internal enum class AgentSearchRoute {
     }
 }
 
-/** 动态联网状态（Rust `chat_ui::web_search_state`）：自动搜索、手动开关、冻结快照的同源判定。 */
+/**
+ * 动态联网状态（Rust `chat_ui::web_search_state`）：自动搜索、手动开关与路由支持的同源
+ * **实时**判定。联网是高频控制，不再读取会话冻结快照；显示、可拨性与请求准入都按当前
+ * 模型 / 协议 / profile / 开关重算。
+ */
 internal data class WebSearchState(
     val automatic: Boolean,
     val supports: Boolean,
@@ -40,7 +44,6 @@ internal fun webSearchPlan(
     manualSwitch: Boolean,
     activeProfileId: String,
     routeProfileId: String,
-    snapshotAllowsWebSearch: Boolean?,
 ): WebSearchState {
     val request = buildJsonObject {
         put("baseUrl", baseUrl)
@@ -50,7 +53,6 @@ internal fun webSearchPlan(
         put("manualSwitch", manualSwitch)
         put("activeProfileId", activeProfileId)
         put("routeProfileId", routeProfileId)
-        snapshotAllowsWebSearch?.let { put("snapshotAllowsWebSearch", it) }
     }
     val value = webSearchStatePlan(request.toString())
     return WebSearchState(
@@ -271,54 +273,6 @@ internal class AgentTranscript {
     fun add(event: AgentTranscriptEvent) {
         entries += event
     }
-}
-
-internal fun agentCapabilityInstruction(
-    webConfigured: Boolean,
-    webEnabled: Boolean,
-    webFetchEnabled: Boolean = webEnabled,
-    imageConfigured: Boolean,
-    imageExposed: Boolean,
-    webSwitchOn: Boolean = webEnabled,
-    webBudgetExhausted: Boolean = false,
-): String = buildString {
-    append("Authoritative runtime tool state for this turn; it overrides earlier assistant claims. ")
-    append("Only tools exposed in the current request may be called. ")
-    append("web_search=")
-    append(when {
-        webEnabled -> "enabled"
-        // Tools withdrawn for this turn's budget, not because the app lost the capability.
-        webBudgetExhausted && webConfigured -> "used_this_turn_budget_exhausted"
-        webConfigured && !webSwitchOn -> "configured_but_disabled_by_user"
-        else -> "unavailable"
-    })
-    append(", web_fetch=")
-    append(when {
-        webFetchEnabled -> "enabled"
-        webConfigured -> "configured_but_disabled_or_unavailable"
-        else -> "unavailable"
-    })
-    append(", image_generation=")
-    append(when {
-        imageExposed -> "enabled"
-        imageConfigured -> "configured_but_not_exposed_for_this_request"
-        else -> "unavailable"
-    })
-    append(". Report searches, page reads and tool failures only when current-turn tool results support those claims. ")
-    if (webConfigured && !webSwitchOn && !webEnabled) {
-        append("The user disabled web search for this turn: do not search. ")
-    }
-    if (!webEnabled) {
-        append("Answer using available context and any evidence already returned in this turn. If that evidence does not verify a fresh fact, say what remains unverified. Do not ask the user to wait for a lookup or use image generation as a substitute. ")
-    }
-    if (webBudgetExhausted && !webEnabled) {
-        append("The web budget for this turn is spent, not missing: answer from the evidence already returned and say what remains unverified. Do not tell the user the app lacks web access. ")
-    }
-    if (imageConfigured && !imageExposed) {
-        append("Image generation is configured in the app, but it is not exposed for this non-image request; do not call it. ")
-    }
-    append("Mention tool availability only when the user asks about capabilities. ")
-    append("If the user asks about capabilities, report this state instead of inferring from previous messages.")
 }
 
 /**

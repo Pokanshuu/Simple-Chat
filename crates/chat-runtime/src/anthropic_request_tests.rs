@@ -24,12 +24,7 @@ fn input(deepseek: bool) -> Value {
         "deepSeekExtensions": deepseek,
         "allowServerTools": true,
         "includeAttachments": true,
-        "defaultSystemPrompt": "DEFAULT",
-        "serverSearchInstruction": "SEARCH",
-        "imageToolInstruction": "IMAGE",
-        "imageToolName": "generate_image",
-        "imageToolDescription": "Draw",
-        "imageToolSchema": {"type": "object"}
+        "defaultSystemPrompt": "DEFAULT"
     })
 }
 
@@ -41,7 +36,7 @@ fn plan_value(request: Value) -> Value {
 fn wire_request() -> Value {
     json!({
         "model": "deepseek-flash",
-        "system": "BASE\n\nSEARCH",
+        "system": format!("BASE\n\n{}", tool_definitions::SERVER_SEARCH_INSTRUCTION),
         "messages": [{"role": "user", "content": "history"}],
         "thinking": {"type": "enabled"},
         "tools": [
@@ -72,17 +67,7 @@ fn follow_up_input(request: Value, messages: Value) -> Value {
         "imageHandled": false,
         "runtimeInstruction": "",
         "nativeSearchEnabled": true,
-        "nativeFetchEnabled": true,
-        "webDefinitions": [
-            {"name": "web_search", "description": "Search", "parameters": {"type": "object"}},
-            {"name": "web_fetch", "description": "Fetch", "parameters": {"type": "object"}}
-        ],
-        "fetchToolName": "web_fetch",
-        "webToolInstruction": "WEB",
-        "webAnswerInstruction": "ANSWER",
-        "imageAnswerInstruction": "IMG",
-        "serverSearchInstruction": "SEARCH",
-        "imageToolName": "generate_image"
+        "nativeFetchEnabled": true
     })
 }
 
@@ -109,7 +94,10 @@ fn flash_tools_reminder_role_and_sampling_follow_extension_rules() {
             {"type": "deepseek_web_search", "name": "deepseek_web_search"}
         ])
     );
-    assert_eq!(result["system"], json!("DEFAULT\n\nSEARCH"));
+    assert_eq!(
+        result["system"],
+        json!(format!("DEFAULT\n\n{}", tool_definitions::SERVER_SEARCH_INSTRUCTION))
+    );
     let roles: Vec<&str> = result["messages"]
         .as_array()
         .unwrap()
@@ -245,6 +233,74 @@ fn cache_breakpoint_stays_before_tail_note_and_prefix_keeps_thinking_signature()
 }
 
 #[test]
+fn history_projection_sends_only_final_text_without_thinking_or_tool_blocks() {
+    let timeline = json!([
+        {"type": "thinking", "thinking": "previous reasoning", "signature": "sig-think"},
+        {"type": "search_result", "toolUseId": "search-1", "kind": "web_search", "results": [{"url": "https://old.example"}]},
+        {"type": "tool_use", "id": "read-1", "name": "deepseek_read_url", "kind": "read_link", "action": "read_link", "url": "https://old.example"},
+        {"type": "fetch_result", "toolUseId": "read-1", "kind": "read_link", "url": "https://old.example",
+         "title": "Old page", "signature": "sig-read"},
+        {"type": "text", "text": "old answer"}
+    ]);
+    for (deepseek, model) in [(true, "deepseek-flash"), (false, "claude-sonnet")] {
+        let mut request = input(deepseek);
+        request["model"] = json!(model);
+        request["thinkingEnabled"] = json!(true);
+        request["searchEnabled"] = json!(true);
+        request["path"] = json!([
+            message("user", "first question"),
+            assistant("old answer", timeline.clone()),
+            message("user", "second question")
+        ]);
+        let result = plan_value(request);
+        let history = &result["messages"][1];
+        assert_eq!(history["role"], json!("assistant"));
+        assert_eq!(history["content"], json!([{"type": "text", "text": "old answer"}]));
+        let serialized = result.to_string();
+        assert!(!serialized.contains("previous reasoning"));
+        assert!(!serialized.contains("sig-think"));
+        assert!(!serialized.contains("sig-read"));
+        assert!(!serialized.contains("server_tool_use"));
+        assert!(!serialized.contains("web_fetch_tool_result"));
+        assert!(!serialized.contains("old.example"));
+    }
+}
+
+#[test]
+fn prefix_keeps_current_turn_thinking_and_signed_read_link_blocks() {
+    let mut request = input(true);
+    request["thinkingEnabled"] = json!(true);
+    request["searchEnabled"] = json!(true);
+    request["prefix"] = json!({
+        "role": "assistant",
+        "content": "partial",
+        "model": "deepseek-flash",
+        "timeline": [
+            {"type": "thinking", "thinking": "why", "signature": "sig-think"},
+            {"type": "tool_use", "id": "read-1", "name": "deepseek_read_url", "kind": "read_link",
+             "action": "read_link", "url": "https://live.example"},
+            {"type": "fetch_result", "toolUseId": "read-1", "kind": "read_link", "url": "https://live.example",
+             "title": "Live page", "signature": "sig-read"},
+            {"type": "text", "text": "partial"}
+        ]
+    });
+    let result = plan_value(request);
+    let last = result["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["role"], json!("assistant"));
+    let blocks = last["content"].as_array().unwrap();
+    let kinds: Vec<&str> = blocks
+        .iter()
+        .filter_map(|block| block["type"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        vec!["thinking", "server_tool_use", "web_fetch_tool_result", "text"]
+    );
+    assert_eq!(blocks[0]["signature"], json!("sig-think"));
+    assert_eq!(blocks[2]["signature"], json!("sig-read"));
+}
+
+#[test]
 fn follow_up_filters_tools_repairs_search_system_and_appends_round_notes() {
     let mut input = follow_up_input(
         wire_request(),
@@ -259,20 +315,33 @@ fn follow_up_filters_tools_repairs_search_system_and_appends_round_notes() {
     let result = plan_value(input);
 
     assert_eq!(result["system"], json!("BASE"));
+    let mut expected_tools = vec![
+        json!({"type": "deepseek_read_url", "name": "deepseek_read_url"}),
+        json!({"name": "generate_image", "description": "Draw", "input_schema": {"type": "object"}}),
+        json!({"name": "custom", "description": "Custom", "input_schema": {"type": "object"}}),
+    ];
+    let web_fetch = tool_definitions::web_tool_definitions()
+        .into_iter()
+        .find(|tool| tool["name"] == tool_definitions::INDEPENDENT_FETCH_NAME)
+        .expect("fetch definition");
+    expected_tools.push(json!({
+        "name": web_fetch["name"],
+        "description": web_fetch["description"],
+        "input_schema": web_fetch["parameters"],
+    }));
     assert_eq!(
         result["tools"],
-        json!([
-            {"type": "deepseek_read_url", "name": "deepseek_read_url"},
-            {"name": "generate_image", "description": "Draw", "input_schema": {"type": "object"}},
-            {"name": "custom", "description": "Custom", "input_schema": {"type": "object"}},
-            {"name": "web_fetch", "description": "Fetch", "input_schema": {"type": "object"}}
-        ])
+        Value::Array(expected_tools)
     );
     let messages = result["messages"].as_array().unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!(
         messages[0]["content"],
-        json!("history\n\nWEB\n\nIMG\n\nRUNTIME")
+        json!(format!(
+            "history\n\n{}\n\n{}\n\nRUNTIME",
+            tool_definitions::WEB_TOOL_INSTRUCTION,
+            tool_definitions::IMAGE_ANSWER_INSTRUCTION
+        ))
     );
     assert_eq!(messages[1]["role"], json!("assistant"));
     assert_eq!(messages[1]["content"], json!("prefill"));
@@ -289,10 +358,13 @@ fn follow_up_final_answer_clears_tools_and_title_and_keeps_title_before_first_me
     let final_result = plan_value(final_input);
     assert_eq!(final_result["tools"], json!([]));
     assert!(final_result["title"].is_null());
-    assert_eq!(final_result["system"], json!("BASE\n\nSEARCH"));
+    assert_eq!(
+        final_result["system"],
+        json!(format!("BASE\n\n{}", tool_definitions::SERVER_SEARCH_INSTRUCTION))
+    );
     assert_eq!(
         final_result["messages"][0]["content"],
-        json!("history\n\nANSWER")
+        json!(format!("history\n\n{}", tool_definitions::WEB_ANSWER_INSTRUCTION))
     );
 
     let mut early = follow_up_input(wire_request(), json!([]));
@@ -312,8 +384,8 @@ fn follow_up_final_answer_clears_tools_and_title_and_keeps_title_before_first_me
             "deepseek_read_url",
             "generate_image",
             "custom",
-            "web_search",
-            "web_fetch"
+            "simplechat_independent_search",
+            "simplechat_independent_fetch"
         ]
     );
 }

@@ -2197,6 +2197,79 @@ public func FfiConverterTypeAttachmentTokenSummary_lift(_ buf: RustBuffer) throw
 
 
 /**
+ * Adaptive-thinking metadata for a Claude model id.
+ */
+public struct ClaudeAdaptiveModel: Equatable, Hashable {
+    public var contextWindow: Int32
+    public var outputTokens: Int32
+    public var efforts: [String]
+    public var acceptsTemperature: Bool
+    public var explicitDisplay: Bool
+    public var canDisableThinking: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(contextWindow: Int32, outputTokens: Int32, efforts: [String], acceptsTemperature: Bool, explicitDisplay: Bool, canDisableThinking: Bool) {
+        self.contextWindow = contextWindow
+        self.outputTokens = outputTokens
+        self.efforts = efforts
+        self.acceptsTemperature = acceptsTemperature
+        self.explicitDisplay = explicitDisplay
+        self.canDisableThinking = canDisableThinking
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ClaudeAdaptiveModel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeClaudeAdaptiveModel: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ClaudeAdaptiveModel {
+        return
+            try ClaudeAdaptiveModel(
+                contextWindow: FfiConverterInt32.read(from: &buf),
+                outputTokens: FfiConverterInt32.read(from: &buf),
+                efforts: FfiConverterSequenceString.read(from: &buf),
+                acceptsTemperature: FfiConverterBool.read(from: &buf),
+                explicitDisplay: FfiConverterBool.read(from: &buf),
+                canDisableThinking: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ClaudeAdaptiveModel, into buf: inout [UInt8]) {
+        FfiConverterInt32.write(value.contextWindow, into: &buf)
+        FfiConverterInt32.write(value.outputTokens, into: &buf)
+        FfiConverterSequenceString.write(value.efforts, into: &buf)
+        FfiConverterBool.write(value.acceptsTemperature, into: &buf)
+        FfiConverterBool.write(value.explicitDisplay, into: &buf)
+        FfiConverterBool.write(value.canDisableThinking, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeClaudeAdaptiveModel_lift(_ buf: RustBuffer) throws -> ClaudeAdaptiveModel {
+    return try FfiConverterTypeClaudeAdaptiveModel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeClaudeAdaptiveModel_lower(_ value: ClaudeAdaptiveModel) -> RustBuffer {
+    return FfiConverterTypeClaudeAdaptiveModel.lower(value)
+}
+
+
+/**
  * Conversation checkpoint returned by `checkpoint` and restored by `load`.
  */
 public struct ConversationCheckpoint: Equatable, Hashable {
@@ -2633,6 +2706,71 @@ public func FfiConverterTypeMessageWindow_lift(_ buf: RustBuffer) throws -> Mess
 
 
 /**
+ * User's manual capability override for one model id.
+ */
+public struct ModelCapabilityOverride: Equatable, Hashable {
+    public var vision: Bool?
+    public var thinking: Bool?
+    public var contextWindow: Int32?
+    public var reasoningWire: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(vision: Bool?, thinking: Bool?, contextWindow: Int32?, reasoningWire: String?) {
+        self.vision = vision
+        self.thinking = thinking
+        self.contextWindow = contextWindow
+        self.reasoningWire = reasoningWire
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ModelCapabilityOverride: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeModelCapabilityOverride: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ModelCapabilityOverride {
+        return
+            try ModelCapabilityOverride(
+                vision: FfiConverterOptionBool.read(from: &buf),
+                thinking: FfiConverterOptionBool.read(from: &buf),
+                contextWindow: FfiConverterOptionInt32.read(from: &buf),
+                reasoningWire: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ModelCapabilityOverride, into buf: inout [UInt8]) {
+        FfiConverterOptionBool.write(value.vision, into: &buf)
+        FfiConverterOptionBool.write(value.thinking, into: &buf)
+        FfiConverterOptionInt32.write(value.contextWindow, into: &buf)
+        FfiConverterOptionString.write(value.reasoningWire, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeModelCapabilityOverride_lift(_ buf: RustBuffer) throws -> ModelCapabilityOverride {
+    return try FfiConverterTypeModelCapabilityOverride.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeModelCapabilityOverride_lower(_ value: ModelCapabilityOverride) -> RustBuffer {
+    return FfiConverterTypeModelCapabilityOverride.lower(value)
+}
+
+
+/**
  * Ordered model IDs plus their advertised capabilities.
  */
 public struct ModelCatalog: Equatable, Hashable {
@@ -2708,6 +2846,97 @@ public func FfiConverterTypeModelCatalog_lift(_ buf: RustBuffer) throws -> Model
 #endif
 @Sendable public func FfiConverterTypeModelCatalog_lower(_ value: ModelCatalog) -> RustBuffer {
     return FfiConverterTypeModelCatalog.lower(value)
+}
+
+
+/**
+ * Resolved model capabilities.
+ */
+public struct ModelInfo: Equatable, Hashable {
+    public var id: String
+    public var displayName: String
+    public var supportsVision: Bool
+    public var supportsThinking: Bool
+    public var contextWindow: Int32
+    public var maxOutputTokens: Int32?
+    public var effortLevels: [String]?
+    /**
+     * `DEEPSEEK`, `EFFORT`, `REASONING_OBJECT` or `ENABLE_THINKING`.
+     */
+    public var reasoningWire: String
+    public var completionTokenField: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, displayName: String, supportsVision: Bool, supportsThinking: Bool, contextWindow: Int32, maxOutputTokens: Int32?, effortLevels: [String]?,
+        /**
+         * `DEEPSEEK`, `EFFORT`, `REASONING_OBJECT` or `ENABLE_THINKING`.
+         */reasoningWire: String, completionTokenField: Bool) {
+        self.id = id
+        self.displayName = displayName
+        self.supportsVision = supportsVision
+        self.supportsThinking = supportsThinking
+        self.contextWindow = contextWindow
+        self.maxOutputTokens = maxOutputTokens
+        self.effortLevels = effortLevels
+        self.reasoningWire = reasoningWire
+        self.completionTokenField = completionTokenField
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ModelInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeModelInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ModelInfo {
+        return
+            try ModelInfo(
+                id: FfiConverterString.read(from: &buf),
+                displayName: FfiConverterString.read(from: &buf),
+                supportsVision: FfiConverterBool.read(from: &buf),
+                supportsThinking: FfiConverterBool.read(from: &buf),
+                contextWindow: FfiConverterInt32.read(from: &buf),
+                maxOutputTokens: FfiConverterOptionInt32.read(from: &buf),
+                effortLevels: FfiConverterOptionSequenceString.read(from: &buf),
+                reasoningWire: FfiConverterString.read(from: &buf),
+                completionTokenField: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ModelInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterBool.write(value.supportsVision, into: &buf)
+        FfiConverterBool.write(value.supportsThinking, into: &buf)
+        FfiConverterInt32.write(value.contextWindow, into: &buf)
+        FfiConverterOptionInt32.write(value.maxOutputTokens, into: &buf)
+        FfiConverterOptionSequenceString.write(value.effortLevels, into: &buf)
+        FfiConverterString.write(value.reasoningWire, into: &buf)
+        FfiConverterBool.write(value.completionTokenField, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeModelInfo_lift(_ buf: RustBuffer) throws -> ModelInfo {
+    return try FfiConverterTypeModelInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeModelInfo_lower(_ value: ModelInfo) -> RustBuffer {
+    return FfiConverterTypeModelInfo.lower(value)
 }
 
 
@@ -3077,6 +3306,79 @@ public func FfiConverterTypePushAck_lift(_ buf: RustBuffer) throws -> PushAck {
 #endif
 @Sendable public func FfiConverterTypePushAck_lower(_ value: PushAck) -> RustBuffer {
     return FfiConverterTypePushAck.lower(value)
+}
+
+
+/**
+ * Metadata advertised by a gateway `/models` listing for one model id.
+ */
+public struct RemoteModelMetadata: Equatable, Hashable {
+    public var name: String?
+    public var supportsVision: Bool?
+    public var supportsThinking: Bool?
+    public var effortLevels: [String]?
+    public var reasoningWire: String?
+    public var maxOutputTokens: Int32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String?, supportsVision: Bool?, supportsThinking: Bool?, effortLevels: [String]?, reasoningWire: String?, maxOutputTokens: Int32?) {
+        self.name = name
+        self.supportsVision = supportsVision
+        self.supportsThinking = supportsThinking
+        self.effortLevels = effortLevels
+        self.reasoningWire = reasoningWire
+        self.maxOutputTokens = maxOutputTokens
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RemoteModelMetadata: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRemoteModelMetadata: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RemoteModelMetadata {
+        return
+            try RemoteModelMetadata(
+                name: FfiConverterOptionString.read(from: &buf),
+                supportsVision: FfiConverterOptionBool.read(from: &buf),
+                supportsThinking: FfiConverterOptionBool.read(from: &buf),
+                effortLevels: FfiConverterOptionSequenceString.read(from: &buf),
+                reasoningWire: FfiConverterOptionString.read(from: &buf),
+                maxOutputTokens: FfiConverterOptionInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RemoteModelMetadata, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.name, into: &buf)
+        FfiConverterOptionBool.write(value.supportsVision, into: &buf)
+        FfiConverterOptionBool.write(value.supportsThinking, into: &buf)
+        FfiConverterOptionSequenceString.write(value.effortLevels, into: &buf)
+        FfiConverterOptionString.write(value.reasoningWire, into: &buf)
+        FfiConverterOptionInt32.write(value.maxOutputTokens, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRemoteModelMetadata_lift(_ buf: RustBuffer) throws -> RemoteModelMetadata {
+    return try FfiConverterTypeRemoteModelMetadata.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRemoteModelMetadata_lower(_ value: RemoteModelMetadata) -> RustBuffer {
+    return FfiConverterTypeRemoteModelMetadata.lower(value)
 }
 
 
@@ -5646,6 +5948,30 @@ fileprivate struct FfiConverterOptionTypeCrossChatMemory: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeClaudeAdaptiveModel: FfiConverterRustBuffer {
+    typealias SwiftType = ClaudeAdaptiveModel?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeClaudeAdaptiveModel.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeClaudeAdaptiveModel.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeConversationInfo: FfiConverterRustBuffer {
     typealias SwiftType = ConversationInfo?
 
@@ -5686,6 +6012,30 @@ fileprivate struct FfiConverterOptionTypeMessageSnapshot: FfiConverterRustBuffer
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeMessageSnapshot.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeModelInfo: FfiConverterRustBuffer {
+    typealias SwiftType = ModelInfo?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeModelInfo.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeModelInfo.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -5987,6 +6337,31 @@ fileprivate struct FfiConverterSequenceTypeMessageSnapshot: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeModelInfo: FfiConverterRustBuffer {
+    typealias SwiftType = [ModelInfo]
+
+    public static func write(_ value: [ModelInfo], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeModelInfo.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ModelInfo] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ModelInfo]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeModelInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeModelMetadata: FfiConverterRustBuffer {
     typealias SwiftType = [ModelMetadata]
 
@@ -6129,6 +6504,58 @@ fileprivate struct FfiConverterDictionaryStringInt32: FfiConverterRustBuffer {
         for _ in 0..<len {
             let key = try FfiConverterString.read(from: &buf)
             let value = try FfiConverterInt32.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringTypeModelCapabilityOverride: FfiConverterRustBuffer {
+    public static func write(_ value: [String: ModelCapabilityOverride], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterTypeModelCapabilityOverride.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: ModelCapabilityOverride] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: ModelCapabilityOverride]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterTypeModelCapabilityOverride.read(from: &buf)
+            dict[key] = value
+        }
+        return dict
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDictionaryStringTypeRemoteModelMetadata: FfiConverterRustBuffer {
+    public static func write(_ value: [String: RemoteModelMetadata], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for (key, value) in value {
+            FfiConverterString.write(key, into: &buf)
+            FfiConverterTypeRemoteModelMetadata.write(value, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String: RemoteModelMetadata] {
+        let len: Int32 = try readInt(&buf)
+        var dict = [String: RemoteModelMetadata]()
+        dict.reserveCapacity(Int(len))
+        for _ in 0..<len {
+            let key = try FfiConverterString.read(from: &buf)
+            let value = try FfiConverterTypeRemoteModelMetadata.read(from: &buf)
             dict[key] = value
         }
         return dict
@@ -6527,6 +6954,443 @@ public func userContentJson(text: String, attachments: [AttachmentTokenInput]) -
 })
 }
 /**
+ * Clamp a requested output-token budget to a model's advertised maximum.
+ * Non-positive requests yield `None`; a positive request without a known
+ * maximum passes through unchanged.
+ */
+public func clampOutputTokens(requested: Int32?, maxOutputTokens: Int32?) -> Int32?  {
+    return try!  FfiConverterOptionInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_clamp_output_tokens(
+        FfiConverterOptionInt32.lower(requested),
+        FfiConverterOptionInt32.lower(maxOutputTokens),uniffiCallStatus
+    )
+})
+}
+/**
+ * Claude adaptive-thinking metadata derived from a model id.
+ */
+public func claudeAdaptiveModel(modelId: String) -> ClaudeAdaptiveModel?  {
+    return try!  FfiConverterOptionTypeClaudeAdaptiveModel.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_claude_adaptive_model(
+        FfiConverterString.lower(modelId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Baseline capabilities inferred from a model id alone (Gemini, modern
+ * Claude/GPT, legacy OpenAI-compatible ids). `None` for unknown ids.
+ */
+public func compatibleBaseline(modelId: String) -> ModelInfo?  {
+    return try!  FfiConverterOptionTypeModelInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_compatible_baseline(
+        FfiConverterString.lower(modelId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Conservative context window for unknown models (`ModelInfo.DEFAULT_CONTEXT_WINDOW`).
+ */
+public func defaultContextWindow() -> Int32  {
+    return try!  FfiConverterInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_default_context_window(uniffiCallStatus
+    )
+})
+}
+/**
+ * Effort to send when thinking is disabled: the first explicit off level
+ * (`none`/`off`/`disabled`), otherwise the minimum required effort.
+ */
+public func disabledReasoningEffort(modelId: String, supportsThinking: Bool, reasoningWire: String, effortLevels: [String]?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_disabled_reasoning_effort(
+        FfiConverterString.lower(modelId),
+        FfiConverterBool.lower(supportsThinking),
+        FfiConverterString.lower(reasoningWire),
+        FfiConverterOptionSequenceString.lower(effortLevels),uniffiCallStatus
+    )
+})
+}
+/**
+ * Built-in capability rows for a provider kind (`DEEPSEEK`, `OPENCODE_GO`,
+ * `CUSTOM`). The DeepSeek table has 2 rows and OpenCode Go 32; custom is empty.
+ */
+public func knownModels(providerKind: String) -> [ModelInfo]  {
+    return try!  FfiConverterSequenceTypeModelInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_known_models(
+        FfiConverterString.lower(providerKind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Merge runtime-listed model ids with the built-in catalog.
+ *
+ * An empty listing returns the provider's built-in table; otherwise each
+ * listed id is resolved through `resolve_model_info`.
+ */
+public func mergeModels(providerKind: String, remoteIds: [String]) -> [ModelInfo]  {
+    return try!  FfiConverterSequenceTypeModelInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_merge_models(
+        FfiConverterString.lower(providerKind),
+        FfiConverterSequenceString.lower(remoteIds),uniffiCallStatus
+    )
+})
+}
+/**
+ * Effort that must remain active for thinking models whose wire is `EFFORT`
+ * (mandatory Gemini 3/4 + 2.5 Pro and modern GPT baselines).
+ */
+public func minimumRequiredEffort(modelId: String, supportsThinking: Bool, reasoningWire: String, effortLevels: [String]?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_minimum_required_effort(
+        FfiConverterString.lower(modelId),
+        FfiConverterBool.lower(supportsThinking),
+        FfiConverterString.lower(reasoningWire),
+        FfiConverterOptionSequenceString.lower(effortLevels),uniffiCallStatus
+    )
+})
+}
+/**
+ * Modern Claude baseline (adaptive specs plus the 4.5/4/3.7 family).
+ */
+public func modernClaudeBaseline(modelId: String) -> ModelInfo?  {
+    return try!  FfiConverterOptionTypeModelInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_modern_claude_baseline(
+        FfiConverterString.lower(modelId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Modern GPT baseline (limits, effort levels, completion-token field).
+ */
+public func modernGptBaseline(modelId: String) -> ModelInfo?  {
+    return try!  FfiConverterOptionTypeModelInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_modern_gpt_baseline(
+        FfiConverterString.lower(modelId),uniffiCallStatus
+    )
+})
+}
+/**
+ * Model-picker list: trimmed non-empty remote ids first (server order,
+ * de-duplicated), then built-in ids not already listed.
+ */
+public func pickerModels(providerKind: String, remoteIds: [String], contextWindows: [String: Int32], metadata: [String: RemoteModelMetadata], overrides: [String: ModelCapabilityOverride]) -> [ModelInfo]  {
+    return try!  FfiConverterSequenceTypeModelInfo.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_picker_models(
+        FfiConverterString.lower(providerKind),
+        FfiConverterSequenceString.lower(remoteIds),
+        FfiConverterDictionaryStringInt32.lower(contextWindows),
+        FfiConverterDictionaryStringTypeRemoteModelMetadata.lower(metadata),
+        FfiConverterDictionaryStringTypeModelCapabilityOverride.lower(overrides),uniffiCallStatus
+    )
+})
+}
+/**
+ * Default base URL for a provider preset.
+ */
+public func providerDefaultBaseUrl(providerKind: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_provider_default_base_url(
+        FfiConverterString.lower(providerKind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Default model id for a provider preset.
+ */
+public func providerDefaultModel(providerKind: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_provider_default_model(
+        FfiConverterString.lower(providerKind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whether the provider's `/models` endpoint requires auth.
+ */
+public func providerModelListNeedsAuth(providerKind: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_provider_model_list_needs_auth(
+        FfiConverterString.lower(providerKind),uniffiCallStatus
+    )
+})
+}
+/**
+ * Resolve one model's capabilities.
+ *
+ * Precedence: manual override > remote metadata > built-in/baseline rules >
+ * conservative defaults; context window also accepts a positive per-endpoint
+ * value before the baseline. `metadata`/`overrides` are keyed by the exact
+ * model id (case-sensitive), matching the Kotlin `Map` lookups.
+ */
+public func resolveModelInfo(providerKind: String, modelId: String, contextWindows: [String: Int32], metadata: [String: RemoteModelMetadata], overrides: [String: ModelCapabilityOverride]) -> ModelInfo  {
+    return try!  FfiConverterTypeModelInfo_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_resolve_model_info(
+        FfiConverterString.lower(providerKind),
+        FfiConverterString.lower(modelId),
+        FfiConverterDictionaryStringInt32.lower(contextWindows),
+        FfiConverterDictionaryStringTypeRemoteModelMetadata.lower(metadata),
+        FfiConverterDictionaryStringTypeModelCapabilityOverride.lower(overrides),uniffiCallStatus
+    )
+})
+}
+/**
+ * Match the nearest advertised enabled effort; unknown models pass the
+ * request through, and explicitly disabled/off levels never win.
+ */
+public func resolveReasoningEffort(requested: String?, effortLevels: [String]?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_resolve_reasoning_effort(
+        FfiConverterOptionString.lower(requested),
+        FfiConverterOptionSequenceString.lower(effortLevels),uniffiCallStatus
+    )
+})
+}
+/**
+ * Archive write plan. Request: `{exportedAt, conversationCount, messageCount,
+ * presetCount, documentFileNames}`; response: `{manifest, entries}` with the
+ * exact compact manifest text and the ZIP entry names in write order.
+ */
+public func ownBackupArchivePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_archive_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Manifest routing for an own archive (or legacy DeepSeek export with the
+ * SimpleChat extension): `{kind, backupEntry}` where `backupEntry` is
+ * `backup.json`, `user.json` or `null`.
+ */
+public func ownBackupArchiveReadPlan(manifestJson: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_archive_read_plan(
+        FfiConverterString.lower(manifestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Inline-vs-disk decision for one attachment. Request:
+ * `{attachment, dataPresent, dataNonEmpty, canStoreImages}`; response:
+ * `{action: "store"|"inline", attachment}` with `data: ""` (the caller fills
+ * bytes). `data`-less attachments return `None`.
+ */
+public func ownBackupAttachmentPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_attachment_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * `NNNN-<sanitized title>.md` for the 1-based archive index; stays within 60
+ * UTF-16 units of the title and falls back to `conversation`.
+ */
+public func ownBackupDocumentName(index: Int64, title: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_document_name(
+        FfiConverterInt64.lower(index),
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+})
+}
+/**
+ * Closing delimiter after a streamed conversation (`]}`).
+ */
+public func ownBackupExportConversationClose() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_export_conversation_close(uniffiCallStatus
+    )
+})
+}
+/**
+ * One streamed conversation's prefix: normalized header fields in
+ * `BackupConversation` order minus `messages`, followed by `,"messages":[`.
+ */
+public func ownBackupExportConversationOpen(headerJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_export_conversation_open(
+        FfiConverterString.lower(headerJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * One streamed message as ordered `{parts: [{text} | {stream: attachmentIndex}]}`.
+ * Inline attachments are complete JSON objects in a text part; an attachment
+ * with a non-blank `path` becomes a `stream` marker (when
+ * `canStreamAttachments`) whose base64 the caller writes between the
+ * surrounding text parts, with the metadata emitted using `path: null`.
+ */
+public func ownBackupExportMessagePlan(messageJson: String, canStreamAttachments: Bool) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_export_message_plan(
+        FfiConverterString.lower(messageJson),
+        FfiConverterBool.lower(canStreamAttachments),uniffiCallStatus
+    )
+})
+}
+/**
+ * Start of the streamed compact backup document:
+ * `{"format":"simplechat-backup","version":2,"exportedAt":N,"conversations":[`.
+ */
+public func ownBackupExportOpen(exportedAt: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_export_open(
+        FfiConverterInt64.lower(exportedAt),uniffiCallStatus
+    )
+})
+}
+/**
+ * Trailing sections after `conversations` (closes the array and emits
+ * `presets`, `favoriteFolders`, `favorites`, then `}`). Request:
+ * `{presets, favoriteFolders, favorites}` from the host models.
+ */
+public func ownBackupExportTail(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_export_tail(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Canonical whole-document JSON from a backup model JSON (`pretty` = old
+ * 4-space readable layout, otherwise compact). `format`/`version` are
+ * normalized to the current wire constants.
+ */
+public func ownBackupFileJson(requestJson: String, pretty: Bool) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_file_json(
+        FfiConverterString.lower(requestJson),
+        FfiConverterBool.lower(pretty),uniffiCallStatus
+    )
+})
+}
+/**
+ * Whole own-backup document plan: `{gate, file}`. On a gate mismatch `file`
+ * is `null`; a gate-valid but malformed document returns `None`.
+ */
+public func ownBackupFilePlan(rawJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_file_plan(
+        FfiConverterString.lower(rawJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Top-level own-backup header plan: `{gate, format, version, exportedAt,
+ * conversationCount, presets, favoriteFolders, favorites}`.
+ *
+ * Accepts a full top-level object (`conversations` is counted but not
+ * decoded) or a streamed header carrying `conversationCount`. Returns `None`
+ * for malformed JSON/shape; a format/version mismatch is reported through
+ * `gate.errorKind` / `gate.errorMessage` with the old `OwnBackupStream.open`
+ * wording (`Unrecognized backup format`, `Unsupported backup version N
+ * (expected 2)`).
+ */
+public func ownBackupHeaderPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_header_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * One normalized message (defaults filled, unknown fields dropped). Required
+ * fields/types are validated; invalid input returns `None`.
+ */
+public func ownBackupMessagePlan(messageJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_message_plan(
+        FfiConverterString.lower(messageJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Compactions whose boundary survived import (`summary` non-blank, at most
+ * 262 144 UTF-16 units, `throughMessageId` in the imported id list). Both
+ * arguments are JSON arrays; malformed input yields `[]`.
+ */
+public func ownBackupRestorableCompactions(compactionsJson: String, messageIdsJson: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_restorable_compactions(
+        FfiConverterString.lower(compactionsJson),
+        FfiConverterString.lower(messageIdsJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * One conversation header (the `messages` key is ignored) with every default
+ * materialized. Returns `None` when required fields are missing or mistyped.
+ */
+public func ownBackupSessionHeaderPlan(sessionJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_own_backup_session_header_plan(
+        FfiConverterString.lower(sessionJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Anthropic-compatible SSE `data` payload decoder (P0-6). The host keeps SSE
+ * framing, the `data:` prefix and HTTP; this returns
+ * `{"result":"events","events":[...]}`, `{"result":"done"}` (`message_stop` /
+ * `[DONE]`) or `{"result":"ignore"}` (ping / malformed / unknown type).
+ * `accept_image_tool` enables `tool_use` / `input_json_delta` forwarding as
+ * `tool_call_delta` events. Malformed payloads are isolated, never thrown.
+ */
+public func anthropicStreamDecodePayload(data: String, acceptImageTool: Bool) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_anthropic_stream_decode_payload(
+        FfiConverterString.lower(data),
+        FfiConverterBool.lower(acceptImageTool),uniffiCallStatus
+    )
+})
+}
+/**
+ * Extract a readable message from a non-2xx Anthropic response body: JSON
+ * `error.message` when non-blank, else the raw body truncated to 300 UTF-16
+ * code units (blank input → `None`).
+ */
+public func anthropicStreamErrorMessage(raw: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_anthropic_stream_error_message(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
  * The old `apiImageDetect(bytes)`: file-header sniffing; returns the format
  * name (`JPEG`, `PNG`, `GIF`, `WEBP`, `BMP`, `TIFF`, `HEIF`, `AVIF`,
  * `UNKNOWN`).
@@ -6670,6 +7534,107 @@ public func chatboxParseSession(sessionJson: String, now: Int64) -> String?  {
 })
 }
 /**
+ * Chatbox backup ZIP layout plan (P0-4): manifest routing (`mode: "v3"|"v2"`,
+ * `supported`, version/layout labels for the unsupported error), entry
+ * classification (config files, `resources/\*` binaries, `sessions/\*.jsonl`
+ * V3 entries with URL percent-decoded `hintId`s, V2 `sessions/\**\/\*.json`
+ * entries, unknown files).
+ *
+ * Request: `{manifest: {...}, entries: [non-directory entry names in ZIP order]}`.
+ */
+public func chatboxPlanArchive(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_plan_archive(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V2 → V3-shaped mapped session plan (P0-4). Resolves the session id
+ * and message ids (name-based UUID fallbacks), builds the linear parent chain
+ * (`parentId`/`variantIndex: 0`/`active: true`), computes `createdAt`/`updatedAt`
+ * over the kept messages, returns `title: null` when the host should use its
+ * localized fallback title (raw `name` is preserved for EMPTY failure rows),
+ * and reports `missingImageCount` for unresolved image references.
+ *
+ * `available_image_keys_json` is the JSON string array of storage keys the
+ * host actually resolved to attachments; pure-image messages are kept only
+ * when at least one of their keys is available (the old Kotlin "resolve
+ * attachments, then drop empty messages" rule). Malformed session JSON, a
+ * non-object root or a malformed available-keys list returns `None`.
+ */
+public func chatboxPlanSession(sessionJson: String, availableImageKeysJson: String, now: Int64) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_plan_session(
+        FfiConverterString.lower(sessionJson),
+        FfiConverterString.lower(availableImageKeysJson),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Resolve resource `path` values from `resources.jsonl` / the V2 manifest to
+ * actual ZIP entry names (P0-4). Exact name first (existing behavior), then
+ * tolerant `file:` URL / percent-encoded / separator normalization, longest
+ * `/`-boundary suffix match, and ASCII case-insensitive variants.
+ *
+ * Request: `{entries: [non-directory entry names], resources: [{id, path}]}`.
+ * Response: `{resolved: {id: {entry: string|null, matchedBy: string|null}}}`.
+ */
+public func chatboxResolveResources(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_resolve_resources(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V3 (`resources.jsonl`) → `resourceId -> { path, mime }` index JSON.
+ * Malformed lines / non-resource rows are skipped; invalid input yields `{}`.
+ */
+public func chatboxV3IndexResources(resourcesJsonl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_v3_index_resources(
+        FfiConverterString.lower(resourcesJsonl),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V3 (`copilots.json`) → preset JSON rows using the shared V2 rule
+ * set. Malformed input yields `[]`.
+ */
+public func chatboxV3ParseCopilots(copilotsJson: String, now: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_v3_parse_copilots(
+        FfiConverterString.lower(copilotsJson),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V3 (`sessions/<id>.jsonl`) → import-plan JSON. The plan carries the
+ * active/historical threads, branch variants, roles, content, reasoning, image
+ * keys, title/timestamps/provider/model. `resource_index_json` is the output
+ * of [`chatbox_v3_index_resources`]; `hint_id` is the file-name-derived id used
+ * only when the session header has no id. Invalid input yields `None`.
+ */
+public func chatboxV3ParseSession(sessionJsonl: String, resourceIndexJson: String, hintId: String, now: Int64) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_v3_parse_session(
+        FfiConverterString.lower(sessionJsonl),
+        FfiConverterString.lower(resourceIndexJson),
+        FfiConverterString.lower(hintId),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
  * The old `compactionBatchNew(requestJson)`: create a batch session from the
  * checkpoint/context-window/system/budget JSON. Invalid input (including
  * non-positive windows, missing chunk sizes or a negative offset) returns
@@ -6692,6 +7657,83 @@ public func compactionPlan(requestJson: String) -> String?  {
     return try!  FfiConverterOptionString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_chat_core_ffi_fn_func_compaction_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Recompute the derived context-stats fields from a completed base snapshot
+ * (`usedTokens`, `windowTokens`, `usagePromptTokens`, `usageCacheHitTokens`,
+ * `breakdown`, `memoryReserveTokens`, `autoCompactReserveTokens`, optional
+ * `baseWarningRatio` / `baseDangerRatio`). Used once after snapshot restore
+ * and by the host `ContextStats` adapter for directly constructed models.
+ * Malformed JSON / unknown segment kinds return `None`.
+ */
+public func contextStatsDerive(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_context_stats_derive(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Plan the complete context-usage statistics from the weights/counts the host
+ * collected (message/tool/attachment/runtime/memory inputs, usage aggregates
+ * and the cached message weights). Rust owns the system/preset split
+ * subtraction, twelfths rounding, the per-message 8-token overhead, bucket
+ * order, `usedTokens` reconciliation, auto-compaction reserve/threshold/
+ * remaining, warning/danger ratios, free space, segment list, grouped
+ * breakdown and cumulative cache-hit ratio.
+ *
+ * The result is the flat camelCase `ContextStats` JSON expected by the host
+ * snapshot plus the derived fields (`ratio`, `percent`,
+ * `autoCompactThresholdTokens`, `autoCompactRemainingTokens`,
+ * `warningRatio`, `dangerRatio`, `freeTokens`, `segments` with `used`,
+ * `usageCacheHitRatio`, `groups`). Malformed JSON, a non-object root or a
+ * wrong field type returns `None`; missing fields default to zero/false
+ * (except the 100 threshold sentinel and the 0.6 / 0.9 base ratios).
+ */
+public func contextStatsPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_context_stats_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Enabled preset contents, their `"\n\n"` join and the composed system prompt
+ * (presets → trimmed conversation prompt → ban-English prohibition). This is
+ * the single system/preset split rule shared by request assembly, the prompt
+ * preview and the context breakdown.
+ *
+ * Request shape: `{presets:[{id,content}], enabledPresetIds:[...],
+ * systemPrompt, banEnglishThinking}`. A legacy `banEnglishPrompt` field is
+ * ignored: the canonical ban-English prompt lives in Rust
+ * (`prompt_assembly::BAN_ENGLISH_THINKING_PROMPT`, P0-5). The result is
+ * `{presetContents, presetPromptText, composedSystemPrompt, banEnglishPrompt}`.
+ */
+public func contextSystemPresetPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_context_system_preset_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Plan a full-conversation duplicate ("Duplicate chat"): drop trashed /
+ * tombstoned messages (promoting their surviving descendants), rewire fresh
+ * ids / parent links / variant order / active path / version groups, remap
+ * compaction boundaries and compute the unique localized copy title.
+ * Malformed JSON, invalid or duplicate ids, exhausted id pools or an
+ * impossible title request return `None`.
+ */
+public func conversationDuplicatePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_conversation_duplicate_plan(
         FfiConverterString.lower(requestJson),uniffiCallStatus
     )
 })
@@ -6913,6 +7955,50 @@ public func presetReconcilePlan(requestJson: String) -> String?  {
 })
 }
 /**
+ * Per-turn OpenAI/Responses app instructions and insertion index (P0-5).
+ *
+ * Request shape (camelCase): `{roles:[...], independentWeb,
+ * webToolCompleted, imageToolCompleted, agentStateInstruction,
+ * generateImageTool, serverSearchEnabled, automaticSearch, turnContextNote}`.
+ * Result: `{instructions:[...], insertIndex}`. Instructions are returned in
+ * the fixed prompt order and inserted before the latest user message (end
+ * when there is none). The instruction texts come from `tool_definitions`.
+ */
+public func promptInstructionsPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_prompt_instructions_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Prompt and request assembly rules (P0-5): system blocks for OpenAI/Responses,
+ * the single Anthropic system string (legacy newline layout preserved),
+ * outgoing message filtering + cross-chat memory injection, the memory
+ * target/prefix for the Anthropic path, and the tail-note flag branch.
+ *
+ * Request shape (camelCase): `{protocol:"ANTHROPIC"|"OPENAI"|
+ * "OPENAI_RESPONSES", presets, enabledPresetIds, systemPrompt,
+ * banEnglishThinking, headContext, modelSwitchContext?, recapIntro, summary?,
+ * research, officialDeepSeek, memoryText, messages:[{id, role, content,
+ * sendable, hasAttachments}]}`.
+ * Result: `{protocol, presetContents, presetPromptText,
+ * composedSystemPrompt, banEnglishPrompt, systemBlocks:[{role, kind, text}],
+ * anthropicSystem, messages:[{id, role, text, hasAttachments}], hasUser,
+ * memoryMessageId, memoryPrefix, tailNote:{includeDate, includeWeekday,
+ * dateFromReminder}}`. Malformed JSON, non-object roots, wrong field types
+ * and unknown protocols return `None`.
+ */
+public func promptPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_prompt_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
  * The old `renderRanges(source)`: Markdown block boundaries as UTF-16
  * code-unit `[start, end, ...]` pairs for the host's inline Markdown engine.
  * Empty/blank input yields an empty list.
@@ -6952,6 +8038,19 @@ public func repositoryTitleForStorage(title: String) -> String?  {
 })
 }
 /**
+ * `TokenEstimate.fromWeight(weight)`: round accumulated twelfths-of-a-token
+ * weights into whole tokens (`0` stays `0`, a non-zero weight is at least `1`,
+ * halfway values round up exactly like Kotlin `roundToInt`).
+ */
+public func tokenEstimateFromWeight(weight: Int64) -> Int32  {
+    return try!  FfiConverterInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_token_estimate_from_weight(
+        FfiConverterInt64.lower(weight),uniffiCallStatus
+    )
+})
+}
+/**
  * The old `tokenWeight(text)`: twelfths-of-a-token weight over UTF-16 code
  * units (Kotlin `String.length` semantics; non-BMP characters count as two
  * non-CJK units). Never negative.
@@ -6961,6 +8060,53 @@ public func tokenWeight(text: String) -> Int64  {
         uniffiCallStatus in
     uniffi_chat_core_ffi_fn_func_token_weight(
         FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * Shared tool contract table (P0-6): wire names (`simplechat_independent_*`,
+ * `generate_image`, `deepseek_*`), all English instruction strings (image
+ * tool, server search, web target/tool/answer, image answer, text-only
+ * recovery), the image tool definition (name/description/schema in the
+ * original key order), both independent web tool definitions and the
+ * `clientToolNames` list. Request shape is `{}`; malformed / non-object JSON
+ * returns `None`.
+ */
+public func toolDefinitionsPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_definitions_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Per-turn runtime tool-state instruction (formerly Kotlin
+ * `agentCapabilityInstruction`), from
+ * `{webConfigured, webEnabled, webFetchEnabled, imageConfigured, imageExposed,
+ * webSwitchOn, webBudgetExhausted}`. All flags default to `false`; malformed /
+ * non-object JSON returns `None`.
+ */
+public func toolRuntimeInstruction(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_runtime_instruction(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Select the independent web tool definitions for the current turn: disabled
+ * → `[]`; otherwise search (when `search`) and fetch (when `fetch`), in the
+ * original table order.
+ */
+public func toolWebTools(enabled: Bool, fetch: Bool, search: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_web_tools(
+        FfiConverterBool.lower(enabled),
+        FfiConverterBool.lower(fetch),
+        FfiConverterBool.lower(search),uniffiCallStatus
     )
 })
 }
@@ -8202,6 +9348,105 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_user_content_json() != 39616) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_clamp_output_tokens() != 7155) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_claude_adaptive_model() != 53391) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_compatible_baseline() != 23232) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_default_context_window() != 1957) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_disabled_reasoning_effort() != 51701) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_known_models() != 51273) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_merge_models() != 20866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_minimum_required_effort() != 43329) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_modern_claude_baseline() != 14851) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_modern_gpt_baseline() != 14027) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_picker_models() != 3796) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_provider_default_base_url() != 51027) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_provider_default_model() != 58467) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_provider_model_list_needs_auth() != 53372) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_resolve_model_info() != 51983) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_resolve_reasoning_effort() != 63198) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_archive_plan() != 2117) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_archive_read_plan() != 8902) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_attachment_plan() != 45294) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_document_name() != 18038) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_export_conversation_close() != 7841) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_export_conversation_open() != 35390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_export_message_plan() != 15790) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_export_open() != 4215) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_export_tail() != 14423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_file_json() != 38500) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_file_plan() != 1800) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_header_plan() != 48629) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_message_plan() != 39683) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_restorable_compactions() != 15400) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_own_backup_session_header_plan() != 36941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_decode_payload() != 5795) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_error_message() != 56417) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_api_image_detect() != 57570) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8235,10 +9480,40 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_chatbox_parse_session() != 255) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_plan_archive() != 52192) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_plan_session() != 58483) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_resolve_resources() != 38631) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_index_resources() != 5201) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_parse_copilots() != 9501) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_parse_session() != 56790) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_compaction_batch_new() != 25359) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_compaction_plan() != 36238) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_context_stats_derive() != 5961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_context_stats_plan() != 2535) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_context_system_preset_plan() != 19403) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_conversation_duplicate_plan() != 16480) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_conversation_fork_plan() != 25529) {
@@ -8292,6 +9567,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_preset_reconcile_plan() != 60064) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_prompt_instructions_plan() != 40500) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_prompt_plan() != 27272) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_render_ranges() != 39643) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8301,7 +9582,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_repository_title_for_storage() != 32994) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_token_estimate_from_weight() != 43062) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_token_weight() != 5773) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_definitions_plan() != 10405) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_runtime_instruction() != 47482) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_web_tools() != 34600) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_tree_indices() != 2414) {

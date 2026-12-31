@@ -8,10 +8,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal const val IndependentSearchName = "simplechat_independent_search"
-internal const val IndependentFetchName = "simplechat_independent_fetch"
-internal const val IndependentSearchKind = "independent_web_search"
-
 internal data class SearchAugmentation(
     val blocks: List<ReplyBlock> = emptyList(),
 ) {

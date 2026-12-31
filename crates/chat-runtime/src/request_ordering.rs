@@ -25,6 +25,10 @@ struct OrderingRow {
     has_attachments: bool,
     #[serde(default)]
     deleted_navigation: bool,
+    /// App-generated / non-model rows (e.g. the withheld search-contradiction
+    /// notice) stay visible in the transcript but never enter model context.
+    #[serde(default)]
+    context_excluded: bool,
     #[serde(default)]
     model: Option<String>,
 }
@@ -108,6 +112,7 @@ fn compaction_invalidated_by_edit(
 fn model_switched_from(rows: &[OrderingRow], selected_model: &str) -> Option<String> {
     let previous = rows.iter().rev().find(|row| {
         row.is_assistant
+            && !row.context_excluded
             && !row.streaming
             && !row.content_blank
             && row
@@ -135,7 +140,10 @@ fn ordered_outgoing_ids(rows: &[OrderingRow], compaction: Option<&Compaction>) -
         .filter(|(index, _)| covered.is_none_or(|covered| *index > covered))
         .map(|(_, row)| row)
         .filter(|row| {
-            !row.deleted_navigation && !row.streaming && (!row.content_blank || row.has_attachments)
+            !row.deleted_navigation
+                && !row.streaming
+                && !row.context_excluded
+                && (!row.content_blank || row.has_attachments)
         })
         .collect();
     let Some(first_user) = filtered.iter().position(|row| row.is_user) else {
@@ -289,6 +297,26 @@ mod tests {
             plan_value(blank_summary)["ids"],
             json!(["u1", "a1", "u2", "u3"])
         );
+    }
+
+    #[test]
+    fn context_excluded_rows_never_enter_history_or_model_switch_source() {
+        let rows = json!([
+            row("u1", true, false, false),
+            {"id": "guard", "isAssistant": true, "contextExcluded": true, "model": "deepseek-flash"},
+            {"id": "a1", "isAssistant": true, "model": "deepseek-v4-pro"},
+            row("u2", true, false, false)
+        ]);
+        let ordered = json!({"op": "orderedOutgoingMessages", "rows": rows});
+        assert_eq!(
+            plan_value(ordered)["ids"],
+            json!(["u1", "a1", "u2"])
+        );
+        // The app-generated notice must not be mistaken for the previous model.
+        let switched = json!({
+            "op": "modelSwitchedFrom", "rows": rows, "selectedModel": "deepseek-flash"
+        });
+        assert_eq!(plan_value(switched)["model"], json!("deepseek-v4-pro"));
     }
 
     #[test]

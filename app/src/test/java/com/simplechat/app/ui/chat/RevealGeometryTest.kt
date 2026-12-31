@@ -1,30 +1,68 @@
 package com.simplechat.app.ui.chat
 
+import androidx.compose.runtime.MonotonicFrameClock
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.pow
 
 /**
- * Pure-JVM geometry guards for issue 7 (reveal corner radius + exposed backdrop behind
- * the bottom-left rounded corner).
+ * Pure-JVM guards for the reveal gesture (issue 7 + user requests 3, the follow-up
+ * opacity / bottom-anchor changes, and the tablet END overlay of task-26).
  *
  * Coordinates are LTR screen pixels with the chat page spanning [0, W]:
  * - drawer base width  U = W * startFraction (0.78 normally, 1.0 while search expands)
- * - reveal fraction    f in [0, 1]
- * - corner radius      r = RevealCornerRadius
- * - underlay parallax  0.78 * U * (1 - f) of visible travel, matching RevealParallax = .22
+ * - outline width      E = W * endFraction  (0.40; was 0.36)
+ * - reveal fraction    f in [0, 1]; overdrag is rubber-banded to about [-0.08, 1.08]
+ * - corner radius      r = RevealCornerRadius (28dp)
+ * - underlay parallax  (1 - 0.22) * drawerWidth * (1 - f) of visible travel
+ * - foreground scale   1 - 0.10 * clamp(f, 0, 1)  → 90% when fully open
+ * - foreground alpha   1 - 0.20 * clamp(f, 0, 1)  → 80% when fully open
  *
- * The fix widens the START underlay container by one corner radius toward the foreground
- * (`revealUnderlayWidthPx`) while the drawer content keeps the base width. The corner
- * cut-out of the foreground then sits on top of the underlay's own background instead of
- * the scaffold's flat `backdropColor`.
+ * "Sink" is the visual effect of a bottom-pinned shrink, not a downward translation: the
+ * scale pivot is the page's bottom edge (origin Y = 1.0) and translationY stays 0, so the
+ * bottom edge remains at the screen bottom (adjoining the transparent navigation bar, as
+ * when closed) while the top edge drops by 10% of the height (≈85dp on an 852dp-tall
+ * screen). Scaling about the vertical centre instead lifted the bottom card/rounded
+ * corners out of the navigation-bar area and got them truncated there (user's red-circle
+ * bug), so there is no bottom gap band any more. Horizontally the pose stays pinned to the
+ * drawer-adjacent edge (START: physical start, END: physical end; mirrored in RTL), so the
+ * page stays attached to the drawer and the rounded corners remain over the corner-backdrop
+ * strip. `revealPoseGeometry` / `revealStripMaskRects` prove that strip only shows through
+ * the rounded corners, is masked at the top band and the overdrag seam, and never needs a
+ * bottom band.
+ *
+ * Tablet / wide windows (≥ 600dp, `revealEndOverlayForWindowWidth`): the END outline is an
+ * overlay above a stationary chat page — `revealPageMotion(END, f, endOverlay = true)` is
+ * identity (scale 1, alpha 1, translation 0, no clip/hairline/shadow). The panel slides in
+ * from the physical end edge (`revealEndOverlayGeometry`: width = pane × .40, rest flush
+ * with the pane edge, closed fully outside the pane), the scrim is confined to the chat
+ * pane ([0, paneWidth]) and fades 0 → 34% with the clamped fraction, and the panel sits
+ * above the scrim (`RevealEndOverlayPanelZ > RevealEndOverlayScrimZ > 0`). Phones
+ * (< 600dp) keep the reveal motion for END; START always keeps it. The same RevealState
+ * (rubber band, spring, .25/fling release, close(), reset) drives the overlay drag/close.
  */
 class RevealGeometryTest {
-    // A 393dp-wide phone at density 2.625 → 1031.625px. Rounded to whole pixels like
-    // the layout lambda's roundToInt().
+    // A 393dp-wide phone at density 2.625 → 1031.625 x 2236.5px, rounded like the layout.
     private val screenWidth = 1032f
+    private val screenHeight = 2236f
     private val cornerPx = 74f // 28dp * 2.625, rounded like Dp.roundToPx()
-    private val drawerWidth = screenWidth * .78f
+    private val drawerWidth = 1032f * .78f
+    private val outlineWidth = 1032f * RevealEndFraction
+
+    private fun assertNear(expected: Float, actual: Float, tolerance: Float = 1e-3f, message: String = "") {
+        assertTrue("$message expected=$expected actual=$actual", abs(expected - actual) <= tolerance)
+    }
+
+    // ── issue 7: corner radius, underlay overhang, search width ─────────────────────
 
     @Test
     fun `corner radius is the 28dp sheet radius and drives the overhang`() {
@@ -101,46 +139,215 @@ class RevealGeometryTest {
         assertTrue(revealCornerOverhangPx(drawerWidth, cornerPx, threshold + .05f) > 0f)
     }
 
+    // ── bottom-pinned shrink ("sink") + fade transform ──────────────────────────────
+
     @Test
-    fun `start reveal covers the bottom-left and top-left corner cut-outs at every fraction`() {
-        for (i in 0..1000) {
+    fun `foreground shrinks to 90 percent and returns to identity when closed`() {
+        assertNear(.10f, RevealScaleReduction, 0f)
+        // "Sink" is the bottom-pinned shrink itself: vertical origin is the page's bottom
+        // edge (1.0) and there is no translationY (see the pose tests below).
+        assertEquals(1f, RevealForegroundOriginY, 0f)
+
+        // Rest: identity, so closing leaves nothing behind.
+        assertEquals(1f, revealForegroundScale(0f), 0f)
+        // Fully open: 90%.
+        assertEquals(.9f, revealForegroundScale(1f), 1e-6f)
+        // Halfway is halfway (no easing jump at the ends).
+        assertEquals(.95f, revealForegroundScale(.5f), 1e-6f)
+
+        // Continuous and monotonic across the whole sweep.
+        var previousScale = 1f
+        for (i in 1..1000) {
             val f = i / 1000f
-            val foregroundLeft = drawerWidth * f
-            // Foreground's left rounded corners cut out x in [foregroundLeft, foregroundLeft + r].
-            val cutoutLeft = foregroundLeft
-            val cutoutRight = foregroundLeft + cornerPx
-            // Underlay content + its one-corner overhang, after the 0.22 parallax retreat.
-            val underlayLeft = -.22f * drawerWidth * (1f - f)
-            val contentRight = drawerWidth + underlayLeft
-            val overhangRight = drawerWidth + cornerPx + underlayLeft
-            // Left of the foreground, the drawer fills the screen; beyond the drawer's
-            // own width the overhang covers whatever part of the cut-out is left open.
-            assertTrue("f=$f contentRight=$contentRight cutoutLeft=$cutoutLeft", contentRight >= cutoutLeft - 1e-2f)
-            assertTrue("f=$f overhangRight=$overhangRight cutoutRight=$cutoutRight", overhangRight >= cutoutRight - 1e-2f)
-            // The overhang is exactly one corner beyond the drawer content's right edge,
-            // so nothing about the drawer content's position or width changes.
-            assertEquals(contentRight + cornerPx, overhangRight, 0f)
+            val s = revealForegroundScale(f)
+            assertTrue("f=$f scale=$s", s <= previousScale + 1e-6f && s >= .9f - 1e-6f)
+            assertTrue("f=$f step too large", previousScale - s <= .0002f + 1e-6f)
+            previousScale = s
         }
     }
 
     @Test
-    fun `end reveal corner strip meets the panel content and covers its cut-out`() {
-        val panelWidth = screenWidth * .36f
+    fun `overscroll saturates the shrink so the page never grows past 100 percent or below 90`() {
+        // Pulling past closed keeps the page at 100%.
+        assertEquals(1f, revealForegroundScale(-.08f), 0f)
+        assertEquals(1f, revealForegroundScale(-2f), 0f)
+        // Pulling past open keeps it at 90%.
+        assertEquals(.9f, revealForegroundScale(1.08f), 0f)
+        assertEquals(.9f, revealForegroundScale(3f), 0f)
+        // Degenerate input never produces a wild transform.
+        assertEquals(1f, revealForegroundScale(Float.NaN), 0f)
+        assertEquals(1f, revealForegroundScale(Float.POSITIVE_INFINITY), 0f)
+    }
+
+    @Test
+    fun `foreground alpha follows the reveal fraction to 80 percent and clamps on overscroll`() {
+        assertNear(.20f, RevealAlphaReduction, 0f)
+        // Rest → fully open: 100% → 80%, linear in the same clamped progress as the scale,
+        // so the fade is frame-locked to the drag/spring (no separate, delayed animation).
+        assertEquals(1f, revealForegroundAlpha(0f), 0f)
+        assertEquals(.9f, revealForegroundAlpha(.5f), 1e-6f)
+        assertEquals(.95f, revealForegroundAlpha(.25f), 1e-6f)
+        assertEquals(.85f, revealForegroundAlpha(.75f), 1e-6f)
+        assertEquals(.8f, revealForegroundAlpha(1f), 1e-6f)
+        // Overscroll is clamped: never more transparent than 80%, never above 100%.
+        assertEquals(.8f, revealForegroundAlpha(1.08f), 0f)
+        assertEquals(.8f, revealForegroundAlpha(3f), 0f)
+        assertEquals(1f, revealForegroundAlpha(-.08f), 0f)
+        assertEquals(1f, revealForegroundAlpha(-2f), 0f)
+        // Degenerate input never produces a wild alpha.
+        assertEquals(1f, revealForegroundAlpha(Float.NaN), 0f)
+        assertEquals(1f, revealForegroundAlpha(Float.POSITIVE_INFINITY), 0f)
+
+        // Continuous and monotonic across the whole sweep: 1:1 with fraction inside [0,1].
+        var previous = 1f
+        for (i in 1..1000) {
+            val f = i / 1000f
+            val a = revealForegroundAlpha(f)
+            assertTrue("f=$f alpha=$a", a <= previous + 1e-7f && a >= .8f - 1e-7f && a <= 1f)
+            assertEquals("f=$f alpha must equal 1 - 0.20*f", 1f - .20f * f, a, 1e-6f)
+            assertTrue("f=$f step too large", previous - a <= .0002f + 1e-6f)
+            previous = a
+        }
+    }
+
+    @Test
+    fun `transform origin is bottom-pinned vertically and pins the drawer-adjacent edge horizontally`() {
+        // Bottom anchor: the page's bottom edge stays at the screen bottom while it shrinks.
+        assertEquals(1f, RevealForegroundOriginY, 0f)
+        // START: physical start edge (left LTR, right RTL).
+        assertEquals(0f, revealForegroundOriginX(RevealSide.START, ltr = true), 0f)
+        assertEquals(1f, revealForegroundOriginX(RevealSide.START, ltr = false), 0f)
+        // END: physical end edge (right LTR, left RTL).
+        assertEquals(1f, revealForegroundOriginX(RevealSide.END, ltr = true), 0f)
+        assertEquals(0f, revealForegroundOriginX(RevealSide.END, ltr = false), 0f)
+    }
+
+    @Test
+    fun `pose at full reveal drops the top by 10 percent of the height and keeps the bottom edge on screen`() {
+        val pose = revealPoseGeometry(
+            side = RevealSide.START,
+            fraction = 1f,
+            screenWidth = screenWidth,
+            screenHeight = screenHeight,
+            drawerWidthPx = drawerWidth,
+            cornerPx = cornerPx,
+            ltr = true,
+        )
+        // START LTR: the page's left edge stays exactly at the drawer's right edge.
+        assertEquals(drawerWidth, pose.pageLeft, 1e-3f)
+        assertEquals(drawerWidth + .9f * screenWidth, pose.pageRight, 1e-2f)
+        // 90% tall, bottom-pinned: the bottom edge stays exactly at the screen bottom
+        // (behind the transparent navigation bar, same as closed) and the top edge drops
+        // by 10% of H (≈85dp on this 852dp-tall screen). No bottom margin, no translationY.
+        assertEquals(.10f * screenHeight, pose.pageTop, 1e-2f)
+        assertEquals("bottom edge stays at the screen bottom", screenHeight, pose.pageBottom, 0f)
+        assertEquals("no bottom gap band", 0f, screenHeight - pose.pageBottom, 0f)
+        assertTrue("only the top moves down (≈10%H)", pose.pageTop > 0f && pose.pageTop < .11f * screenHeight)
+        assertEquals(drawerWidth, pose.stripLeft, 1e-3f)
+        assertEquals(drawerWidth + cornerPx, pose.stripRight, 1e-3f)
+    }
+
+    @Test
+    fun `pose keeps the adjacent edge attached and the bottom pinned for END and RTL`() {
+        // END LTR: right edge stays at the panel's left edge (W - E); page slides left.
+        val endLtr = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, outlineWidth, cornerPx, ltr = true)
+        assertEquals(screenWidth - outlineWidth, endLtr.pageRight, 1e-2f)
+        assertEquals(screenWidth - outlineWidth - .9f * screenWidth, endLtr.pageLeft, 1e-2f)
+        assertEquals(screenWidth - outlineWidth - cornerPx, endLtr.stripLeft, 1e-2f)
+        assertEquals(screenWidth - outlineWidth, endLtr.stripRight, 1e-2f)
+        assertEquals(.10f * screenHeight, endLtr.pageTop, 1e-2f)
+        assertEquals(screenHeight, endLtr.pageBottom, 0f)
+
+        // START RTL: page slides left; right edge stays at W - U; strip sits to its left.
+        val startRtl = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = false)
+        assertEquals(screenWidth - drawerWidth, startRtl.pageRight, 1e-2f)
+        assertEquals(screenWidth - drawerWidth - .9f * screenWidth, startRtl.pageLeft, 1e-2f)
+        assertEquals(screenWidth - drawerWidth - cornerPx, startRtl.stripLeft, 1e-2f)
+        assertEquals(screenWidth - drawerWidth, startRtl.stripRight, 1e-2f)
+        assertEquals(.10f * screenHeight, startRtl.pageTop, 1e-2f)
+        assertEquals(screenHeight, startRtl.pageBottom, 0f)
+
+        // END RTL: page slides right; left edge stays at E; strip sits to its right.
+        val endRtl = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, outlineWidth, cornerPx, ltr = false)
+        assertEquals(outlineWidth, endRtl.pageLeft, 1e-2f)
+        assertEquals(outlineWidth + .9f * screenWidth, endRtl.pageRight, 1e-2f)
+        assertEquals(outlineWidth, endRtl.stripLeft, 1e-2f)
+        assertEquals(outlineWidth + cornerPx, endRtl.stripRight, 1e-2f)
+        assertEquals(.10f * screenHeight, endRtl.pageTop, 1e-2f)
+        assertEquals(screenHeight, endRtl.pageBottom, 0f)
+    }
+
+    @Test
+    fun `bottom edge stays pinned at the screen bottom at every fraction and side`() {
+        val fractions = listOf(-.075f, 0f, .1f, .25f, .5f, .75f, .9f, .99f, 1f, 1.03f, 1.075f)
+        for (side in RevealSide.values()) {
+            for (ltr in listOf(true, false)) {
+                val width = if (side == RevealSide.START) drawerWidth else outlineWidth
+                for (f in fractions) {
+                    val pose = revealPoseGeometry(side, f, screenWidth, screenHeight, width, cornerPx, ltr)
+                    // Bottom is pinned at screenHeight whether the page is partially open,
+                    // fully open, or overdragged in either direction.
+                    assertEquals("side=$side ltr=$ltr f=$f bottom", screenHeight, pose.pageBottom, 0f)
+                    // Top gap = (1 - scale) * H: 0 when closed, 10%H when fully open, and
+                    // saturates on overscroll (never negative, never more than 10%H).
+                    val expectedTop = (1f - revealForegroundScale(f)) * screenHeight
+                    assertEquals("side=$side ltr=$ltr f=$f top", expectedTop, pose.pageTop, 1e-2f)
+                    assertTrue("side=$side ltr=$ltr f=$f top=${pose.pageTop}", pose.pageTop in 0f..(.10f * screenHeight + 1e-2f))
+                    // The page height is exactly scale * H: it shrinks only from the top.
+                    assertEquals(pose.pageBottom - pose.pageTop, revealForegroundScale(f) * screenHeight, 1e-2f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `start reveal covers the scaled corner cut-outs at every fraction`() {
         for (i in 0..1000) {
             val f = i / 1000f
+            val scale = revealForegroundScale(f)
+            val foregroundLeft = drawerWidth * f // pinned adjacent edge, translation unchanged
+            // The page's rounded corner scales with the page: cut-out width = s * r.
+            val cutoutLeft = foregroundLeft
+            val cutoutRight = foregroundLeft + scale * cornerPx
+            // Underlay content + its one-corner overhang, after the 0.22 parallax retreat.
+            val underlayLeft = -.22f * drawerWidth * (1f - f)
+            val contentRight = drawerWidth + underlayLeft
+            val overhangRight = drawerWidth + cornerPx + underlayLeft
+            assertTrue("f=$f contentRight=$contentRight cutoutLeft=$cutoutLeft", contentRight >= cutoutLeft - 1e-2f)
+            assertTrue("f=$f overhangRight=$overhangRight cutoutRight=$cutoutRight", overhangRight >= cutoutRight - 1e-2f)
+            // Overhang is exactly one corner beyond the content edge: content never changes.
+            assertEquals(contentRight + cornerPx, overhangRight, 0f)
+            // The pose helper agrees with the analytic adjacent edge and strip.
+            val pose = revealPoseGeometry(RevealSide.START, f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = true)
+            assertNear(foregroundLeft, pose.pageLeft, 1e-2f, "f=$f pageLeft")
+            assertNear(overhangRight, pose.stripRight, 1e-2f, "f=$f stripRight")
+        }
+    }
+
+    @Test
+    fun `end reveal corner strip meets the panel content and covers its cut-out at 40 percent`() {
+        val panelWidth = outlineWidth
+        for (i in 0..1000) {
+            val f = i / 1000f
+            val scale = revealForegroundScale(f)
             // LTR END: foreground slides left by panelWidth * f; panel parallax slides right.
             val foregroundRight = screenWidth - panelWidth * f
-            val cutoutLeft = foregroundRight - cornerPx
+            val cutoutLeft = foregroundRight - scale * cornerPx
             val contentLeft = screenWidth - panelWidth + .22f * panelWidth * (1f - f)
             // RevealScaffold's end strip sits one corner to the left of the panel content
             // and rides the same parallax.
             val stripLeft = contentLeft - cornerPx
-            // The panel content always reaches the foreground's right edge, so it covers
-            // the right part of the cut-out; the strip covers the rest to its left.
+            val stripRight = contentLeft
+            // The page's cut-out is [cutoutLeft, foregroundRight]; panel content covers
+            // [contentLeft, W], the strip covers [contentLeft - c, contentLeft].
             assertTrue("f=$f contentLeft=$contentLeft foregroundRight=$foregroundRight", contentLeft <= foregroundRight + 1e-2f)
             assertTrue("f=$f stripLeft=$stripLeft cutoutLeft=$cutoutLeft", stripLeft <= cutoutLeft + 1e-2f)
-            // strip ∪ content = [stripLeft, W], which contains [cutoutLeft, foregroundRight].
-            assertTrue("f=$f stripLeft=$stripLeft cutoutLeft=$cutoutLeft", contentLeft <= cutoutLeft + cornerPx + 1e-2f)
+            assertEquals("strip ends where the panel content begins", contentLeft, stripRight, 1e-3f)
+            assertTrue("f=$f contentLeft=$contentLeft cutoutLeft=$cutoutLeft", contentLeft <= cutoutLeft + scale * cornerPx + 1e-2f)
+            // Pose helper agrees with the analytic strip and adjacent (right) edge.
+            val pose = revealPoseGeometry(RevealSide.END, f, screenWidth, screenHeight, panelWidth, cornerPx, ltr = true)
+            assertNear(stripLeft, pose.stripLeft, 1e-2f, "f=$f stripLeft")
+            assertNear(foregroundRight, pose.pageRight, 1e-2f, "f=$f pageRight")
         }
     }
 
@@ -148,14 +355,742 @@ class RevealGeometryTest {
     fun `rtl is the mirror image so the same overhang covers the right corner cut-out`() {
         for (i in 0..1000) {
             val f = i / 1000f
+            val scale = revealForegroundScale(f)
             // RTL START: foreground slides left, cut-out on its right corners.
             val foregroundRight = screenWidth - drawerWidth * f
-            val cutoutLeft = foregroundRight - cornerPx
+            val cutoutLeft = foregroundRight - scale * cornerPx
             // START underlay is pinned to the right and shifts right by the parallax.
             val contentLeft = screenWidth - drawerWidth + .22f * drawerWidth * (1f - f)
             val stripLeft = contentLeft - cornerPx
             assertTrue("f=$f stripLeft=$stripLeft cutoutLeft=$cutoutLeft", stripLeft <= cutoutLeft + 1e-2f)
             assertTrue(contentLeft <= foregroundRight + 1e-2f)
+            // The pose helper mirrors the same geometry.
+            val pose = revealPoseGeometry(RevealSide.START, f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = false)
+            assertNear(foregroundRight, pose.pageRight, 1e-2f, "f=$f rtl pageRight")
+            assertNear(stripLeft, pose.stripLeft, 1e-2f, "f=$f rtl stripLeft")
         }
+    }
+
+    // ── right outline width ─────────────────────────────────────────────────────────
+
+    @Test
+    fun `conversation outline defaults to 40 percent and is wider than the old 36 percent`() {
+        assertNear(.40f, RevealEndFraction, 1e-6f)
+        assertTrue("should be a slight widening, not a redesign", RevealEndFraction in .38f..0.42f)
+        assertTrue(RevealEndFraction > .36f)
+        val oldWidth = screenWidth * .36f
+        val newWidth = screenWidth * RevealEndFraction
+        assertNear(screenWidth * .04f, newWidth - oldWidth, 1e-3f)
+        // START drawer width is untouched by the outline change.
+        assertEquals(1032f * .78f, drawerWidth, 0f)
+        // The default end width is what RevealScaffold's endPart() falls back to; the
+        // outline content and the corner strip both use it (see the END coverage test).
+        val pose = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, newWidth, cornerPx, ltr = true)
+        assertNear(screenWidth - newWidth, pose.pageRight, 1e-2f)
+        assertNear(newWidth, screenWidth - pose.stripRight, 1e-2f)
+    }
+
+    // ── rubber band, release rules, settle spring ───────────────────────────────────
+
+    @Test
+    fun `rubber band is identity inside the range and resists plus caps overdrag`() {
+        for (f in listOf(0f, .1f, .25f, .5f, .78f, .99f, 1f)) {
+            assertEquals("f=$f", f, revealRubberBand(f), 0f)
+        }
+        // Small excess follows ~30% of finger travel: 0.08*tanh(0.3*0.05/0.08) ≈ 0.0148.
+        val small = revealRubberBand(1.05f) - 1f
+        assertNear(.08f * kotlin.math.tanh(.3f * .05f / .08f), small, 1e-5f)
+        assertTrue("first 0.05 overdrag should be a fraction of the finger travel", small in .012f..(.05f * .31f))
+        // Negative side mirrors it.
+        assertNear(-small, revealRubberBand(-.05f), 1e-5f)
+
+        // Asymptote: never more than the 8% cap, never zero resistance.
+        for (excess in listOf(.02f, .08f, .2f, .5f, 1f, 3f, 20f)) {
+            val positive = revealRubberBand(1f + excess) - 1f
+            val negative = -revealRubberBand(-excess)
+            assertTrue("excess=$excess positive=$positive", positive > 0f && positive <= RevealOverscrollLimit + 1e-7f)
+            assertNear(positive, negative, 1e-7f)
+        }
+        assertTrue(RevealOverscrollResistance in .25f..0.35f)
+        assertTrue(RevealOverscrollLimit in .06f..0.10f)
+
+        // Continuous at both rest points and monotonic everywhere.
+        assertTrue(abs(revealRubberBand(1e-4f) - 1e-4f) < 1e-6f)
+        assertTrue(abs(revealRubberBand(1f + 1e-4f) - 1f) < 1e-4f)
+        var previous = -Float.MAX_VALUE
+        var raw = -3f
+        while (raw <= 4f) {
+            val visual = revealRubberBand(raw)
+            assertTrue("raw=$raw visual=$visual prev=$previous", visual >= previous - 1e-6f)
+            assertTrue("raw=$raw", visual in -RevealOverscrollLimit..(1f + RevealOverscrollLimit))
+            previous = visual
+            raw += .001f
+        }
+    }
+
+    @Test
+    fun `rubber band inverse round-trips so a regrab continues from the frame on screen`() {
+        // The inverse recovers raw travel exactly while the overshoot is below the
+        // asymptote; beyond it the visual saturates and raw travel is intentionally lost.
+        val raws = listOf(-1.3f, -1.2f, -1f, -.4f, -.05f, 0f, .3f, .78f, 1f, 1.0001f, 1.05f, 1.3f, 1.6f, 2f, 2.3f)
+        for (raw in raws) {
+            val visual = revealRubberBand(raw)
+            assertNear(raw, revealRubberBandInverse(visual), abs(raw) * .01f + 1e-3f, "raw=$raw visual=$visual")
+        }
+        // Even a saturated overdrag still round-trips forward: the clamped inverse maps
+        // back to the same visual fraction.
+        for (raw in listOf(-6f, -2.5f, 2.5f, 6f)) {
+            assertNear(revealRubberBand(raw), revealRubberBand(revealRubberBandInverse(revealRubberBand(raw))), 2e-4f, "raw=$raw")
+        }
+        // Forward round trip on the visual side: regrabbing an overscrolled frame maps
+        // to a raw drag base whose rubber band lands on exactly the same fraction.
+        for (f in listOf(0f, .5f, 1f, 1.001f, 1.02f, 1.05f, 1.079f, -.02f, -.079f)) {
+            val raw = revealRubberBandInverse(f)
+            assertTrue("f=$f raw=$raw", raw.isFinite())
+            assertNear(f, revealRubberBand(raw), 2e-4f, "f=$f raw=$raw")
+        }
+        // The inverse of the 8% asymptote is large but finite (clamped).
+        assertTrue(revealRubberBandInverse(1f + RevealOverscrollLimit).isFinite())
+        assertEquals(0f, revealRubberBandInverse(Float.NaN), 0f)
+    }
+
+    @Test
+    fun `release keeps the quarter threshold, the fling override and the cancel rule`() {
+        val fling = 2100f
+        // .25 threshold when the release is not a fling.
+        assertFalse(revealReleaseOpen(.24f, 0f, fling, released = true, initialOpen = false))
+        assertTrue(revealReleaseOpen(.25f, 0f, fling, released = true, initialOpen = false))
+        assertTrue(revealReleaseOpen(.6f, 0f, fling, released = true, initialOpen = true))
+        // Fling wins over the fraction and is decided by direction (>= threshold).
+        assertTrue(revealReleaseOpen(.10f, fling, fling, released = true, initialOpen = false))
+        assertTrue(revealReleaseOpen(.10f, fling * 2f, fling, released = true, initialOpen = false))
+        assertFalse(revealReleaseOpen(.90f, -fling, fling, released = true, initialOpen = true))
+        assertFalse(revealReleaseOpen(.10f, fling - 1f, fling, released = true, initialOpen = false))
+        // Overscrolled releases follow the same threshold on the saturated value:
+        // past fully open opens, pulled below closed closes.
+        assertTrue(revealReleaseOpen(1.07f, 0f, fling, released = true, initialOpen = false))
+        assertFalse(revealReleaseOpen(-.07f, 0f, fling, released = true, initialOpen = true))
+        // A cancelled gesture returns to the state it started from, whatever the fraction.
+        assertTrue(revealReleaseOpen(0f, 0f, fling, released = false, initialOpen = true))
+        assertFalse(revealReleaseOpen(1f, 0f, fling, released = false, initialOpen = false))
+        assertTrue(revealReleaseOpen(1.07f, -9999f, fling, released = false, initialOpen = true))
+        assertEquals(.25f, RevealOpenThreshold, 0f)
+    }
+
+    @Test
+    fun `settle spring is under-damped so overscroll rebounds`() {
+        assertTrue("damping must be in the requested 0.72-0.82 band", RevealSettleDamping in .72f..0.82f)
+        assertTrue(RevealSettleDamping < 1f)
+        assertEquals(400f, RevealSettleStiffness, 0f)
+        // First overshoot of a unit step: exp(-pi*zeta/sqrt(1-zeta^2)).
+        val zeta = RevealSettleDamping
+        val overshoot = (-Math.PI * zeta / kotlin.math.sqrt(1f - zeta * zeta)).toFloat().let { Math.E.toFloat().pow(it) }
+        assertTrue("overshoot=$overshoot", overshoot in .01f..05f)
+    }
+
+    // ── corner strip mask: only the rounded cut-outs may show the strip ─────────────
+
+    @Test
+    fun `strip mask covers exactly the strip outside the page box`() {
+        val fractions = listOf(-.075f, 0f, .05f, .25f, .5f, .75f, .9f, .99f, 1f, 1.03f, 1.075f)
+        val eps = .75f
+        for (side in RevealSide.values()) {
+            for (ltr in listOf(true, false)) {
+                val width = if (side == RevealSide.START) drawerWidth else outlineWidth
+                for (f in fractions) {
+                    val pose = revealPoseGeometry(side, f, screenWidth, screenHeight, width, cornerPx, ltr)
+                    val rects = revealStripMaskRects(pose, screenHeight)
+                    val label = "side=$side ltr=$ltr f=$f pose=$pose"
+                    // No mask rectangle may intrude into the page's bounding box (that is
+                    // where the rounded corners reveal the strip).
+                    for (rect in rects) {
+                        assertTrue("$label rect=$rect", rect.right > rect.left && rect.bottom > rect.top)
+                        assertTrue("$label rect=$rect", rect.left >= pose.stripLeft - eps && rect.right <= pose.stripRight + eps)
+                        assertTrue("$label rect=$rect", rect.top >= -eps && rect.bottom <= screenHeight + eps)
+                        val overlapsPage = rect.left < pose.pageRight - eps && rect.right > pose.pageLeft + eps &&
+                            rect.top < pose.pageBottom - eps && rect.bottom > pose.pageTop + eps
+                        assertFalse("$label rect=$rect must stay outside page box", overlapsPage)
+                    }
+                    // Point sampling: every strip sample outside the page box is masked,
+                    // every strip sample inside it is left for the corner cut-outs.
+                    for (ix in 0..8) {
+                        for (iy in 0..60) {
+                            val x = pose.stripLeft + (pose.stripRight - pose.stripLeft) * ix / 8f
+                            val y = screenHeight * iy / 60f
+                            // Points sitting on the page boundary are legitimately both
+                            // "inside" and "at the edge of a mask rect"; only test samples
+                            // clearly on one side of it.
+                            if (abs(x - pose.pageLeft) < 2f || abs(x - pose.pageRight) < 2f ||
+                                abs(y - pose.pageTop) < 2f || abs(y - pose.pageBottom) < 2f
+                            ) continue
+                            val insidePage = x > pose.pageLeft && x < pose.pageRight &&
+                                y > pose.pageTop && y < pose.pageBottom
+                            val masked = rects.any { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom }
+                            assertTrue("$label x=$x y=$y insidePage=$insidePage masked=$masked", masked != insidePage)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `at full reveal the strip is masked at the top band only and fills both rounded corners`() {
+        val pose = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = true)
+        val rects = revealStripMaskRects(pose, screenHeight)
+        // Bottom-pinned 90% shrink: one top band of 10% of H (≈85dp on this 852dp-tall
+        // screen) hides the strip behind the root backdrop; there is NO bottom band because
+        // the page's bottom edge stays at screenHeight.
+        assertEquals(1, rects.size)
+        assertEquals("bottom stays on screen", screenHeight, pose.pageBottom, 0f)
+        assertEquals("no bottom mask band", 0f, screenHeight - pose.pageBottom, 0f)
+        // Top band: strip above the page's top edge.
+        assertEquals(0f, rects[0].top, 0f)
+        assertEquals(pose.pageTop, rects[0].bottom, 1e-3f)
+        assertTrue(rects[0].left >= pose.stripLeft && rects[0].right <= pose.stripRight)
+        assertTrue("no mask rectangle may touch the bottom edge", rects.all { it.bottom <= pose.pageTop + 1e-3f })
+        // The page's rounded corners live inside [pageTop, pageBottom] (the bottom ones
+        // right at the screen bottom), so both corner cut-outs stay unmasked: the strip
+        // still fills them with the drawer's glass and bottom fade — the composer card and
+        // its rounded bottom corners are never lifted into / truncated by the nav bar.
+        val topCorner = pose.pageLeft + 2f to pose.pageTop + 2f
+        val bottomCorner = pose.pageLeft + 2f to pose.pageBottom - 2f // just above the nav bar
+        for ((x, y) in listOf(topCorner, bottomCorner)) {
+            assertFalse("corner ($x,$y) must not be masked", rects.any { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom })
+        }
+    }
+
+    // ── RevealState: rubber band integration + spring convergence ───────────────────
+
+    /** Deterministic Compose frame clock so `Animatable` can run in a plain JVM test. */
+    private class FakeFrameClock : MonotonicFrameClock {
+        private var frame = CompletableDeferred<Long>()
+
+        override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(frame.await())
+
+        fun advance(nanos: Long) {
+            val current = frame
+            frame = CompletableDeferred()
+            current.complete(nanos)
+        }
+    }
+
+    /** Drives [frames] 16ms frames and returns the visual fraction observed after each. */
+    private suspend fun RevealState.settleSamples(clock: FakeFrameClock, frames: Int): List<Float> {
+        val samples = ArrayList<Float>(frames)
+        var time = 0L
+        repeat(frames) {
+            clock.advance(time)
+            time += 16_000_000L
+            yield()
+            samples += fraction
+        }
+        return samples
+    }
+
+    @Test
+    fun `drag overdrag is rubber-banded and unwinds without hysteresis`() = runBlocking {
+        val clock = FakeFrameClock()
+        val scope = CoroutineScope(coroutineContext + clock + Job())
+        val state = RevealState(scope)
+
+        state.drag(RevealSide.START, .4f)
+        assertEquals(.4f, state.fraction, 0f)
+        assertEquals(.4f, state.dragFraction, 0f)
+
+        // Drag past fully open: the visual fraction saturates, the raw base keeps the
+        // finger travel so the state does not memorise the resisted value.
+        state.drag(RevealSide.START, 1.6f)
+        val overdragged = state.fraction
+        assertTrue("overdragged=$overdragged", overdragged > 1f && overdragged < 1f + RevealOverscrollLimit)
+        assertEquals(1.6f, state.dragFraction, 0f)
+        assertEquals(revealRubberBand(1.6f), overdragged, 0f)
+
+        // Moving the finger back a little reduces the visual overshoot immediately
+        // (a resisted-value state would have stayed stuck or jumped).
+        state.drag(RevealSide.START, 1.4f)
+        assertTrue(state.fraction < overdragged && state.fraction > 1f)
+        assertEquals(revealRubberBand(1.4f), state.fraction, 0f)
+        // Crossing back inside the range lands on the exact finger fraction.
+        state.drag(RevealSide.START, .95f)
+        assertEquals(.95f, state.fraction, 0f)
+
+        // Closing side: pulling below 0 is resisted and capped, never past -8%.
+        state.drag(RevealSide.END, -.2f)
+        assertTrue(state.fraction < 0f && state.fraction > -RevealOverscrollLimit)
+        state.drag(RevealSide.END, -.4f)
+        assertTrue(state.fraction < 0f && state.fraction > -RevealOverscrollLimit)
+        state.drag(RevealSide.END, .1f)
+        assertEquals(.1f, state.fraction, 0f)
+    }
+
+    @Test
+    fun `opening release overshoots and lands exactly on 1 with no fraction leak`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+        state.drag(RevealSide.START, .3f)
+        state.settle(RevealSide.START, open = true)
+
+        val samples = state.settleSamples(clock, 240)
+        val peak = samples.max()
+        // Under-damped spring: it passes the fully-open target before settling back.
+        assertTrue("spring should overshoot past 1, peak=$peak, samples=${samples.take(24)}", peak > 1f)
+        assertTrue("overshoot must stay small, peak=$peak", peak < 1f + RevealOverscrollLimit)
+        // Exact landing: not 0.999, not 1.0001.
+        assertEquals(1f, state.fraction, 0f)
+        assertEquals(1f, samples.last(), 0f)
+        assertEquals(RevealSide.START, state.side)
+        assertEquals(RevealSide.START, state.target)
+        // The hidden drag base is reset with the settled value; a regrab starts at 1.0.
+        assertEquals(1f, state.dragFraction, 0f)
+        assertTrue(state.active)
+        // Opacity tracks the same spring frame-for-frame: starts at 1 - 0.2*0.3 = 0.94,
+        // only moves towards 0.80, saturates at 0.80 during the overshoot, and ends at 0.80.
+        val alphas = samples.map(::revealForegroundAlpha)
+        assertEquals("alpha must follow the starting fraction", 1f - .20f * .3f, alphas.first(), 1e-5f)
+        assertTrue("alpha stays within [0.8, 1]: ${alphas.min()}..${alphas.max()}", alphas.all { it in .8f..1f })
+        assertTrue("alpha must follow the opening spring without a separate animation", alphas.zipWithNext().all { (a, b) -> b <= a + 1e-6f })
+        assertEquals(.8f, alphas.last(), 0f)
+        assertEquals(.8f, revealForegroundAlpha(state.fraction), 0f)
+        // Further frames do not creep.
+        val after = state.settleSamples(clock, 10)
+        assertTrue(after.all { it == 1f })
+    }
+
+    @Test
+    fun `releasing an overdragged open springs back to exactly 1`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+        state.drag(RevealSide.START, 1.7f)
+        val released = state.fraction
+        assertTrue("released=$released", released > 1f && released < 1f + RevealOverscrollLimit)
+        // Alpha is clamped on overscroll: already 0.80 before the spring starts.
+        assertEquals(.8f, revealForegroundAlpha(released), 0f)
+
+        state.settle(RevealSide.START, open = true)
+        val samples = state.settleSamples(clock, 240)
+        // It comes back from beyond 1 and never leaves the 8% band.
+        assertTrue("should monotonically return from the overdrag", samples.zipWithNext().all { (a, b) -> b <= a + 1e-5f })
+        assertTrue(samples.all { it <= released + 1e-5f && it >= 1f - .02f })
+        assertEquals("must snap exactly to 1", 1f, state.fraction, 0f)
+        assertEquals(1f, samples.last(), 0f)
+        assertEquals(1f, state.dragFraction, 0f)
+        assertEquals(RevealSide.START, state.target)
+        assertEquals(.8f, revealForegroundAlpha(state.fraction), 0f)
+    }
+
+    @Test
+    fun `closing release rebounds below 0 and lands exactly on 0 then clears the side`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+        state.drag(RevealSide.END, .7f)
+        state.settle(RevealSide.END, open = false)
+
+        val samples = state.settleSamples(clock, 240)
+        val min = samples.min()
+        assertTrue("closing spring should rebound past 0, min=$min, samples=${samples.take(28)}", min < 0f)
+        assertTrue("rebound stays inside the rubber-band cap, min=$min", min > -RevealOverscrollLimit - 1e-3f)
+        // Exact landing and cleanup: no leaked fraction or side.
+        assertEquals(0f, state.fraction, 0f)
+        assertEquals(0f, samples.last(), 0f)
+        assertEquals(0f, state.dragFraction, 0f)
+        assertFalse(state.active)
+        assertNull(state.side)
+        assertNull(state.target)
+        // Alpha follows the closing spring back to 100% (never below 80% or above 100%),
+        // and is exactly 1 once the page is closed and the side is cleared.
+        val alphas = samples.map(::revealForegroundAlpha)
+        assertTrue("alpha stays within [0.8, 1]: ${alphas.min()}..${alphas.max()}", alphas.all { it in .8f..1f })
+        assertTrue("alpha must follow the closing spring without a separate animation", alphas.zipWithNext().all { (a, b) -> b >= a - 1e-6f })
+        assertEquals(1f, alphas.last(), 0f)
+        assertEquals(1f, revealForegroundAlpha(state.fraction), 0f)
+        // After the side is cleared the visual transform reads fraction only through
+        // the side-guard in RevealScaffold; state.fraction itself is exactly 0.
+        assertEquals(0f, state.fraction, 0f)
+    }
+
+    @Test
+    fun `cancelled drag settles back to the starting state and reset clears everything`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+
+        // Opened, then dragged closed past 0; the gesture is cancelled → returns to open.
+        state.drag(RevealSide.START, 1f)
+        state.settle(RevealSide.START, open = true)
+        state.settleSamples(clock, 240)
+        assertEquals(1f, state.fraction, 0f)
+        state.drag(RevealSide.START, -.3f)
+        assertTrue(state.fraction < 0f)
+        val openCancelled = revealReleaseOpen(state.fraction, 0f, 2100f, released = false, initialOpen = true)
+        assertTrue(openCancelled)
+        state.settle(RevealSide.START, openCancelled)
+        state.settleSamples(clock, 240)
+        assertEquals(1f, state.fraction, 0f)
+        assertEquals(RevealSide.START, state.side)
+
+        // Forced reset (another page covers the chat) drops the side and both fractions.
+        state.reset()
+        assertFalse(state.active)
+        assertNull(state.side)
+        assertNull(state.target)
+        assertEquals(0f, state.fraction, 0f)
+        assertEquals(0f, state.dragFraction, 0f)
+
+        // Dragging after reset starts from zero, not from a stale overscroll base.
+        state.drag(RevealSide.END, .5f)
+        assertEquals(.5f, state.fraction, 0f)
+        assertEquals(.5f, state.dragFraction, 0f)
+    }
+
+    @Test
+    fun `re-grabbing a rebounding settle continues from the frame on screen`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+        state.drag(RevealSide.START, 1.7f)
+        state.settle(RevealSide.START, open = true)
+        // Run only a few frames so the spring is still in flight (likely still > 1).
+        val samples = state.settleSamples(clock, 6)
+        val mid = state.fraction
+        assertTrue("mid=$mid samples=$samples", mid > 1f)
+        // New grab: the drag base is the inverse-band raw position of the frame on
+        // screen, so a zero-distance drag reproduces the same visual fraction.
+        assertEquals(revealRubberBand(state.dragFraction), mid, 1e-3f)
+        state.drag(RevealSide.START, state.dragFraction)
+        assertEquals(mid, state.fraction, 1e-3f)
+        // And the motion job was cancelled by the drag: no spring frames resume it.
+        val after = state.settleSamples(clock, 30)
+        assertTrue(after.all { abs(it - mid) <= 1e-4f })
+    }
+
+    // ── tablet / wide-screen END overlay (task-26) ─────────────────────────────────
+
+    @Test
+    fun `END becomes an overlay from 600dp window width and phones keep the reveal`() {
+        assertEquals(600, RevealOverlayEndMinWidthDp)
+        // Phones and narrow windows: END keeps the .90/.80/bottom-pinned reveal motion.
+        for (w in listOf(320, 360, 393, 411, 480, 599)) {
+            assertFalse("window=${w}dp should keep the phone reveal", revealEndOverlayForWindowWidth(w))
+        }
+        // Tablets / wide windows: END is an overlay above a stationary chat page.
+        for (w in listOf(600, 601, 720, 800, 1024, 1280, 1600)) {
+            assertTrue("window=${w}dp should use the END overlay", revealEndOverlayForWindowWidth(w))
+        }
+    }
+
+    @Test
+    fun `tablet END keeps the chat page completely stationary at every fraction`() {
+        // The user requirement: on tablets the chat page does not move at all while the
+        // right-hand outline slides in above it — no scale, no alpha drop, no translation,
+        // no rounded clip/hairline/shadow (all of those belong to the phone reveal only).
+        for (f in listOf(-.075f, 0f, .1f, .25f, .5f, .75f, .9f, .99f, 1f, 1.03f, 1.075f)) {
+            for (ltr in listOf(true, false)) {
+                val motion = revealPageMotion(RevealSide.END, f, endOverlay = true)
+                assertFalse("f=$f must not transform the page", motion.transforms)
+                assertEquals("f=$f", 0f, motion.fraction, 0f)
+                assertEquals("f=$f scale must be 1", 1f, motion.scale, 0f)
+                assertEquals("f=$f alpha must be 1", 1f, motion.alpha, 0f)
+                // No horizontal travel in either direction, whatever the overscroll.
+                assertEquals(
+                    "ltr=$ltr f=$f translationX",
+                    0f,
+                    revealPageTranslationXPx(RevealSide.END, f, endOverlay = true, paneWidthPx = screenWidth, startFraction = .78f, endFraction = RevealEndFraction, ltr = ltr),
+                    0f,
+                )
+            }
+        }
+        // No active side is identity as well (a lingering fraction can never move the page).
+        val none = revealPageMotion(null, .6f, endOverlay = true)
+        assertFalse(none.transforms)
+        assertEquals(1f, none.scale, 0f)
+        assertEquals(1f, none.alpha, 0f)
+        assertEquals(0f, revealPageTranslationXPx(null, .6f, true, screenWidth, .78f, RevealEndFraction, true), 0f)
+    }
+
+    @Test
+    fun `phone END still uses the reveal motion and tablet START keeps it too`() {
+        // Phone END (endOverlay = false): scale 1→.90, alpha 1→.80, page slides towards the
+        // start by endFraction × width. scale/alpha use the clamped p = clamp(fraction, 0, 1)
+        // (so f = 1.05 is already at 90% / 80%), while translation uses the raw fraction so
+        // overscroll still travels past fully open.
+        for (f in listOf(.25f, .5f, .75f, 1f, 1.05f)) {
+            val p = revealTransformProgress(f)
+            assertEquals("f=$f p", f.coerceIn(0f, 1f), p, 0f)
+            val motion = revealPageMotion(RevealSide.END, f, endOverlay = false)
+            assertTrue("phone END must still transform", motion.transforms)
+            assertEquals(1f - .10f * p, motion.scale, 1e-6f)
+            assertEquals(1f - .20f * p, motion.alpha, 1e-6f)
+            assertEquals(
+                "LTR phone END slides left",
+                -screenWidth * RevealEndFraction * f,
+                revealPageTranslationXPx(RevealSide.END, f, false, screenWidth, .78f, RevealEndFraction, ltr = true),
+                1e-2f,
+            )
+            assertEquals(
+                "RTL phone END slides right",
+                screenWidth * RevealEndFraction * f,
+                revealPageTranslationXPx(RevealSide.END, f, false, screenWidth, .78f, RevealEndFraction, ltr = false),
+                1e-2f,
+            )
+        }
+        // START (phone and tablet) is never affected by the endOverlay flag.
+        for (endOverlay in listOf(true, false)) {
+            for (f in listOf(.25f, .5f, 1f)) {
+                val motion = revealPageMotion(RevealSide.START, f, endOverlay)
+                assertTrue("START must transform (endOverlay=$endOverlay)", motion.transforms)
+                assertEquals(1f - .10f * f, motion.scale, 1e-6f)
+                assertEquals(1f - .20f * f, motion.alpha, 1e-6f)
+                assertEquals(
+                    screenWidth * .78f * f,
+                    revealPageTranslationXPx(RevealSide.START, f, endOverlay, screenWidth, .78f, RevealEndFraction, ltr = true),
+                    1e-2f,
+                )
+                assertEquals(
+                    -screenWidth * .78f * f,
+                    revealPageTranslationXPx(RevealSide.START, f, endOverlay, screenWidth, .78f, RevealEndFraction, ltr = false),
+                    1e-2f,
+                )
+            }
+        }
+        // The transform matrix.
+        assertTrue(revealTransformsPage(RevealSide.START, endOverlay = true))
+        assertTrue(revealTransformsPage(RevealSide.START, endOverlay = false))
+        assertTrue(revealTransformsPage(RevealSide.END, endOverlay = false))
+        assertFalse(revealTransformsPage(RevealSide.END, endOverlay = true))
+        assertFalse(revealTransformsPage(null, endOverlay = true))
+        assertFalse(revealTransformsPage(null, endOverlay = false))
+    }
+
+    @Test
+    fun `tablet END panel slides in from the end edge and rests flush at fully open`() {
+        val pane = screenWidth
+        val panel = pane * RevealEndFraction
+        // LTR: rest = [W - panel, W]; closed = [W, W + panel] (entirely outside the pane).
+        val restLtr = revealEndOverlayGeometry(1f, pane, RevealEndFraction, ltr = true)
+        assertEquals(panel, restLtr.panelWidth, 1e-3f)
+        assertEquals(pane - panel, restLtr.restingLeft, 1e-3f)
+        assertEquals(pane - panel, restLtr.panelLeft, 1e-3f)
+        assertEquals(pane, restLtr.panelRight, 1e-3f)
+        val closedLtr = revealEndOverlayGeometry(0f, pane, RevealEndFraction, ltr = true)
+        assertEquals(pane, closedLtr.panelLeft, 1e-3f)
+        assertEquals(pane + panel, closedLtr.panelRight, 1e-3f)
+        assertTrue("closed panel must be fully outside the pane", closedLtr.panelLeft >= closedLtr.paneRight - 1e-3f)
+        val halfLtr = revealEndOverlayGeometry(.5f, pane, RevealEndFraction, ltr = true)
+        assertEquals(pane - panel + panel * .5f, halfLtr.panelLeft, 1e-3f)
+        assertEquals(pane + panel * .5f, halfLtr.panelRight, 1e-3f)
+
+        // RTL mirrors: rest = [0, panel]; closed = [-panel, 0].
+        val restRtl = revealEndOverlayGeometry(1f, pane, RevealEndFraction, ltr = false)
+        assertEquals(0f, restRtl.restingLeft, 0f)
+        assertEquals(0f, restRtl.panelLeft, 0f)
+        assertEquals(panel, restRtl.panelRight, 1e-3f)
+        val closedRtl = revealEndOverlayGeometry(0f, pane, RevealEndFraction, ltr = false)
+        assertEquals(-panel, closedRtl.panelLeft, 1e-3f)
+        assertEquals(0f, closedRtl.panelRight, 0f)
+        assertEquals(-panel * .5f, revealEndOverlayGeometry(.5f, pane, RevealEndFraction, ltr = false).panelLeft, 1e-3f)
+
+        // Overscroll is clamped in the overlay visual: past fully open the panel stays flush
+        // with the edge (no gap opens at the screen edge); below closed it stays offscreen.
+        val over = revealEndOverlayGeometry(1.075f, pane, RevealEndFraction, ltr = true)
+        assertEquals(restLtr.panelLeft, over.panelLeft, 1e-3f)
+        assertEquals(restLtr.panelRight, over.panelRight, 1e-3f)
+        val under = revealEndOverlayGeometry(-.075f, pane, RevealEndFraction, ltr = true)
+        assertEquals(closedLtr.panelLeft, under.panelLeft, 1e-3f)
+        assertEquals(over.panelRight, revealEndOverlayGeometry(1.3f, pane, RevealEndFraction, ltr = true).panelRight, 1e-3f)
+
+        // Monotonic slide across [0,1]: closed starts fully outside the pane, the panel's
+        // trailing edge sits (1 − f)·panelWidth past the pane's end edge during the slide and
+        // is flush only at fully open (f = 1). No gap ever opens between the panel and the edge.
+        var previousLeft = Float.MAX_VALUE
+        for (i in 0..1000) {
+            val f = i / 1000f
+            val g = revealEndOverlayGeometry(f, pane, RevealEndFraction, ltr = true)
+            assertTrue("f=$f left=${g.panelLeft}", g.panelLeft <= previousLeft + 1e-3f)
+            assertEquals("f=$f trailing edge", pane + (1f - f) * panel, g.panelRight, 1e-2f)
+            assertTrue("f=$f must never leave a gap at the edge", g.panelRight >= pane - 1e-2f)
+            assertEquals("f=$f left edge", pane - panel + (1f - f) * panel, g.panelLeft, 1e-2f)
+            assertTrue(g.panelWidth in (panel - 1e-3f)..(panel + 1e-3f))
+            previousLeft = g.panelLeft
+        }
+
+        // Width scales with the pane (same endFraction rule as phones): 1280dp chat pane →
+        // 512dp / 1024px panel; 800dp portrait pane → 320dp / 640px panel (density 2).
+        val wide = revealEndOverlayGeometry(1f, 1280f * 2f, RevealEndFraction, ltr = true)
+        assertEquals(1280f * 2f * RevealEndFraction, wide.panelWidth, 1e-2f)
+        assertEquals(1280f * 2f, wide.panelRight, 1e-2f)
+        assertEquals(640f, revealEndOverlayGeometry(1f, 800f * 2f, RevealEndFraction, ltr = true).panelWidth, 1f)
+        // Odd pane widths never produce a negative "resting" panel or one wider than the pane.
+        for (w in listOf(100f, 333f, 1032f, 2049f, 2560f)) {
+            val g = revealEndOverlayGeometry(1f, w, RevealEndFraction, ltr = true)
+            assertTrue(g.panelLeft >= -1e-3f && g.panelRight <= w + 1e-3f && g.panelWidth <= w + 1e-3f)
+        }
+    }
+
+    @Test
+    fun `END overlay scrim covers only the chat pane and fades with the drag`() {
+        val pane = screenWidth
+        for (ltr in listOf(true, false)) {
+            for (f in listOf(-.075f, 0f, .25f, .5f, .75f, 1f, 1.075f)) {
+                val g = revealEndOverlayGeometry(f, pane, RevealEndFraction, ltr)
+                // The scrim spans exactly the chat pane [0, pane]. The persistent left sidebar
+                // and the shared wallpaper slice behind it live outside this scaffold
+                // (RootWideSidebarContent), so nothing here can paint over them; on tablets in
+                // the narrow layout the pane is the whole window and there is no sidebar.
+                assertEquals(0f, g.scrimLeft, 0f)
+                assertEquals(pane, g.scrimRight, 0f)
+                assertEquals(0f, g.paneLeft, 0f)
+                assertEquals(pane, g.paneRight, 0f)
+                // At rest the panel is inside the pane, leaving [0, panelLeft] scrim-visible.
+                if (f >= 1f) {
+                    assertTrue(g.panelLeft >= g.paneLeft - 1e-3f)
+                    assertTrue(g.panelRight <= g.paneRight + 1e-3f)
+                }
+            }
+        }
+        // Scrim opacity: 0 closed → 34% fully open, linear in the clamped fraction (frame-locked
+        // to the same drag/spring as the panel slide — no separate fade animation).
+        assertNear(.34f, RevealEndOverlayScrimStrength, 0f)
+        assertEquals(0f, revealEndOverlayScrimAlpha(0f), 0f)
+        assertEquals(.17f, revealEndOverlayScrimAlpha(.5f), 1e-6f)
+        assertEquals(.34f, revealEndOverlayScrimAlpha(1f), 1e-6f)
+        // Clamped on overscroll: never darker than 34%, never fades in below closed.
+        assertEquals(.34f, revealEndOverlayScrimAlpha(1.075f), 0f)
+        assertEquals(.34f, revealEndOverlayScrimAlpha(3f), 0f)
+        assertEquals(0f, revealEndOverlayScrimAlpha(-.075f), 0f)
+        assertEquals(0f, revealEndOverlayScrimAlpha(Float.NaN), 0f)
+        var previous = 0f
+        for (i in 0..1000) {
+            val a = revealEndOverlayScrimAlpha(i / 1000f)
+            assertTrue("f=${i / 1000f} alpha=$a", a >= previous - 1e-7f && a in 0f..(.34f + 1e-7f))
+            previous = a
+        }
+    }
+
+    @Test
+    fun `END overlay is layered above the chat page with rounded leading corners and one shadow`() {
+        // Paint order (bottom → top): chat page / hidden underlay (default z = 0) → scrim
+        // (RevealEndOverlayScrimZ) → outline panel (RevealEndOverlayPanelZ). The panel is
+        // composed after the foreground and carries a higher z, so the outline always covers
+        // the stationary chat page and the scrim in turn covers it.
+        assertTrue("scrim must sit above the chat page (z=0)", RevealEndOverlayScrimZ > 0f)
+        assertTrue("panel must sit above the scrim", RevealEndOverlayPanelZ > RevealEndOverlayScrimZ)
+        // Style language matches the sheet: 28dp leading corners, single 12dp shadow.
+        assertEquals(RevealCornerRadius, RevealEndOverlayCornerRadius)
+        assertEquals(28f, RevealEndOverlayCornerRadius.value, 0f)
+        assertEquals(12f, RevealEndOverlayShadow.value, 0f)
+        // Only tablet END is stationary; tablet START and phone END keep their transforms.
+        assertFalse(revealTransformsPage(RevealSide.END, endOverlay = true))
+        assertTrue(revealTransformsPage(RevealSide.START, endOverlay = true))
+        assertTrue(revealTransformsPage(RevealSide.END, endOverlay = false))
+    }
+
+    @Test
+    fun `tablet END drag drags the panel out, and closing by drag or back lands exactly closed`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+        val pane = 1280f * 2f // 2560px
+        val panel = pane * RevealEndFraction
+        // Drag open from the right edge: half-way the panel is half-way in, scrim at 17%,
+        // chat page untouched.
+        state.drag(RevealSide.END, .5f)
+        assertEquals(.5f, state.fraction, 0f)
+        var geometry = revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true)
+        assertNear(pane - panel + panel * .5f, geometry.panelLeft, 1e-2f, "half-open left")
+        assertFalse(revealPageMotion(RevealSide.END, state.fraction, endOverlay = true).transforms)
+        assertEquals(.17f, revealEndOverlayScrimAlpha(state.fraction), 1e-5f)
+
+        // Release → spring open, exact 1; the panel is flush with the pane's end edge and
+        // every settled/overshoot frame keeps the page identity.
+        state.settle(RevealSide.END, open = true)
+        val opening = state.settleSamples(clock, 240)
+        assertTrue(opening.all { !revealPageMotion(RevealSide.END, it, endOverlay = true).transforms })
+        assertEquals(1f, state.fraction, 0f)
+        assertEquals(RevealSide.END, state.target)
+        geometry = revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true)
+        assertEquals(pane, geometry.panelRight, 1e-2f)
+        assertEquals(pane - panel, geometry.panelLeft, 1e-2f)
+        assertEquals(.34f, revealEndOverlayScrimAlpha(state.fraction), 0f)
+
+        // Drag the open panel back: grabbing (fraction 1) then pulling to .2 slides the panel
+        // mostly out and fades the scrim to 6.8%; releasing below .25 closes it.
+        state.drag(RevealSide.END, 1f)
+        state.drag(RevealSide.END, .2f)
+        assertEquals(.2f, state.fraction, 0f)
+        geometry = revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true)
+        assertNear(pane - panel + panel * .8f, geometry.panelLeft, 1e-2f, "closing left")
+        assertEquals(.34f * .2f, revealEndOverlayScrimAlpha(state.fraction), 1e-5f)
+        val staysOpen = revealReleaseOpen(.2f, 0f, 2100f, released = true, initialOpen = true)
+        assertFalse("released below the .25 threshold closes", staysOpen)
+        state.settle(RevealSide.END, staysOpen)
+        val closing = state.settleSamples(clock, 240)
+        assertTrue(closing.all { !revealPageMotion(RevealSide.END, it, endOverlay = true).transforms })
+        assertEquals(0f, state.fraction, 0f)
+        assertEquals(0f, state.dragFraction, 0f)
+        assertFalse(state.active)
+        assertNull(state.side)
+        assertNull(state.target)
+        val off = revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true)
+        assertEquals(pane, off.panelLeft, 1e-2f)
+        assertEquals(pane + panel, off.panelRight, 1e-2f)
+        assertEquals(0f, revealEndOverlayScrimAlpha(state.fraction), 0f)
+
+        // Back key / scrim tap both call state::close(); from a fully open spring it slides
+        // the panel out and lands exactly closed with the page still untouched.
+        state.open(RevealSide.END)
+        state.settleSamples(clock, 240)
+        assertEquals(1f, state.fraction, 0f)
+        assertEquals(RevealSide.END, state.target)
+        state.close()
+        assertNull(state.target)
+        val backClosing = state.settleSamples(clock, 240)
+        assertTrue(backClosing.all { !revealPageMotion(RevealSide.END, it, endOverlay = true).transforms })
+        assertEquals(0f, state.fraction, 0f)
+        assertFalse(state.active)
+        assertEquals(pane + panel, revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true).panelRight, 1e-2f)
+    }
+
+    @Test
+    fun `tablet END overdrag follows the rubber band in state while panel and scrim clamp at the edges`() = runBlocking {
+        val clock = FakeFrameClock()
+        val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
+        val pane = 2560f
+        val panel = pane * RevealEndFraction
+
+        // Pull far past fully open: state rubber-bands to ≤ +8%, but the overlay visual stays
+        // flush (the panel cannot reveal more than fully open; no gap appears at the edge).
+        state.drag(RevealSide.END, 1.8f)
+        val over = state.fraction
+        assertTrue("over=$over", over > 1f && over < 1f + RevealOverscrollLimit)
+        val atOver = revealEndOverlayGeometry(over, pane, RevealEndFraction, ltr = true)
+        val atRest = revealEndOverlayGeometry(1f, pane, RevealEndFraction, ltr = true)
+        assertEquals(atRest.panelLeft, atOver.panelLeft, 0f)
+        assertEquals(atRest.panelRight, atOver.panelRight, 0f)
+        assertEquals(.34f, revealEndOverlayScrimAlpha(over), 0f)
+        assertFalse(revealPageMotion(RevealSide.END, over, endOverlay = true).transforms)
+
+        // Release → opens; the spring lands exactly on 1 with the panel flush.
+        assertTrue(revealReleaseOpen(over, 0f, 2100f, released = true, initialOpen = false))
+        state.settle(RevealSide.END, open = true)
+        val reopening = state.settleSamples(clock, 240)
+        assertTrue(reopening.all { !revealPageMotion(RevealSide.END, it, endOverlay = true).transforms })
+        assertEquals(1f, state.fraction, 0f)
+        assertEquals(atRest.panelLeft, revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true).panelLeft, 1e-2f)
+
+        // Pull far past closed: state rubber-bands to ≥ -8%, panel stays fully offscreen and
+        // the scrim stays at 0; release closes exactly to 0 with the page identity throughout.
+        state.drag(RevealSide.END, -.4f)
+        val under = state.fraction
+        assertTrue("under=$under", under < 0f && under > -RevealOverscrollLimit)
+        val atUnder = revealEndOverlayGeometry(under, pane, RevealEndFraction, ltr = true)
+        val atClosed = revealEndOverlayGeometry(0f, pane, RevealEndFraction, ltr = true)
+        assertEquals(atClosed.panelLeft, atUnder.panelLeft, 0f)
+        assertEquals(atClosed.panelRight, atUnder.panelRight, 0f)
+        assertEquals(0f, revealEndOverlayScrimAlpha(under), 0f)
+        assertFalse(revealReleaseOpen(under, 0f, 2100f, released = true, initialOpen = true))
+        state.settle(RevealSide.END, open = false)
+        val underClosing = state.settleSamples(clock, 240)
+        assertTrue(underClosing.all { !revealPageMotion(RevealSide.END, it, endOverlay = true).transforms })
+        assertEquals(0f, state.fraction, 0f)
+        assertFalse(state.active)
+        assertEquals(pane + panel, revealEndOverlayGeometry(state.fraction, pane, RevealEndFraction, ltr = true).panelRight, 1e-2f)
     }
 }

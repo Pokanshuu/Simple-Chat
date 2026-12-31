@@ -1,5 +1,7 @@
 <resources>
     <!-- API 配置页（ApiPage）循序渐进动线。键名统一 api_flow_ 前缀，勿与 strings.xml 重名。 -->
+    <!-- 新建配置的默认名称；重名时由 uniqueProfileName 依次加 “ 2”“ 3”… -->
+    <string name="api_profile_default_name">新配置</string>
     <string name="api_flow_section_basics">1 · 基础信息</string>
     <string name="api_flow_section_auth">2 · 认证</string>
     <string name="api_flow_section_connection">3 · 连接与模型</string>

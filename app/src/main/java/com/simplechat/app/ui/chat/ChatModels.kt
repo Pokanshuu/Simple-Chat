@@ -136,33 +136,16 @@ data class ConversationSettings(
      *
      * Both the real system prompt and the context breakdown call this so a preset
      * that costs tokens in the request is never silently attributed to "system".
+     * The split rule itself lives in Rust (`context_system_preset_plan`); this
+     * is only the Kotlin view of it.
      */
     fun enabledPresetContents(presets: List<Preset>): List<String> =
-        presets.filter { it.id in enabledPresetIds && it.content.isNotBlank() }
-            .map { it.content.trim() }
+        systemPresetPlan(this, presets).presetContents
 
     /** 最终系统提示词：预设按序拼接 + 会话补充。用于预览，避免黑盒。 */
-    fun composedSystemPrompt(presets: List<Preset>): String {
-        val parts = buildList {
-            addAll(enabledPresetContents(presets))
-            if (systemPrompt.isNotBlank()) add(systemPrompt.trim())
-            if (banEnglishThinking) add(BAN_ENGLISH_THINKING_PROMPT)
-        }
-        return parts.joinToString("\n\n")
-    }
+    fun composedSystemPrompt(presets: List<Preset>): String =
+        systemPresetPlan(this, presets).composedSystemPrompt
 }
-
-/**
- * 禁止英文内部思考的硬性提示词。
- *
- * 刻意写成“严禁……”的禁令而不是“请用中文思考”：对照实验里禁止句比请求句更能压住
- * 英文思维链；只约束内部思考，不强制最终回复的语言，用户用英文提问时回复仍可英文。
- * 代码标识符、报错原文、命令名、专有协议名与数学符号允许保留原文。
- */
-internal const val BAN_ENGLISH_THINKING_PROMPT =
-    "严禁使用英文进行任何内部思考（思维链/Reasoning）。禁止用英文列举提纲、推导公式、拆解代码路径或复核推理；" +
-        "若思考中出现英文推理句，必须立即改用简体中文继续，思考全程不得夹带英文推理。" +
-        "仅代码标识符、报错原文、命令名、专有协议名与数学符号可保留原文，不得生硬强译。"
 
 /**
  * **服务端回报**的一次请求用量（不是本地估算）。
@@ -235,66 +218,57 @@ data class ContextStats(
     val autoCompactReserveTokens: Int = 0,
     /** 无法可靠折算 token 的远程二进制附件数；不进入已用量。 */
     val unknownAttachmentCount: Int = 0,
+    /**
+     * Rust 计算的派生字段（占用率/百分比、自动压缩阈值与余量、预警/危险比例、
+     * 可用空间、完整分段、分组排序、累计缓存命中率）。
+     *
+     * plan 输出会直接带上这些字段；快照 DTO 映射 / 设备回归直接构造时只给
+     * base 字段，由 `context_stats_derive` 一次性补齐并缓存在这个实例上。
+     * getter 只读字段，不再在每次重组时重算或调用 FFI。
+     */
+    internal val statsDerived: ContextStatsDerived = contextStatsDerivedFromBase(
+        usedTokens = usedTokens,
+        windowTokens = windowTokens,
+        usagePromptTokens = usagePromptTokens,
+        usageCacheHitTokens = usageCacheHitTokens,
+        breakdown = breakdown,
+        memoryReserveTokens = memoryReserveTokens,
+        autoCompactReserveTokens = autoCompactReserveTokens,
+    ),
 ) {
-    /** 占用比例，0f..1f。 */
-    val ratio: Float
-        get() = if (windowTokens <= 0) 0f else (usedTokens.toFloat() / windowTokens).coerceIn(0f, 1f)
+    /** 占用比例，0f..1f。Rust `context_stats` 计算。 */
+    val ratio: Float get() = statsDerived.ratio
 
-    /** 占用百分比，整数。 */
-    val percent: Int get() = (ratio * 100).toInt()
+    /** 占用百分比，整数。Rust 按 `(ratio * 100).toInt()` 截断。 */
+    val percent: Int get() = statsDerived.percent
 
-    /** 自动压缩触发点：保留区开始的位置。 */
-    val autoCompactThresholdTokens: Int
-        get() = autoCompactThresholdTokens(windowTokens, autoCompactReserveTokens + memoryReserveTokens)
+    /** 自动压缩触发点：保留区开始的位置。Rust 计算。 */
+    val autoCompactThresholdTokens: Int get() = statsDerived.autoCompactThresholdTokens
 
-    /** 距离自动压缩还剩多少 token；达到触发点后固定为 0。 */
-    val autoCompactRemainingTokens: Int
-        get() = autoCompactRemainingTokens(usedTokens, autoCompactThresholdTokens)
+    /** 距离自动压缩还剩多少 token；达到触发点后固定为 0。Rust 计算。 */
+    val autoCompactRemainingTokens: Int get() = statsDerived.autoCompactRemainingTokens
 
     /**
      * 圆环进入警告态的比例。
      *
      * 自动压缩保留区越大，触发点越靠前，环也越早变色。没有预留时沿用
-     * [ContextWarningRatio] 的固定兜底。
+     * [ContextWarningRatio] 的固定兜底。Rust 计算。
      */
-    val warningRatio: Float
-        get() = if (windowTokens <= 0 || autoCompactReserveTokens <= 0) {
-            ContextWarningRatio
-        } else {
-            (autoCompactThresholdTokens.toFloat() / windowTokens).coerceIn(0.05f, 0.95f)
-        }
+    val warningRatio: Float get() = statsDerived.warningRatio
 
-    /** 危险态在警告之后半程进入，保证两档颜色始终有可见区间。 */
-    val dangerRatio: Float
-        get() = if (autoCompactReserveTokens <= 0) {
-            ContextDangerRatio
-        } else {
-            (warningRatio + (1f - warningRatio) * 0.5f).coerceIn(warningRatio, 0.99f)
-        }
+    /** 危险态在警告之后半程进入，保证两档颜色始终有可见区间。Rust 计算。 */
+    val dangerRatio: Float get() = statsDerived.dangerRatio
 
-    /** 已用量之外的可用空间；预留区不算已用，也不等于空闲。 */
-    val freeTokens: Int
-        get() = (windowTokens - usedTokens - autoCompactReserveTokens - memoryReserveTokens)
-            .coerceAtLeast(0)
+    /** 已用量之外的可用空间；预留区不算已用，也不等于空闲。Rust 计算。 */
+    val freeTokens: Int get() = statsDerived.freeTokens
 
     /**
      * 进度条完整分段：已用类别按请求顺序在前，灰色预留和可用空间在后。
      *
      * 这里的预留项只用于绘制，[usedTokens] / [ratio] / [percent] 均不包含它们。
+     * 分段由 Rust `context_stats` 生成。
      */
-    val segments: List<ContextSegment>
-        get() = buildList {
-            addAll(breakdown.filter { it.isUsed && it.tokens > 0 })
-            if (memoryReserveTokens > 0) {
-                add(ContextSegment(ContextSegmentKind.MEMORY_RESERVE, memoryReserveTokens))
-            }
-            if (autoCompactReserveTokens > 0) {
-                add(ContextSegment(ContextSegmentKind.AUTO_COMPACT_RESERVE, autoCompactReserveTokens))
-            }
-            if (freeTokens > 0) {
-                add(ContextSegment(ContextSegmentKind.FREE_SPACE, freeTokens))
-            }
-        }
+    val segments: List<ContextSegment> get() = statsDerived.segments
 
     /** 本会话累计用量的估算费用（元）。 */
     val usageCost: Double
@@ -309,13 +283,9 @@ data class ContextStats(
      *
      * Only meaningful when at least one hit was actually reported; providers that
      * omit cache fields leave [usageCacheHitTokens] at zero and must not show 0%.
+     * Rust `context_stats` computes it.
      */
-    val usageCacheHitRatio: Float?
-        get() = if (usagePromptTokens > 0 && usageCacheHitTokens > 0) {
-            (usageCacheHitTokens.toFloat() / usagePromptTokens).coerceIn(0f, 1f)
-        } else {
-            null
-        }
+    val usageCacheHitRatio: Float? get() = statsDerived.usageCacheHitRatio
 }
 
 /** 展示模型；M4 接入 Room 后由实体映射而来。 */

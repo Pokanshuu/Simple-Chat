@@ -8,20 +8,25 @@ import com.simplechat.app.data.Res
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.TITLE_MAX_TOKENS
 import com.simplechat.app.data.TitlePlanAction
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.data.cleanGeneratedTitle
 import com.simplechat.app.data.createLatestReminder
 import com.simplechat.app.data.planTitleGeneration
-import com.simplechat.app.data.shouldRequestServerTitle
 import com.simplechat.app.data.titleSystemPrompt
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.MessageContent
-import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ModelInfo
 import com.simplechat.app.net.OutMessageDto
+import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.anthropic.AnthropicRequest
+import com.simplechat.app.net.effectiveModelId
 import com.simplechat.app.net.headersFor
 import com.simplechat.app.net.isOfficialDeepSeekEndpoint
+import com.simplechat.core.promptPlan
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -95,31 +100,10 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
     val officialDeepSeek = isOfficialDeepSeekEndpoint(route.baseUrl)
     /*
      * 系统提示词只放**不随时间变化**的内容（用户预设、压缩摘要、模型切换说明）。
-     * 日期/时刻一律走尾部注记：写进 `system` 会让服务端在本地零点之后
-     * 从第一个 token 起失配，整段历史重新 prefill（1.2.5 的真实事故）。
+     * 顺序、分隔符、空白裁剪与尾部注记分支由 Rust `prompt_assembly::plan` 统一
+     * 计算；日期/时刻文本本身仍由宿主本地化。日期写进 `system` 会让服务端在
+     * 本地零点之后从第一个 token 起失配，整段历史重新 prefill（1.2.5 的真实事故）。
      */
-    val system = buildString {
-        append(options.composedSystemPrompt(presets))
-        if (headContext.isNotBlank()) appendLine().appendLine(headContext)
-        if (modelSwitchContext != null) appendLine().appendLine(modelSwitchContext)
-        if (active != null && active.summary.isNotBlank()) {
-            if (isNotEmpty()) appendLine().appendLine()
-            append(Res.get(R.string.prompt_recap_intro))
-            append(active.summary)
-        }
-    }
-    /*
-     * 官方 DeepSeek 的日期与星期由 `latest_reminder` 提供（flash 走提醒消息、
-     * 其余模型走尾部注记），这里只补时刻等它没有的内容；其他端点没有提醒，
-     * 由注记自带日期，时间感知关闭时退回日期锚点。
-     */
-    val timeNote = if (officialDeepSeek) {
-        turnTailNoteImpl(today = today, includeDate = false, includeWeekday = false, dateFromReminder = true)
-    } else {
-        turnTailNoteImpl(today = today)
-    }
-    val requestTitle = shouldRequestTitleImpl()
-
     /*
      * 续写时把这条 assistant 从历史里摘出去：它要以**末尾前缀**的身份出现，
      * 留在历史里就是同一轮回答发了两遍，服务端会把它当成两个不同的回答。
@@ -147,14 +131,47 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
             preserveTurnWhenAttachmentsSkippedImpl(message, outgoing)
         }
 
+    val promptPlan = buildPromptPlan(
+        PromptPlanRequest(
+            protocol = "ANTHROPIC",
+            presets = presets.map { PromptPresetInput(it.id, it.content) },
+            enabledPresetIds = options.enabledPresetIds,
+            systemPrompt = options.systemPrompt,
+            banEnglishThinking = options.banEnglishThinking,
+            headContext = headContext,
+            modelSwitchContext = modelSwitchContext,
+            recapIntro = Res.get(R.string.prompt_recap_intro),
+            summary = active?.summary,
+            officialDeepSeek = officialDeepSeek,
+            memoryText = memoryText,
+            messages = preparedPath.map { message ->
+                PromptMessageInput(
+                    id = message.id,
+                    role = if (message.role == MessageRole.USER) "user" else "assistant",
+                    content = message.content,
+                    sendable = true,
+                    hasAttachments = message.role == MessageRole.USER && message.attachments.isNotEmpty(),
+                )
+            },
+        )
+    )
+    val timeNote = turnTailNoteImpl(
+        today = today,
+        includeDate = promptPlan.tailNote.includeDate,
+        includeWeekday = promptPlan.tailNote.includeWeekday,
+        dateFromReminder = promptPlan.tailNote.dateFromReminder,
+    )
     /*
      * 跨对话记忆：与 OpenAI 通道同一策略 —— 只拼在**最后一条 user 消息**前，
-     * 历史与落库内容都不动。
+     * 历史与落库内容都不动。目标消息与分隔/空白规则由 Rust 计算，这里只把
+     * Rust 给出的前缀贴到目标消息上。
      */
-    val path = if (memoryText.isNotBlank() && lastUserId != null) {
+    val memoryTargetId = promptPlan.memoryMessageId
+        ?.takeIf { promptPlan.memoryPrefix.isNotEmpty() }
+    val path = if (memoryTargetId != null) {
         preparedPath.map { message ->
-            if (message.role == MessageRole.USER && message.id == lastUserId) {
-                message.copy(content = "$memoryText\n\n${message.content}")
+            if (message.role == MessageRole.USER && message.id == memoryTargetId) {
+                message.copy(content = promptPlan.memoryPrefix + message.content)
             } else {
                 message
             }
@@ -164,9 +181,11 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
     }
 
     /*
-     * 官方域才发 DeepSeek 扩展字段（搜索工具 / 服务端标题 /
-     * latest_reminder 角色 / thinking.type=disabled）。自建网关或 Claude 兼容中转
-     * 遇到这些会 400，而不是"忽略" —— 见 `buildAnthropicRequest` 的说明。
+     * 官方域才发 DeepSeek 扩展字段（搜索工具 / latest_reminder 角色 /
+     * thinking.type=disabled）。自建网关或 Claude 兼容中转遇到这些会 400，
+     * 而不是"忽略" —— 见 `buildAnthropicRequest` 的说明。
+     * 官方内联标题扩展已停用：主请求恒 `requestTitle=false`，标题在回复落地后
+     * 由当前对话模型本地生成（见 docs/TITLE-GENERATION.md）。
      */
     /*
      * 时间上下文：官方 DeepSeek 的 `latest_reminder` 已带日期与星期，
@@ -176,12 +195,12 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
      */
     return buildAnthropicRequest(
         model = options.model.id,
-        systemPrompt = system,
+        systemPrompt = promptPlan.anthropicSystem,
         path = path,
         searchEnabled = searchRequested,
         reasoningEffort = options.model.resolveReasoningEffort(options.reasoningEffort),
         thinkingEnabled = options.thinkingEnabled,
-        requestTitle = requestTitle,
+        requestTitle = false,
         latestReminder = latestReminderImpl(),
         maxTokens = options.maxTokens,
         outputLimit = options.model.maxOutputTokens,
@@ -196,7 +215,6 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
         topP = options.topP.toDouble(),
     ).also { request ->
         if (request.messages.none { it.role == "user" }) throw com.simplechat.app.data.AppTextException(R.string.error_no_sendable_messages)
-        if (request.title != null) serverTitleRequestedFor = currentConversationId
     }
 }
 
@@ -227,26 +245,19 @@ internal suspend fun ChatViewModel.latestReminderImpl(): String {
 }
 
 /**
- * 这一轮要不要请服务端顺手起个标题。
+ * 用**当前对话模型**给会话起标题。
  *
- * 三条护栏与 [maybeGenerateTitle] 完全一致：只在首轮、只在标题还是兜底值、
- * 每个会话只试一次。区别只是"谁来起名"（服务端 vs 自己再发一轮请求）。
- */
-internal fun ChatViewModel.shouldRequestTitleImpl(): Boolean = shouldRequestServerTitle(
-    conversationId = currentConversationId,
-    requestedFor = serverTitleRequestedFor,
-    messages = messages.map { it.role.name to it.content },
-    currentTitle = currentConversationTitle,
-    fallbackDefault = Res.get(R.string.conversation_default_title),
-)
-
-/**
- * 用 flash 档模型给会话起标题。
+ * 官方内联标题扩展已停用（主请求不再带 `requestTitle`，也不请求
+ * `DeepSeekTitle`/Anthropic `title`）：首轮回复落地后，按当前 profile 与当前
+ * 实际生效的协议，静默发一次**最小标题请求**（见 [titleRequestChannel] /
+ * [titleAnthropicRequest]，以及 `docs/TITLE-GENERATION.md`）。
  *
  * 三条护栏，任何一条不满足就安静退出：
  * 1. **只在首轮**（会话里只有一条用户消息）—— 聊开了再改名字会让人莫名其妙；
  * 2. **标题还没被人改过** —— 用户自己改的名字永远优先；
  * 3. 每个会话只尝试一次。
+ *
+ * 失败一律静默：任何异常、空输出、清洗后为空都保留兜底标题。
  */
 internal fun ChatViewModel.maybeGenerateTitleImpl(conversationId: String) {
     val plan = planTitleGeneration(
@@ -272,27 +283,44 @@ internal fun ChatViewModel.maybeGenerateTitleImpl(conversationId: String) {
     }
     val material = plan.material
     val fallback = plan.fallback
-    val model = titleModelImpl()
+    /*
+     * 标题跟着**当前对话**走：当前模型（经与服务端路由一致的 wire 归一，如官方
+     * 端点把别名换成 deepseek-flash）、当前 profile 的 baseUrl/API Key/headers，
+     * 按当前实际生效的协议发最小请求。当前模型可能比 flash 贵/慢，但每个会话只在
+     * 首轮成功后发一次，且 max_tokens=32、不思考、不带工具/历史。
+     */
+    val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
+    val model = settings.model.copy(id = effectiveModelId(baseUrl, settings.model.id))
+    val officialDeepSeek = isOfficialDeepSeekEndpoint(baseUrl)
+    val requestStyle = apiStyle
+    val channel = titleRequestChannel(requestStyle)
+    val systemPrompt = titleSystemPrompt()
 
     titleJob = viewModelScope.launch {
         val collected = StringBuilder()
         runCatching {
-            chatApi.streamChat(
-                apiStyle = if (apiStyle == ApiStyle.OPENAI_RESPONSES) apiStyle else ApiStyle.OPENAI,
-                baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl },
-                apiKey = stored.apiKey,
-                model = model,
-                messages = listOf(
-                    OutMessageDto(role = "system", content = MessageContent.text(titleSystemPrompt())),
-                    OutMessageDto(role = "user", content = MessageContent.text(material)),
-                ),
-                // 起标题不需要思考，也不该等它想
-                thinkingEnabled = false,
-                maxTokens = TITLE_MAX_TOKENS,
-                temperature = 0.3,
-                extraHeaders = providerKind.headersFor(openCodeSessionId),
-            ).collect { event ->
-                if (event is StreamEvent.Content) collected.append(event.text)
+            when (channel) {
+                // OPENAI / OPENAI_RESPONSES：走实际协议，不再无条件压成 OPENAI。
+                TitleRequestChannel.OPENAI -> chatApi.streamChat(
+                    apiStyle = requestStyle,
+                    baseUrl = baseUrl,
+                    apiKey = stored.apiKey,
+                    model = model,
+                    messages = titleChatMessages(systemPrompt, material),
+                    // 起标题不需要思考，也不该等它想
+                    thinkingEnabled = false,
+                    maxTokens = TITLE_MAX_TOKENS,
+                    temperature = 0.3,
+                    extraHeaders = providerKind.headersFor(openCodeSessionId),
+                ).collect { event -> collected.append(titleTextFromEvent(event)) }
+
+                // ANTHROPIC：最小单轮请求，不请求内联 title、不带工具/附件。
+                TitleRequestChannel.ANTHROPIC -> chatApi.streamMessage(
+                    baseUrl = baseUrl,
+                    apiKey = stored.apiKey,
+                    request = titleAnthropicRequest(model, systemPrompt, material, officialDeepSeek),
+                    extraHeaders = providerKind.headersFor(openCodeSessionId),
+                ).collect { event -> collected.append(titleTextFromEvent(event)) }
             }
         }
 
@@ -307,16 +335,68 @@ internal fun ChatViewModel.maybeGenerateTitleImpl(conversationId: String) {
     }
 }
 
+// ── 标题请求的协议选择与构造：纯函数，有单测（TitleRequestTest） ──────────
+
+/** 标题请求实际走的通道：跟随当前对话解析后的协议，不按服务商或模型另挑通道。 */
+internal enum class TitleRequestChannel { OPENAI, ANTHROPIC }
+
+internal fun titleRequestChannel(apiStyle: ApiStyle): TitleRequestChannel = when (apiStyle) {
+    ApiStyle.ANTHROPIC -> TitleRequestChannel.ANTHROPIC
+    ApiStyle.OPENAI, ApiStyle.OPENAI_RESPONSES -> TitleRequestChannel.OPENAI
+}
+
 /**
- * 起标题用哪个模型：当前服务商里**带 flash 的那个**。
+ * OpenAI / Responses 标题请求的消息：只有极简 system + user 两条。
  *
- * 起标题是"短、快、便宜"的活。用主力大模型既慢又贵，
- * 而且大模型更容易把标题写成一段小作文。目录里没有 flash 档就退回当前模型。
+ * 不带历史、工具、附件、记忆、时间注记；`streamChat` 的 `apiStyle` 由调用方传
+ * 当前解析后的协议（OPENAI 或 OPENAI_RESPONSES），`thinkingEnabled=false`、
+ * `maxTokens=32`、`temperature=0.3`。
  */
-internal fun ChatViewModel.titleModelImpl(): ModelInfo {
-    val catalog = models.ifEmpty { ModelCatalog.knownModels(providerKind) }
-    return catalog.firstOrNull { it.id.contains("flash", ignoreCase = true) }
-        ?: settings.model
+internal fun titleChatMessages(systemPrompt: String, material: String): List<OutMessageDto> = listOf(
+    OutMessageDto(role = "system", content = MessageContent.text(systemPrompt)),
+    OutMessageDto(role = "user", content = MessageContent.text(material)),
+)
+
+/**
+ * Anthropic 标题请求：最小单轮，关思考/搜索/服务端工具/附件，且**不请求内联 title**。
+ *
+ * `deepSeekExtensions` 只按官方端点判定（决定 `thinking.type=disabled` 与采样字段），
+ * 但 `allowServerTools=false` 使扩展工具不成立，请求不会带 `title` 字段，也不带
+ * `deepseek_*` 工具。官方 DeepSeek Anthropic 路由与第三方 Claude 路由共用这一构造。
+ */
+internal fun titleAnthropicRequest(
+    model: ModelInfo,
+    systemPrompt: String,
+    material: String,
+    officialDeepSeekEndpoint: Boolean,
+): AnthropicRequest = buildAnthropicRequest(
+    model = model.id,
+    systemPrompt = systemPrompt,
+    path = listOf(UiMessage("title-user", MessageRole.USER, material)),
+    searchEnabled = false,
+    thinkingEnabled = false,
+    requestTitle = false,
+    latestReminder = null,
+    maxTokens = TITLE_MAX_TOKENS,
+    deepSeekExtensions = officialDeepSeekEndpoint,
+    allowServerTools = false,
+    includeAttachments = false,
+    temperature = 0.3,
+)
+
+/**
+ * 从标题请求的流事件里取正文。
+ *
+ * OpenAI / Responses 通道吐 [StreamEvent.Content]；Anthropic 块通道吐
+ * [StreamEvent.TextDelta]（极少数服务端会把首段文本放在 `content_block_start` 的
+ * [StreamEvent.BlockStart] 里），两种都要收 —— 只认 `Content` 会让 Anthropic 路由的
+ * AI 标题永远为空。思考/工具/停止/错误一律不参与标题文本。
+ */
+internal fun titleTextFromEvent(event: StreamEvent): String = when (event) {
+    is StreamEvent.Content -> event.text
+    is StreamEvent.TextDelta -> event.text
+    is StreamEvent.BlockStart -> (event.block as? ReplyBlock.Text)?.text.orEmpty()
+    else -> ""
 }
 
 internal suspend fun ChatViewModel.buildRequestMessagesImpl(
@@ -325,35 +405,13 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
     visualFollowUp: Attachment? = null,
 ): List<OutMessageDto> {
     skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
-    val request = mutableListOf<OutMessageDto>()
-    /*
-     * 跨对话记忆只拼在**最后一条 user 消息**的发送内容前：落库消息保持原样，
-     * 历史也不动（改了历史会让每轮前缀都变，缓存与可复现性一起丢）。
-     */
-    if (research.isNotBlank()) request += OutMessageDto("system", MessageContent.text(research))
-    modelSwitchedFrom(messages, options.model.id)?.let { previousModel ->
-        request += OutMessageDto("system", MessageContent.text(
-            Res.get(R.string.model_switch_context, previousModel, options.model.id),
-        ))
-    }
-
-    val system = options.composedSystemPrompt(presets)
-    if (system.isNotBlank()) {
-        request += OutMessageDto(role = "system", content = MessageContent.text(system))
-    }
-
     /*
      * 压缩摘要以 system 身份插在最前，并跳过被它覆盖的那些 slot。
      * 这是「只改变发给 API 的内容」的落点 —— 本地消息一条没动。
      */
     val active = validCompaction(messages, compaction)
-    if (active != null && active.summary.isNotBlank()) {
-        request += OutMessageDto(
-            role = "system",
-            content = MessageContent.text(
-                Res.get(R.string.prompt_recap_intro) + active.summary,
-            ),
-        )
+    val modelSwitchContext = modelSwitchedFrom(messages, options.model.id)?.let { previousModel ->
+        Res.get(R.string.model_switch_context, previousModel, options.model.id)
     }
 
     // 顺序规则见 `orderedOutgoingMessages`（纯函数，有单测钉死）
@@ -364,7 +422,7 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
     )
     val lastUser = outgoingMessages.lastOrNull { it.role == MessageRole.USER }
     val lastUserId = lastUser?.id
-    outgoingMessages.forEach { message ->
+    val prepared = outgoingMessages.map { message ->
         /*
          * 空消息不发：历史里出错/被中断的 assistant、既没正文也没附件的 user
          * 是可能存在的，而部分兼容网关对空 `content` 直接 400 ——
@@ -375,30 +433,138 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
             else prepareOutgoingUserImpl(message.withVisualFollowUp(lastUserId, visualFollowUp), route, options.model)
         } else message
         val sendable = preserveTurnWhenAttachmentsSkippedImpl(message, outgoing)
-        if (!isSendableOutgoing(sendable)) return@forEach
-        val body = if (
-            memoryText.isNotBlank() && message.role == MessageRole.USER && message.id == lastUserId
-        ) {
-            "$memoryText\n\n${sendable.content}"
-        } else {
-            sendable.content
-        }
-        request += OutMessageDto(
+        PromptMessageInput(
+            id = message.id,
             role = if (message.role == MessageRole.USER) "user" else "assistant",
+            content = sendable.content,
+            sendable = isSendableOutgoing(sendable),
+            hasAttachments = message.role == MessageRole.USER && sendable.attachments.isNotEmpty(),
+        ) to sendable.attachments
+    }
+    /*
+     * 系统块顺序（research → 模型切换 → 组合系统提示词 → 压缩摘要）、
+     * 空消息过滤与跨对话记忆（只拼在**最后一条 user 消息**前，且仅当它可发送）
+     * 全部由 Rust `prompt_assembly::plan` 决定；落库消息与历史保持原样。
+     */
+    val promptPlan = buildPromptPlan(
+        PromptPlanRequest(
+            protocol = "OPENAI",
+            presets = presets.map { PromptPresetInput(it.id, it.content) },
+            enabledPresetIds = options.enabledPresetIds,
+            systemPrompt = options.systemPrompt,
+            banEnglishThinking = options.banEnglishThinking,
+            modelSwitchContext = modelSwitchContext,
+            recapIntro = Res.get(R.string.prompt_recap_intro),
+            summary = active?.summary,
+            research = research,
+            memoryText = memoryText,
+            messages = prepared.map { it.first },
+        )
+    )
+    val sendablePrepared = prepared.filter { it.first.sendable }
+    val request = mutableListOf<OutMessageDto>()
+    promptPlan.systemBlocks.forEach { block ->
+        request += OutMessageDto(role = block.role, content = MessageContent.text(block.text))
+    }
+    promptPlan.messages.forEachIndexed { index, message ->
+        request += OutMessageDto(
+            role = message.role,
             /*
              * 只有 user 消息可能带图；组装规则见 `userContent`
              * （无附件 → 纯字符串；只有文本附件 → 纯字符串；有图 → content 数组）。
              *
              * 生图结果不直接放在 assistant 消息里；需要看图时只附到本轮 user 消息。
              */
-            content = if (message.role != MessageRole.USER || sendable.attachments.isEmpty()) {
-                MessageContent.text(body)
+            content = if (message.role != "user" || !message.hasAttachments) {
+                MessageContent.text(message.text)
             } else {
-                userContent(body, sendable.attachments)
+                userContent(message.text, sendablePrepared[index].second)
             },
         )
     }
 
-    if (request.none { it.role == "user" }) throw com.simplechat.app.data.AppTextException(R.string.error_no_sendable_messages)
+    if (!promptPlan.hasUser) throw com.simplechat.app.data.AppTextException(R.string.error_no_sendable_messages)
     return request
+}
+
+// ---------------------------------------------------------------------------
+// Prompt assembly FFI adapter (P0-5)
+// ---------------------------------------------------------------------------
+
+@Serializable
+internal data class PromptPresetInput(val id: String, val content: String)
+
+@Serializable
+internal data class PromptMessageInput(
+    val id: String,
+    val role: String,
+    val content: String,
+    val sendable: Boolean,
+    val hasAttachments: Boolean = false,
+)
+
+@Serializable
+internal data class PromptPlanRequest(
+    val protocol: String,
+    val presets: List<PromptPresetInput> = emptyList(),
+    val enabledPresetIds: List<String> = emptyList(),
+    val systemPrompt: String = "",
+    val banEnglishThinking: Boolean = false,
+    val headContext: String = "",
+    val modelSwitchContext: String? = null,
+    val recapIntro: String = "",
+    val summary: String? = null,
+    val research: String = "",
+    val officialDeepSeek: Boolean = false,
+    val memoryText: String = "",
+    val messages: List<PromptMessageInput> = emptyList(),
+)
+
+@Serializable
+internal data class PromptSystemBlock(
+    val role: String,
+    val kind: String,
+    val text: String,
+)
+
+@Serializable
+internal data class PromptMessagePlan(
+    val id: String,
+    val role: String,
+    val text: String,
+    val hasAttachments: Boolean = false,
+)
+
+@Serializable
+internal data class PromptTailNote(
+    val includeDate: Boolean,
+    val includeWeekday: Boolean,
+    val dateFromReminder: Boolean,
+)
+
+@Serializable
+internal data class PromptPlan(
+    val protocol: String,
+    val presetContents: List<String> = emptyList(),
+    val presetPromptText: String = "",
+    val composedSystemPrompt: String = "",
+    val banEnglishPrompt: String = "",
+    val systemBlocks: List<PromptSystemBlock> = emptyList(),
+    val anthropicSystem: String = "",
+    val messages: List<PromptMessagePlan> = emptyList(),
+    val hasUser: Boolean = false,
+    val memoryMessageId: String? = null,
+    val memoryPrefix: String = "",
+    val tailNote: PromptTailNote,
+)
+
+/**
+ * Thin Kotlin adapter over Rust `prompt_assembly::plan`. All ordering, joining,
+ * blank checks, memory targeting and tail-note selection live in Rust; this
+ * only serializes the host-collected/localized inputs and decodes the plan.
+ */
+internal fun buildPromptPlan(request: PromptPlanRequest): PromptPlan {
+    val raw = promptPlan(apiProfileJson.encodeToString(request))
+        ?: error("Native prompt plan returned null")
+    return apiProfileJson.decodeFromString(raw)
 }

@@ -12,12 +12,11 @@ use crate::anthropic_content::{
 };
 use crate::anthropic_sampling;
 use crate::anthropic_turns::{sanitize_turns, TurnMessage};
+use crate::tool_definitions;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 const DEEPSEEK_FLASH: &str = "deepseek-flash";
-const DEEPSEEK_WEB_SEARCH: &str = "deepseek_web_search";
-const DEEPSEEK_READ_URL: &str = "deepseek_read_url";
 const ROLE_USER: &str = "user";
 const ROLE_ASSISTANT: &str = "assistant";
 const ROLE_REMINDER: &str = "latest_reminder";
@@ -60,11 +59,6 @@ struct RequestInput {
     adaptive_explicit_display: bool,
     adaptive_can_disable_thinking: bool,
     default_system_prompt: String,
-    server_search_instruction: String,
-    image_tool_instruction: String,
-    image_tool_name: String,
-    image_tool_description: String,
-    image_tool_schema: Option<Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -82,13 +76,6 @@ struct FollowUpInput {
     runtime_instruction: String,
     native_search_enabled: bool,
     native_fetch_enabled: bool,
-    web_definitions: Vec<Value>,
-    fetch_tool_name: String,
-    web_tool_instruction: String,
-    web_answer_instruction: String,
-    image_answer_instruction: String,
-    server_search_instruction: String,
-    image_tool_name: String,
 }
 
 fn has_http_link(text: &str) -> bool {
@@ -180,17 +167,24 @@ fn build_tools(request: &RequestInput, flash_extensions: bool) -> Vec<Value> {
         if !request.generate_image_tool
             && latest_user.is_some_and(|message| has_http_link(&message.content))
         {
-            tools.push(json!({"type": "deepseek_read_url", "name": "deepseek_read_url"}));
+            tools.push(json!({
+                "type": tool_definitions::DEEPSEEK_READ_URL,
+                "name": tool_definitions::DEEPSEEK_READ_URL,
+            }));
         }
         if request.search_enabled && (!request.generate_image_tool || request.thinking_enabled) {
-            tools.push(json!({"type": "deepseek_web_search", "name": "deepseek_web_search"}));
+            tools.push(json!({
+                "type": tool_definitions::DEEPSEEK_WEB_SEARCH,
+                "name": tool_definitions::DEEPSEEK_WEB_SEARCH,
+            }));
         }
     }
     if request.generate_image_tool {
+        let definition = tool_definitions::image_tool_definition();
         tools.push(json!({
-            "name": request.image_tool_name,
-            "description": request.image_tool_description,
-            "input_schema": request.image_tool_schema.clone().unwrap_or(Value::Null),
+            "name": definition["name"],
+            "description": definition["description"],
+            "input_schema": definition["parameters"],
         }));
     }
     tools
@@ -209,12 +203,12 @@ fn with_tool_system(request: &RequestInput, system: &str, tools: &[Value]) -> St
     let mut instructions = Vec::new();
     if tools
         .iter()
-        .any(|tool| tool["name"].as_str() == Some(DEEPSEEK_WEB_SEARCH))
+        .any(|tool| tool["name"].as_str() == Some(tool_definitions::DEEPSEEK_WEB_SEARCH))
     {
-        instructions.push(request.server_search_instruction.as_str());
+        instructions.push(tool_definitions::SERVER_SEARCH_INSTRUCTION);
     }
     if request.generate_image_tool {
-        instructions.push(request.image_tool_instruction.as_str());
+        instructions.push(tool_definitions::IMAGE_TOOL_INSTRUCTION);
     }
     let tool_instructions = instructions
         .into_iter()
@@ -259,10 +253,10 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
     let existing_tools = request["tools"].as_array().cloned().unwrap_or_default();
     let had_web_search = existing_tools
         .iter()
-        .any(|tool| tool["name"].as_str() == Some(DEEPSEEK_WEB_SEARCH));
+        .any(|tool| tool["name"].as_str() == Some(tool_definitions::DEEPSEEK_WEB_SEARCH));
     let mut system = request["system"].as_str().unwrap_or("").to_string();
     if !input.native_search_enabled && had_web_search {
-        let suffix = format!("\n\n{}", input.server_search_instruction);
+        let suffix = format!("\n\n{}", tool_definitions::SERVER_SEARCH_INSTRUCTION);
         if let Some(index) = system.rfind(&suffix) {
             system.replace_range(index..index + suffix.len(), "");
         }
@@ -276,9 +270,9 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
         }
         let name = tool["name"].as_str().unwrap_or("");
         let keep = match name {
-            DEEPSEEK_WEB_SEARCH => input.native_search_enabled,
-            DEEPSEEK_READ_URL => input.native_fetch_enabled,
-            _ if name == input.image_tool_name => input.image_offered,
+            name if name == tool_definitions::DEEPSEEK_WEB_SEARCH => input.native_search_enabled,
+            name if name == tool_definitions::DEEPSEEK_READ_URL => input.native_fetch_enabled,
+            _ if name == tool_definitions::GENERATE_IMAGE_NAME => input.image_offered,
             _ => true,
         };
         if keep {
@@ -286,9 +280,9 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
         }
     }
     if input.offer {
-        for definition in &input.web_definitions {
+        for definition in tool_definitions::web_tool_definitions() {
             let name = definition["name"].as_str().unwrap_or("");
-            let include = if name == input.fetch_tool_name {
+            let include = if name == tool_definitions::INDEPENDENT_FETCH_NAME {
                 input.fetch
             } else {
                 input.search
@@ -296,8 +290,8 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
             if include {
                 tools.push(json!({
                     "name": name,
-                    "description": definition["description"].clone(),
-                    "input_schema": definition["parameters"].clone(),
+                    "description": definition["description"],
+                    "input_schema": definition["parameters"],
                 }));
             }
         }
@@ -317,12 +311,12 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
     outgoing.extend(input.messages);
     let mut notes = Vec::new();
     if input.offer {
-        notes.push(input.web_tool_instruction.as_str());
+        notes.push(tool_definitions::WEB_TOOL_INSTRUCTION);
     } else if input.web_used {
-        notes.push(input.web_answer_instruction.as_str());
+        notes.push(tool_definitions::WEB_ANSWER_INSTRUCTION);
     }
     if input.image_handled {
-        notes.push(input.image_answer_instruction.as_str());
+        notes.push(tool_definitions::IMAGE_ANSWER_INSTRUCTION);
     }
     if !input.runtime_instruction.trim().is_empty() {
         notes.push(input.runtime_instruction.as_str());
@@ -362,12 +356,21 @@ pub fn plan(input_json: &str) -> Option<String> {
                 content: message_content(&user_message(message, request.include_attachments)),
             });
         } else {
-            let deep_seek_blocks = flash_extensions
-                && message
-                    .model
-                    .as_deref()
-                    .is_none_or(|model| model == request.model);
-            let content = assistant_message(message, keep_thinking, deep_seek_blocks);
+            /*
+             * 历史投影只发送最终回答正文。
+             *
+             * 不再回放旧轮的 thinking、search/open 过程、工具调用/结果，也不再回放
+             * 带签名的 read_link 块：
+             * - 官方 Web Tools「Multi-turn」把历史里只保留回答文本作为默认行为（旧搜索/
+             *   思考不进入后续上下文）；chat-demo 额外回放 signed read_link 是为了跨轮恢复
+             *   已抓取网页正文。我们不保留该块，避免旧工具轨迹污染模型、模型/协议切换后
+             *   残留工具块或前缀随历史变化；旧网页结论已写在当轮回答里。
+             * - 工具块一旦省略就必须整对省略（Anthropic 的 tool_use/tool_result、OpenAI 的
+             *   tool_calls/tool 都只在保留时要求配对），只留 text 块是合法历史。
+             * - 当前轮内的工具循环不经这里：它走 `follow_up` 与末尾的 `prefix`（续写），
+             *   仍按协议保留 thinking 与工具块。
+             */
+            let content = assistant_message(message, false, false);
             if content.as_array().is_some_and(|blocks| !blocks.is_empty()) {
                 turns.push(TurnMessage {
                     role: ROLE_ASSISTANT.to_string(),

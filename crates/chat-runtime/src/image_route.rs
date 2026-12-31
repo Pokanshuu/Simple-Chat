@@ -1,8 +1,6 @@
 //! Image model normalization, native adapter selection and image API URL rules
 //! (Round 211).
 
-use regex::Regex;
-use std::sync::OnceLock;
 use url::Url;
 
 const GEMINI_INTERACTIONS: [&str; 4] = [
@@ -13,19 +11,7 @@ const GEMINI_INTERACTIONS: [&str; 4] = [
 ];
 const GEMINI_IMAGE_EXTRA: &str = "gemini-2.5-flash-image";
 
-fn preview_suffix() -> &'static Regex {
-    static CELL: OnceLock<Regex> = OnceLock::new();
-    CELL.get_or_init(|| {
-        Regex::new(r"-preview(?:-\d{2}-\d{2,4})?$").expect("valid Gemini preview suffix regex")
-    })
-}
-
-pub fn normalized_gemini_model(id: &str) -> String {
-    let lower = id.to_lowercase();
-    let stripped = lower.strip_prefix("google/").unwrap_or(&lower);
-    let stripped = stripped.strip_prefix("models/").unwrap_or(stripped);
-    preview_suffix().replace_all(stripped, "").into_owned()
-}
+pub use chat_core::model_registry::normalized_gemini_model;
 
 pub fn uses_gemini_interactions(model: &str) -> bool {
     let normalized = normalized_gemini_model(model);

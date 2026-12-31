@@ -237,4 +237,80 @@ class ExternalBackupTest {
         assertEquals(ExternalBackup.Source.SIMPLE_CHAT, parsed.source)
         assertTrue(parsed.file.conversations.isEmpty())
     }
+
+    @Test
+    fun `own single-file backup fills old defaults and gates the version`() {
+        // 旧备份缺 version 时按当前版本 2；消息/会话缺省由 Rust `ownBackupFilePlan` 补齐。
+        val legacy = """
+            {"format":"simplechat-backup","exportedAt":1,"conversations":[
+                {"id":"c1","title":"旧","mode":"CREATIVE","createdAt":1,"updatedAt":2,
+                 "messages":[{"id":"m1","role":"user","content":"你好","createdAt":3}]}
+            ]}
+        """.trimIndent()
+        val parsed = ExternalBackup.parse(legacy.toByteArray())
+        assertEquals(ExternalBackup.Source.SIMPLE_CHAT, parsed.source)
+        val conversation = parsed.file.conversations.single()
+        assertEquals("DEEPSEEK", conversation.provider)
+        assertEquals(true, conversation.memoryEnabled)
+        val message = conversation.messages.single()
+        assertEquals("DONE", message.status)
+        assertEquals(true, message.active)
+
+        // 版本门与流式路径同一套文案（v1 槽位模型不再兼容）。
+        val v1 = """{"format":"simplechat-backup","version":1,"exportedAt":1,"conversations":[]}"""
+        val error = assertThrows(IllegalStateException::class.java) { ExternalBackup.parse(v1.toByteArray()) }
+        assertEquals("Unsupported backup version 1 (expected 2)", error.message)
+
+        // 格式对但形态坏：不猜内容，按"认不出"报。
+        val malformed = """{"format":"simplechat-backup","version":2,"conversations":[]}"""
+        val bad = assertThrows(AppTextException::class.java) { ExternalBackup.parse(malformed.toByteArray()) }
+        assertEquals(R.string.err_unrecognised_file, bad.text.resId)
+    }
+
+    @Test
+    fun `own archive routes manifest and backup through the Rust plan`() {
+        val backup = """
+            {"format":"simplechat-backup","version":2,"exportedAt":7,"conversations":[
+                {"id":"c1","title":"归档会话","mode":"CREATIVE","createdAt":1,"updatedAt":2,
+                 "messages":[{"id":"m1","role":"user","content":"正文","createdAt":3}]}
+            ],"presets":[]}
+        """.trimIndent()
+        val parsed = ExternalBackup.parse(
+            zipOf(
+                "manifest.json" to """{"format":"simplechat-archive","version":1,"exportedAt":7,"conversations":1,"messages":1,"presets":0,"documents":0,"app":"SimpleChat"}""",
+                "backup.json" to backup,
+            ),
+        )
+        assertEquals(ExternalBackup.Source.SIMPLE_CHAT, parsed.source)
+        assertEquals("归档会话", parsed.file.conversations.single().title)
+        assertEquals("正文", parsed.file.conversations.single().messages.single().content)
+    }
+
+    @Test
+    fun `legacy deepseek archive still restores its simplechat user json`() {
+        val user = """
+            {"format":"simplechat-backup","version":2,"exportedAt":1,"conversations":[
+                {"id":"c1","title":"旧扩展","mode":"CREATIVE","createdAt":1,"updatedAt":2,
+                 "messages":[{"id":"m1","role":"user","content":"旧","createdAt":3}]}
+            ]}
+        """.trimIndent()
+        val parsed = ExternalBackup.parse(
+            zipOf(
+                "manifest.json" to """{"export_format_version":3,"simplechat_extension_version":1,"simplechat_backup":"user.json"}""",
+                "user.json" to user,
+            ),
+        )
+        assertEquals(ExternalBackup.Source.SIMPLE_CHAT, parsed.source)
+        assertEquals("旧扩展", parsed.file.conversations.single().title)
+
+        // 只有 format=simplechat-archive 而没有扩展标记的包不会被误判成 user.json。
+        val foreign = ExternalBackup.parse(
+            zipOf(
+                "manifest.json" to """{"format":"simplechat-archive","version":1}""",
+                "backup.json" to user,
+            ),
+        )
+        assertEquals(ExternalBackup.Source.SIMPLE_CHAT, foreign.source)
+        assertEquals("旧扩展", foreign.file.conversations.single().title)
+    }
 }

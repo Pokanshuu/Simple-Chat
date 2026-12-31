@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.db.CompactionEntity
 import com.simplechat.core.requestOrderingPlan
+import com.simplechat.app.net.isWithheldSearchAnswer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,6 +38,9 @@ private fun UiMessage.orderingRow(): JsonObject = buildJsonObject {
     put("contentBlank", content.isBlank())
     put("hasAttachments", attachments.isNotEmpty())
     put("deletedNavigation", deletedNavigation)
+    // 被联网守卫拦截的本地提示只用于展示，不是模型回答，永远不再回传给模型。
+    // 旧数据没有 stopReason 标记，按中英文守卫文案识别；新数据由收尾层写入标记。
+    put("contextExcluded", role == MessageRole.ASSISTANT && isWithheldSearchAnswer(content, stopReason))
     model?.let { put("model", it) }
 }
 

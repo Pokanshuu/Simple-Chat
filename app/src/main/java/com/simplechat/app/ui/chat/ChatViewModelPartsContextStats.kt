@@ -27,6 +27,9 @@ import com.simplechat.app.net.effectiveModelId
 import com.simplechat.app.net.ImageGenerationIntent
 import com.simplechat.app.net.imageGenerationIntent
 import com.simplechat.app.net.mentionsRecentGeneratedImage
+import com.simplechat.core.contextStatsPlan
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 // ChatViewModel 的「上下文统计 / 自动压缩判定 / 模型标题辅助」实现（internal 扩展函数；公开入口见 ChatViewModel.kt）。
 
@@ -63,7 +66,6 @@ internal fun ChatViewModel.initSettingsAndStatsImpl() {
                 webSearch = webSearch,
                 contextUsage = contextUsageTracker.state,
                 memoryEnabled = conversationMemoryEnabled,
-                webSearchAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH) ?: true,
                 imageGenerationAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_IMAGE_GENERATION) ?: true,
             )
         }
@@ -76,22 +78,18 @@ internal fun ChatViewModel.initSettingsAndStatsImpl() {
     }
 }
 
-internal fun ChatViewModel.emptyContextStatsImpl() = ContextStats(
-    usedTokens = 0,
-    windowTokens = settings.model.contextWindow,
-    messageCount = messages.size,
-    totalTokens = 0,
-    compactedTokenSaving = 0,
-    avgTtftMs = null,
-    avgTps = null,
-    totalThinkingSeconds = null,
-    hasCompaction = validCompaction(messages, compaction) != null,
-    autoCompactReserveTokens = compactionRecentTokenBudget(
-        settings.model.contextWindow,
-        null,
-        stored.autoCompactThresholdPercent,
-    ),
-)
+internal fun ChatViewModel.emptyContextStatsImpl(): ContextStats {
+    // 空快照也走同一套 Rust 口径：预留/阈值/预警/可用空间由 plan 一次算好。
+    val request = buildJsonObject {
+        put("windowTokens", settings.model.contextWindow)
+        put("autoCompactThresholdPercent", stored.autoCompactThresholdPercent)
+        put("messageCount", messages.size)
+        put("hasCompaction", validCompaction(messages, compaction) != null)
+    }
+    val raw = contextStatsPlan(request.toString())
+        ?: error("Native context stats plan returned null")
+    return contextStatsFromPlanJson(raw)
+}
 
 internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: Map<String, MessageWeight>): Pair<ContextStats, Map<String, MessageWeight>> {
     val messages = input.messages
@@ -100,7 +98,10 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
     val active = validCompaction(messages, input.compaction)
 
     // —— 实际会发给 API 的部分 ——
-    val configuredSystem = settings.composedSystemPrompt(presets).trim()
+    // 系统/预设拆分与拼装是 Rust 的单一规则（ContextUsage.systemPresetPlan）；
+    // 请求构造、提示词预览和这里共用，不再在 Kotlin 各抄一份。
+    val systemPlan = systemPresetPlan(settings, presets)
+    val configuredSystem = systemPlan.composedSystemPrompt.trim()
     val routeProviderKind = runCatching { ProviderKind.valueOf(input.route.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
     val baseUrl = input.route.baseUrl.ifBlank { routeProviderKind.defaultBaseUrl }
     val wireModelId = effectiveModelId(baseUrl, settings.model.id)
@@ -148,15 +149,12 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
         Res.get(R.string.model_switch_context, it, wireModelId)
     }
     // 系统与预设分开计量：真实请求里启用的预设排在最前，其余系统指令在后。
-    // 从完整系统文本的权重中扣掉预设部分（含连接词），保证总数与旧口径一致。
-    val presetPromptText = settings.enabledPresetContents(presets).joinToString("\n\n")
-    val presetTokens = TokenEstimate.of(presetPromptText)
+    // 预设文本来自 Rust 的拆分规则；从完整系统文本的权重中扣掉预设部分（含连接词）
+    // 与取整都在 contextStatsPlan 里完成，保证总数与旧口径一致。
+    val presetWeight = TokenEstimate.weight(systemPlan.presetPromptText)
     val systemPromptWeight = TokenEstimate.weight(systemText) +
         TokenEstimate.weight(headContext) +
         (modelSwitchContext?.let { TokenEstimate.weight(it) } ?: 0L)
-    val systemOnlyTokens = TokenEstimate.fromWeight(systemPromptWeight)
-        .minus(presetTokens)
-        .coerceAtLeast(0)
 
     val nowMillis = System.currentTimeMillis()
     val zone = java.time.ZoneId.systemDefault()
@@ -201,7 +199,7 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
             )
         }
     }
-    val runtimeTokens = TokenEstimate.ofAll(runtimeTexts.filter { it.isNotBlank() })
+    val runtimeWeight = runtimeTexts.filter { it.isNotBlank() }.sumOf { TokenEstimate.weight(it) }
 
     // 跨对话记忆只在它真正被拼进最新一条 user 消息时计入；未发送的预取、旧消息残留都不算。
     val latestOutgoingUserId = outgoing.lastOrNull { it.role == MessageRole.USER }?.id
@@ -210,34 +208,33 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
             it.messageId == latestOutgoingUserId &&
             input.route.crossChatMemory && input.route.crossChatMemoryLimit > 0 && input.memoryEnabled
     }?.text
-    val memoryTokens = injectedMemory?.takeIf { it.isNotBlank() }?.let {
-        TokenEstimate.of(it + "\n\n")
-    } ?: 0
+    val memoryWeight = injectedMemory?.takeIf { it.isNotBlank() }?.let {
+        TokenEstimate.weight(it + "\n\n")
+    } ?: 0L
 
     // 工具声明 + 工具/运行时说明 + 会回传的历史工具块 + 本轮临时工具调用。
     val toolEstimate = estimateToolContext(
         outgoing, settings, input.route, input.apiStyle, input.webSearch,
-        webSearchAllowed = input.webSearchAllowed,
         imageGenerationAllowed = input.imageGenerationAllowed,
     )
     val toolDeclarationTokens = toolEstimate.totalTokens
     val returnedToolHistoryTokens = toolHistoryTokens + input.contextUsage.liveToolHistoryTokens
-    val breakdown = usedContextSegments(
-        systemPromptTokens = systemOnlyTokens,
-        compactedTokens = TokenEstimate.fromWeight(summaryWeight),
-        messageTokens = TokenEstimate.fromWeight(messageWeight) + outgoing.size * 8,
-        attachmentTokens = attachmentTokens,
-        toolDeclarationTokens = toolDeclarationTokens,
-        toolHistoryTokens = returnedToolHistoryTokens,
-        presetTokens = presetTokens,
-        memoryTokens = memoryTokens,
-        runtimeTokens = runtimeTokens,
-    )
-    val usedTokens = breakdown.sumOf { it.tokens }
 
     val ttfts = messages.mapNotNull { it.ttftMs }
     val tpsList = messages.mapNotNull { it.tps }
     val thinking = messages.mapNotNull { it.reasoningSeconds }
+
+    // 本地总内容与压缩节省只收集原始权重；取整/折算/边界判断由 Rust plan 完成。
+    val totalContentWeight = weights.values.sumOf { it.weight }
+    val localAttachmentTokens = locallyStoredAttachmentTokens(messages)
+    val compactedBoundaryCut = if (active == null) -1 else messages.indexOfFirst { it.id == active.throughMessageId }
+    val compactedCovered = if (compactedBoundaryCut < 0) null else messages.take(compactedBoundaryCut + 1)
+    val compactedCoveredWeight = compactedCovered?.sumOf { message ->
+        weights[message.id]?.weight ?: TokenEstimate.weight(message.content)
+    }
+    val compactedCoveredAttachmentTokens = compactedCovered?.let { covered ->
+        attachmentTokenSummary(covered.flatMap { it.attachments }).tokens
+    } ?: 0
 
     /*
      * 服务端回报的用量：只算**有上报**的回复。老数据 tokensIn/out 为 null，
@@ -245,37 +242,42 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
      */
     val usageMessages = messages.filter { it.role == MessageRole.ASSISTANT && it.tokensIn != null }
 
-    return ContextStats(
-        usedTokens = usedTokens,
-        windowTokens = settings.model.contextWindow,
-        messageCount = messages.size,
-        totalTokens = TokenEstimate.fromWeight(weights.values.sumOf { it.weight }) +
-            locallyStoredAttachmentTokens(messages),
-        compactedTokenSaving = run {
-            if (active == null) return@run 0
-            val cut = messages.indexOfFirst { it.id == active.throughMessageId }
-            if (cut < 0) return@run 0
-            val covered = messages.take(cut + 1)
-            TokenEstimate.fromWeight(covered.sumOf { weights[it.id]?.weight ?: TokenEstimate.weight(it.content) }) +
-                attachmentTokenSummary(covered.flatMap { it.attachments }).tokens -
-                TokenEstimate.fromWeight(summaryWeight)
-        },
-        avgTtftMs = ttfts.takeIf { it.isNotEmpty() }?.average()?.toLong(),
-        avgTps = tpsList.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
-        totalThinkingSeconds = thinking.takeIf { it.isNotEmpty() }?.sum(),
-        hasCompaction = active != null,
-        usageReplies = usageMessages.size,
-        usagePromptTokens = usageMessages.sumOf { it.tokensIn ?: 0 },
-        usageCompletionTokens = usageMessages.sumOf { it.tokensOut ?: 0 },
-        usageCacheHitTokens = usageMessages.sumOf { it.cacheHitTokens ?: 0 },
-        breakdown = breakdown,
-        autoCompactReserveTokens = compactionRecentTokenBudget(
-            settings.model.contextWindow,
-            null,
-            input.autoCompactThresholdPercent,
-        ),
-        unknownAttachmentCount = attachmentSummary.unknownCount,
-    ) to weights
+    // 这里只做输入收集（消息/设置/压缩/路由/用量/tracker 原始值）；预算、拆分、
+    // 对账、分段与派生全部在 Rust `context_stats_plan` 完成，无 Kotlin fallback。
+    val request = buildJsonObject {
+        put("windowTokens", settings.model.contextWindow)
+        put("autoCompactThresholdPercent", input.autoCompactThresholdPercent)
+        put("memoryReserveTokens", 0)
+        put("systemPromptWeight", systemPromptWeight)
+        put("presetWeight", presetWeight)
+        put("summaryWeight", summaryWeight)
+        put("messageWeight", messageWeight)
+        put("outgoingMessageCount", outgoing.size)
+        put("runtimeWeight", runtimeWeight)
+        put("memoryWeight", memoryWeight)
+        put("attachmentTokens", attachmentTokens)
+        put("toolDeclarationTokens", toolDeclarationTokens)
+        put("toolHistoryTokens", returnedToolHistoryTokens)
+        put("totalContentWeight", totalContentWeight)
+        put("localAttachmentTokens", localAttachmentTokens)
+        compactedCoveredWeight?.let { put("compactedCoveredWeight", it) }
+        put("compactedCoveredAttachmentTokens", compactedCoveredAttachmentTokens)
+        put("messageCount", messages.size)
+        put("avgTtftMs", ttfts.takeIf { it.isNotEmpty() }?.average()?.toLong())
+        put("avgTps", tpsList.takeIf { it.isNotEmpty() }?.average()?.toFloat())
+        put("totalThinkingSeconds", thinking.takeIf { it.isNotEmpty() }?.sum())
+        put("hasCompaction", active != null)
+        put("usageReplies", usageMessages.size)
+        put("usagePromptTokens", usageMessages.sumOf { it.tokensIn ?: 0 })
+        put("usageCompletionTokens", usageMessages.sumOf { it.tokensOut ?: 0 })
+        put("usageCacheHitTokens", usageMessages.sumOf { it.cacheHitTokens ?: 0 })
+        put("unknownAttachmentCount", attachmentSummary.unknownCount)
+        put("baseWarningRatio", ContextWarningRatio)
+        put("baseDangerRatio", ContextDangerRatio)
+    }
+    val raw = contextStatsPlan(request.toString())
+        ?: error("Native context stats plan returned null")
+    return contextStatsFromPlanJson(raw) to weights
 }
 
 /**
@@ -299,7 +301,6 @@ internal data class StatsInput(
     val webSearch: Boolean,
     val contextUsage: TurnContextState,
     val memoryEnabled: Boolean,
-    val webSearchAllowed: Boolean,
     val imageGenerationAllowed: Boolean,
 )
 
@@ -329,7 +330,6 @@ internal suspend fun ChatViewModel.autoCompactBeforeStreamImpl(
         webSearch = webSearch,
         contextUsage = contextUsageTracker.state,
         memoryEnabled = conversationMemoryEnabled,
-        webSearchAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH) ?: true,
         imageGenerationAllowed = agentSession?.allows(AgentSessionSnapshot.TOOL_IMAGE_GENERATION) ?: true,
     )
     val stats = withContext(Dispatchers.Default) {
@@ -364,12 +364,15 @@ internal suspend fun ChatViewModel.autoCompactBeforeStreamImpl(
     return true
 }
 
-/** DeepSeek Flash 的官方扩展通道才会回传 read_link 工具历史。 */
-internal fun ChatViewModel.toolHistoryModelIdImpl(): String? {
-    val baseUrl = stored.baseUrl.ifBlank { providerKind.defaultBaseUrl }
-    if (apiStyle != ApiStyle.ANTHROPIC || !isOfficialDeepSeekEndpoint(baseUrl)) return null
-    return effectiveModelId(baseUrl, settings.model.id).takeIf { it == DEEPSEEK_FLASH }
-}
+/**
+ * 跨轮历史只发送最终回答正文，不再回放 signed read_link 等工具块（见 Rust `anthropic_request`）。
+ *
+ * 因此跨轮工具历史 token 恒为 0；保留这个入口让统计/压缩调用方无需分支，规则由 Rust
+ * `outgoingToolHistoryTokens` 与 `anthropic_request::plan` 单点决定。当前轮内尚未落库的
+ * 临时工具历史仍单独由 [ContextUsageTracker.liveToolHistoryTokens] 计量。
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun ChatViewModel.toolHistoryModelIdImpl(): String? = null
 
 /**
  * 发送前预算补上文件引用的正文成本。

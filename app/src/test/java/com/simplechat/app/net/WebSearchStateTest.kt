@@ -14,7 +14,6 @@ class WebSearchStateTest {
         manualSwitch: Boolean = false,
         activeProfileId: String = "p1",
         routeProfileId: String = "p1",
-        snapshotAllowsWebSearch: Boolean? = null,
     ) = webSearchPlan(
         baseUrl = baseUrl,
         modelId = modelId,
@@ -23,7 +22,6 @@ class WebSearchStateTest {
         manualSwitch = manualSwitch,
         activeProfileId = activeProfileId,
         routeProfileId = routeProfileId,
-        snapshotAllowsWebSearch = snapshotAllowsWebSearch,
     )
 
     @Test
@@ -65,28 +63,51 @@ class WebSearchStateTest {
     }
 
     @Test
-    fun `frozen snapshot overrides manual switch and blocks toggle`() {
-        val denied = state(
+    fun `live switch ignores frozen sessions and follows the current route`() {
+        // Legacy helper no longer takes a snapshot value at all; live state is computed
+        // only from the current route / model / protocol / profile / switch.
+        val flashOn = state(manualSwitch = true)
+        assertTrue(flashOn.liveSwitch)
+        assertTrue(flashOn.effective)
+        assertTrue(flashOn.canToggle)
+
+        // Off on the request profile stays off and remains toggleable.
+        assertFalse(state(manualSwitch = false).effective)
+        assertTrue(state(manualSwitch = false).canToggle)
+
+        // A switch belonging to another profile is not applied to this request.
+        val otherProfile = state(manualSwitch = true, routeProfileId = "other")
+        assertFalse(otherProfile.liveSwitch)
+        assertFalse(otherProfile.effective)
+        assertTrue(otherProfile.canToggle)
+
+        // Changing the model recomputes the route live: automatic model locks the switch on.
+        val automatic = state(
             baseUrl = "https://api.openai.com/v1",
             modelId = "gpt-5-search-api",
             apiStyle = ApiStyle.OPENAI,
-            manualSwitch = true,
-            snapshotAllowsWebSearch = false,
-        )
-        assertFalse(denied.automatic)
-        assertTrue(denied.supports)
-        assertFalse(denied.liveSwitch)
-        assertFalse(denied.effective)
-        assertFalse(denied.canToggle)
-
-        val allowed = state(
             manualSwitch = false,
-            routeProfileId = "other",
-            snapshotAllowsWebSearch = true,
         )
-        assertTrue(allowed.liveSwitch)
-        assertTrue(allowed.effective)
-        assertFalse(allowed.canToggle)
+        assertTrue(automatic.automatic)
+        assertTrue(automatic.effective)
+        assertFalse(automatic.canToggle)
+
+        // Same URL / protocol but a non-search model: no automatic route, now toggleable.
+        val nonSearch = state(
+            baseUrl = "https://api.openai.com/v1",
+            modelId = "gpt-5.4",
+            apiStyle = ApiStyle.OPENAI_RESPONSES,
+            manualSwitch = false,
+        )
+        assertFalse(nonSearch.automatic)
+        assertTrue(nonSearch.supports)
+        assertTrue(nonSearch.canToggle)
+
+        // Official non-Flash DeepSeek model has no route: switch cannot be toggled on.
+        val pro = state(modelId = "deepseek-v4-pro", manualSwitch = true)
+        assertFalse(pro.supports)
+        assertFalse(pro.effective)
+        assertFalse(pro.canToggle)
     }
 
     @Test

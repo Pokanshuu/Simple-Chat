@@ -5,7 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** UniFFI contract for Rust `conversation_title_plan` (Round 209). */
+/**
+ * UniFFI contract for Rust `conversation_title_plan` (Round 209).
+ *
+ * 2026-12 决策：标题统一用当前对话模型本地生成，所有路由（官方端点 / Anthropic /
+ * OpenAI / Responses）都 GENERATE；官方内联 title 请求门仅作兼容保留（见
+ * docs/TITLE-GENERATION.md）。
+ */
 class ConversationTitlePlanTest {
     private val fallback = "新对话"
     private val firstTurn = listOf(
@@ -34,7 +40,8 @@ class ConversationTitlePlanTest {
     )
 
     @Test
-    fun `server request gate requires one first turn, unmodified title and one attempt`() {
+    fun `legacy server request gate keeps one first turn, unmodified title and one attempt`() {
+        // 主聊天已不再调用它请求服务端内联标题；这里只钉住兼容保留的纯判定语义。
         assertTrue(shouldRequestServerTitle("c1", null, firstTurn, "新对话", fallback))
         assertTrue(shouldRequestServerTitle("c1", null, firstTurn, null, fallback))
         assertTrue(shouldRequestServerTitle("c1", null, firstTurn, "帮我写一段开头", fallback))
@@ -49,11 +56,17 @@ class ConversationTitlePlanTest {
     }
 
     @Test
-    fun `local generation skips ineligible routes and marks customized titles`() {
+    fun `local generation is available on every route and skips ineligible turns`() {
         assertEquals(TitlePlanAction.GENERATE, generate().action)
-        assertEquals(TitlePlanAction.SKIP, generate(official = true).action)
+        // officialDeepSeekEndpoint / apiStyle 仅为兼容入参：官方端点、Anthropic 协议
+        // 以及两者叠加都必须 GENERATE（不再按路由跳过）。
+        assertEquals(TitlePlanAction.GENERATE, generate(official = true).action)
+        assertEquals(TitlePlanAction.GENERATE, generate(apiStyle = "ANTHROPIC").action)
+        assertEquals(
+            TitlePlanAction.GENERATE,
+            generate(official = true, apiStyle = "ANTHROPIC").action,
+        )
         assertEquals(TitlePlanAction.SKIP, generate(streaming = true).action)
-        assertEquals(TitlePlanAction.SKIP, generate(apiStyle = "ANTHROPIC").action)
         assertEquals(TitlePlanAction.SKIP, generate(generatedFor = "c1").action)
         assertEquals(TitlePlanAction.SKIP, generate(messages = firstTurn.take(1)).action)
         assertEquals(

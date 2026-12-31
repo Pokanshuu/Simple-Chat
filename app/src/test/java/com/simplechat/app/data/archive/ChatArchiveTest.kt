@@ -68,6 +68,28 @@ class ChatArchiveTest {
     }
 
     @Test
+    fun `manifest 字段与键顺序由 Rust 归档计划固定`() {
+        val entries = entriesOf(ChatArchive.write(sampleBackup(), emptyList()))
+        assertEquals(
+            """{"format":"simplechat-archive","version":1,"exportedAt":1700000000000,"conversations":1,"messages":1,"presets":0,"documents":0,"app":"SimpleChat"}""",
+            entries.getValue(ChatArchive.MANIFEST).decodeToString(),
+        )
+    }
+
+    @Test
+    fun `文稿条目名来自归档计划（markdown 目录）`() {
+        val entries = entriesOf(
+            ChatArchive.write(sampleBackup(), listOf(ChatArchive.Document("0001-雨夜.md", "x"))),
+        )
+        assertEquals(
+            """{"format":"simplechat-archive","version":1,"exportedAt":1700000000000,"conversations":1,"messages":1,"presets":0,"documents":1,"app":"SimpleChat"}""",
+            entries.getValue(ChatArchive.MANIFEST).decodeToString(),
+        )
+        assertEquals("x", entries.getValue("markdown/0001-雨夜.md").decodeToString())
+        assertEquals(setOf("manifest.json", "backup.json", "markdown/0001-雨夜.md"), entries.keys)
+    }
+
+    @Test
     fun `写出去再读回来内容一致`() {
         val entries = entriesOf(ChatArchive.write(sampleBackup(), emptyList()))
         val restored = ChatArchive.readBackupJson { entries[it] }
@@ -106,6 +128,28 @@ class ChatArchiveTest {
         val entries = entriesOf(ChatArchive.write(sampleBackup(), emptyList())).toMutableMap()
         entries[ChatArchive.BACKUP] = "{oops".toByteArray()
         assertNull(ChatArchive.readBackupJson { entries[it] })
+    }
+
+    @Test
+    fun `归档里的 backup 版本不匹配时按非本应用归档处理`() {
+        // manifest 是 simplechat-archive，但 backup.json 是 v1：版本门在 Rust
+        // `ownBackupFilePlan`，readBackupJson 返回 null（主路径的 OwnBackupStream 会给出
+        // "Unsupported backup version" 文案）。
+        val entries = entriesOf(ChatArchive.write(sampleBackup(), emptyList())).toMutableMap()
+        entries[ChatArchive.BACKUP] =
+            """{"format":"simplechat-backup","version":1,"exportedAt":1,"conversations":[]}""".toByteArray()
+        assertNull(ChatArchive.readBackupJson { entries[it] })
+    }
+
+    @Test
+    fun `旧 DeepSeek 扩展标记优先读取 user_json`() {
+        val backup = """{"format":"simplechat-backup","version":2,"exportedAt":1,"conversations":[]}"""
+        val entries = mapOf(
+            "manifest.json" to """{"export_format_version":3,"simplechat_extension_version":1,"simplechat_backup":"user.json"}""".toByteArray(),
+            "user.json" to backup.toByteArray(),
+            "backup.json" to """{"format":"simplechat-backup","version":2,"exportedAt":99,"conversations":[]}""".toByteArray(),
+        )
+        assertEquals(1L, ChatArchive.readBackupJson { entries[it] }!!.exportedAt)
     }
 
     // ── 文稿文件名 ────────────────────────────────────────

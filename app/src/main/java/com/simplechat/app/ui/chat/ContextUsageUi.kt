@@ -62,22 +62,11 @@ internal fun contextSegmentLabel(kind: ContextSegmentKind): String = stringResou
     },
 )
 
-/** Used kinds in display order, shared by the cards and the breakdown rows. */
-internal val UsedContextKindDisplayOrder: List<ContextSegmentKind> = listOf(
-    ContextSegmentKind.SYSTEM_PROMPT,
-    ContextSegmentKind.PRESETS,
-    ContextSegmentKind.COMPACTED_HISTORY,
-    ContextSegmentKind.MESSAGES,
-    ContextSegmentKind.ATTACHMENTS,
-    ContextSegmentKind.TOOL_DECLARATIONS,
-    ContextSegmentKind.TOOL_HISTORY,
-    ContextSegmentKind.MEMORY,
-)
-
-/** Used buckets for one group, sorted by size so the dominant contributor reads first. */
-internal fun ContextStats.usedForGroup(group: ContextSegmentGroup): List<ContextSegment> {
-    val order = UsedContextKindDisplayOrder.withIndex().associate { it.value to it.index }
-    return breakdown
-        .filter { it.isUsed && it.tokens > 0 && it.kind.contextGroup() == group }
-        .sortedWith(compareByDescending<ContextSegment> { it.tokens }.thenBy { order[it.kind] ?: Int.MAX_VALUE })
-}
+/**
+ * Used buckets for one group, sorted by size so the dominant contributor reads
+ * first (ties keep the fixed display order). Ordering and membership live in
+ * Rust (`context_stats` → `groups`); this is only a lookup into the cached
+ * derived model.
+ */
+internal fun ContextStats.usedForGroup(group: ContextSegmentGroup): List<ContextSegment> =
+    statsDerived.groups.of(group)

@@ -10,6 +10,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -83,20 +87,87 @@ import com.simplechat.app.ui.common.rememberPressPosition
 import com.simplechat.app.ui.theme.LocalChatColors
 
 
+/**
+ * 「置顶」分组开关的视觉胶囊高度：约 34dp（32–36dp 档），胶囊形（[PillShape]）。
+ *
+ * 它只是**反馈**的高度：外层可点区域仍是 48dp（[PinnedToggleTouchHeight]），
+ * 文字与 chevron 的落点、分组头行高都保持不变，不会因为换胶囊而让列表跳动。
+ */
+internal val PinnedTogglePillHeight = 34.dp
+
+/** 「置顶」开关的触控热区高度：与 manage 圆钮 / 其它列表行一致，保持 48dp。 */
+internal val PinnedToggleTouchHeight = 48.dp
+
+/** 按下时胶囊内的状态层浓度（ink 的 alpha）。 */
+internal const val PinnedTogglePressedAlpha = 0.12f
+
+/** hover / 键盘焦点时胶囊内的状态层浓度。 */
+internal const val PinnedToggleHoverAlpha = 0.08f
+
+/**
+ * 「置顶」开关胶囊的状态层浓度：仅按下 / hover / 焦点时显形，禁用时不显。
+ * 抽成纯函数，方便单测锁住「反馈只在胶囊里、禁用态不亮」。
+ */
+internal fun pinnedToggleLayerAlpha(
+    pressed: Boolean,
+    hovered: Boolean,
+    focused: Boolean,
+    enabled: Boolean,
+): Float = when {
+    !enabled -> 0f
+    pressed -> PinnedTogglePressedAlpha
+    hovered || focused -> PinnedToggleHoverAlpha
+    else -> 0f
+}
+
+
 
 @Composable
 internal fun PinnedGroupHeader(expanded: Boolean, hasPinned: Boolean, onClick: () -> Unit, onManage: (() -> Unit)?) {
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val stateLabel = stringResource(if (expanded) R.string.hist_pinned_expanded else R.string.hist_pinned_collapsed)
+    /*
+     * 用户要的是「置顶按钮的 hover 小一点、改成胶囊」：
+     * 旧实现把 clickable 铺在 48dp 高的整行上，ripple 是一块 48dp 的 SoftShape 圆角矩形。
+     * 现在 48dp 只当热区（无 indication），反馈由内层 34dp 的 PillShape 胶囊按同一个
+     * interactionSource 自己画：按下 12% ink、hover/焦点 8% ink，静止时完全透明。
+     */
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val layerAlpha = pinnedToggleLayerAlpha(pressed, hovered, focused, hasPinned)
     Row(Modifier.fillMaxWidth().padding(horizontal = DrawerInset),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(SoftShape).styledClickable(ink, enabled = hasPinned, onClick = onClick)
-            .semantics { heading(); stateDescription = stateLabel }
-            .heightIn(min = 48.dp).padding(horizontal = Space.Inline),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.group_pinned), style = MaterialTheme.typography.labelMedium, color = ink)
-            Icon(if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown, null, Modifier.size(14.dp), tint = ink)
+        Row(
+            modifier = Modifier
+                // 外层：48dp 热区 + 点击 + 无障碍（heading / stateDescription 保持原样）。
+                // indication = null 是刻意的：默认 ripple 会重新铺满整块 48dp 热区。
+                .heightIn(min = PinnedToggleTouchHeight)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = hasPinned,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { heading(); stateDescription = stateLabel },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .height(PinnedTogglePillHeight)
+                    .clip(PillShape)
+                    .background(ink.copy(alpha = layerAlpha))
+                    .padding(horizontal = Space.Inline),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(stringResource(R.string.group_pinned), style = MaterialTheme.typography.labelMedium, color = ink)
+                Icon(if (expanded) AppIcons.ChevronUp else AppIcons.ChevronDown, null, Modifier.size(14.dp), tint = ink)
+            }
         }
+        // manage（多选 checklist）保持 48dp 圆热区与原来的反馈，不跟着改成胶囊。
         if (onManage != null) {
             Box(Modifier.size(48.dp).clip(CircleShape).styledClickable(ink, onClick = onManage), contentAlignment = Alignment.Center) {
                 Icon(AppIcons.ListChecks, stringResource(R.string.history_manage_selection), Modifier.size(17.dp), tint = ink)
@@ -120,6 +191,13 @@ internal fun ConversationRow(
     onRename: () -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit,
+    /**
+     * 「复制对话」回调：只有宿主显式提供时才在长按菜单第一项显示该项。
+     *
+     * 抽屉（[HistoryDrawerContent]）会传入自己的 onDuplicate；搜索页复用本行但没有复制
+     * 入口，不传 → 隐藏，避免出现一个点了没反应的菜单项。
+     */
+    onDuplicate: ((ConversationEntity) -> Unit)? = null,
     highlightQuery: String = "",
     /** 搜索命中正文时的一行片段；仅标题命中时为 null。 */
     snippet: String? = null,
@@ -248,6 +326,14 @@ internal fun ConversationRow(
             onDismissRequest = { rowMenu.dismiss() },
             touchPoint = pressPosition(),
         ) {
+            // 第一项：复制对话（仅在宿主提供回调时出现；见 onDuplicate 的说明）。
+            val duplicateAction = onDuplicate
+            if (duplicateAction != null) {
+                AppMenuItem(stringResource(R.string.action_duplicate_conversation), AppIcons.Copy) {
+                    rowMenu.dismiss()
+                    duplicateAction(conversation)
+                }
+            }
             AppMenuItem(stringResource(R.string.action_rename), AppIcons.Edit) {
                 rowMenu.dismiss()
                 onRename()

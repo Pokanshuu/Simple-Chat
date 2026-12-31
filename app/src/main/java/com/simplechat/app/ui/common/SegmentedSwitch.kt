@@ -85,7 +85,6 @@ fun <T> SegmentedSwitch(
         elevation = 18.dp,
         ambient = AppTheme.tokens.shadow.panel.ambient.copy(alpha = .04f),
         spot = AppTheme.tokens.shadow.panel.spot.copy(alpha = .05f),
-        contactElevation = 0.dp,
     )
     SimpleSegmentedSwitch(
         options = options,

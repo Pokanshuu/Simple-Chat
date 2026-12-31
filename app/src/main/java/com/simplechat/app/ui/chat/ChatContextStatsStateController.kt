@@ -45,8 +45,13 @@ internal val ChatContextStatsJson: Json = Json {
 
 /**
  * Rust-owned `contextStats` snapshot (`chat_runtime::p13_states::chat_context_stats_state`).
- * Token estimation remains a debounced background compute in Kotlin; the
- * completed snapshot and its segment-kind validation live in Rust.
+ * Input collection (message scan, weight cache, tool/attachment estimators,
+ * usage/timing aggregates) is a debounced background compute in Kotlin; the
+ * accounting rules, derived metrics and segment-kind validation live in Rust
+ * (`context_stats_plan` / `context_stats_derive`). The snapshot itself keeps
+ * only the base fields; [stats] caches the derived model once per snapshot
+ * (recomputed through `context_stats_derive` on restore / dispatch) so Compose
+ * reads never call FFI per property access.
  *
  * The controller holds the last canonical snapshot string; restore/dispatch go
  * through the generated UniFFI bindings (`chatContextStatsRestore` /
@@ -62,42 +67,17 @@ class ChatContextStatsStateController(
     var state: ContextStatsDto by mutableStateOf(ContextStatsDto())
         private set
 
+    /** Cached model for [state]; derived fields are computed by Rust once per update. */
+    var stats: ContextStats by mutableStateOf(contextStatsFromDto(ContextStatsDto()))
+        private set
+
     init {
         val restored = chatContextStatsRestore(restoreJson)
         state = ChatContextStatsJson.decodeFromString(ContextStatsDto.serializer(), restored)
         snapshotJson = restored
+        stats = contextStatsFromDto(state)
         if (restoreJson == null && initial != null) set(initial)
     }
-
-    val stats: ContextStats
-        get() {
-            val dto = state
-            return ContextStats(
-                usedTokens = dto.usedTokens,
-                windowTokens = dto.windowTokens,
-                messageCount = dto.messageCount,
-                totalTokens = dto.totalTokens,
-                compactedTokenSaving = dto.compactedTokenSaving,
-                avgTtftMs = dto.avgTtftMs,
-                avgTps = dto.avgTps,
-                totalThinkingSeconds = dto.totalThinkingSeconds,
-                hasCompaction = dto.hasCompaction,
-                usageReplies = dto.usageReplies,
-                usagePromptTokens = dto.usagePromptTokens,
-                usageCompletionTokens = dto.usageCompletionTokens,
-                usageCacheHitTokens = dto.usageCacheHitTokens,
-                breakdown = dto.breakdown.map {
-                    ContextSegment(
-                        kind = runCatching { ContextSegmentKind.valueOf(it.kind) }
-                            .getOrDefault(ContextSegmentKind.MESSAGES),
-                        tokens = it.tokens,
-                    )
-                },
-                memoryReserveTokens = dto.memoryReserveTokens,
-                autoCompactReserveTokens = dto.autoCompactReserveTokens,
-                unknownAttachmentCount = dto.unknownAttachmentCount,
-            )
-        }
 
     private fun dispatch(eventJson: String) {
         synchronized(lock) {
@@ -106,6 +86,7 @@ class ChatContextStatsStateController(
             val decoded = ChatContextStatsJson.decodeFromString(ContextStatsDto.serializer(), next)
             snapshotJson = next
             state = decoded
+            stats = contextStatsFromDto(decoded)
         }
     }
 

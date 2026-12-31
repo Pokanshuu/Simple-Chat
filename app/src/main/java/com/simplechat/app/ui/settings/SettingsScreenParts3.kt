@@ -210,12 +210,13 @@ internal fun AppearancePage(
     onOpenCustomTheme: () -> Unit,
 ) {
     /*
-     * 外观按「改什么」分三节，每张卡只回答一个问题：
-     *   主题 —— 显示模式（三选一平铺）+ 主题色色块；
+     * 外观按「改什么」分四节，每张卡只回答一个问题：
+     *   主题 —— 显示模式（三选一平铺）；
+     *   主题色 —— 7 个色块单独成节：它是即时单选，和「跟随系统 / 浅色 / 深色」
+     *            不是同一类决策；独立成卡后当前强调色一眼可见，不必在显示模式下面找；
      *   界面 —— 输入框风格、图标风格；
      *   字体与壁纸 —— 自定义主题编辑器入口（主题 / 字体 / 壁纸都在里面）。
-     * 旧版把主题色、输入框、图标、编辑器四件事塞在「主题」一张卡里，
-     * 想换输入框风格得先扫过七个色块；拆开后入口各归其位。
+     * 旧版把主题色、输入框、图标、编辑器四件事塞在「主题」一张卡里；现在各归其位、各成一卡。
      */
     SettingsSectionLabel(stringResource(R.string.settings_accent))
     SettingsCard {
@@ -227,19 +228,15 @@ internal fun AppearancePage(
             if (index > 0) RowDivider()
             SettingsChoiceRow(icon, themeModeLabel(mode), mode == themeMode) { onThemeChange(mode) }
         }
+    }
 
-        RowDivider(inset = Space.Screen)
-        // 色块本身没有文字，紧跟「深色」一行会认不出是什么；一句小标题足够，不写说明。
-        Text(
-            text = stringResource(R.string.settings_accent_color),
-            style = MaterialTheme.typography.labelMedium,
-            color = LocalChatColors.current.placeholder,
-            modifier = Modifier.padding(start = Space.Screen, top = Space.RowPadY, bottom = 4.dp),
-        )
+    // 标题即说明：色块不配解释句，7 个色块与选中环自己表达「选哪个强调色」。
+    SettingsSectionLabel(stringResource(R.string.settings_accent_color))
+    SettingsCard {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Space.Screen, vertical = 8.dp),
+                .padding(horizontal = Space.Screen, vertical = Space.RowPadY),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {

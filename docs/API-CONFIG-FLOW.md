@@ -19,7 +19,8 @@
 
 - 数据模型里只有一个协议字段 `apiStyleId`。**可编辑入口只保留一个**，放在“基础信息”的“API 协议”，继续打开原有 `SettingsDialog.ApiStyle`（`AUTO` / `OPENAI` / `OPENAI_RESPONSES` / `ANTHROPIC` 原样保留）。高级设置里不再重复协议或放只读“API 通道”行——同一设置出现两处会让人误以为能分别修改；实际生效通道由该行的当前值表达。
 - 没有新增“保存 / 完成 / 取消”按钮：原有即时保存模型不变，顶部返回键即收尾。
-- 所有回调、持久化、协议解析与 API 路由均未改动；`SettingsNav` 状态机、页面枚举、`SettingsScreenPageBody.kt` 均未改动。
+- 新建配置直达编辑页（task-9）：点「新建配置 / New profile」立即用本地化默认名创建并进入 `ApiPage`，不再先弹名称对话框；名称在编辑页首行随时可改，重名自动补序号（见 §3.1）。创建仍走原有 `store.createApiProfile(name, copyCurrent = false)`，默认字段不变。
+- 所有回调、持久化、协议解析与 API 路由均未改动；`SettingsNav` 状态机、页面枚举未动。`SettingsScreenPageBody.kt` 在 task-6 未改，task-9 仅新增 `onNewProfile` 接线（`onNew = onNewProfile`）。
 - 未新增任何数据字段；参考图里本 App 数据模型不支持的部分（多模型集合、输入类型、推理档位编辑等）明确不做，详见 §5。
 
 ## 2. 改动前的动线
@@ -47,12 +48,16 @@
 
 ### 3.1 进入配置（新建 / 复制 / 编辑）
 
-`ApiProfilesPage` 的入口与逻辑保持原样；收尾时进一步去掉了顶部引导文案、新建/复制两行的副标题（配置行本身已足够表达）：
+`ApiProfilesPage` 只保留配置列表 + 新建/复制两行；顶部引导文案与新建/复制两行的副标题已删除（配置行本身已足够表达）。
 
-- **新建配置**：`新建配置` → `SettingsDialog.ApiProfileName`（先填名称，占位“例如：DeepSeek 日常、自建服务器”）→ `createApiProfile` → 创建后直接进入 `ApiPage`（`openProfile`）。
-- **复制当前配置**：同样先确认名称（默认名带“副本”后缀）→ 创建后进入 `ApiPage`。
+- **新建配置（直达编辑页，task-9）**：点「新建配置 / New profile」**立即创建一份新配置并进入 `ApiPage`**，不再先弹名称对话框。
+  - 默认名：本地化 `api_profile_default_name` = 新配置 / New profile；已有同名时由 `uniqueProfileName` 依次补序号（`新配置 2`、`新配置 3`…，取第一个空位；比较忽略首尾空白）。
+  - 默认字段：仍走 `store.createApiProfile(name, copyCurrent = false)` → 与旧对话框新建路径完全一致（provider `CUSTOM`、空 Base URL、空 `modelId`、协议 `AUTO`、无 Key、无已拉取模型列表）；创建后自动激活。
+  - 改名：进入编辑页后，第一行「配置名称」通过 `onRename` 打开原重命名对话框，即时保存；名称在首行右侧可见。重命名仍不校验重名（既有行为）。
+  - 连点保护：`SettingsScreenParts1.createProfileAndOpen()` 用 `Mutex` 串行，并在创建前重新读取最新列表再算默认名；连点两次得到 `新配置`、`新配置 2`，不会出现两份同名。写入后先 `stored = fresh` 再 `openProfile`，避免编辑页在 store 回流前读到空 `editingProfile`。
+  - 返回：编辑页顶部返回 / 系统返回都回 `API_PROFILES`（parent 未变）。
+- **复制当前配置**：仍先确认名称（默认值 = 当前配置名 + 本地化「副本 / (copy)」后缀），确认后 `createApiProfile(name, copyCurrent = true)` 创建并进入 `ApiPage`；语义未变。
 - **编辑已有配置**：列表行点击编辑图标进入 `ApiPage`；顶部标题即配置名称，返回键回到配置列表。
-- 原顶部提示已删除（从“逐项枚举 + 自动保存 + 本机/备份说明”的长句，到一句短提示，最终按“少说话”原则整个去掉；列表本身由配置行、选中色/In use 状态和新建/复制两行组成）。
 
 ### 3.2 `ApiPage` 主路径
 
@@ -148,17 +153,25 @@
 
 | 文件 | 改动 |
 | --- | --- |
-| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts8.kt` | 重写 `ApiPage` 的内容与顺序；新增私有 `ApiModelCapabilityRow`（两行摘要 + 箭头，复用设置行节奏与 `styledClickable`）；`ApiProfilesPage` 移除顶部提示与新建/复制副标题。函数签名、回调集合、逻辑不变 |
-| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenDialogs.kt` | 仅四处 API 对话框文案：`Model` 标题 → “选择模型”、空态 → 短提示；`ModelCapabilities` 标题 → “模型能力与参数”；`ApiStyle` 标题 → “API 协议”。回调、校验、落库逻辑全未动 |
-| `app/src/main/res/values/strings_api_config.xml` | 新建；全部新 key 统一 `api_flow_` 前缀，未与既有 key 重名 |
-| `app/src/main/res/values-en/strings_api_config.xml` | 新建；英文一一对应 |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts8.kt` | （task-6）重写 `ApiPage` 的内容与顺序；新增私有 `ApiModelCapabilityRow`；`ApiProfilesPage` 移除顶部提示与新建/复制副标题。函数签名、回调集合、逻辑不变。task-9 未改本文件 |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenDialogs.kt` | （task-6）仅四处 API 对话框文案；回调、校验、落库逻辑全未动。task-9 仅补一行注释说明新建不再经过 `ApiProfileName`（该对话框仍服务重命名与复制），逻辑未改 |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts1.kt` | （task-9）新增 `createProfileAndOpen()`：本地化默认名 + `uniqueProfileName` 去重 + `Mutex` 串行；`stored = fresh` 后调用 `openProfile`；向 `SettingsPageHost` 传 `onNewProfile` |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenPageBody.kt` | （task-9）新增 `onNewProfile` 参数；`API_PROFILES` 的 `onNew = onNewProfile`（不再设置 `SettingsDialog.ApiProfileName()`）；其余未动 |
+| `app/src/main/java/com/simplechat/app/ui/settings/SettingsProfileNames.kt` | （task-9，新增）`uniqueProfileName(base, existing)` 纯函数：`base` → `base 2` → `base 3`… |
+| `app/src/test/java/com/simplechat/app/ui/settings/SettingsProfileNamesTest.kt` | （task-9，新增）6 个用例锁定去重规则（空位复用、空白、英文、连续新建） |
+| `app/src/main/res/values/strings_api_config.xml` | （task-6）新建，`api_flow_*` 新 key；（task-9）新增 `api_profile_default_name` = 新配置 |
+| `app/src/main/res/values-en/strings_api_config.xml` | 同上；`api_profile_default_name` = New profile |
 | `docs/API-CONFIG-FLOW.md` | 本文件 |
+| `app/src/androidTest/java/com/simplechat/app/ServiceConfigUiRegression.kt` | （task-9）根页「语音与朗读」选择器改为 `settings_voice_and_read_aloud`、关闭态摘要改为 `settings_state_off`；移除已删除的 `service_shared_settings` 断言；新增「新建配置直达编辑页」检查（含默认名/默认字段/激活项/返回后恢复选中） |
+| `app/src/androidTest/java/com/simplechat/app/HistoryShellRegression.kt` | （task-9）根页「数据」改用 `settings_data_entry`，点入后断言二级页标题 `settings_data` |
 
 未改动（有意）：
 
-- `SettingsScreenPageBody.kt`、`SettingsScreen.kt`、`SettingsScreenParts1/2/3/6/7.kt`、`SettingsNav*` —— 属于 settings-ui 的并行工作，且本次无需改接线/状态机。测试结果、`profileError` 沿用原有生成方式。
+- `SettingsScreen.kt`、`SettingsScreenParts2/3/6/7.kt`、`SettingsNav*`、`SettingsPage` 枚举 —— 本轮未改；页面标题、parent 表不变。测试结果、`profileError` 沿用原有生成方式。
+- `SettingsDialog.ApiProfileName` 的“新建”分支保留但不再有入口（`onNew` 已改为直达）；重命名与复制分支照旧。`SettingsDialogsStateMachine` 及其单测未动。
+- `SettingsStore.createApiProfile` 与 Rust `settings_profiles.rs` 的 `create` 逻辑未改（`new_profile(..., "CUSTOM", "", "", now)`）；没有在存储层强制配置名唯一，去重只在新配置直达路径上做。
 - `values/strings.xml`、`values-en/strings.xml` —— 旧 key 保留（`api_test_ok`、`api_test_failed`、`api_profile_key_saved`、`api_key_unset`、`api_model_unset`、`settings_web_search`、`settings_location`、`settings_location_hint_short` 等仍被复用）；`api_testing` 仍被服务 API 页复用所以不改；仅新增文件。
-- `ToolApisPage`（搜索/文件/生图 API 分区）结构与逻辑未改；lead 收尾移除了其下重复的“工具设置共享”说明行（`ServiceApiDialog.kt`）；settings-ui 负责的 ROOT/对话/语音/外观/数据页未改。
+- `ToolApisPage`（搜索/文件/生图 API 分区）结构与逻辑未改；lead 收尾移除了其下重复的“工具设置共享”说明行（`ServiceApiDialog.kt`）；settings-ui 负责的 ROOT/对话/语音/外观/数据页本轮只按 task-9 调整了 ROOT 分组与外观主题色。
 - 持久化、加密存储、协议解析、API 路由、`ModelCapabilityOverride` 字段含义均未改。
 
 ## 7. 验证
@@ -176,11 +189,23 @@ $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 - 结果：settings 包 14 个测试类、151 个用例全部通过（末次编译后的结果：`SettingsNavControllerTest` 39、`SettingsDialogsControllerTest` 12、`SettingsApiStateControllerTest` 11、`ServiceFormStateControllerTest` 11、`SettingsBackupStateControllerTest` 11、`SettingsFeedbackStateControllerTest` 9、`ThemeEditorStateControllerTest` 9、`SyncSettingsControllerTest` 11、`LoadingWordsSheetControllerTest` 11、`SettingsOverlaysControllerTest` 8、`WallpaperEditStateControllerTest` 8、`PlainNotesTest` 5、`UpdateFlowStateTest` 4、`TypographyEditorTest` 2；failures=0、errors=0、skipped=0）。
 - 本代理**没有**操作真机 `e98f2e5e` 或模拟器 `emulator-5554`（由 lead 统一截图验收）。
 
+task-9 轮次（新建配置直达，settings-ui 在 2026-12-31 04:00 后复跑）：
+
+```powershell
+.\gradlew.bat :android-app:compileDebugKotlin --no-build-cache
+.\gradlew.bat :android-app:compileDebugAndroidTestKotlin --no-build-cache
+.\gradlew.bat :android-app:testDebugUnitTest --tests "com.simplechat.app.ui.settings.*" --no-build-cache
+```
+
+- `compileDebugKotlin`：**BUILD SUCCESSFUL**；`compileDebugAndroidTestKotlin`：**BUILD SUCCESSFUL**（选择器同步 + 新增断言仅编译）。
+- settings 单测：**15 个测试类 157 项全过**（新增 `SettingsProfileNamesTest` 6 项；`SettingsNavControllerTest` 39 项；`SettingsDialogsControllerTest` 12 项）。未 clean、未改他人文件；期间先后被 `WallpaperFiles.kt`、`ChatboxV3.kt`（其他代理正在编辑）与一次 `kspDebugUnitTestKotlin` 的 `classes.jar` 并发失败挡住，等待重试后均通过。
+- 未在设备/模拟器运行 androidTest；新增的「新建配置直达」设备断言由 lead 在验收时跑。
+
 ### 7.2 手工截图验收清单（lead）
 
 中/英、浅/深色，至少 360dp 宽一档：
 
-1. 新建配置：配置列表 → 新建配置 → 名称输入 → 创建后自动进入配置页；顶部标题 = 配置名称；首屏顺序为“1 基础信息 → 2 认证 → 3 连接与模型 → 高级设置（折叠）”。
+1. 新建配置：配置列表 → 点「新建配置 / New profile」→ **不出现名称对话框**，直接进入编辑页；默认名 =「新配置 / New profile」（已有同名时为「新配置 2」「新配置 3」…，可在列表里核对）；顶部标题 = 该默认名；首行「配置名称」右侧显示同名、点按可改名并即时保存；首屏顺序为“1 基础信息 → 2 认证 → 3 连接与模型 → 高级设置（折叠）”。返回后列表新增一行且为选中态；再点一次新建应得到「新配置 2」。复制当前配置仍先弹名称确认（默认名带「副本 / (copy)」后缀）。
 2. 基础信息：配置名称 / 服务商 / API 协议 / Base URL 四行均可打开原对话框；协议弹窗标题“API 协议”且四档仍在；切换协议后已拉取模型列表被清空（既有行为）；`CUSTOM` 且地址为空时 Base URL 行显示“未设置”。
 3. 认证：Key 未配置显示“未配置”，保存后显示“Key 已加密保存”；弹窗为密文输入；页面任何位置不回显 Key。
 4. 连接：按钮为主色胶囊 + 刷新图标；点击后变“正在测试并获取模型列表…”且不可重复点；成功后按钮下一行居中显示“连接成功，可用模型 N 个”；失败为红字“连接失败：…”；`CUSTOM`/未知端点成功后“选择模型”弹窗能列出拉取结果并可手动填写。
@@ -194,5 +219,8 @@ $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 - **测试失败反馈可能换行**：成功固定一行；失败保留“连接失败：<原因>”完整原因，原因较长时（如服务商鉴权失败的长提示）会折成两三行，未截断以保证可诊断性。若验收要求严格单行，可改为 `maxLines = 1 + Ellipsis` 或在 `PageBody` 里提供短原因（后者需另协调）。
 - **失败配色靠前缀推断**：依赖 `api_test_failed` 模板在 `%1$s` 之前有固定前缀（当前中英文均满足）；若未来改该句式，失败会回落中性色，消息仍正常显示，不影响功能。
 - **能力摘要的“上下文”**：对未知模型取的是 App 实际会使用的默认 128k（内置基线/默认值），与“模型能力”对话框显示的自动值一致，并非全部来自远端 metadata；最大输出无值时会缺省该段。
-- **并行构建噪声**：其他代理仍在同一工作树构建/改 chat 与 settings 其他文件；若复跑测试再遇 bundle 读文件失败，等待后重试即可，与本改动无关。
+- **新建直达的设备回归未在本机执行**：task-9 只做编译（`compileDebugKotlin` / `compileDebugAndroidTestKotlin`）与 settings 定向 JVM 单测；`ServiceConfigUiRegression` 新增的「新建配置直达」断言未在设备/模拟器上跑过。它锁定的默认字段（CUSTOM / 空地址 / 空模型 / 协议 AUTO / 自动激活）与 Rust `new_profile` 的现有实现一致；若以后调整创建默认值，请同步该断言与本文。
+- **点新建即创建并激活**：与旧创建路径一致，新配置创建后立刻成为当前配置（空白 `CUSTOM`，地址/模型待填）。若用户进入编辑页后直接返回、不配置也不切回原配置，聊天会使用这份空配置。这是「不再先填名称」直达动线的固有代价，激活语义未改；列表里原配置仍可一键切回。
+- **重名规则只在界面层**：`uniqueProfileName` 仅用于新配置直达路径（精确比较 trim 后的名称，大小写不同视为不同名；取第一个空位）；复制/重命名仍可产生同名，存储层不强制唯一，既有语义未改。
+- **并行构建噪声**：其他代理仍在同一工作树构建/改 chat、data 与 settings 其他文件；本轮多次遇到别家文件编译错误（如 `WallpaperFiles.kt`、`ChatboxV3.kt`）与 `kspDebugUnitTestKotlin`/`bundleDebugClassesToCompileJar` 的并发失败，等待后重跑即通过，均与本改动无关。
 - **未做设备截图**：按分工由 lead 统一验收；若截图发现字号/宽度问题（如大字体下主按钮文案被省略）可优先调 `CapsuleButton` 文案或字号，不必改数据结构。

@@ -1,0 +1,14 @@
+{
+  "format": "chatbox-backup",
+  "formatVersion": 3,
+  "layout": "rows",
+  "archiveId": "fixture-chatbox-v3",
+  "createdAt": "2026-12-30T12:00:00.000Z",
+  "producer": "fixture-script",
+  "selection": {
+    "sessions": true,
+    "settings": true,
+    "copilots": true,
+    "credentials": false
+  }
+}

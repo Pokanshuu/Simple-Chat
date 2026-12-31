@@ -174,9 +174,13 @@ internal fun ChatBanners(vm: ChatViewModel, chatStatus: ChatStatusController) {
  *
  * `onConfigureApi` 在打开 API 配置前由调用方负责补上"收面板"（原分支里的
  * `composerUi.closePanel()` 副作用留在调用点，保持与抽出前相同的执行顺序）。
+ *
+ * 快照损坏时面板顶部额外出现「工具契约」状态与「重建工具契约」出口（G12）；legacy
+ * 与合法快照不显示。是否显示/可点由纯状态 [agentContractRepair] 决定，与重建动作同源。
  */
 @Composable
 internal fun ChatThinkingPanelPage(vm: ChatViewModel, onConfigureApi: () -> Unit) {
+    val repair = vm.agentContractRepair
     ThinkingPanelContent(
         settings = vm.settings,
         onSettingsChange = { vm.updateSettings(it) },
@@ -186,12 +190,14 @@ internal fun ChatThinkingPanelPage(vm: ChatViewModel, onConfigureApi: () -> Unit
         hint = vm.modelHint,
         showWebSearch = vm.supportsWebSearch,
         webSearchEnabled = vm.effectiveWebSearch,
-        toolsFrozen = vm.toolsFrozen,
         automaticWebSearch = vm.automaticWebSearch,
         onConfigureApi = onConfigureApi,
         onToggleWebSearch = { vm.toggleWebSearch() },
         supportsExplicitThinkingOff = vm.apiStyle == ApiStyle.ANTHROPIC &&
             com.simplechat.app.net.claudeAdaptiveModel(vm.settings.model.id)?.canDisableThinking != false,
+        contractInvalid = repair.visible,
+        contractRebuildEnabled = repair.rebuildEnabled,
+        onRebuildContract = { vm.rebuildAgentSession() },
     )
 }
 
@@ -220,10 +226,14 @@ internal fun ChatContextStatsPanelPage(vm: ChatViewModel) {
 /**
  * 右侧会话索引面板（`RevealScaffold` 的 `end` 槽位）。
  *
- * 全高直边侧栏、页面底色与玻璃前景与抽出前逐行一致；点索引项先收起抽屉
- * （`onClose`），再按行 key 定位；落点不在底部时经 `onScrolledAwayFromBottom`
- * 停止自动跟底。`scope` 必须用调用方的 `rememberCoroutineScope()`：搜索/索引
- * 点击后的协程取消范围与抽出前一致。
+ * 面板自身始终按全尺寸绘制「页面底色 + 玻璃」的直边底板，不含圆角/投影：
+ * - 手机窄屏 END：RevealScaffold 把面板放在前景对话页下面，圆角属于前景；
+ * - 平板/宽屏 END（覆盖层）：RevealScaffold 在面板外层统一加 28dp 内侧圆角、
+ *   单层 12dp 投影与 1dp rim，并让聊天页保持不动（见 RevealScaffold 的 endOverlay）。
+ *
+ * 点索引项先收起面板（`onClose`），再按行 key 定位；落点不在底部时经
+ * `onScrolledAwayFromBottom` 停止自动跟底。`scope` 必须用调用方的
+ * `rememberCoroutineScope()`：搜索/索引点击后的协程取消范围与抽出前一致。
  */
 @Composable
 internal fun ChatMessageIndexPanel(
@@ -240,9 +250,10 @@ internal fun ChatMessageIndexPanel(
         Box(Modifier.matchParentSize().drawBehind {
             drawRect(colors.pageBackground)
         })
-        // 抽屉底层是全高直边侧栏，不是独立圆角卡片：完全展开时圆角只属于
-        // 前景对话页（RevealScaffold 裁剪）；否则侧栏自己也会切出一个圆角，
-        // 视觉上变成“侧栏带圆角、对话页是直角”。
+        // 面板自身画全高直边底板（手机窄屏时圆角只属于前景对话页；“侧栏带圆角、
+        // 对话页是直角”的观感由 RevealScaffold 的裁剪决定）；平板覆盖层模式下，
+        // 圆角/投影由 RevealScaffold 包在整块面板外层的 layer 统一处理，这里保持
+        // 全尺寸直边即可，不重复切角。
         Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, source = null)
             .statusBarsPadding().navigationBarsPadding()) {
             GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {

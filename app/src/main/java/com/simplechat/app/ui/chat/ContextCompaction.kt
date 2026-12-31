@@ -9,6 +9,7 @@ import com.simplechat.app.data.MinAutoCompactThresholdPercent
 import com.simplechat.app.data.MaxAutoCompactReserveTokens
 import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.db.CompactionEntity
+import com.simplechat.app.net.isWithheldSearchAnswer
 import com.simplechat.core.compactionPlan
 import com.simplechat.core.contextCompactDefaultThresholdPercent
 import com.simplechat.core.contextCompactRecentTokenBudget
@@ -94,6 +95,11 @@ internal fun compactionCandidates(
                 put("streaming", message.streaming)
                 put("contentBlank", message.content.isBlank())
                 put("hasAttachments", message.attachments.isNotEmpty())
+                put(
+                    "contextExcluded",
+                    message.role == MessageRole.ASSISTANT &&
+                        isWithheldSearchAnswer(message.content, message.stopReason),
+                )
             }
         }))
         compaction?.let { put("compaction", compactionRefJson(it)) }

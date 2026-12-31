@@ -1,0 +1,9 @@
+{
+  "chat-session-settings": {},
+  "agent-memories": [
+    {
+      "id": "mem1",
+      "content": "用户偏好短句。"
+    }
+  ]
+}

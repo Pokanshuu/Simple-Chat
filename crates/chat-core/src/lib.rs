@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub mod model_catalog;
+pub mod model_registry;
 pub mod reply_accumulator;
 pub mod share_export;
 

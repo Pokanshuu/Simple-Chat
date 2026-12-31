@@ -178,7 +178,7 @@ internal object ServiceConfigUiRegression {
             ))
             tapBack(toolbar = true)
             waitForTransition()
-            tapText(activity.getString(R.string.settings_read_aloud))
+            tapText(activity.getString(R.string.settings_voice_and_read_aloud))
             waitForTransition()
             revealText("Fixture voice")
             check(nodes().any { matchesText(it, voiceApiTitle) })
@@ -224,7 +224,8 @@ internal object ServiceConfigUiRegression {
             val toolTitle = activity.getString(R.string.service_group)
             val searchTitle = activity.getString(R.string.service_search_title)
             val filesTitle = activity.getString(R.string.service_files_title)
-            val renameLabel = activity.getString(R.string.api_profile_rename)
+            // 分步式 API 编辑页里，改名入口是「配置名称」行本身（不再有独立「重命名配置」按钮）。
+            val profileNameLabel = activity.getString(R.string.api_flow_profile_name)
             val providerLabel = activity.getString(R.string.label_provider)
             val rootTitle = activity.getString(R.string.settings_title)
 
@@ -232,7 +233,8 @@ internal object ServiceConfigUiRegression {
             waitForTransition()
             revealText(profileTitle)
             revealText(toolTitle)
-            revealText(activity.getString(R.string.service_shared_settings))
+            // 「工具设置共享」说明行已移除（按“少说话”原则）；改为验证 API 页仍在：配置行 + 工具分区。
+            revealText(profileName)
 
             val imageTitle = activity.getString(R.string.image_api_title)
             tapText(imageTitle)
@@ -293,22 +295,54 @@ internal object ServiceConfigUiRegression {
                 tapProfilePencil(profileName)
                 waitForTransition()
                 awaitText(profileName)
-                revealText(renameLabel)
+                revealText(profileNameLabel)
                 revealText(providerLabel)
                 check(store.flow.first().activeApiProfileId == legacyId) { "Pencil activated the edited profile" }
                 tapBack(toolbar)
                 waitForTransition()
                 awaitText(apiTitle)
                 revealText(profileTitle)
-                revealText(activity.getString(R.string.service_shared_settings))
+                revealText(profileName)
             }
 
             tapText(profileName)
             timed("favorite API profile active persisted") { store.flow.first { it.activeApiProfileId == favoriteId } }
             waitForTransition()
             awaitText(apiTitle)
-            revealText(activity.getString(R.string.service_shared_settings))
+            revealText(toolTitle)
             status("API profiles: pencil opens the inactive profile, both Back controls return to API, and tapping a row switches in place")
+
+            // 新建配置：点「新建配置」立即创建并进入编辑页（不再先弹名称对话框）。
+            // 默认名取本地化 api_profile_default_name，已有同名时自动加序号；默认字段与旧创建路径一致。
+            val defaultNewName = activity.getString(R.string.api_profile_default_name)
+            val activeBeforeNew = store.flow.first().activeApiProfileId
+            val profileCountBeforeNew = store.flow.first().apiProfiles.size
+            tapText(activity.getString(R.string.api_profile_new))
+            waitForTransition()
+            awaitText(activity.getString(R.string.api_flow_profile_name))
+            val created = store.flow.first().let { latest ->
+                latest.apiProfiles.firstOrNull { it.id == latest.activeApiProfileId }
+            }
+            check(created != null && created.id != activeBeforeNew) { "New profile was not created and activated directly" }
+            check(created!!.name.startsWith(defaultNewName)) { "New profile name was not localized: ${created.name}" }
+            check(created.providerId == "CUSTOM" && created.baseUrl.isEmpty() &&
+                created.modelId.isEmpty() && created.apiStyleId == "AUTO") {
+                "New profile defaults changed: ${created.providerId}/${created.baseUrl}/${created.modelId}/${created.apiStyleId}"
+            }
+            check(store.flow.first().apiProfiles.size == profileCountBeforeNew + 1) {
+                "New profile did not add exactly one row"
+            }
+            awaitText(created.name)
+            status("New profile: created on tap with localized default name and opened its edit page directly")
+            tapBack(toolbar = true)
+            waitForTransition()
+            awaitText(apiTitle)
+            revealText(profileTitle)
+            store.selectApiProfile(favoriteId)
+            timed("favorite API profile re-activated after new-profile check") {
+                store.flow.first { it.activeApiProfileId == favoriteId }
+            }
+            waitForTransition()
 
             for ((files, mode) in listOf(false to ThemeMode.LIGHT, true to ThemeMode.DARK)) {
                 instrumentation.runOnMainSync { themeState.value = mode }
@@ -372,7 +406,7 @@ internal object ServiceConfigUiRegression {
             awaitText(rootTitle)
             status("API page: both Back controls return to Settings")
 
-            tapText(activity.getString(R.string.settings_read_aloud))
+            tapText(activity.getString(R.string.settings_voice_and_read_aloud))
             waitForTransition()
             val readAloudLabel = activity.getString(R.string.tts_enabled)
             val voiceDefault = activity.getString(R.string.tts_voice_default)
@@ -387,8 +421,9 @@ internal object ServiceConfigUiRegression {
                 }
             }
             tapBack(toolbar = true)
-            revealText(activity.getString(R.string.settings_read_aloud_off))
-            tapText(activity.getString(R.string.settings_read_aloud))
+            // 根页「语音与朗读」行的关闭态摘要现在是通用状态值 Off / 已关闭（旧 settings_read_aloud_off 已不再展示）。
+            revealText(activity.getString(R.string.settings_state_off))
+            tapText(activity.getString(R.string.settings_voice_and_read_aloud))
             waitForTransition()
             click(toolSwitch(readAloudLabel, checked = false))
             timed("read aloud enabled persisted") { store.flow.first { it.readAloudEnabled } }

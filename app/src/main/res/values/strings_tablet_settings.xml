@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 平板/宽屏设置浮层：关闭按钮与返回语义（仅本功能新增的文案；其余复用现有字符串）。 -->
+    <string name="settings_close">关闭设置</string>
+</resources>

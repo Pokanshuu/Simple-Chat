@@ -73,17 +73,30 @@ fn request_gate_requires_one_unmodified_first_turn_and_one_attempt() {
 }
 
 #[test]
-fn generation_skips_ineligible_routes_turns_and_attempts() {
+fn generation_is_available_on_every_route_and_skips_ineligible_turns_and_attempts() {
     let base = base(vec![
         message("USER", "帮我写一段开头"),
         message("ASSISTANT", "好的，这是开头。"),
     ]);
     assert_eq!(generate(base.clone())["action"], "generate");
 
+    // 路由不再参与判定：官方端点与 Anthropic 协议（含两者叠加）都允许本地生成。
+    // 旧 Kotlin 适配器仍会把这两个键发过来，serde 忽略它们（不设 deny_unknown_fields）。
     for (key, value) in [
         ("officialDeepSeekEndpoint", json!(true)),
-        ("streaming", json!(true)),
         ("apiStyle", json!("ANTHROPIC")),
+    ] {
+        let mut input = base.clone();
+        input[key] = value;
+        assert_eq!(generate(input)["action"], "generate", "{key}");
+    }
+    let mut official_anthropic = base.clone();
+    official_anthropic["officialDeepSeekEndpoint"] = json!(true);
+    official_anthropic["apiStyle"] = json!("ANTHROPIC");
+    assert_eq!(generate(official_anthropic)["action"], "generate");
+
+    for (key, value) in [
+        ("streaming", json!(true)),
         ("generatedFor", json!("c1")),
     ] {
         let mut input = base.clone();

@@ -18,6 +18,7 @@ fn candidates_drop_streaming_blank_and_covered_rows() {
         {"id": "stream", "streaming": true},
         {"id": "empty", "contentBlank": true},
         {"id": "file", "contentBlank": true, "hasAttachments": true},
+        {"id": "guard", "contentBlank": false, "contextExcluded": true},
         {"id": "u2", "isUser": true}
     ]);
     let all = plan_value(json!({"op": "candidates", "rows": rows}));

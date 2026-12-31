@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chatbox V3 (formatVersion=3 / layout=rows) backup import. Kept out of shared strings.xml. -->
+    <string name="err_chatbox_backup_unsupported">Unsupported Chatbox backup (formatVersion=%1$s, layout=%2$s)</string>
+    <string name="err_chatbox_v3_zip_only">Chatbox V3 backups must be imported as the complete ZIP archive</string>
+    <string name="warn_chatbox_v3_limited">Chatbox V3 backup: conversations, message branches and images were imported; settings, memories, preset links and file attachments were not.</string>
+</resources>

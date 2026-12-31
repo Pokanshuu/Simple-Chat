@@ -13,8 +13,6 @@ class SurfaceShadowTest {
         elevation = 8.dp,
         ambient = Color.Black.copy(alpha = 0.05f),
         spot = Color.Black.copy(alpha = 0.08f),
-        contactElevation = 2.dp,
-        contactColor = Color.Black.copy(alpha = 0.09f),
     )
 
     @Test fun shadowFadesAndShrinksWithSurfaceOpacity() {
@@ -42,15 +40,15 @@ class SurfaceShadowTest {
      */
     @Test fun shadowsCastDownward() {
         val layers = spec.layerShadows(1f)
-        val main = layers.first()
-        val contact = layers.last()
+        // 统一规则：取消贴边/接触的第二层，只保留一层大范围淡投影。
+        assertEquals("a surface must cast exactly one shadow layer", 1, layers.size)
+        val main = layers.single()
         val above = (main.radius.value - main.offset.y.value).coerceAtLeast(0f)
         val below = main.radius.value + main.offset.y.value
 
         assertEquals(0f, main.offset.x.value, 0.001f)
         assertTrue(main.offset.y.value > 0f)
         assertTrue(below > above * 3f)
-        assertTrue(contact.offset.y.value > 0f)
     }
 
     /** 面积越大，投影半径 / 扩散 / 下移都跟着变大。 */

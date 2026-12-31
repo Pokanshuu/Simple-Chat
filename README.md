@@ -3,7 +3,7 @@
 Rust 共享核心 + 原生前端：Android 使用 Kotlin + Compose，iOS 使用 SwiftUI + UniFFI 生成的 Swift 绑定。
 
 - Android 已通过构建、全量 JVM 与 API29 设备回归；iOS 资产已就绪但**尚未编译/验收**，继续开发请直接看 [docs/IOS.md](docs/IOS.md)。
-- 架构、边界与验证证据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；文件规模见 [docs/FILE-SIZE.md](docs/FILE-SIZE.md)；设置信息架构见 [docs/SETTINGS-IA.md](docs/SETTINGS-IA.md)、API 配置动线见 [docs/API-CONFIG-FLOW.md](docs/API-CONFIG-FLOW.md)、上下文统计口径见 [docs/CONTEXT-STATS.md](docs/CONTEXT-STATS.md)、工具开关与上下文稳定性研究见 [docs/TOOLS-CONTEXT.md](docs/TOOLS-CONTEXT.md)。
+- 架构、边界与验证证据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；文件规模见 [docs/FILE-SIZE.md](docs/FILE-SIZE.md)。专题文档：设置信息架构 [docs/SETTINGS-IA.md](docs/SETTINGS-IA.md)、API 配置动线 [docs/API-CONFIG-FLOW.md](docs/API-CONFIG-FLOW.md)、上下文统计口径 [docs/CONTEXT-STATS.md](docs/CONTEXT-STATS.md)、工具开关与上下文稳定性 [docs/TOOLS-CONTEXT.md](docs/TOOLS-CONTEXT.md)、高频控制实时生效 [docs/LIVE-CONTROLS.md](docs/LIVE-CONTROLS.md)、共享规则归属审计 [docs/SHARED-RULES.md](docs/SHARED-RULES.md)、复制对话 [docs/DUPLICATE-CONVERSATION.md](docs/DUPLICATE-CONVERSATION.md)、Chatbox 导入 [docs/CHATBOX-BACKUP.md](docs/CHATBOX-BACKUP.md)、侧滑动效 [docs/REVEAL-MOTION.md](docs/REVEAL-MOTION.md)。
 
 ## 目录
 
@@ -18,7 +18,7 @@ Rust 共享核心 + 原生前端：Android 使用 Kotlin + Compose，iOS 使用 
 | `ios/` | SwiftUI 冒烟样例与接入说明 |
 | `scripts/` | 绑定生成、XCFramework 构建、核心边界与 UI 守卫、图标导入 |
 | `artwork/` | 图标 SVG 源与 Lucide 许可 |
-| `docs/` | 架构、iOS 开发、文件规模、设置信息架构、API 配置动线、上下文统计、工具/上下文研究 |
+| `docs/` | 架构、iOS 开发、文件规模，以及设置/API/上下文/工具/共享规则归属/复制对话/Chatbox 导入/侧滑动效等专题文档 |
 
 ## 快速开始（Android / Windows 或 macOS）
 

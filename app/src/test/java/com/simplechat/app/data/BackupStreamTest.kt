@@ -1,6 +1,7 @@
 package com.simplechat.app.data
 
 import com.simplechat.app.data.archive.ChatArchive
+import com.simplechat.app.data.import.ExternalBackup
 import com.simplechat.app.data.import.JsonStream
 import java.io.File
 import java.io.StringWriter
@@ -78,6 +79,32 @@ class BackupStreamTest {
                 assertEquals("# 中文 😀", zip.getInputStream(zip.getEntry("markdown/0001-测试.md")).reader().use { it.readText() })
             }
         } finally { file.delete() }
+    }
+
+    @Test
+    fun `streamed export round trips stored images and inline text through the Rust plan`() = runBlocking {
+        val stored = Attachment(Attachment.Kind.IMAGE, "图.png", "image/png", "", path = "disk.png", width = 10, height = 20)
+        val text = Attachment(Attachment.Kind.TEXT, "设定.md", data = "原文")
+        val message = BackupMessage("m", role = "user", content = "正文", createdAt = 7, attachments = listOf(stored, text))
+        val writer = StringWriter()
+        val bytes = "ABC".toByteArray()
+        writeBackupStream(
+            writer, 5, listOf(header.copy(compactions = emptyList())), emptyList(),
+            attachmentSource = { bytes.inputStream() },
+        ) { _, sink -> sink(message) }
+        val raw = writer.toString()
+
+        // 落盘图片改写成 base64 内联（path:null）；文本附件保持内联；JSON 由 Rust 片段拼成。
+        assertTrue(raw.contains("\"data\":\"QUJD\""))
+        assertTrue(raw.contains("\"path\":null"))
+        val restored = ExternalBackup.parse(raw.toByteArray()).file.conversations.single().messages.single()
+        assertEquals("QUJD", restored.attachments[0].data)
+        assertEquals(null, restored.attachments[0].path)
+        assertEquals(10, restored.attachments[0].width)
+        assertEquals(20, restored.attachments[0].height)
+        assertEquals("原文", restored.attachments[1].data)
+        assertEquals("正文", restored.content)
+        assertEquals("DONE", restored.status)
     }
 
     @Test

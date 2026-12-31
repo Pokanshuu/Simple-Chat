@@ -1,8 +1,12 @@
-//! Effective web-search state for UI and request assembly (Round 215).
+//! Effective web-search state for UI and request assembly (Round 215, live controls).
 //!
-//! Rust combines the resolved search route, automatic-search eligibility,
-//! frozen-session contract, profile switch ownership and manual toggle into one
-//! snapshot-aware decision.
+//! Rust combines the resolved search route, automatic-search eligibility, profile
+//! switch ownership and the manual toggle into one **live** decision: the state is
+//! recomputed from the current model / protocol / profile / switch every time, so a
+//! toggle takes effect on the very next turn. The frozen agent-session contract no
+//! longer participates in web-search gating; `snapshotAllowsWebSearch` is still
+//! accepted for wire compatibility and ignored. (`image_generation` /
+//! `cross_chat_memory` remain frozen and are gated elsewhere.)
 
 use crate::search_route::{resolve_search_route, SearchRoute};
 use crate::settings_routing::effective_model_id;
@@ -19,6 +23,8 @@ struct PlannerInput {
     manual_switch: bool,
     active_profile_id: String,
     route_profile_id: String,
+    /// Legacy frozen-session flag kept for wire compatibility; ignored on purpose.
+    #[allow(dead_code)]
     snapshot_allows_web_search: Option<bool>,
 }
 
@@ -43,15 +49,14 @@ pub fn plan_state(input_json: &str) -> Option<WebSearchState> {
         false,
         input.has_configured_search_api,
     );
-    let tools_frozen = input.snapshot_allows_web_search.is_some();
-    let automatic =
-        input.snapshot_allows_web_search != Some(false) && route == SearchRoute::Automatic;
+    // Web search is a live control: the frozen snapshot neither enables nor blocks it.
+    let automatic = route == SearchRoute::Automatic;
     let supports = route != SearchRoute::Unavailable;
-    let live_switch = input
-        .snapshot_allows_web_search
-        .unwrap_or(input.active_profile_id == input.route_profile_id && input.manual_switch);
+    // Keep the profile-ownership rule: a request bound to another profile must not
+    // pick up this profile's manual switch mid-stream.
+    let live_switch = input.active_profile_id == input.route_profile_id && input.manual_switch;
     let effective = automatic || (supports && live_switch);
-    let can_toggle = supports && !automatic && !tools_frozen;
+    let can_toggle = supports && !automatic;
     Some(WebSearchState {
         automatic,
         supports,

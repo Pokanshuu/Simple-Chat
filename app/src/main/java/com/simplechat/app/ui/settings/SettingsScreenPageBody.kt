@@ -19,8 +19,10 @@ import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.App
 import com.simplechat.app.R
@@ -76,6 +78,8 @@ internal fun ColumnScope.SettingsPageHost(
     onPickProfileField: (SettingsDialog) -> Unit,
     onEditProfile: ((ApiProfile) -> ApiProfile) -> Unit,
     onUpdateProfile: (suspend () -> Unit) -> Unit,
+    /** 新建配置：立即创建本地化默认名的一份并进入编辑页（不再先弹名称对话框）。 */
+    onNewProfile: () -> Unit,
     onUpdateLoadingWords: (suspend () -> Unit) -> Unit,
     onPreviousPage: () -> Unit,
     onOpenService: (SettingsPage) -> Unit,
@@ -87,6 +91,11 @@ internal fun ColumnScope.SettingsPageHost(
     onStartReportExport: () -> Unit,
     onImportClick: () -> Unit,
     onMessagesRestored: (String) -> Unit,
+    /**
+     * 内容栏最大宽度：手机/单栏浮层 640dp（既有上限），双栏浮层右栏 760dp。
+     * 在更宽的右栏里居中，避免卡片贴着侧栏或铺得过宽。
+     */
+    contentMaxWidth: Dp = 640.dp,
 ) {
     val page = nav.page
     val serviceVisit = nav.serviceVisit
@@ -114,9 +123,10 @@ internal fun ColumnScope.SettingsPageHost(
                 screenTransform(forward = targetState.depth > initialState.depth)
             },
             modifier = Modifier
-                .widthIn(max = 640.dp)
+                .widthIn(max = contentMaxWidth)
                 .fillMaxWidth()
                 .weight(1f)
+                .align(Alignment.CenterHorizontally)
                 .clipToBounds(),
         ) { target ->
             pageStates.SaveableStateProvider(target) {
@@ -313,7 +323,7 @@ internal fun ColumnScope.SettingsPageHost(
                             ApiProfilesPage(
                                 stored = stored, error = apiState.profileError,
                                 onSelect = { profile -> onUpdateProfile { store.selectApiProfile(profile.id) } },
-                                onNew = { dialog = SettingsDialog.ApiProfileName() },
+                                onNew = onNewProfile,
                                 onCopy = { dialog = SettingsDialog.ApiProfileName(copyCurrent = true) },
                                 onEdit = onOpenProfile,
                                 onDelete = { dialog = SettingsDialog.DeleteApiProfile(it) },

@@ -1,8 +1,6 @@
 //! Search-route resolution and OpenAI search-model rules (Round 212).
 
 use crate::settings_routing::{is_official_deepseek_endpoint, is_official_openai_endpoint};
-use regex::Regex;
-use std::sync::OnceLock;
 
 const DEEPSEEK_FLASH: &str = "deepseek-flash";
 const RESPONSES_SEARCH_MODELS: [&str; 19] = [
@@ -27,16 +25,7 @@ const RESPONSES_SEARCH_MODELS: [&str; 19] = [
     "gpt-6.2-sol",
 ];
 
-fn dated_snapshot() -> &'static Regex {
-    static CELL: OnceLock<Regex> = OnceLock::new();
-    CELL.get_or_init(|| Regex::new(r"-\d{4}-?\d{2}-?\d{2}$").expect("valid snapshot suffix regex"))
-}
-
-pub fn normalized_open_ai_model(id: &str) -> String {
-    let lower = id.to_lowercase();
-    let stripped = lower.strip_prefix("openai/").unwrap_or(&lower);
-    dated_snapshot().replace(stripped, "").into_owned()
-}
+pub use chat_core::model_registry::normalized_open_ai_model;
 
 pub fn uses_automatic_open_ai_search(model_id: &str, style: &str) -> bool {
     style == "OPENAI" && normalized_open_ai_model(model_id) == "gpt-5-search-api"

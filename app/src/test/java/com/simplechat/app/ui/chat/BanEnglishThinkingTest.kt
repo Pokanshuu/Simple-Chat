@@ -29,20 +29,22 @@ class BanEnglishThinkingTest {
     @Test
     fun `enabled appends prohibition after presets and conversation prompt`() {
         val preset = Preset("p", "P", "预设内容")
+        val banPrompt = systemPresetPlan(settings(banEnglishThinking = true), emptyList()).banEnglishPrompt
         val composed = settings(
             banEnglishThinking = true,
             systemPrompt = "会话补充",
             enabledPresetIds = listOf("p"),
         ).composedSystemPrompt(listOf(preset))
         assertEquals(
-            listOf("预设内容", "会话补充", BAN_ENGLISH_THINKING_PROMPT).joinToString("\n\n"),
+            listOf("预设内容", "会话补充", banPrompt).joinToString("\n\n"),
             composed,
         )
         assertTrue(composed.startsWith("预设内容\n\n会话补充\n\n"))
         assertTrue(composed.contains("严禁使用英文进行任何内部思考"))
+        assertEquals(134, banPrompt.length)
         // 只禁内部思考，不把最终回复语言也锁成中文
-        assertFalse(BAN_ENGLISH_THINKING_PROMPT.contains("最终回复"))
-        assertFalse(BAN_ENGLISH_THINKING_PROMPT.contains("请使用中文"))
+        assertFalse(banPrompt.contains("最终回复"))
+        assertFalse(banPrompt.contains("请使用中文"))
     }
 
     @Test

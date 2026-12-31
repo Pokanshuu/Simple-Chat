@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,14 +28,17 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -51,13 +55,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.atanh
 import kotlin.math.roundToInt
+import kotlin.math.tanh
 
 /*
  * B4 回迁：Simple_UI `RevealScaffold.kt` 的 **Simple 路径**（不搬 Liquid 光学）。
@@ -79,6 +86,44 @@ import kotlin.math.roundToInt
  * START underlay 的容器向屏幕中间多量出一个 [RevealUnderlayOverhang]，`start` 槽位
  * 自己把背景（壁纸/玻璃/底栏渐变）画满这 28dp、内容仍按抽屉原宽度布局；END 槽位的
  * 底部板由 [RevealEndCornerBackdrop] 复刻。见 [revealCornerOverhangPx] 的几何证明。
+ *
+ * 手势动效（用户第 3 项）：
+ * - 前景「缩小 + 下沉 + 降透明」：p = clamp(fraction, 0, 1)；
+ *   scaleX = scaleY = 1 − [RevealScaleReduction]·p（1.0 → 0.90）；
+ *   alpha = 1 − [RevealAlphaReduction]·p（1.0 → 0.80，由 fraction 逐帧驱动、越界钳制）；
+ *   没有 translationY。缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END
+ *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面底边**（1.0）：
+ *   全开时底边仍贴屏幕底部（与关闭态一样延伸到透明导航栏后面，底栏/底角不再被抬离
+ *   导航栏区域造成截断），顶部下沉 10%H，形成从上方压下来/下沉的效果；横向贴边让
+ *   页面不从侧栏脱开，圆角缺口仍由补片无缝填充。收起后回到 100%、alpha 1、零位移。
+ *   alpha 只作用于前景聊天页这一层（内容 + 壁纸 + hairline/阴影），不影响 underlay
+ *   抽屉、系统导航/状态栏图标与输入法窗口。
+ * - 越界阻尼：fraction 在 [0,1] 内等于手指行程；越过 0/1 时按
+ *   overshoot = [RevealOverscrollLimit] · tanh([RevealOverscrollResistance] · excess /
+ *   [RevealOverscrollLimit]) 压缩，初始只跟手约 30%，最多越界 8%（[revealRubberBand]）。
+ *   RevealState 保存未受阻尼的 dragFraction，反向拖动立即回卷、无粘滞。
+ * - 回弹：松手后用 spring(dampingRatio = [RevealSettleDamping], stiffness =
+ *   [RevealSettleStiffness]) 落位，欠阻尼会小幅越过目标再回来（超界回弹），动画结束后
+ *   fraction 被精确写成 0 或 1，并同步 dragFraction（[revealRubberBandInverse]），
+ *   不会泄漏到下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、
+ *   800dp fling、取消手势回到起始状态）。
+ * - 缩小/下沉会在前景顶部露出 10%H 的根背景带（底部贴底，没有底部留白），越界拖开时
+ *   还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应透过圆角缺口
+ *   可见；[revealPoseGeometry] / [revealStripMaskRects] 计算补片落在页面包围盒之外的
+ *   条带（顶部带、越界侧缝），并在 underlay 与前景之间用根背景色遮掉，避免壁纸/玻璃
+ *   在这些地方露出窄条。底部圆角缺口仍在屏幕底边，由补片（与抽屉底栏渐变一致）填充。
+ *
+ * 右侧「对话大纲」（MessageIndex）的默认宽度为 [RevealEndFraction]（0.40）；左侧历史
+ * 抽屉仍由 `startFraction` 决定（通常 0.78，搜索展开到 1）。
+ *
+ * 平板/宽屏覆盖层（用户平板响应式要求）：窗口宽度 ≥ [RevealOverlayEndMinWidthDp]（600dp）
+ * 时，END「对话大纲」不再做 Reveal 变换，而是**覆盖层**：聊天页保持原位（scale 1 / alpha 1 /
+ * 无位移 / 无圆角裁剪、hairline 与投影），大纲面板从物理终点侧滑入盖在聊天页之上，左侧
+ * 一条 scrim 只覆盖本 scaffold（= 聊天区；宽屏布局下就是聊天 pane，不盖左侧常驻侧栏及其
+ * 壁纸）。面板内侧（朝向聊天的一边）28dp 圆角、单层 12dp 投影、1dp rim，风格与前景 sheet
+ * 一致；手势/弹簧/橡皮筋/fling/.25 阈值/返回键/选中条目关闭全部复用同一个 [RevealState]。
+ * 手机窄屏（窗口 < 600dp）的 END 仍走上面的 Reveal 动效；START 在任何宽度都走 Reveal
+ * （宽屏常驻侧栏由 RootScreen 负责，本文件不参与）。
  */
 
 /** Reveal an underlay at logical start or end; a captured gesture owns one side until release. */
@@ -132,16 +177,399 @@ internal fun revealCornerOverhangPx(drawerWidthPx: Float, cornerPx: Float, fract
     return needed.coerceIn(0f, cornerPx)
 }
 
+/** Default width fraction of the right-hand conversation outline ("对话大纲", message index).
+ *  Raised from .36 to .40 so the outline reads wider; the left history drawer is unaffected. */
+internal const val RevealEndFraction = .40f
+
+/** Foreground shrink at a fully revealed drawer: 1 − [RevealScaleReduction] = 90%.
+ *  The "sink" is this bottom-pinned shrink itself: the top edge drops by 10% of the
+ *  height while the bottom edge stays on the screen bottom; there is no translationY. */
+internal const val RevealScaleReduction = .10f
+
+/**
+ * Foreground opacity drop at a fully revealed drawer: 1 − [RevealAlphaReduction] = 0.80.
+ * Applied to the whole foreground layer (chat content + wallpaper + hairline/shadow) and
+ * driven directly by the reveal fraction — no separate fade animation, so it tracks the
+ * drag 1:1 and saturates with the scale on overscroll.
+ */
+internal const val RevealAlphaReduction = .20f
+
+/**
+ * Vertical transform origin: the page's **bottom edge** (1.0). Shrinking to 90% keeps the
+ * bottom edge at the screen bottom (behind the transparent navigation bar, exactly like
+ * the closed page) and pulls the top edge down by 10% of the height. Scaling about the
+ * vertical centre would lift the bottom edge / rounded bottom corners ~5%H into the
+ * navigation-bar area and truncate the composer card there (the user's red-circle bug).
+ */
+internal const val RevealForegroundOriginY = 1f
+
+/** Spring that settles a release: under-damped (ζ ≈ 0.76) so overscroll visibly rebounds. */
+internal const val RevealSettleDamping = .76f
+internal const val RevealSettleStiffness = 400f
+
+/** Fraction threshold that decides open vs close when the release is not a fling. */
+internal const val RevealOpenThreshold = .25f
+
+/**
+ * Rubber-band shape past either end: initial resistance (share of finger travel that
+ * moves the page) and the absolute overshoot cap, in drawer widths.
+ */
+internal const val RevealOverscrollResistance = .30f
+internal const val RevealOverscrollLimit = .08f
+
+/**
+ * Progress in [0,1] that drives scale/sink. Overscroll (fraction < 0 or > 1) saturates
+ * here, so the page never grows past 100% at the closed end, never shrinks below 90%
+ * at the open end, and the transform is continuous across 0 and 1.
+ */
+internal fun revealTransformProgress(fraction: Float): Float =
+    if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+
+/** Foreground scale: 1 at rest → 1 − [RevealScaleReduction] (0.90) when fully open. */
+internal fun revealForegroundScale(fraction: Float): Float =
+    1f - RevealScaleReduction * revealTransformProgress(fraction)
+
+/**
+ * Foreground opacity: 1 at rest → 1 − [RevealAlphaReduction] (0.80) when fully open.
+ * A pure function of the same clamped progress as the scale, so the fade is frame-locked
+ * to the drag (and to the settle spring) and stays within [0.80, 1] on overscroll.
+ */
+internal fun revealForegroundAlpha(fraction: Float): Float =
+    1f - RevealAlphaReduction * revealTransformProgress(fraction)
+
+/**
+ * Horizontal transform origin of the foreground (fraction of page width) for [side].
+ *
+ * The edge next to the drawer is pinned so the shrinking page never detaches from the
+ * drawer and never exposes the corner-backdrop strip along the seam:
+ * START → physical start edge (left in LTR, right in RTL); END → physical end edge.
+ */
+internal fun revealForegroundOriginX(side: RevealSide, ltr: Boolean): Float = when (side) {
+    RevealSide.START -> if (ltr) 0f else 1f
+    RevealSide.END -> if (ltr) 1f else 0f
+}
+
+/**
+ * Rubber-band map from raw drag travel (in drawer widths) to the visual reveal fraction.
+ *
+ * Inside [0,1] it is the identity. Beyond either end the excess is compressed by
+ *
+ *     overshoot = limit · tanh(resistance · excess / limit)
+ *
+ * so a small overdrag initially follows [RevealOverscrollResistance] (30%) of the
+ * finger, then saturates asymptotically below [RevealOverscrollLimit] (8%) — the page
+ * never travels more than one drawer width plus that cap. Continuous and monotonic;
+ * at 0 and 1 the slope drops from 1 to [RevealOverscrollResistance] (no jump in value).
+ */
+internal fun revealRubberBand(rawFraction: Float): Float {
+    if (!rawFraction.isFinite()) return 0f
+    return when {
+        rawFraction < 0f -> -revealOverscroll(-rawFraction)
+        rawFraction > 1f -> 1f + revealOverscroll(rawFraction - 1f)
+        else -> rawFraction
+    }
+}
+
+/**
+ * Inverse of [revealRubberBand]: the unresisted drag position that would show [fraction].
+ *
+ * RevealState keeps its drag base in these "finger" units while a spring settles, so
+ * grabbing a rebounding page continues from the frame on screen instead of jumping back
+ * into the rubber band (e.g. release at raw 1.5 shows 1.077; a new grab starts from
+ * raw 1.5, not from 1.077 re-mapped through the band). Exact for every overshoot below
+ * the [RevealOverscrollLimit] asymptote; the saturated tail is clamped to a finite
+ * position just short of the limit (its exact raw travel is no longer recoverable, and
+ * no longer needed once the spring is running).
+ */
+internal fun revealRubberBandInverse(fraction: Float): Float {
+    if (!fraction.isFinite()) return 0f
+    return when {
+        fraction < 0f -> -revealOverscrollInverse(-fraction)
+        fraction > 1f -> 1f + revealOverscrollInverse(fraction - 1f)
+        else -> fraction
+    }
+}
+
+private fun revealOverscroll(excess: Float): Float =
+    (RevealOverscrollLimit * tanh(RevealOverscrollResistance * excess / RevealOverscrollLimit))
+        .coerceIn(0f, RevealOverscrollLimit)
+
+private fun revealOverscrollInverse(overshoot: Float): Float {
+    // atanh is unbounded at the limit; clamp just below it so the drag base stays finite.
+    val capped = overshoot.coerceIn(0f, RevealOverscrollLimit * .9999f)
+    return RevealOverscrollLimit / RevealOverscrollResistance * atanh(capped / RevealOverscrollLimit)
+}
+
+/**
+ * Release decision, preserving the pre-motion rules exactly:
+ * - a cancelled gesture (`!released`) returns to the state it started from;
+ * - a fling of at least [flingThresholdPx] opens/closes by its direction;
+ * - otherwise the fraction decides against [RevealOpenThreshold] (so overdrag past 1
+ *   opens and overdrag below 0 closes).
+ */
+internal fun revealReleaseOpen(
+    fraction: Float,
+    velocityPxPerSec: Float,
+    flingThresholdPx: Float,
+    released: Boolean,
+    initialOpen: Boolean,
+): Boolean {
+    if (!released) return initialOpen
+    if (abs(velocityPxPerSec) >= flingThresholdPx) return velocityPxPerSec > 0f
+    return revealTransformProgress(fraction) >= RevealOpenThreshold
+}
+
+/**
+ * Screen-space pose (px) of the foreground page and the active side's corner-backdrop
+ * strip for one reveal frame. Pure so tests can verify the strip is only exposed at
+ * the page's rounded corners under the shrink/sink transform.
+ *
+ * Foreground: slide by ±drawerWidth·fraction, then scale about the drawer-adjacent edge
+ * and the **bottom edge** (no translationY). At 90% the bottom edge stays at screenHeight
+ * (attached to the screen bottom, behind the transparent navigation bar, exactly like the
+ * closed page) and the top edge drops by 10% of the height. Strip: the one-corner overhang
+ * of the underlay, shifted by that underlay's own parallax ([RevealParallax]).
+ */
+internal data class RevealPoseGeometry(
+    val pageLeft: Float,
+    val pageRight: Float,
+    val pageTop: Float,
+    val pageBottom: Float,
+    val stripLeft: Float,
+    val stripRight: Float,
+)
+
+internal fun revealPoseGeometry(
+    side: RevealSide,
+    fraction: Float,
+    screenWidth: Float,
+    screenHeight: Float,
+    drawerWidthPx: Float,
+    cornerPx: Float,
+    ltr: Boolean,
+    parallax: Float = RevealParallax,
+): RevealPoseGeometry {
+    val f = if (fraction.isFinite()) fraction else 0f
+    val scale = revealForegroundScale(f)
+    val travel = drawerWidthPx * f
+    val scaledWidth = scale * screenWidth
+    val pageLeft = when (side) {
+        RevealSide.START -> if (ltr) travel else screenWidth - travel - scaledWidth
+        RevealSide.END -> if (ltr) screenWidth - travel - scaledWidth else travel
+    }
+    // Bottom-pinned vertical anchor: the page's bottom edge never leaves the screen bottom;
+    // only the top edge drops as the page shrinks (0 → 10%H at full reveal).
+    val topInset = screenHeight * (1f - scale)
+    val retreat = parallax * drawerWidthPx * (1f - f)
+    val stripLeft = when (side) {
+        RevealSide.START -> if (ltr) drawerWidthPx - retreat else screenWidth - drawerWidthPx - cornerPx + retreat
+        RevealSide.END -> if (ltr) screenWidth - drawerWidthPx - cornerPx + retreat else drawerWidthPx - retreat
+    }
+    return RevealPoseGeometry(
+        pageLeft = pageLeft,
+        pageRight = pageLeft + scaledWidth,
+        pageTop = topInset,
+        pageBottom = screenHeight,
+        stripLeft = stripLeft,
+        stripRight = stripLeft + cornerPx,
+    )
+}
+
+/**
+ * Parts of the corner-backdrop strip that lie outside the foreground's bounding box:
+ * the top band created by the bottom-pinned shrink, and (on overdrag past fully open)
+ * the seam between the drawer and the page. There is no bottom band: the page's bottom
+ * edge is pinned at screenHeight, so the strip's bottom part is only visible through the
+ * rounded bottom corners (inside the page box). The bottom check is kept generic in case
+ * a lifted bottom is ever reintroduced. RevealScaffold paints exactly these rectangles
+ * with the root backdrop colour, so the strip's wallpaper/glass only shows through the
+ * rounded corner cut-outs, which stay inside the page box.
+ */
+internal fun revealStripMaskRects(pose: RevealPoseGeometry, screenHeight: Float): List<Rect> {
+    if (pose.stripRight <= pose.stripLeft) return emptyList()
+    val top = pose.pageTop.coerceIn(0f, screenHeight)
+    val bottom = pose.pageBottom.coerceIn(0f, screenHeight)
+    val rects = ArrayList<Rect>(4)
+    if (top > 0f) rects += Rect(pose.stripLeft, 0f, pose.stripRight, top)
+    if (bottom < screenHeight) rects += Rect(pose.stripLeft, bottom, pose.stripRight, screenHeight)
+    if (bottom > top) {
+        val leftEnd = minOf(pose.stripRight, pose.pageLeft)
+        if (leftEnd > pose.stripLeft) rects += Rect(pose.stripLeft, top, leftEnd, bottom)
+        val rightStart = maxOf(pose.stripLeft, pose.pageRight)
+        if (pose.stripRight > rightStart) rects += Rect(rightStart, top, pose.stripRight, bottom)
+    }
+    return rects
+}
+
+// ── tablet / wide-screen END overlay ────────────────────────────────────────────────
+
+/**
+ * Window width (dp) from which the right-hand conversation outline is presented as an
+ * overlay above a stationary chat page instead of a reveal that shrinks/dims/slides the
+ * page. 600dp matches the responsive breakpoint RootScreen uses for safe-drawing insets
+ * and the reading-column cap (and Material's medium width class).
+ */
+internal const val RevealOverlayEndMinWidthDp = 600
+
+/**
+ * Pure layout decision for the END outline: true on tablets / wide windows (≥ 600dp),
+ * false on phones (where END keeps the .90 scale / .80 alpha / bottom-pinned reveal).
+ * ChatScreen passes `LocalConfiguration.current.screenWidthDp` (window width), so in the
+ * wide layout — where ChatScreen occupies only the chat pane next to the persistent left
+ * sidebar — the decision is still made from the window, exactly like RootScreen's
+ * `wideChatLayout` / inset breakpoints.
+ */
+internal fun revealEndOverlayForWindowWidth(windowWidthDp: Int): Boolean =
+    windowWidthDp >= RevealOverlayEndMinWidthDp
+
+/** Scrim strength (black alpha) of the END overlay at fully open; same 34% used by the
+ *  Settings/Favorites page overlays. Multiplied by the clamped reveal progress. */
+internal const val RevealEndOverlayScrimStrength = .34f
+
+/** Scrim opacity for a reveal fraction: 0 closed → [RevealEndOverlayScrimStrength] at
+ *  fully open, clamped on overscroll (never darkens further past 1, never fades in below 0). */
+internal fun revealEndOverlayScrimAlpha(fraction: Float): Float =
+    RevealEndOverlayScrimStrength * revealTransformProgress(fraction)
+
+/** Corner radius of the overlay outline's leading (chat-facing) edge = sheet corner (28dp). */
+internal val RevealEndOverlayCornerRadius = RevealCornerRadius
+
+/** Single-layer elevation shadow of the overlay outline panel. */
+internal val RevealEndOverlayShadow = 12.dp
+
+/**
+ * Paint order inside the scaffold. The stationary chat page, START underlay and phone END
+ * underlays all stay at the default z = 0; the overlay scrim and the outline panel are
+ * composed after the foreground and carry these explicit z values, so the panel is always
+ * above the scrim, which is always above the chat page it covers.
+ */
+internal const val RevealEndOverlayScrimZ = 1f
+internal const val RevealEndOverlayPanelZ = 2f
+
+/**
+ * Whether a reveal transforms the chat page for [side] in the current presentation.
+ * END in overlay mode is stationary: scale 1, alpha 1, no translation, no rounded clip,
+ * no hairline/shadow. START always transforms; phone END always transforms.
+ */
+internal fun revealTransformsPage(side: RevealSide?, endOverlay: Boolean): Boolean =
+    side != null && !(endOverlay && side == RevealSide.END)
+
+/** Effective page motion for one frame; identity (`scale=1, alpha=1, fraction=0`) when
+ *  the page must stay put (END overlay or no active reveal). */
+internal data class RevealPageMotion(
+    val transforms: Boolean,
+    val fraction: Float,
+    val scale: Float,
+    val alpha: Float,
+)
+
+internal fun revealPageMotion(side: RevealSide?, fraction: Float, endOverlay: Boolean): RevealPageMotion {
+    val transforms = revealTransformsPage(side, endOverlay)
+    val active = if (transforms) fraction else 0f
+    return RevealPageMotion(
+        transforms = transforms,
+        fraction = active,
+        scale = revealForegroundScale(active),
+        alpha = revealForegroundAlpha(active),
+    )
+}
+
+/**
+ * Foreground translationX (px) for one frame: exactly 0 when the page must stay put
+ * (END overlay, no reveal), otherwise the existing travel: START → +pane·startFraction·
+ * fraction (towards the physical end), END → −pane·endFraction·fraction, mirrored in RTL.
+ * Uses the raw fraction so overscroll/rubber-band still moves the page by its overshoot.
+ */
+internal fun revealPageTranslationXPx(
+    side: RevealSide?,
+    fraction: Float,
+    endOverlay: Boolean,
+    paneWidthPx: Float,
+    startFraction: Float,
+    endFraction: Float,
+    ltr: Boolean,
+): Float {
+    if (!revealTransformsPage(side, endOverlay)) return 0f
+    val f = if (fraction.isFinite()) fraction else 0f
+    val dir = if (ltr) 1f else -1f
+    return when (side) {
+        RevealSide.START -> paneWidthPx * startFraction.coerceIn(0f, 1f) * f * dir
+        RevealSide.END -> -paneWidthPx * endFraction.coerceIn(0f, 1f) * f * dir
+        null -> 0f
+    }
+}
+
+/**
+ * Screen geometry (px) of the tablet END overlay inside the chat pane [0, paneWidth]:
+ * - resting panel: `panelWidth = paneWidth · endFraction`, flush with the physical end
+ *   edge (LTR [W − pw, W], RTL [0, pw]);
+ * - slide: clamped progress p → translation ±(1 − p)·pw from rest. At p = 0 the panel is
+ *   completely outside the pane; at p ≥ 1 it is flush, so overscroll never opens a gap
+ *   at the screen edge (the rubber band still exists in RevealState; the overlay visual
+ *   saturates like the scale/alpha do);
+ * - scrim: spans exactly the chat pane ([0, paneWidth]). In the wide layout the persistent
+ *   left sidebar + its wallpaper live outside this scaffold (RootWideSidebarContent), so
+ *   the scrim can never cover them; on tablets in the narrow layout the pane is the
+ *   window and there is no persistent sidebar to protect.
+ */
+internal data class RevealEndOverlayGeometry(
+    val paneLeft: Float,
+    val paneRight: Float,
+    val panelWidth: Float,
+    val restingLeft: Float,
+    val panelLeft: Float,
+    val panelRight: Float,
+    val scrimLeft: Float,
+    val scrimRight: Float,
+)
+
+internal fun revealEndOverlayGeometry(
+    fraction: Float,
+    paneWidthPx: Float,
+    endFraction: Float = RevealEndFraction,
+    ltr: Boolean = true,
+): RevealEndOverlayGeometry {
+    val p = revealTransformProgress(fraction)
+    val ef = if (endFraction.isFinite()) endFraction.coerceIn(0f, 1f) else RevealEndFraction
+    val panelWidth = paneWidthPx * ef
+    val slide = (1f - p) * panelWidth
+    val restingLeft = if (ltr) paneWidthPx - panelWidth else 0f
+    val panelLeft = restingLeft + if (ltr) slide else -slide
+    return RevealEndOverlayGeometry(
+        paneLeft = 0f,
+        paneRight = paneWidthPx,
+        panelWidth = panelWidth,
+        restingLeft = restingLeft,
+        panelLeft = panelLeft,
+        panelRight = panelLeft + panelWidth,
+        scrimLeft = 0f,
+        scrimRight = paneWidthPx,
+    )
+}
+
 @Stable
 class RevealState internal constructor(private val scope: CoroutineScope) {
     var side by mutableStateOf<RevealSide?>(null)
         private set
+    /** Visual reveal position in drawer widths. Inside [0,1] during a drag; an
+     *  under-damped settle spring may briefly overshoot past 0/1 ("超界回弹"). */
     var fraction by mutableFloatStateOf(0f)
         private set
     var target by mutableStateOf<RevealSide?>(null)
         private set
     private var motion: Job? = null
+    /**
+     * Unresisted drag position in drawer widths. During a drag [fraction] is
+     * [revealRubberBand] of this value, so reversing direction after overdragging
+     * unwinds the rubber band immediately instead of memorising the resisted value.
+     * While a settle spring runs it is [revealRubberBandInverse] of [fraction], so a
+     * new grab continues from the rebounding frame. Not snapshot state: only the
+     * gesture and [drag] read it.
+     */
+    private var rawFraction = 0f
     val active get() = side != null
+    /** Base for the next drag delta: unresisted while overdragged, visual otherwise. */
+    internal val dragFraction: Float get() = rawFraction
 
     fun open(side: RevealSide) {
         if (this.side != null && this.side != side) return
@@ -158,24 +586,34 @@ class RevealState internal constructor(private val scope: CoroutineScope) {
         side = null
         target = null
         fraction = 0f
+        rawFraction = 0f
     }
 
+    /** [value] is the unresisted drag position in drawer widths; the state applies
+     *  the rubber band itself and keeps the raw value for the next delta. */
     internal fun drag(side: RevealSide, value: Float) {
         motion?.cancel()
         this.side = side
-        fraction = value.coerceIn(0f, 1f)
+        rawFraction = if (value.isFinite()) value else fraction
+        fraction = revealRubberBand(rawFraction)
     }
 
     internal fun settle(side: RevealSide, open: Boolean) {
         motion?.cancel()
         this.side = side
         target = if (open) side else null
+        val end = if (open) 1f else 0f
+        // A grab during the spring continues from what is on screen.
+        rawFraction = revealRubberBandInverse(fraction)
         motion = scope.launch {
-            val end = if (open) 1f else 0f
-            Animatable(fraction).animateTo(end, spring(dampingRatio = 1f, stiffness = 400f)) {
-                fraction = value.coerceIn(0f, 1f)
+            Animatable(fraction).animateTo(end, spring(dampingRatio = RevealSettleDamping, stiffness = RevealSettleStiffness)) {
+                // Deliberately not coerced: ζ < 1 lets the spring overshoot 0/1 and come back.
+                fraction = value
+                rawFraction = revealRubberBandInverse(value)
             }
+            // Land exactly on 0/1; never leak an overshoot or a stale drag base.
             fraction = end
+            rawFraction = end
             if (!open) this@RevealState.side = null
         }
     }
@@ -199,7 +637,17 @@ fun RevealScaffold(
     /** Read only from measure/draw/gesture lambdas so changing the reveal width
      * (for example expanding search) never restarts the chat page composition. */
     startFraction: () -> Float = { .78f },
-    endFraction: Float = .36f,
+    /** Width of the right-hand conversation outline ("对话大纲"); raised from .36 to .40. */
+    endFraction: Float = RevealEndFraction,
+    /**
+     * Tablet / wide-screen presentation of the END outline (see
+     * [revealEndOverlayForWindowWidth]): true keeps the chat page completely stationary
+     * (scale 1, alpha 1, no translation, no rounded clip) and slides the outline panel in
+     * as a higher overlay with a scrim limited to this scaffold's chat area. False keeps
+     * the phone reveal motion (.90 scale, .80 alpha, bottom-pinned shrink). START is never
+     * affected by this flag.
+     */
+    endOverlay: Boolean = false,
     canStart: Boolean = true,
     canEnd: Boolean = true,
     canDrag: () -> Boolean = { true },
@@ -248,17 +696,26 @@ fun RevealScaffold(
     val startPresent by rememberUpdatedState(start != null)
     val endPresent by rememberUpdatedState(end != null)
     fun startPart(): Float = startFractionNow.value().let { if (it.isFinite()) it.coerceIn(0f, 1f) else .78f }
-    fun endPart(): Float = endFractionNow.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else .36f }
+    fun endPart(): Float = endFractionNow.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else RevealEndFraction }
     val enabled by rememberUpdatedState(canDrag)
     val blocked by rememberUpdatedState(yieldAt)
     val captured by rememberUpdatedState(onDragCaptured)
+    // Read through rememberUpdatedState so the gesture lambda (keyed on state/sign) sees
+    // the current presentation if the window crosses the tablet breakpoint.
+    val endOverlayNow by rememberUpdatedState(endOverlay)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds().background(backdropColor)
         .onGloballyPositioned { coordinates = it }
         .pointerInput(state, sign) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (!enabled() || blocked(coordinates?.localToRoot(down.position) ?: down.position)) return@awaitEachGesture
+                // When the tablet outline overlay is already open, the chat's input bar is
+                // underneath the scrim — a drag on the panel (including over the composer
+                // area) must be able to slide the outline closed, so yieldAt must not
+                // veto that close gesture. Opening gestures (overlay closed) and every
+                // START / phone END gesture keep the original yieldAt protection.
+                val overlayEndOpen = endOverlayNow && state.side == RevealSide.END
+                if (!enabled() || (!overlayEndOpen && blocked(coordinates?.localToRoot(down.position) ?: down.position))) return@awaitEachGesture
                 // Avoid competing with Android's mandatory edge back gesture.
                 val edge = 16.dp.toPx()
                 if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
@@ -304,9 +761,11 @@ fun RevealScaffold(
                             direction = if (choice == RevealSide.START) 1f else -1f
                             picked = choice
                             captured()
-                            state.drag(choice, state.fraction + (x - if (x > 0f) slop else -slop) * direction / width)
+                            // Deltas accumulate on the unresisted drag position; the state
+                            // applies the rubber band, so overdrag unwinds without hysteresis.
+                            state.drag(choice, state.dragFraction + (x - if (x > 0f) slop else -slop) * direction / width)
                         } else {
-                            state.drag(picked, state.fraction + delta.x * sign * direction / width)
+                            state.drag(picked, state.dragFraction + delta.x * sign * direction / width)
                         }
                         change.consume()
                     }
@@ -314,8 +773,13 @@ fun RevealScaffold(
                     picked?.let {
                         val speed = if (released) velocity.calculateVelocity().x * sign * direction else 0f
                         val fling = 800.dp.toPx()
-                        val open = if (!released) initialOpen else if (abs(speed) >= fling) speed > 0f
-                            else state.fraction >= .25f
+                        val open = revealReleaseOpen(
+                            fraction = state.fraction,
+                            velocityPxPerSec = speed,
+                            flingThresholdPx = fling,
+                            released = released,
+                            initialOpen = initialOpen,
+                        )
                         state.settle(it, open)
                     }
                 }
@@ -323,6 +787,11 @@ fun RevealScaffold(
         },
     ) {
         val endWidth = maxWidth * endPart()
+        val paneWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        // Tablet overlay: END is drawn above the foreground (see the overlay block after the
+        // foreground), so none of the phone-reveal END pieces (corner strip, underlay, mask)
+        // belong to this frame's content. START and phone END keep them.
+        val overlayEndActive = endOverlay && state.side == RevealSide.END
         if (start != null && canStart && (prepared || state.side == RevealSide.START)) {
             RevealUnderlay(state, RevealSide.START, sign,
                 Modifier.align(Alignment.CenterStart).fillMaxHeight().layout { measurable, constraints ->
@@ -334,7 +803,7 @@ fun RevealScaffold(
                     layout(width, placeable.height) { placeable.placeRelative(0, 0) }
                 }, start, overhangPx)
         }
-        if (end != null && canEnd && (prepared || state.side == RevealSide.END)) {
+        if (!endOverlay && end != null && canEnd && (prepared || state.side == RevealSide.END)) {
             // The end panel keeps its normal layout width; this strip only fills the
             // foreground's corner cut-out with the same plate the panel draws.
             RevealEndCornerBackdrop(
@@ -347,19 +816,70 @@ fun RevealScaffold(
                     .padding(end = endWidth).width(RevealUnderlayOverhang),
             )
         }
-        if (end != null && canEnd && (prepared || state.side == RevealSide.END)) {
+        if (!endOverlay && end != null && canEnd && (prepared || state.side == RevealSide.END)) {
             RevealUnderlay(state, RevealSide.END, -sign,
                 Modifier.align(Alignment.CenterEnd).width(endWidth).fillMaxHeight(), end)
         }
+        /*
+         * 圆角补片只应透过前景的圆角缺口可见。前景底部贴底缩小会在顶部留出 10%H 的
+         * 页面包围盒之外的条带（底部贴底，没有底部留白），越界拖开抽屉时还会在页面与
+         * 抽屉之间露出接缝；补片若出现在这些地方，看起来像侧栏壁纸/玻璃多出一条窄带。
+         * 这里把这些条带用根背景色盖回去：页面包围盒内部（圆角缺口所在的区域，含贴底
+         * 的两个下圆角）不动，补片照常透出。下面只在绘制阶段读 fraction，拖动/回弹不会
+         * 让 scaffold 重组；`state.side` 的读取方式与上面 underlay 的挂载条件一致。
+         */
+        if (state.side != null && !overlayEndActive) {
+            Box(Modifier.matchParentSize().drawBehind {
+                val side = state.side ?: return@drawBehind
+                val drawerWidthPx = (size.width * if (side == RevealSide.START) startPart() else endPart())
+                    .roundToInt().toFloat()
+                val pose = revealPoseGeometry(
+                    side = side,
+                    fraction = state.fraction,
+                    screenWidth = size.width,
+                    screenHeight = size.height,
+                    drawerWidthPx = drawerWidthPx,
+                    cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
+                    ltr = sign > 0f,
+                )
+                for (rect in revealStripMaskRects(pose, size.height)) {
+                    drawRect(backdropColor, Offset(rect.left, rect.top), Size(rect.width, rect.height))
+                }
+            })
+        }
         Box(Modifier.fillMaxSize().graphicsLayer {
             val side = state.side
-            val fraction = state.fraction
-            translationX = when (side) {
-                RevealSide.START -> size.width.toFloat() * startPart() * fraction * sign
-                RevealSide.END -> -endWidth.toPx() * fraction * sign
-                null -> 0f
-            }
-            if (side != null && fraction > 0f) {
+            // Pure page motion: identity when END is presented as a tablet overlay (or when
+            // no reveal is active) — the chat page must not scale, dim, shift, round off or
+            // lose its hairline/shadow in that mode. START and phone END keep the reveal
+            // motion (scale 1→.90, alpha 1→.80, bottom-pinned shrink, drawer-adjacent pivot).
+            // Keeping this pure function shared with the tests also means a lingering
+            // fraction can never leave the closed page shrunk/sunk/offset.
+            val motion = revealPageMotion(side, state.fraction, endOverlay)
+            val fraction = motion.fraction
+            transformOrigin = TransformOrigin(
+                if (motion.transforms && side != null) revealForegroundOriginX(side, ltr = sign > 0f) else .5f,
+                if (motion.transforms) RevealForegroundOriginY else .5f,
+            )
+            scaleX = motion.scale
+            scaleY = motion.scale
+            // Fade the whole chat page with the same clamped progress, frame-locked to
+            // the drag/spring: 100% closed → 80% fully open. Only this foreground layer
+            // is faded; underlays (drawer/outline), system bars and the IME are siblings
+            // or outside this scaffold and stay untouched.
+            alpha = motion.alpha
+            // 0 for the stationary END overlay; otherwise the existing ±travel, using the
+            // raw fraction so rubber-band overscroll still moves the page.
+            translationX = revealPageTranslationXPx(
+                side = side,
+                fraction = state.fraction,
+                endOverlay = endOverlay,
+                paneWidthPx = size.width,
+                startFraction = startPart(),
+                endFraction = endPart(),
+                ltr = sign > 0f,
+            )
+            if (motion.transforms && fraction > 0f) {
                 // Retain the foreground outline during the drag rather than tessellating it every frame.
                 shape = revealShape
                 clip = true
@@ -377,8 +897,8 @@ fun RevealScaffold(
             }
         }.background(pageColor).drawWithContent {
             drawContent()
-            val side = state.side
-            if (side != null && state.fraction > 0f) {
+            val motion = revealPageMotion(state.side, state.fraction, endOverlay)
+            if (motion.transforms && motion.fraction > 0f) {
                 // Drawn inside the clipped sheet so only the inner hairline shows.
                 drawRoundRect(
                     color = sheetRim,
@@ -393,7 +913,41 @@ fun RevealScaffold(
             // On drag start only these two small children recompose, not the
             // scaffold (and its gesture/measure lambdas).
             RevealForegroundPage(state, content)
-            RevealDismissLayer(state, closeLabel)
+            RevealDismissLayer(state, closeLabel, endOverlay)
+        }
+        /*
+         * 平板/宽屏 END 覆盖层：聊天页保持不动，大纲面板从物理终点侧滑入盖在最上层。
+         * 层级（自下而上）：START/手机 END 的 underlay（z=0，此时 inactive）→ 聊天页前景
+         * （恒等，z=0）→ scrim（z=[RevealEndOverlayScrimZ]）→ 大纲面板
+         * （z=[RevealEndOverlayPanelZ]）。scrim 是 scaffold 的 matchParentSize，只盖聊天区；
+         * 宽屏布局的左侧常驻侧栏/壁纸在本 scaffold 之外，因此不会被遮。面板在预热完成后
+         * 即挂载但离屏/alpha 0/清空语义；只有 END 揭示时才在屏幕里。
+         */
+        if (endOverlay && canEnd) {
+            val endContent = end
+            if (endContent != null) {
+                if (overlayEndActive) {
+                    RevealEndOverlayScrim(
+                        state = state,
+                        closeLabel = closeLabel,
+                        modifier = Modifier.matchParentSize().zIndex(RevealEndOverlayScrimZ),
+                    )
+                }
+                if (prepared || state.side == RevealSide.END) {
+                    RevealEndOverlayPanel(
+                        state = state,
+                        endFraction = endPart(),
+                        paneWidthPx = paneWidthPx,
+                        ltr = sign > 0f,
+                        rimColor = sheetRim,
+                        ambientColor = sheetAmbient,
+                        spotColor = sheetSpot,
+                        modifier = Modifier.align(Alignment.CenterEnd).width(endWidth).fillMaxHeight()
+                            .zIndex(RevealEndOverlayPanelZ),
+                        content = endContent,
+                    )
+                }
+            }
         }
     }
 }
@@ -420,10 +974,101 @@ private fun RevealForegroundPage(
 }
 
 @Composable
-private fun RevealDismissLayer(state: RevealState, closeLabel: String) {
-    if (!state.active) return
+private fun RevealDismissLayer(state: RevealState, closeLabel: String, endOverlay: Boolean) {
+    val active = state.active
+    if (!active) return
+    // In tablet overlay mode the END side owns a dedicated scrim/dismiss layer that is
+    // painted above the stationary chat page; stand down here so there is exactly one
+    // close target and no duplicate closeLabel node in the accessibility tree.
+    if (endOverlay && state.side == RevealSide.END) return
     Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClickLabel = closeLabel, onClick = state::close)
         .semantics { contentDescription = closeLabel })
+}
+
+/**
+ * Scrim + tap-to-close layer for the tablet END overlay. It is a full-size child of the
+ * scaffold root, so it covers exactly the chat area (the chat pane in the wide layout) and
+ * never the persistent left sidebar / wallpaper that live outside this scaffold. Opacity
+ * follows the same reveal fraction as the panel slide; a tap anywhere on the chat closes
+ * the outline, and this layer carries the single closeLabel semantics node for END overlay.
+ */
+@Composable
+private fun RevealEndOverlayScrim(state: RevealState, closeLabel: String, modifier: Modifier) {
+    Box(
+        modifier
+            .drawBehind {
+                val alpha = revealEndOverlayScrimAlpha(state.fraction)
+                if (alpha > 0f) drawRect(Color.Black.copy(alpha = alpha))
+            }
+            .clickable(interactionSource = null, indication = null, onClickLabel = closeLabel, onClick = state::close)
+            .semantics { contentDescription = closeLabel },
+    )
+}
+
+/**
+ * Tablet END overlay panel: the `end` content slides in from the physical end edge on top
+ * of the stationary chat page. One graphics layer carries the single 12dp shadow, the
+ * rounded leading edge (28dp top/bottom) and the clip; a 1dp rim follows that leading edge
+ * (drawn by shifting an outline past the trailing edge so the rounded corners sit on the
+ * chat-facing side in both LTR and RTL). The hidden state keeps the content pre-composed
+ * offscreen with its semantics cleared; a background tap sink stops taps on empty panel
+ * area from reaching the scrim below.
+ */
+@Composable
+private fun RevealEndOverlayPanel(
+    state: RevealState,
+    endFraction: Float,
+    paneWidthPx: Float,
+    ltr: Boolean,
+    rimColor: Color,
+    ambientColor: Color,
+    spotColor: Color,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    val showing = state.side == RevealSide.END
+    val panelShape = remember {
+        RoundedCornerShape(topStart = RevealEndOverlayCornerRadius, bottomStart = RevealEndOverlayCornerRadius)
+    }
+    Box(
+        modifier
+            .then(if (showing) Modifier else Modifier.clearAndSetSemantics { })
+            .graphicsLayer {
+                val fraction = if (state.side == RevealSide.END) state.fraction else 0f
+                val geometry = revealEndOverlayGeometry(fraction, paneWidthPx, endFraction, ltr)
+                // Translation relative to the laid-out resting position (aligned CenterEnd).
+                translationX = geometry.panelLeft - geometry.restingLeft
+                alpha = if (state.side == RevealSide.END) 1f else 0f
+                shape = panelShape
+                clip = true
+                shadowElevation = if (state.side == RevealSide.END) RevealEndOverlayShadow.toPx() else 0f
+                ambientShadowColor = ambientColor
+                spotShadowColor = spotColor
+            }
+            .drawWithContent {
+                drawContent()
+                if (state.side == RevealSide.END) {
+                    // 1dp rim on the rounded leading edge only. Shift the outline past the
+                    // trailing (screen-edge) side so both rounded corners land on the
+                    // chat-facing edge: LTR outline = [0, w + r], RTL = [-r, w]; the off-panel
+                    // part is clipped by the layer's rounded shape.
+                    val r = RevealEndOverlayCornerRadius.toPx()
+                    drawRoundRect(
+                        color = rimColor,
+                        topLeft = Offset(if (ltr) 0f else -r, 0f),
+                        size = Size(size.width + r, size.height),
+                        cornerRadius = CornerRadius(r),
+                        style = Stroke(1.dp.toPx()),
+                    )
+                }
+            },
+    ) {
+        // Swallow taps on non-interactive panel area so they never reach the scrim below
+        // (which would close the outline). Rows/buttons/list scrolling are drawn above and
+        // win the hit test first; this leaf only picks up what they leave unconsumed.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { } })
+        content()
+    }
 }
 
 // The foreground travels one drawer width. The underlay starts a little

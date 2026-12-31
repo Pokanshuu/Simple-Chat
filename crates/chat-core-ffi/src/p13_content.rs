@@ -1,6 +1,6 @@
 //! UniFFI exports for P1-3 package C (content/archive/image/favorite rules).
 //!
-//! These 39 exports replace the former hand-written JNI entry points. The pure
+//! These exports replace the former hand-written JNI entry points. The pure
 //! rules live in `chat_runtime::p13_content` and `chat_runtime::api_image`;
 //! this module only widens arguments/results into UniFFI types:
 //!
@@ -19,16 +19,25 @@
 //! - `image_response` returns a typed [`ImageOutcome`] instead of the old
 //!   `Array<Any?>` (`["bytes", ByteArray, mime]`, `["url", url, null]`,
 //!   `["error", message, null]`).
+//! - `context_stats_plan`, `context_stats_derive` and
+//!   `context_system_preset_plan` are the P0-1 context-usage rules
+//!   (`chat_runtime::p13_content::context_stats`); `token_estimate_from_weight`
+//!   exposes the shared twelfths-to-tokens rounding behind
+//!   `TokenEstimate.fromWeight`.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use chat_runtime::p13_content::{
-    backup_import, chatbox_backup, compaction_batch, compaction_plan, conversation_fork,
-    cross_chat_memory as cross_chat_memory_rules, decode_payload as decode_payload_rules,
+    backup_import, chatbox_archive, chatbox_backup, chatbox_backup_v3, compaction_batch,
+    compaction_plan, context_stats, conversation_duplicate, conversation_fork,
+    cross_chat_memory as cross_chat_memory_rules,
+    decode_payload as decode_payload_rules,
     favorite_content, image_listing, image_request, image_response as image_response_rules,
     message_tree_query, message_trash, preset_reconcile, render_ranges as render_ranges_rules,
     repository_text_rules, token_weight, tree_indices,
 };
+use chat_runtime::p13_content::anthropic_stream;
+use chat_runtime::{prompt_assembly, tool_definitions};
 
 // ---------------------------------------------------------------------------
 // Message tree / trash / fork planning
@@ -75,6 +84,17 @@ pub fn message_trash_plan_delete(request_json: String) -> Option<String> {
 #[uniffi::export]
 pub fn conversation_fork_plan(request_json: String) -> Option<String> {
     conversation_fork::plan(&request_json)
+}
+
+/// Plan a full-conversation duplicate ("Duplicate chat"): drop trashed /
+/// tombstoned messages (promoting their surviving descendants), rewire fresh
+/// ids / parent links / variant order / active path / version groups, remap
+/// compaction boundaries and compute the unique localized copy title.
+/// Malformed JSON, invalid or duplicate ids, exhausted id pools or an
+/// impossible title request return `None`.
+#[uniffi::export]
+pub fn conversation_duplicate_plan(request_json: String) -> Option<String> {
+    conversation_duplicate::plan(&request_json)
 }
 
 // ---------------------------------------------------------------------------
@@ -206,6 +226,98 @@ pub fn token_weight(text: String) -> i64 {
     token_weight::weight(&text)
 }
 
+/// `TokenEstimate.fromWeight(weight)`: round accumulated twelfths-of-a-token
+/// weights into whole tokens (`0` stays `0`, a non-zero weight is at least `1`,
+/// halfway values round up exactly like Kotlin `roundToInt`).
+#[uniffi::export]
+pub fn token_estimate_from_weight(weight: i64) -> i32 {
+    context_stats::from_weight(weight)
+}
+
+// ---------------------------------------------------------------------------
+// Context statistics (P0-1)
+// ---------------------------------------------------------------------------
+
+/// Plan the complete context-usage statistics from the weights/counts the host
+/// collected (message/tool/attachment/runtime/memory inputs, usage aggregates
+/// and the cached message weights). Rust owns the system/preset split
+/// subtraction, twelfths rounding, the per-message 8-token overhead, bucket
+/// order, `usedTokens` reconciliation, auto-compaction reserve/threshold/
+/// remaining, warning/danger ratios, free space, segment list, grouped
+/// breakdown and cumulative cache-hit ratio.
+///
+/// The result is the flat camelCase `ContextStats` JSON expected by the host
+/// snapshot plus the derived fields (`ratio`, `percent`,
+/// `autoCompactThresholdTokens`, `autoCompactRemainingTokens`,
+/// `warningRatio`, `dangerRatio`, `freeTokens`, `segments` with `used`,
+/// `usageCacheHitRatio`, `groups`). Malformed JSON, a non-object root or a
+/// wrong field type returns `None`; missing fields default to zero/false
+/// (except the 100 threshold sentinel and the 0.6 / 0.9 base ratios).
+#[uniffi::export]
+pub fn context_stats_plan(request_json: String) -> Option<String> {
+    context_stats::plan(&request_json)
+}
+
+/// Recompute the derived context-stats fields from a completed base snapshot
+/// (`usedTokens`, `windowTokens`, `usagePromptTokens`, `usageCacheHitTokens`,
+/// `breakdown`, `memoryReserveTokens`, `autoCompactReserveTokens`, optional
+/// `baseWarningRatio` / `baseDangerRatio`). Used once after snapshot restore
+/// and by the host `ContextStats` adapter for directly constructed models.
+/// Malformed JSON / unknown segment kinds return `None`.
+#[uniffi::export]
+pub fn context_stats_derive(request_json: String) -> Option<String> {
+    context_stats::derive(&request_json)
+}
+
+/// Enabled preset contents, their `"\n\n"` join and the composed system prompt
+/// (presets → trimmed conversation prompt → ban-English prohibition). This is
+/// the single system/preset split rule shared by request assembly, the prompt
+/// preview and the context breakdown.
+///
+/// Request shape: `{presets:[{id,content}], enabledPresetIds:[...],
+/// systemPrompt, banEnglishThinking}`. A legacy `banEnglishPrompt` field is
+/// ignored: the canonical ban-English prompt lives in Rust
+/// (`prompt_assembly::BAN_ENGLISH_THINKING_PROMPT`, P0-5). The result is
+/// `{presetContents, presetPromptText, composedSystemPrompt, banEnglishPrompt}`.
+#[uniffi::export]
+pub fn context_system_preset_plan(request_json: String) -> Option<String> {
+    prompt_assembly::system_preset_plan(&request_json)
+}
+
+/// Prompt and request assembly rules (P0-5): system blocks for OpenAI/Responses,
+/// the single Anthropic system string (legacy newline layout preserved),
+/// outgoing message filtering + cross-chat memory injection, the memory
+/// target/prefix for the Anthropic path, and the tail-note flag branch.
+///
+/// Request shape (camelCase): `{protocol:"ANTHROPIC"|"OPENAI"|
+/// "OPENAI_RESPONSES", presets, enabledPresetIds, systemPrompt,
+/// banEnglishThinking, headContext, modelSwitchContext?, recapIntro, summary?,
+/// research, officialDeepSeek, memoryText, messages:[{id, role, content,
+/// sendable, hasAttachments}]}`.
+/// Result: `{protocol, presetContents, presetPromptText,
+/// composedSystemPrompt, banEnglishPrompt, systemBlocks:[{role, kind, text}],
+/// anthropicSystem, messages:[{id, role, text, hasAttachments}], hasUser,
+/// memoryMessageId, memoryPrefix, tailNote:{includeDate, includeWeekday,
+/// dateFromReminder}}`. Malformed JSON, non-object roots, wrong field types
+/// and unknown protocols return `None`.
+#[uniffi::export]
+pub fn prompt_plan(request_json: String) -> Option<String> {
+    prompt_assembly::plan(&request_json)
+}
+
+/// Per-turn OpenAI/Responses app instructions and insertion index (P0-5).
+///
+/// Request shape (camelCase): `{roles:[...], independentWeb,
+/// webToolCompleted, imageToolCompleted, agentStateInstruction,
+/// generateImageTool, serverSearchEnabled, automaticSearch, turnContextNote}`.
+/// Result: `{instructions:[...], insertIndex}`. Instructions are returned in
+/// the fixed prompt order and inserted before the latest user message (end
+/// when there is none). The instruction texts come from `tool_definitions`.
+#[uniffi::export]
+pub fn prompt_instructions_plan(request_json: String) -> Option<String> {
+    prompt_assembly::openai_instructions_plan(&request_json)
+}
+
 /// The old `decodePayload(data)`: decode one OpenAI-compatible SSE `data`
 /// payload into the compact JSON array of tagged events. Malformed frames
 /// yield `Some("[]")`; `[DONE]` yields the `finished` event.
@@ -276,6 +388,133 @@ pub fn chatbox_parse_copilots(manifest_json: String, now: i64) -> String {
 #[uniffi::export]
 pub fn chatbox_parse_session(session_json: String, now: i64) -> Option<String> {
     chatbox_backup::parse_session(&session_json, now)
+}
+
+/// Chatbox V2 → V3-shaped mapped session plan (P0-4). Resolves the session id
+/// and message ids (name-based UUID fallbacks), builds the linear parent chain
+/// (`parentId`/`variantIndex: 0`/`active: true`), computes `createdAt`/`updatedAt`
+/// over the kept messages, returns `title: null` when the host should use its
+/// localized fallback title (raw `name` is preserved for EMPTY failure rows),
+/// and reports `missingImageCount` for unresolved image references.
+///
+/// `available_image_keys_json` is the JSON string array of storage keys the
+/// host actually resolved to attachments; pure-image messages are kept only
+/// when at least one of their keys is available (the old Kotlin "resolve
+/// attachments, then drop empty messages" rule). Malformed session JSON, a
+/// non-object root or a malformed available-keys list returns `None`.
+#[uniffi::export]
+pub fn chatbox_plan_session(
+    session_json: String,
+    available_image_keys_json: String,
+    now: i64,
+) -> Option<String> {
+    chatbox_backup::plan_session(&session_json, &available_image_keys_json, now)
+}
+
+/// Chatbox backup ZIP layout plan (P0-4): manifest routing (`mode: "v3"|"v2"`,
+/// `supported`, version/layout labels for the unsupported error), entry
+/// classification (config files, `resources/*` binaries, `sessions/*.jsonl`
+/// V3 entries with URL percent-decoded `hintId`s, V2 `sessions/**/*.json`
+/// entries, unknown files).
+///
+/// Request: `{manifest: {...}, entries: [non-directory entry names in ZIP order]}`.
+#[uniffi::export]
+pub fn chatbox_plan_archive(request_json: String) -> Option<String> {
+    chatbox_archive::plan_archive(&request_json)
+}
+
+/// Resolve resource `path` values from `resources.jsonl` / the V2 manifest to
+/// actual ZIP entry names (P0-4). Exact name first (existing behavior), then
+/// tolerant `file:` URL / percent-encoded / separator normalization, longest
+/// `/`-boundary suffix match, and ASCII case-insensitive variants.
+///
+/// Request: `{entries: [non-directory entry names], resources: [{id, path}]}`.
+/// Response: `{resolved: {id: {entry: string|null, matchedBy: string|null}}}`.
+#[uniffi::export]
+pub fn chatbox_resolve_resources(request_json: String) -> Option<String> {
+    chatbox_archive::resolve_resources(&request_json)
+}
+
+// ---------------------------------------------------------------------------
+// P0-6: shared tool definitions / instructions and Anthropic stream decoding
+// ---------------------------------------------------------------------------
+
+/// Shared tool contract table (P0-6): wire names (`simplechat_independent_*`,
+/// `generate_image`, `deepseek_*`), all English instruction strings (image
+/// tool, server search, web target/tool/answer, image answer, text-only
+/// recovery), the image tool definition (name/description/schema in the
+/// original key order), both independent web tool definitions and the
+/// `clientToolNames` list. Request shape is `{}`; malformed / non-object JSON
+/// returns `None`.
+#[uniffi::export]
+pub fn tool_definitions_plan(request_json: String) -> Option<String> {
+    tool_definitions::plan(&request_json)
+}
+
+/// Select the independent web tool definitions for the current turn: disabled
+/// → `[]`; otherwise search (when `search`) and fetch (when `fetch`), in the
+/// original table order.
+#[uniffi::export]
+pub fn tool_web_tools(enabled: bool, fetch: bool, search: bool) -> String {
+    tool_definitions::web_tools(enabled, fetch, search)
+}
+
+/// Per-turn runtime tool-state instruction (formerly Kotlin
+/// `agentCapabilityInstruction`), from
+/// `{webConfigured, webEnabled, webFetchEnabled, imageConfigured, imageExposed,
+/// webSwitchOn, webBudgetExhausted}`. All flags default to `false`; malformed /
+/// non-object JSON returns `None`.
+#[uniffi::export]
+pub fn tool_runtime_instruction(request_json: String) -> Option<String> {
+    tool_definitions::runtime_instruction(&request_json)
+}
+
+/// Anthropic-compatible SSE `data` payload decoder (P0-6). The host keeps SSE
+/// framing, the `data:` prefix and HTTP; this returns
+/// `{"result":"events","events":[...]}`, `{"result":"done"}` (`message_stop` /
+/// `[DONE]`) or `{"result":"ignore"}` (ping / malformed / unknown type).
+/// `accept_image_tool` enables `tool_use` / `input_json_delta` forwarding as
+/// `tool_call_delta` events. Malformed payloads are isolated, never thrown.
+#[uniffi::export]
+pub fn anthropic_stream_decode_payload(data: String, accept_image_tool: bool) -> Option<String> {
+    Some(anthropic_stream::decode_payload(&data, accept_image_tool))
+}
+
+/// Extract a readable message from a non-2xx Anthropic response body: JSON
+/// `error.message` when non-blank, else the raw body truncated to 300 UTF-16
+/// code units (blank input → `None`).
+#[uniffi::export]
+pub fn anthropic_stream_error_message(raw: String) -> Option<String> {
+    anthropic_stream::error_message(&raw)
+}
+
+/// Chatbox V3 (`resources.jsonl`) → `resourceId -> { path, mime }` index JSON.
+/// Malformed lines / non-resource rows are skipped; invalid input yields `{}`.
+#[uniffi::export]
+pub fn chatbox_v3_index_resources(resources_jsonl: String) -> String {
+    chatbox_backup_v3::index_resources(&resources_jsonl)
+}
+
+/// Chatbox V3 (`sessions/<id>.jsonl`) → import-plan JSON. The plan carries the
+/// active/historical threads, branch variants, roles, content, reasoning, image
+/// keys, title/timestamps/provider/model. `resource_index_json` is the output
+/// of [`chatbox_v3_index_resources`]; `hint_id` is the file-name-derived id used
+/// only when the session header has no id. Invalid input yields `None`.
+#[uniffi::export]
+pub fn chatbox_v3_parse_session(
+    session_jsonl: String,
+    resource_index_json: String,
+    hint_id: String,
+    now: i64,
+) -> Option<String> {
+    chatbox_backup_v3::parse_session(&session_jsonl, &resource_index_json, &hint_id, now)
+}
+
+/// Chatbox V3 (`copilots.json`) → preset JSON rows using the shared V2 rule
+/// set. Malformed input yields `[]`.
+#[uniffi::export]
+pub fn chatbox_v3_parse_copilots(copilots_json: String, now: i64) -> String {
+    chatbox_backup_v3::parse_copilots(&copilots_json, now)
 }
 
 /// The old `presetReconcileFingerprint(name, content)`: lowercase SHA-256 hex
@@ -1024,5 +1263,556 @@ mod tests {
         assert_eq!(session.call("not json".to_string()), None);
         assert!(session.free());
         assert!(!session.free());
+    }
+
+    #[test]
+    fn conversation_duplicate_plan_wires_json_and_null_semantics() {
+        let request = json!({
+            "rows": [
+                {"id": "u1", "parentId": "", "variantIndex": 0, "active": true},
+                {"id": "a1", "parentId": "u1", "variantIndex": 0, "active": true},
+                {"id": "u2", "parentId": "a1", "variantIndex": 0, "active": true},
+                {"id": "trash", "parentId": "a1", "variantIndex": 1, "trashedAt": 9},
+                {"id": "a2", "parentId": "u2", "variantIndex": 0, "active": true}
+            ],
+            "compactions": [
+                {"id": "cmp1", "throughMessageId": "a2"},
+                {"id": "cmp-old", "throughMessageId": "trash"}
+            ],
+            "title": "周末计划",
+            "takenTitles": ["周末计划"],
+            "copySuffix": "（副本）",
+            "copySuffixN": "（副本 %1$d）",
+            "newMessageIds": ["n1", "n2", "n3", "n4", "n5"],
+            "newCompactionIds": ["c1", "c2"],
+            "newGroupKeys": ["g1", "g2"]
+        })
+        .to_string();
+        let plan = json_value(&conversation_duplicate_plan(request).expect("duplicate plan"));
+        assert_eq!(plan["title"], json!("周末计划（副本）"));
+        assert_eq!(plan["droppedMessageIds"], json!(["trash"]));
+        assert_eq!(plan["droppedCompactionIds"], json!(["cmp-old"]));
+        assert_eq!(plan["messages"].as_array().unwrap().len(), 4);
+        assert_eq!(plan["messages"][1]["parentId"], json!("n1"));
+        assert_eq!(plan["messages"][3]["id"], json!("n4"));
+        assert_eq!(plan["messages"][3]["parentId"], json!("n3"));
+        assert_eq!(plan["compactions"][0]["id"], json!("c1"));
+        assert_eq!(plan["compactions"][0]["throughMessageId"], json!("n4"));
+
+        // Malformed JSON and exhausted id pools are None, never a partial plan.
+        assert_eq!(conversation_duplicate_plan("not json".to_string()), None);
+        assert_eq!(
+            conversation_duplicate_plan(
+                json!({
+                    "rows": [{"id": "u1"}], "title": "T", "takenTitles": [],
+                    "copySuffix": "x", "copySuffixN": "x %1$d", "newMessageIds": []
+                })
+                .to_string()
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn context_stats_plan_derive_and_preset_split_wire_json_and_null_semantics() {
+        assert_eq!(token_estimate_from_weight(0), 0);
+        assert_eq!(token_estimate_from_weight(6), 1);
+        assert_eq!(token_estimate_from_weight(18), 2);
+        assert_eq!(token_estimate_from_weight(-6), 1);
+
+        let request = json!({
+            "windowTokens": 128000,
+            "autoCompactThresholdPercent": 100,
+            "systemPromptWeight": 360, // 30 total, 20 preset => system-only 10
+            "presetWeight": 240, // 20
+            "runtimeWeight": 60, // 5 -> SYSTEM_PROMPT 15
+            "messageWeight": 480, // 40
+            "outgoingMessageCount": 2, // + 16
+            "attachmentTokens": 1024,
+            "toolDeclarationTokens": 40,
+            "toolHistoryTokens": 7,
+            "memoryWeight": 24, // 2
+            "usageReplies": 1,
+            "usagePromptTokens": 900,
+            "usageCacheHitTokens": 200,
+            "totalContentWeight": 600, // 50
+            "localAttachmentTokens": 1024
+        })
+        .to_string();
+        let plan = json_value(&context_stats_plan(request).expect("context stats plan"));
+        assert_eq!(plan["windowTokens"], json!(128000));
+        assert_eq!(plan["usedTokens"], json!(1164));
+        assert_eq!(plan["totalTokens"], json!(1074));
+        assert_eq!(plan["autoCompactReserveTokens"], json!(32000));
+        assert_eq!(plan["autoCompactThresholdTokens"], json!(96000));
+        assert_eq!(plan["autoCompactRemainingTokens"], json!(94836));
+        assert_eq!(plan["freeTokens"], json!(94836));
+        assert_eq!(plan["ratio"], json!(1164.0 / 128000.0));
+        assert_eq!(plan["percent"], json!(0));
+        assert_eq!(plan["warningRatio"], json!(0.75));
+        assert_eq!(plan["dangerRatio"], json!(0.875));
+        assert_eq!(plan["usagePromptTokens"], json!(900));
+        assert_eq!(plan["usageCacheHitTokens"], json!(200));
+        assert!((plan["usageCacheHitRatio"].as_f64().unwrap() - 200.0 / 900.0).abs() < 1e-6);
+        assert_eq!(
+            plan["breakdown"],
+            json!([
+                {"kind": "SYSTEM_PROMPT", "tokens": 15},
+                {"kind": "PRESETS", "tokens": 20},
+                {"kind": "MESSAGES", "tokens": 56},
+                {"kind": "ATTACHMENTS", "tokens": 1024},
+                {"kind": "TOOL_DECLARATIONS", "tokens": 40},
+                {"kind": "TOOL_HISTORY", "tokens": 7},
+                {"kind": "MEMORY", "tokens": 2}
+            ])
+        );
+        assert_eq!(
+            plan["segments"].as_array().unwrap().last().unwrap(),
+            &json!({"kind": "FREE_SPACE", "tokens": 94836, "used": false})
+        );
+        assert_eq!(
+            plan["groups"]["config"],
+            json!([
+                {"kind": "TOOL_DECLARATIONS", "tokens": 40},
+                {"kind": "PRESETS", "tokens": 20},
+                {"kind": "SYSTEM_PROMPT", "tokens": 15}
+            ])
+        );
+        assert_eq!(
+            plan["groups"]["session"],
+            json!([
+                {"kind": "ATTACHMENTS", "tokens": 1024},
+                {"kind": "MESSAGES", "tokens": 56},
+                {"kind": "TOOL_HISTORY", "tokens": 7},
+                {"kind": "MEMORY", "tokens": 2}
+            ])
+        );
+
+        // Snapshot restore path: derive from the base fields only.
+        let derive_request = json!({
+            "usedTokens": plan["usedTokens"],
+            "windowTokens": plan["windowTokens"],
+            "usagePromptTokens": plan["usagePromptTokens"],
+            "usageCacheHitTokens": plan["usageCacheHitTokens"],
+            "breakdown": plan["breakdown"],
+            "memoryReserveTokens": plan["memoryReserveTokens"],
+            "autoCompactReserveTokens": plan["autoCompactReserveTokens"]
+        })
+        .to_string();
+        let derived = json_value(&context_stats_derive(derive_request).expect("derive"));
+        for field in [
+            "ratio",
+            "percent",
+            "autoCompactThresholdTokens",
+            "autoCompactRemainingTokens",
+            "warningRatio",
+            "dangerRatio",
+            "freeTokens",
+            "segments",
+            "usageCacheHitRatio",
+            "groups",
+        ] {
+            assert_eq!(derived[field], plan[field], "derive mismatch: {field}");
+        }
+
+        // System/preset split shared by request assembly and stats.
+        let split = json_value(
+            &context_system_preset_plan(
+                json!({
+                    "presets": [
+                        {"id": "p1", "name": "One", "content": "A"},
+                        {"id": "p2", "content": "B"},
+                        {"id": "p3", "content": "   "},
+                        {"id": "p4", "content": "off"}
+                    ],
+                    "enabledPresetIds": ["p3", "p2", "p1"],
+                    "systemPrompt": "  Sys  ",
+                    "banEnglishThinking": true
+                })
+                .to_string(),
+            )
+            .expect("system/preset plan"),
+        );
+        assert_eq!(split["presetContents"], json!(["A", "B"]));
+        assert_eq!(split["presetPromptText"], json!("A\n\nB"));
+        assert_eq!(
+            split["composedSystemPrompt"],
+            json!(format!(
+                "A\n\nB\n\nSys\n\n{}",
+                prompt_assembly::BAN_ENGLISH_THINKING_PROMPT
+            ))
+        );
+        assert_eq!(
+            split["banEnglishPrompt"],
+            json!(prompt_assembly::BAN_ENGLISH_THINKING_PROMPT)
+        );
+
+        // Null semantics: malformed/non-object JSON, wrong types, missing ban text,
+        // unknown segment kinds.
+        assert_eq!(context_stats_plan("not json".to_string()), None);
+        assert_eq!(context_stats_plan("[]".to_string()), None);
+        assert_eq!(
+            context_stats_plan(r#"{"windowTokens":"128000"}"#.to_string()),
+            None
+        );
+        assert_eq!(context_stats_derive("not json".to_string()), None);
+        assert_eq!(
+            context_stats_derive(
+                r#"{"breakdown":[{"kind":"NOT_A_KIND","tokens":1}]}"#.to_string()
+            ),
+            None
+        );
+        // Legacy host-supplied ban text is ignored; enabling the ban uses the
+        // canonical Rust prompt even when the legacy field is blank.
+        assert!(context_system_preset_plan(
+            json!({"banEnglishThinking": true, "banEnglishPrompt": " "}).to_string()
+        )
+        .is_some());
+        assert_eq!(context_system_preset_plan("[]".to_string()), None);
+
+        // P0-5 prompt plan: Anthropic system + tail flags + memory target and
+        // OpenAI system blocks/messages from one FFI entry point.
+        let prompt = json_value(
+            &prompt_plan(
+                json!({
+                    "protocol": "ANTHROPIC",
+                    "presets": [{"id": "p1", "content": "Preset"}],
+                    "enabledPresetIds": ["p1"],
+                    "systemPrompt": "Sys",
+                    "banEnglishThinking": true,
+                    "headContext": "HEAD",
+                    "modelSwitchContext": "SWITCH",
+                    "recapIntro": "RECAP:",
+                    "summary": "SUMMARY",
+                    "officialDeepSeek": true,
+                    "memoryText": "MEMORY",
+                    "messages": [
+                        {"id": "u1", "role": "user", "content": "first", "sendable": true, "hasAttachments": false},
+                        {"id": "u2", "role": "user", "content": "second", "sendable": true, "hasAttachments": false}
+                    ]
+                })
+                .to_string(),
+            )
+            .expect("prompt plan"),
+        );
+        assert_eq!(
+            prompt["anthropicSystem"],
+            json!(format!(
+                "Preset\n\nSys\n\n{}\nHEAD\n\nSWITCH\n\n\nRECAP:SUMMARY",
+                prompt_assembly::BAN_ENGLISH_THINKING_PROMPT
+            ))
+        );
+        assert_eq!(
+            prompt["tailNote"],
+            json!({"includeDate": false, "includeWeekday": false, "dateFromReminder": true})
+        );
+        assert_eq!(prompt["memoryMessageId"], json!("u2"));
+        assert_eq!(prompt["memoryPrefix"], json!("MEMORY\n\n"));
+        assert_eq!(prompt["messages"][1]["text"], json!("MEMORY\n\nsecond"));
+        assert_eq!(prompt["hasUser"], json!(true));
+        assert_eq!(prompt_plan("not json".to_string()), None);
+        assert_eq!(prompt_plan("[]".to_string()), None);
+        assert_eq!(
+            prompt_plan(json!({"protocol": "GEMINI"}).to_string()),
+            None
+        );
+
+        let instructions = json_value(
+            &prompt_instructions_plan(
+                json!({
+                    "roles": ["system", "user", "assistant"],
+                    "webToolCompleted": true,
+                    "turnContextNote": "NOTE"
+                })
+                .to_string(),
+            )
+            .expect("instructions plan"),
+        );
+        assert_eq!(
+            instructions["instructions"],
+            json!([tool_definitions::WEB_ANSWER_INSTRUCTION, "NOTE"])
+        );
+        assert_eq!(instructions["insertIndex"], json!(1));
+        assert_eq!(
+            prompt_instructions_plan("not json".to_string()),
+            None
+        );
+        // A valid empty plan still yields zeroed stats (never None for `{}`).
+        assert_eq!(
+            json_value(&context_stats_plan("{}".to_string()).unwrap())["usedTokens"],
+            json!(0)
+        );
+    }
+
+    #[test]
+    fn chatbox_archive_layout_resource_resolution_and_v2_plan_keep_wire_semantics() {
+        let manifest = json!({"format": "chatbox-backup", "formatVersion": 3, "layout": "rows"});
+        let entries = [
+            "manifest.json",
+            "resources.jsonl",
+            "sessions/%E4%B8%AD.jsonl",
+            "sessions/s1.json",
+            "resources/000000.png",
+            "readme.txt",
+        ];
+        let archive = json_value(
+            &chatbox_plan_archive(
+                json!({"manifest": manifest, "entries": entries}).to_string(),
+            )
+            .expect("archive plan"),
+        );
+        assert_eq!(archive["mode"], json!("v3"));
+        assert_eq!(archive["supported"], json!(true));
+        assert_eq!(archive["formatVersion"], json!(3));
+        assert_eq!(archive["formatVersionLabel"], json!("3"));
+        assert_eq!(archive["layoutLabel"], json!("rows"));
+        assert_eq!(
+            archive["sessions"],
+            json!([{"entry": "sessions/%E4%B8%AD.jsonl", "hintId": "中"}])
+        );
+        assert_eq!(archive["v2Sessions"], json!(["sessions/s1.json"]));
+        assert_eq!(archive["entries"]["manifest"], json!("manifest.json"));
+        assert_eq!(archive["entries"]["resources"], json!("resources.jsonl"));
+        assert_eq!(archive["resourceEntries"], json!(["resources/000000.png"]));
+        assert_eq!(archive["unknownEntries"], json!(["readme.txt"]));
+        // The routing labels are the exact error arguments used by the host.
+        let unsupported = json_value(
+            &chatbox_plan_archive(
+                json!({"manifest": {"format": "chatbox-backup", "formatVersion": 4, "layout": "rows"}, "entries": []})
+                    .to_string(),
+            )
+            .expect("unsupported plan"),
+        );
+        assert_eq!(unsupported["mode"], json!("v3"));
+        assert_eq!(unsupported["supported"], json!(false));
+        assert_eq!(unsupported["formatVersionLabel"], json!("4"));
+        assert_eq!(unsupported["layoutLabel"], json!("rows"));
+        assert_eq!(chatbox_plan_archive("not json".to_string()), None);
+        assert_eq!(chatbox_plan_archive("[]".to_string()), None);
+        assert_eq!(
+            chatbox_plan_archive(r#"{"entries": []}"#.to_string()),
+            None
+        );
+
+        let resolved = json_value(
+            &chatbox_resolve_resources(
+                json!({
+                    "entries": ["resources/000000.png", "resources/000001.jpg"],
+                    "resources": [
+                        {"id": "exact", "path": "resources/000000.png"},
+                        {"id": "url", "path": "file:///tmp/out/resources/000001.jpg"},
+                        {"id": "encoded", "path": "resources%2F000000.png"},
+                        {"id": "missing", "path": "resources/none.png"}
+                    ]
+                })
+                .to_string(),
+            )
+            .expect("resource plan"),
+        );
+        assert_eq!(
+            resolved["resolved"]["exact"],
+            json!({"entry": "resources/000000.png", "matchedBy": "exact"})
+        );
+        assert_eq!(
+            resolved["resolved"]["url"],
+            json!({"entry": "resources/000001.jpg", "matchedBy": "suffix"})
+        );
+        assert_eq!(
+            resolved["resolved"]["encoded"],
+            json!({"entry": "resources/000000.png", "matchedBy": "normalized"})
+        );
+        assert_eq!(
+            resolved["resolved"]["missing"],
+            json!({"entry": null, "matchedBy": null})
+        );
+        assert_eq!(chatbox_resolve_resources("not json".to_string()), None);
+        assert_eq!(chatbox_resolve_resources("[]".to_string()), None);
+
+        // V2 mapped plan (V3-shaped): resolved ids, chain, times and image counts.
+        // Raw text keeps the source key order: the fallback session id hashes
+        // `JsonArray.toString()`, whose key order is the input order.
+        let session = r#"{
+            "name": "No IDs",
+            "messages": [
+                {"role": "user", "content": "hi", "timestamp": "2024-01-02T03:04:05.678Z"},
+                {"role": "assistant", "content": "yo", "timestamp": 1700000005000}
+            ]
+        }"#
+        .to_string();
+        let plan = json_value(
+            &chatbox_plan_session(session, "[]".to_string(), 4242).expect("v2 mapped plan"),
+        );
+        // Legacy Kotlin `List.toString()` separates message objects with ", ".
+        assert_eq!(plan["id"], json!("013f1ce6-49ce-38bd-851e-ddf533cc874b"));
+        assert_eq!(plan["name"], json!("No IDs"));
+        assert_eq!(plan["title"], json!("No IDs"));
+        assert_eq!(plan["createdAt"], json!(1_700_000_005_000_i64));
+        assert_eq!(plan["updatedAt"], json!(1_704_164_645_678_i64));
+        assert_eq!(plan["missingImageCount"], json!(0));
+        assert_eq!(
+            plan["messages"][0]["id"],
+            json!("3d15a890-d7e3-3587-9454-002211e127ae")
+        );
+        assert_eq!(plan["messages"][0]["parentId"], json!(""));
+        assert_eq!(
+            plan["messages"][1]["id"],
+            json!("d02bf583-17cb-360d-8f7e-cf1c6f2dac62")
+        );
+        assert_eq!(
+            plan["messages"][1]["parentId"],
+            json!("3d15a890-d7e3-3587-9454-002211e127ae")
+        );
+        assert_eq!(plan["messages"][1]["active"], json!(true));
+        assert_eq!(chatbox_plan_session("not json".to_string(), "[]".to_string(), 1), None);
+        assert_eq!(chatbox_plan_session("{}".to_string(), "not json".to_string(), 1), None);
+        // The legacy V2 export keeps its old raw/nullable shape.
+        assert_eq!(
+            json_value(&chatbox_parse_session("{}".to_string(), 7).unwrap())["id"],
+            Value::Null
+        );
+
+        // V3 plan now carries resolved createdAt and pinnedAt through the FFI.
+        let rows = concat!(
+            r#"{"type":"session","session":{"id":"v","name":"V","starred":true},"meta":{}}"#,
+            "\n",
+            r#"{"type":"message","message":{"threadId":"t","messageId":"m1","createdAt":10,"message":{"id":"m1","role":"user","contentParts":[{"type":"text","text":"q"}]}}}"#
+        );
+        let v3 = json_value(
+            &chatbox_v3_parse_session(rows.to_string(), "{}".to_string(), "".to_string(), 5)
+                .expect("v3 plan"),
+        );
+        assert_eq!(v3["title"], json!("V"));
+        assert_eq!(v3["createdAt"], json!(10));
+        assert_eq!(v3["updatedAt"], json!(10));
+        assert_eq!(v3["pinnedAt"], json!(10));
+        assert_eq!(
+            chatbox_v3_parse_session("[]".to_string(), "{}".to_string(), "".to_string(), 5),
+            None
+        );
+    }
+
+    #[test]
+    fn tool_definitions_and_anthropic_stream_wire_contracts() {
+        // P0-6: shared tool table (names, instructions, definitions, client set).
+        let raw = tool_definitions_plan("{}".to_string()).expect("tool definitions");
+        let table = json_value(&raw);
+        assert_eq!(table["names"]["independentSearch"], json!("simplechat_independent_search"));
+        assert_eq!(table["names"]["independentFetch"], json!("simplechat_independent_fetch"));
+        assert_eq!(table["names"]["generateImage"], json!("generate_image"));
+        assert_eq!(table["names"]["deepseekWebSearch"], json!("deepseek_web_search"));
+        assert_eq!(table["names"]["deepseekReadUrl"], json!("deepseek_read_url"));
+        assert_eq!(table["names"]["independentSearchKind"], json!("independent_web_search"));
+        assert_eq!(
+            table["clientToolNames"],
+            json!([
+                "simplechat_independent_search",
+                "simplechat_independent_fetch",
+                "generate_image"
+            ])
+        );
+        assert_eq!(table["imageTool"]["name"], json!("generate_image"));
+        assert!(table["instructions"]["imageTool"]
+            .as_str()
+            .unwrap()
+            .starts_with("SimpleChat provides generate_image"));
+        assert!(table["instructions"]["serverSearch"]
+            .as_str()
+            .unwrap()
+            .contains("server-side web search tool"));
+        assert!(table["instructions"]["webTool"]
+            .as_str()
+            .unwrap()
+            .contains("Use the web tools listed"));
+        assert_eq!(table["webToolDefinitions"].as_array().unwrap().len(), 2);
+        assert_eq!(tool_definitions_plan("not json".to_string()), None);
+        assert_eq!(tool_definitions_plan("[]".to_string()), None);
+
+        let names = |raw: &str| -> Vec<String> {
+            json_value(raw)
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(tool_web_tools(false, true, true), "[]");
+        assert_eq!(
+            names(&tool_web_tools(true, true, true)),
+            ["simplechat_independent_search", "simplechat_independent_fetch"]
+        );
+        assert_eq!(
+            names(&tool_web_tools(true, true, false)),
+            ["simplechat_independent_fetch"]
+        );
+
+        let runtime = tool_runtime_instruction(
+            json!({"webConfigured": true, "webEnabled": false, "webFetchEnabled": false,
+                   "imageConfigured": false, "imageExposed": false, "webSwitchOn": false})
+            .to_string(),
+        )
+        .expect("runtime instruction");
+        assert!(runtime.contains("web_search=configured_but_disabled_by_user"));
+        assert!(runtime.contains("image_generation=unavailable"));
+        assert!(runtime.contains("The user disabled web search for this turn: do not search."));
+        assert_eq!(tool_runtime_instruction("not json".to_string()), None);
+        assert_eq!(tool_runtime_instruction("[]".to_string()), None);
+
+        // P0-6: Anthropic SSE payload decode + error extraction.
+        let decode = |data: &str, accept: bool| -> Value {
+            json_value(
+                &anthropic_stream_decode_payload(data.to_string(), accept)
+                    .expect("decode result"),
+            )
+        };
+        assert_eq!(decode(r#"{"type":"message_stop"}"#, false)["result"], "done");
+        assert_eq!(decode("[DONE]", false)["result"], "done");
+        assert_eq!(decode("{oops", false)["result"], "ignore");
+        assert_eq!(decode(r#"{"type":"ping"}"#, false)["result"], "ignore");
+        let error = decode(r#"{"type":"error","error":{"message":"boom"}}"#, false);
+        assert_eq!(
+            error["events"],
+            json!([{"kind": "error", "value": {"message": "boom"}}])
+        );
+        let text = decode(
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}"#,
+            false,
+        );
+        assert_eq!(
+            text["events"],
+            json!([{"kind": "text_delta", "value": {"index": 0, "text": "hi"}}])
+        );
+        let block = decode(
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            false,
+        );
+        assert_eq!(
+            block["events"][0]["value"]["block"],
+            json!({"type": "text", "text": "", "citations": []})
+        );
+        let tool = decode(
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call1","name":"generate_image","input":{}}}"#,
+            true,
+        );
+        assert_eq!(
+            tool["events"],
+            json!([{"kind": "tool_call_delta", "value": {"index": 1, "id": "call1", "name": "generate_image", "arguments": null}}])
+        );
+        assert_eq!(
+            decode(
+                r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call1","name":"generate_image","input":{}}}"#,
+                false
+            )["events"],
+            json!([])
+        );
+        assert_eq!(
+            anthropic_stream_error_message(r#"{"error":{"message":"rate limit"}}"#.to_string())
+                .as_deref(),
+            Some("rate limit")
+        );
+        assert_eq!(
+            anthropic_stream_error_message("Bad Gateway".to_string()).as_deref(),
+            Some("Bad Gateway")
+        );
+        assert_eq!(anthropic_stream_error_message("   ".to_string()), None);
     }
 }

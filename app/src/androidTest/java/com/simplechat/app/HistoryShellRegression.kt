@@ -206,7 +206,10 @@ internal object HistoryShellRegression {
         }
 
         suspend fun verifyRecycleBin() {
-            tap(named(R.string.settings_data))
+            // 根页入口用短标签「Data / 数据」（settings_data_entry）；「Data management / 数据管理」
+            // 仍是二级页顶栏标题（settings_data），点进去后单独断言，避免两者混用。
+            tap(named(R.string.settings_data_entry))
+            named(R.string.settings_data)
             val scroller = generateSequence(named(R.string.trash_title)) { it.parent }.firstOrNull { it.isScrollable }
             repeat(5) {
                 val entry = find { matches(it, label(R.string.trash_title)) && generateSequence(it) { n -> n.parent }.any { n -> n.isClickable } }

@@ -13,6 +13,22 @@ fn function(name: &str, description: &str, parameters: &str) -> i64 {
     tokens(name) + tokens(description) + tokens(parameters) + 20
 }
 
+fn image_function() -> i64 {
+    function(
+        tool_definitions::GENERATE_IMAGE_NAME,
+        tool_definitions::IMAGE_TOOL_DESCRIPTION,
+        &tool_definitions::image_tool_parameters_json(),
+    )
+}
+
+fn web_function(name: &str) -> i64 {
+    let (_, description, parameters) = tool_definitions::web_tool_parameters_json()
+        .into_iter()
+        .find(|(tool_name, _, _)| *tool_name == name)
+        .expect("web tool");
+    function(name, description, &parameters)
+}
+
 fn request(style: &str) -> Value {
     json!({
         "op": "estimate",
@@ -27,18 +43,7 @@ fn request(style: &str) -> Value {
         "clientSearchEnabled": false,
         "webFetchEnabled": false,
         "openaiSearchSupported": false,
-        "runtimeInstruction": "RUNTIME",
-        "imageTool": {
-            "name": "generate_image", "description": "Draw", "parametersJson": "{\"type\":\"object\"}"
-        },
-        "webDefinitions": [
-            {"name": "web_search", "description": "Search", "parametersJson": "{\"type\":\"object\"}"},
-            {"name": "web_fetch", "description": "Fetch", "parametersJson": "{\"type\":\"object\"}"}
-        ],
-        "fetchToolName": "web_fetch",
-        "imageInstruction": "IMAGE",
-        "serverSearchInstruction": "SEARCH",
-        "webToolInstruction": "WEB"
+        "runtimeInstruction": "RUNTIME"
     })
 }
 
@@ -56,7 +61,7 @@ fn anthropic_flash_search_fetch_image_and_web_tools_follow_policy_flags() {
     );
     assert_eq!(
         base["instructionTokens"],
-        json!(tokens("RUNTIME") + tokens("SEARCH"))
+        json!(tokens("RUNTIME") + tokens(tool_definitions::SERVER_SEARCH_INSTRUCTION))
     );
 
     let mut fetch = request("ANTHROPIC");
@@ -72,24 +77,25 @@ fn anthropic_flash_search_fetch_image_and_web_tools_follow_policy_flags() {
     let image_off_thinking = plan_value(image.clone());
     assert_eq!(
         image_off_thinking["declarationTokens"],
-        json!(function("generate_image", "Draw", "{\"type\":\"object\"}"))
+        json!(image_function())
     );
     assert_eq!(
         image_off_thinking["instructionTokens"],
-        json!(tokens("RUNTIME") + tokens("IMAGE"))
+        json!(tokens("RUNTIME") + tokens(tool_definitions::IMAGE_TOOL_INSTRUCTION))
     );
     image["thinkingEnabled"] = json!(true);
     let image_on_thinking = plan_value(image);
     assert_eq!(
         image_on_thinking["declarationTokens"],
-        json!(
-            server("deepseek_web_search")
-                + function("generate_image", "Draw", "{\"type\":\"object\"}")
-        )
+        json!(server("deepseek_web_search") + image_function())
     );
     assert_eq!(
         image_on_thinking["instructionTokens"],
-        json!(tokens("RUNTIME") + tokens("SEARCH") + tokens("IMAGE"))
+        json!(
+            tokens("RUNTIME")
+                + tokens(tool_definitions::SERVER_SEARCH_INSTRUCTION)
+                + tokens(tool_definitions::IMAGE_TOOL_INSTRUCTION)
+        )
     );
 
     let mut web = request("ANTHROPIC");
@@ -100,13 +106,13 @@ fn anthropic_flash_search_fetch_image_and_web_tools_follow_policy_flags() {
     assert_eq!(
         web["declarationTokens"],
         json!(
-            function("web_search", "Search", "{\"type\":\"object\"}")
-                + function("web_fetch", "Fetch", "{\"type\":\"object\"}")
+            web_function(tool_definitions::INDEPENDENT_SEARCH_NAME)
+                + web_function(tool_definitions::INDEPENDENT_FETCH_NAME)
         )
     );
     assert_eq!(
         web["instructionTokens"],
-        json!(tokens("RUNTIME") + tokens("WEB"))
+        json!(tokens("RUNTIME") + tokens(tool_definitions::WEB_TOOL_INSTRUCTION))
     );
 }
 
@@ -120,7 +126,7 @@ fn openai_responses_adds_search_tool_and_search_instruction_once() {
     assert_eq!(result["declarationTokens"], json!(server("web_search")));
     assert_eq!(
         result["instructionTokens"],
-        json!(tokens("RUNTIME") + tokens("SEARCH"))
+        json!(tokens("RUNTIME") + tokens(tool_definitions::SERVER_SEARCH_INSTRUCTION))
     );
 
     let mut automatic = request("OPENAI");
@@ -130,7 +136,7 @@ fn openai_responses_adds_search_tool_and_search_instruction_once() {
     assert_eq!(result["declarationTokens"], json!(0));
     assert_eq!(
         result["instructionTokens"],
-        json!(tokens("RUNTIME") + tokens("SEARCH"))
+        json!(tokens("RUNTIME") + tokens(tool_definitions::SERVER_SEARCH_INSTRUCTION))
     );
 
     let mut fetch = request("OPENAI");

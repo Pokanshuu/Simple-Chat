@@ -7,9 +7,13 @@ import com.simplechat.app.db.PresetEntity
 import com.simplechat.core.backupFreshCompactionRefs
 import com.simplechat.core.backupFreshMessageRefs
 import com.simplechat.core.backupUniqueCopyTitle
+import com.simplechat.core.ownBackupRestorableCompactions
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 备份专用的 Json 实例。
@@ -280,11 +284,17 @@ internal fun BackupCompaction.toEntity(conversationId: String): CompactionEntity
 /**
  * 只留下能真正生效的摘要：正文非空、不超上限，且边界消息确实落地。
  *
- * 抽成纯函数是为了钉死"导入一条永远不生效的摘要"这条退化路径 —— 导入了但
- * 当前路径上找不到 boundary，界面上不会显示压缩，请求也不会变短。
+ * 规则在 Rust `ownBackupRestorableCompactions`（非空白、≤ 262144 个 UTF-16 单元、
+ * boundary 在本次导入落地的消息里）；抽出来是为了钉死"导入一条永远不生效的摘要"
+ * 这条退化路径 —— 导入了但当前路径上找不到 boundary，界面上不会显示压缩，请求也
+ * 不会变短。
  */
-internal fun List<BackupCompaction>.restorable(messageIds: Set<String>): List<BackupCompaction> =
-    filter { it.summary.isNotBlank() && it.summary.length <= MaxCompactionSummaryChars && it.throughMessageId in messageIds }
+internal fun List<BackupCompaction>.restorable(messageIds: Set<String>): List<BackupCompaction> {
+    val compactions = backupJson.encodeToJsonElement(ListSerializer(BackupCompaction.serializer()), this).toString()
+    val ids = JsonArray(messageIds.map { JsonPrimitive(it) }).toString()
+    val raw = ownBackupRestorableCompactions(compactions, ids)
+    return backupJson.decodeFromString(ListSerializer(BackupCompaction.serializer()), raw)
+}
 
 /**
  * 导入策略。

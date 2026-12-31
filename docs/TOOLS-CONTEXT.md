@@ -4,6 +4,8 @@
 >
 > 约定：`P` = 本机 DSH 安装内 `app.asar/dsh/node_modules/@deepseek-ai/`（只读查看）；仓库路径相对仓库根；行号是 2026-12-31 工作树快照（UI 目录有并行改造，行号可能漂移）。标注「推断/未验证」的结论不要当作已证实事实。
 
+> **更新（task-17 及历史投影后续，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。G4 仍未实现（见 §10.4）。
+
 ## 0. 结论摘要
 
 1. **API 允许中途换工具，但代价是缓存前缀和思考回放。** DeepSeek 官方文档明确：Chat Completions 的历史不记录工具定义，换工具就在下一次请求发完整的新 `tools` 数组；同时修改顶层非延迟工具会改变前导提示，可能导致旧缓存前缀失配。带 `tools` 且开启 thinking 时，Chat Completions 要求**所有历史轮次**的 `reasoning_content` 完整回传，否则 400。([Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)、[Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)，访问 2026-12-31)
@@ -106,7 +108,7 @@
 | A5 | **轮内动态缩权且开关可中途生效**：每轮重算 runtime state；预算（最多 4 轮、2 次联网轮、1 次生图、每轮 4 次调用）与 textOnly 撤回工具；模型响应后再读一次开关，关闭后的调用以 `DISABLED` 结果答复而非执行；未吐正文前「关→开」搜索会作废重发 | `net/AgentHarness.kt:144-149,208-239,331-337`；`net/WebToolLoopParts1.kt:40-65,214-288,289-312`；`ChatViewModelPartsStreamAttempt.kt:130-138,366,493` |
 | A6 | **工具调用/结果严格配对**：每个 call 都生成一条结果（含未知工具/重复 ID/参数截断/预算耗尽）；空白或重放 ID 被修复，保证 assistant(tool_calls) 与 tool 一一对应；Anthropic 侧同样逐 call 回 tool_result；Responses 侧回 function_call_output | `net/WebToolLoop.kt:178-215`；`net/WebToolLoopParts1.kt:214-227,242-288`；`net/AgentHarness.kt:208-264` |
 | A7 | **历史工具上下文是「轮内临时」的**：本地只持久化 USER/ASSISTANT 两种角色；Chat Completions 的 tool 历史只在同轮多步循环里存在；下一轮历史重建为纯文本，不携带往日客户端 tool_calls/tool 消息 → 不存在「当前未声明却回放了自定义工具调用」的污染 | `MessageRole` 仅两项：`ChatModels.kt:43`；落库请求构造只生成 user/assistant：`ChatViewModelPartsRequest.kt:367-400`；轮内历史：`WebToolLoop.kt:45-65,205-215` |
-| A8 | **唯一跨轮的官方工具历史按官方规则处理**：DeepSeek 官方 Flash + Anthropic 扩展通道下，带 signature 的 `read_link` 调用/结果会回传；历史思考仅在该 Flash 扩展路径且 thinking 开启时回传，且 `model` 必须匹配当前模型；其它搜索块/无签名块丢弃；token 统计与之一致。官方允许含网页工具块的历史发给未声明工具的请求 | `crates/chat-runtime/src/anthropic_content.rs:238-327`；`anthropic_request.rs:352-375`；`ui/chat/ContextUsage.kt:111-140`；`ChatViewModelPartsContextStats.kt:367-372`；官方 [Web Tools - Multi-turn](https://api-docs.deepseek.com/guides/web_tools/) |
+| A8 | **跨轮历史只投影最终回答正文**（2026-12-31 后续收紧）：Anthropic 官方扩展/原版通道都不再回放历史 thinking、search/open 过程、signed `read_link` 与其它工具块；历史工具 token 恒为 0；当前轮内 `prefix` / `follow_up` 的工具循环保持原样。见 §10.5 | `crates/chat-runtime/src/anthropic_request.rs`（history 循环 `assistant_message(message, false, false)`）；`anthropic_content.rs` `outgoing_tool_history_tokens`；官方 [Web Tools - Multi-turn](https://api-docs.deepseek.com/guides/web_tools/) |
 | A9 | **请求头稳定性设计（OpenAI 通道）**：每轮变化的说明（运行时状态、联网阶段、生图结果说明、时间上下文）作为 `system` 消息插在**最新 user 之前**；`system` 头部只放不随时间变化的内容；时间/地点走尾部注记；历史前缀尽量不动 | `net/ChatApi.kt:120-145`；`ChatViewModelPartsRequest.kt:31-38,96-110`；`ChatApi.kt:101-108` |
 | A10 | **工具上下文可计量、缓存可观测**：工具声明/说明/轮内工具历史参与上下文估算与自动压缩；响应 `prompt_cache_hit_tokens`/`cached_tokens`/`cache_read_input_tokens` 落库并在 UI 展示命中率；本轮工具状态、工具结果按不可信材料处理并截断 | `RequestOverheadEstimate.kt:45-147`；`ChatViewModelPartsCompaction.kt:107-112`；`Entities.kt:174-175`；`ChatModels.kt:174-189`；`net/AgentHarness.kt:276-322`；`net/SearchAugmentation.kt:137-152` |
 | A11 | **工具结果/URL 安全边界**：客户端搜索/读链结果以有界 JSON 证据返回；读链只允许用户消息或搜索结果中的公网 URL，且只读候选中 URL；多轮/标题/提醒等官方扩展字段仅官方域发送 | `net/SearchAugmentation.kt:103-153`；`ChatViewModelPartsRequest.kt:166-197`；`net/Provider.kt:303-313` |
@@ -115,21 +117,21 @@
 
 | # | 优先级 | 问题 | 证据与影响 |
 |---|---|---|---|
-| G1 | 高 | **冻结契约未绑定路由/模型/协议**。快照保存 `providerId/modelId/apiStyleId`，但全仓库检索只在序列化/测试里出现，运行期门控只读 `enabledToolIds`；协议、模型、端点、思考强度均可中途改。模型切换还会改 API style（官方 DeepSeek↔第三方/Responses）与搜索路由。 | 快照字段：`AgentSession.kt:38-45`；门控只读 `allows`：`ChatViewModelPartsStream.kt:145-146`、`ChatViewModelPartsContextStats.kt:66-67,332-333`；`apiStyle` 随当前配置：`ChatViewModel.kt:322-326`；模型切换直接改 profile 设置：`ChatViewModelPartsSettings.kt:253-265`；模型行无确认：`InputPanelsParts1.kt:247-254`。影响：同一会话的工具声明/系统提示/缓存前缀可在「已冻结」状态下改变；快照声称可联网但新路由不支持、或快照禁止联网但新路由是自动搜索模型时，UI/行为不一致。 |
+| G1 | 部分已修 | **冻结契约未绑定路由/模型/协议**（2026-12-31 后续：联网已改 live，见 §10；图片/记忆仍按快照，模型/协议切换不重算其契约）。快照保存 `providerId/modelId/apiStyleId`，但全仓库检索只在序列化/测试里出现，运行期门控只读 `enabledToolIds`；协议、模型、端点、思考强度均可中途改。模型切换还会改 API style（官方 DeepSeek↔第三方/Responses）与搜索路由。 | 快照字段：`AgentSession.kt:38-45`；门控只读 `allows`：`ChatViewModelPartsStream.kt:145-146`、`ChatViewModelPartsContextStats.kt:66-67,332-333`；`apiStyle` 随当前配置：`ChatViewModel.kt:322-326`；模型切换直接改 profile 设置：`ChatViewModelPartsSettings.kt:253-265`；模型行无确认：`InputPanelsParts1.kt:247-254`。影响：同一会话的工具声明/系统提示/缓存前缀可在「已冻结」状态下改变；快照声称可联网但新路由不支持、或快照禁止联网但新路由是自动搜索模型时，UI/行为不一致。 |
 | G2 | 高 | **Anthropic 通道把工具说明拼进 `system`**，且随本轮工具集变化：声明了 `deepseek_web_search` 才追加搜索说明，声明了 `generate_image` 才追加生图说明。与非图片轮相比，图片轮既有工具表变化又有 system 头部变化；follow-up 只移除搜索说明，生图说明在生图工具撤回后仍留在 system。与「system 只放稳定内容」的设计注释相矛盾。 | `crates/chat-runtime/src/anthropic_request.rs:172-197,199-232,254-270,420-436`；对比 `ChatApi.kt:132-145` 的设计注释。影响：官方默认通道（DeepSeek 官方→Anthropic）在图片意图/搜索开关变化时整段缓存前缀失配；「新建对话后一切稳定」并不成立。 |
 | G3 | 高 | **图片工具按单轮意图暴露，导致工具表逐轮变化**：`imageToolEnabled` 由 `imageGenerationIntent(question, ...)` 决定；官方 Flash 在图片轮还会把搜索路由从 `FLASH_NATIVE` 切到 `FLASH_BRIDGE`；`generate_image` 仅在图片轮声明。官方文档称修改顶层非延迟工具会改前导提示、可能使缓存失配。 | `TurnToolPolicy.kt:132-146`；`crates/chat-runtime/src/search_route.rs:76-103`；`net/WebToolLoopParts1.kt:43-58`（`imageOffered`）；`ChatViewModelPartsStreamAttempt.kt:328,484`；`ChatApi.kt:110-115,162-167,174-194`。影响：普通提问与生图提问交替、带 URL/不带 URL 交替、图片工具预算耗尽，都可能打断前缀；具体命中损失需用现有 `cacheHitRatio` 实测。 |
 | G4 | 高 | **OpenAI 兼容通道跨轮不回传 `reasoning_content`**。官方要求带 `tools` 时所有历史轮次回传，否则 400；本仓库只在同一轮工具循环的 assistant(tool_calls) 里带 `reasoningContent`，落库历史构造只发 `role+content`。思考档位是 profile 级、可随时改，改完下一轮即带 tools+thinking。 | 官方 [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)；本仓库 `WebToolLoop.kt:207-213`（轮内带）；`ChatViewModelPartsRequest.kt:322-404`（历史不带）；`ChatModels.kt:117-132`；`Entities.kt:151` 注明 reasoning 仅本地展示、构造请求时不回传。影响：官方端点显式选 OpenAI 兼容通道、或网关强制该规则时 400；第三方网关行为不一，**需实测**。 |
 | G5 | 高 | **Anthropic 同一轮工具续写丢失 thinking 块**：官方要求 thinking 模式下继续工具调用保留 assistant 完整 content（thinking + tool_use）；适配器只用 tool_use 重建 assistant 消息，流里捕获的 thinking/signature 没有进入 `AgentModelTurn.blocks`（`contents` 从未写入）。 | 官方 [Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)；`WebToolLoop.kt:178-190`；`WebToolLoopParts1.kt:80-84,120-124,305-312`。影响：thinking + 客户端工具（生图工具、客户端搜索、读链桥）时可能触发服务端「恢复失败→400」；官方称可能恢复，**未实测**。 |
-| G6 | 中 | **官方 Flash 扩展路径的历史思考回传与官方 demo 相反，且让思考开关改动历史前缀**：`keep_thinking = deepSeekExtensions && thinkingEnabled`，而实际只有 Flash 扩展路径（`flash_extensions`）才会把历史里非 inherited 的 thinking 放进 assistant content（`deep_seek_blocks` 还要求消息 `model` 匹配当前模型）；关闭思考则全部消失。官方 demo 明确「历史思考及签名不回传」，Web Tools 文档称历史思考不进入后续上下文。 | `anthropic_request.rs:352-375`；`anthropic_content.rs:238-285`；[chat-demo reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts)；官方 [Web Tools](https://api-docs.deepseek.com/guides/web_tools/)。影响：Flash 会话切换思考档位会让历史内容变长/变短 → 全前缀失配；还可能增加无谓输入 token；是否被服务端忽略/计费**未验证**。 |
-| G7 | 中 | **思考档位可中途修改但无「下一条生效」提示**：滑块直接 `updateSettings` → 写 profile 级设置；本轮的 `options` 在 `startStream` 已快照，所以运行中改只影响下一轮；UI 未说明。 | `InputPanelsParts1.kt:183-198`；`ChatViewModelPartsSettings.kt:253-265`；`ChatViewModelPartsStream.kt:152`；文案只有「档位越高越慢越贵」(`res/values/strings.xml:677`)。影响：用户以为立即生效；与（legacy 会话）联网开关「吐正文前可重发」的语义也不一致。 |
+| G6 | 已修 | **官方 Flash 扩展路径曾回放历史思考并让思考开关改变历史前缀**。后续历史投影改为纯正文后，历史 thinking 不再回传，思考档位不再改变历史；当前轮续写 `prefix` 仍保留本轮 thinking。 | `crates/chat-runtime/src/anthropic_request.rs`（history 只留 text；prefix 保留 thinking）；见 §10.5；官方 [Web Tools](https://api-docs.deepseek.com/guides/web_tools/)、[chat-demo reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts)。 |
+| G7 | 已按决策处理 | **思考档位可中途修改但无「下一条生效」提示**：滑块直接 `updateSettings` → 写 profile 级设置；本轮的 `options` 在 `startStream` 已快照，所以运行中改只影响下一轮；UI 未说明。用户明确要“无感”，运行中改档下一轮生效属预期行为，故不加提示（§10）。 | `InputPanelsParts1.kt:183-198`；`ChatViewModelPartsSettings.kt:253-265`；`ChatViewModelPartsStream.kt:152`；文案只有「档位越高越慢越贵」(`res/values/strings.xml:677`)。影响：用户以为立即生效；与（legacy 会话）联网开关「吐正文前可重发」的语义也不一致。 |
 | G8 | 高 | **跨对话记忆的三重门控与 UI 不一致**：检索同时要求（快照允许 `cross_chat_memory`）∧（当前全局 `crossChatMemory`）∧（当前会话 `memoryEnabled`）。面板只在全局开时显示会话开关；若快照冻结为「否」（创建时全局关），之后全局打开且会话开关也开，检索仍被快照拒绝；若快照为「是」但全局关，同样不检索。 | `ChatViewModelPartsStreamAttempt.kt:319-322`；`ChatViewModelPartsAttachments.kt:202-207`；`ChatViewModel.kt:189-191`；`ChatScreen.kt:2080-2082`；`ChatDao.kt:51-52`。影响：用户拨动开关却无效；跨会话记忆的「会话级」语义混乱。 |
-| G9 | 中 | **联网开关对新会话被禁用且无任何解释**：`canToggle = supports && !automatic && !toolsFrozen`；所有新会话都有快照 → 开关永不可拨；`ThinkingPanelContent` 只禁用不解释，`strings.xml` 无「新对话生效/本会话已固定」类文案。结果反而是「用户无法在对话中切换联网」，与需求假设相反，但体验像坏了。 | `crates/chat-runtime/src/web_search_state.rs:36-61`；`ChatViewModelPartsSettings.kt:144-148`；`InputPanelsParts1.kt:139-165`；`ChatScreenParts3.kt:187-192`；`res/values/strings.xml` 检索无相关文案。 |
+| G9 | 已修 | **联网开关对新会话被禁用且无任何解释**（§10 已解除快照冻结）：`canToggle = supports && !automatic && !toolsFrozen`；所有新会话都有快照 → 开关永不可拨；`ThinkingPanelContent` 只禁用不解释，`strings.xml` 无「新对话生效/本会话已固定」类文案。结果反而是「用户无法在对话中切换联网」，与需求假设相反，但体验像坏了。 | `crates/chat-runtime/src/web_search_state.rs:36-61`；`ChatViewModelPartsSettings.kt:144-148`；`InputPanelsParts1.kt:139-165`；`ChatScreenParts3.kt:187-192`；`res/values/strings.xml` 检索无相关文案。 |
 | G10 | 中 | **记忆注入只改「最新一条 user」且不落库**：上一轮请求里 `u_n` 前带了记忆，下一轮重建历史时 `u_n` 恢复原文；前缀只能匹配到 `u_n` 之前（连同上一轮时间注记同理）。虽不污染落库内容、不追溯改写，但切换记忆/时间后上一轮交换也要重算，不能靠「记忆放尾部」完全保住上一轮缓存。 | 记忆：`ChatViewModelPartsRequest.kt:150-164,379-385`；Anthropic 同：`:150-164`；时间注记尾插：`net/ChatApi.kt:129-131`。影响：长对话 + 记忆开启时缓存命中低于预期；属成本/性能问题，不是正确性问题。 |
 | G11 | 中 | **生图存在绕过契约的路径**：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`（只经 `imageIntent`，而 `imageIntent` 不受该快照门控）；显式「生图模式」也不受快照门控，且入口只看图片 API 配置，不看快照；会话创建时未含 `image_generation`、之后改模型/开启图片 API 即可出现「面板可用/自动工具不可用」或反向不一致。 | `TurnToolPolicy.kt:132-146`；`ChatViewModelPartsStreamAttempt.kt:151-154`；`ChatScreen.kt:1796,2011-2020`；`ChatViewModelPartsImages.kt`（独立生图路径）。影响：会话契约只覆盖「自动模型工具」，未覆盖「原生直连/显式模式」；需产品明确边界。 |
 | G12 | 中 | **legacy / 损坏快照没有迁移或修复出口**：legacy（旧会话/外部导入）不冻结，联网可逐轮切换；损坏快照永久 fail-closed（工具全关），仅写诊断日志，UI 不提示、不提供重建按钮；快照 v1 无后续版本升级路径。 | `AgentSession.kt:19-27,113-136`；`ChatViewModelPartsConversation.kt:68-82`；`ChatViewModel.kt:181-188`；`externalBackupParsing` 将 `agentSession=null`（`data/import/ExternalBackupParsing.kt:218`）；备份/分叉/导入保留原串：`data/Backup.kt:110-111`、`ChatRepositoryMessages.kt:67-68`、`ChatRepositoryImportSessions.kt:355-360`。影响：旧会话成本/行为与新会话不同；坏数据用户只看到「工具都不能用」。 |
-| G13 | 中 | **legacy 历史与新契约的交叉**：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
+| G13 | 部分已修 | **legacy 历史与新契约的交叉**（2026-12-31 后续已统一历史只发正文、不再回放 signed `read_link`；切换模型时一次性 `model_switch_context` 造成的头部变化仍在）：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
 | G14 | 中 | **自动压缩不处理轮内工具历史，且会引入头部 system**：自动压缩只在发送前基于消息估算（含工具声明/历史 read_link token）；轮内多步工具结果最多约 12k 字符/次，若本轮把窗口撑满，无轮内压缩/降级兜底；压缩摘要作为 system 插在系统提示之后，必然改变前缀（预期行为但应有提示/命中率观测）。 | `ChatViewModelPartsContextStats.kt:314-365`；`ChatViewModelPartsCompaction.kt:100-127`；`ChatViewModelPartsRequest.kt:345-357`；`net/WebToolLoop.kt:130-134`、`SearchAugmentation.kt:137-152`。影响：极端长网页 + 大历史时可能触发上下文超限；压缩后的首轮费用上升。 |
-| G15 | 低 | **文案/注释陈旧**：`ChatViewModel.kt:68` 仍写「本期不带 tools…无需回传 reasoning_content」，与现行工具/思考逻辑矛盾，易误导后续维护与审计。 | `ChatViewModel.kt:62-69`。 |
+| G15 | 已修 | **文案/注释陈旧**（§10 已修正 `ChatViewModel.kt` 头部注释）：`ChatViewModel.kt:68` 仍写「本期不带 tools…无需回传 reasoning_content」，与现行工具/思考逻辑矛盾，易误导后续维护与审计。 | `ChatViewModel.kt:62-69`。 |
 
 ## 5. 策略选项与对比
 
@@ -289,3 +291,105 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 - `P/dsh-tools/README.md`、`P/dsh-plan-mode/README.zh.md`、`P/dsh-compaction/src/tool-pairing.ts`、`P/dsh-compaction-basic/README.md`、`P/dsh-session/README.md`
 - `P/dsh-llm/src/content.ts`、`P/dsh-llm/src/types.ts`、`P/dsh-agent-loop/src/agent.ts`
 - 版本：`P/dsh/package.json` = `0.4.0-rc.2`；profile `C:\Users\陈岸\.dsh\profiles\desktop\cordis.patch.yml`（未覆盖内置 preset，默认 `standard`）
+
+## 10. 用户决策与已实施：高频控制 live，其余工具冻结（task-17）
+
+> 2026-12-31 后续实施。用户拍板：“主要是联网、改模型、调挡位是高频操作，其他的工具调用可以冻结，这三个得处理好，要让用户无感。”
+> 因此 **§4.2 的 G1/G7/G9、§5/§6 的“联网随会话冻结、改设置需新开对话或新分段”建议被本节取代**；G2–G6、G8、G10–G15 的协议/缓存/记忆/生图结论仍有效。
+> 用户可见行为速查见 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md)。
+
+### 10.1 已生效语义
+
+| 控制 | 生效时机 | 口径 |
+|---|---|---|
+| **联网搜索** | 拨动后的**下一条消息**（同轮首个正文前拨动仍按既有规则作废重发） | live：显示、可拨性、请求工具声明、上下文/费用估算全部由当前模型/协议/profile/开关重算，不读会话快照 |
+| **改模型** | **下一条消息** | live：不重建会话、不重建快照；搜索路由与联网开关可用性随新模型/协议重算；思考档位按 `resolveReasoningEffort` 就近钳制；历史不因换模型被改写 |
+| **思考档位** | **下一条消息** | 保持原 live 语义；运行中改档不重发当前轮；不新增阻挡 UI |
+| **图片生成 / 跨对话记忆** | 仍按会话创建时快照 | 继续冻结（`imageGenerationAllowed`、`TOOL_CROSS_CHAT_MEMORY` 门控保持原样） |
+
+`AgentSessionSnapshot.enabledToolIds` 仍会记录创建时的 `web_search` 位，但**只作历史溯源**，`AgentSessionSnapshot.allows(TOOL_WEB_SEARCH)` 不再被任何请求/显示/统计路径调用（仅 `AgentSession` 自身测试仍验证序列化与解析）。
+
+### 10.2 实际改动
+
+**Rust**
+
+- `crates/chat-runtime/src/web_search_state.rs`：
+  - `can_toggle = supports && !automatic`（去掉 `tools_frozen`）；
+  - `automatic = route == SearchRoute::Automatic`（不再看快照）；
+  - `live_switch = activeProfileId == routeProfileId && manualSwitch`（保留 profile 归属规则：请求绑定在某个 profile 上时，不认另一个 profile 的开关）；
+  - `effective = automatic || (supports && live_switch)`；
+  - `snapshotAllowsWebSearch` 入参保留为兼容字段但显式忽略（注释说明），未改函数签名、未新增/修改任何 UniFFI 导出，因此未重新生成绑定。
+- `crates/chat-runtime/src/agent_session_plan.rs`：仅模块/常量/注释更新（明确 `web_search` 位只作历史记录，不再门控；`image_generation`/`cross_chat_memory` 仍冻结）。`plan` 逻辑与输出不变，生成快照的既有测试保持通过。
+- `crates/chat-runtime/src/web_search_state_tests.rs`：重写为 live 口径，覆盖：冻结快照 `false` 不阻止手动开关/不锁可拨性；冻结快照 `true` 不能自行开启；自动搜索不被快照关闭且不可拨；profile 归属；模型/协议变化后 route 重算（Flash→自动搜索→Responses→OpenAI→Pro；`gpt-5-search-api` 切协议）；独立搜索 API 与无路由；非法输入。
+
+**Kotlin**
+
+- `net/AgentHarness.kt`：`webSearchPlan` 去掉 `snapshotAllowsWebSearch` 参数与 wire 字段；注释改为 live 口径。
+- `ChatViewModelPartsSettings.kt`：`webSearchStateImpl` 不再传快照；`liveSearchSwitchImpl`/`toggleWebSearchImpl` 注释与守卫按新 `canToggle`（仅“路由不支持 / 自动搜索”会挡住）。
+- `ChatViewModel.kt`：`automaticWebSearch` / `effectiveWebSearch` / `canToggleWebSearch` / `agentSession` / `toolsFrozen` 注释更新；`toolsFrozen` 保留但仅表示“会话带冻结契约（图片/记忆仍受约束）”，不再用于联网；修正 `ChatViewModel` 头部陈旧的“不发送 reasoning_content”注释（G15）。
+- `ChatScreenParts3.kt` / `InputPanelsParts1.kt`：`ThinkingPanelContent` 移除 `toolsFrozen` 参数；联网行与开关 `enabled = !automaticWebSearch`，不再被会话冻结禁用；未新增任何解释文案。
+- `ChatViewModelPartsConversation.kt`：会话冻结注释更新（`web_search` 位仅历史记录；图片/记忆仍冻结）。
+- **移除 `webSearchAllowed` 整条门控链**（不留“永远为 true”的假参数）：
+  - `TurnToolPolicy.kt`：`TurnIntentContext` 与 `estimateToolContext` 去掉 `webSearchAllowed`；`automaticSearch = isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(wireModelId, apiStyle)`，即完全跟当前模型/协议；`imageGenerationAllowed` 保留并仍由快照给出。
+  - `ChatViewModelPartsStream.kt`：不再向 `TurnIntentContext` 传 `webSearchAllowed`；`imageGenerationAllowed` 仍取 `agentSession.allows(TOOL_IMAGE_GENERATION)`。
+  - `ChatViewModelPartsContextStats.kt`：`StatsInput` 去掉 `webSearchAllowed`；两处构造与 `estimateToolContext` 调用同步；`imageGenerationAllowed` 保留。
+  - `RequestOverheadEstimate.kt`：`estimateToolContext` 去掉 `webSearchAllowed`，内部只用共享 `TurnToolPolicy`。
+- **未改** `anthropic_request.rs` / `anthropic_content.rs` / `ContextUsage.kt` / `toolHistoryModelIdImpl` / 记忆/图片门控 / 历史 tool 块清理逻辑（历史投影收敛由 lead 另行实施）。
+
+**测试（androidTest / JVM）**
+
+- `app/src/test/.../net/WebSearchStateTest.kt`：按新签名更新，新增 live 路径（冻结不再参与、自动搜索锁、切模型重算、不支持路由不可拨）。
+- `app/src/test/.../ui/chat/TurnToolPolicyTest.kt`：删除“冻结会话未允许自动搜索时不自动联网”，改为“自动搜索跟随实时模型/协议路由且不受快照门控”，并覆盖 `gpt-5-search-api` 换协议、Responses Native 手动开关开/关。
+- `app/src/test/.../ui/chat/RequestOverheadEstimateTest.kt`：未改（签名兼容）。
+- **androidTest**：`AgentSwitchRegression.kt` 原来用无快照的 legacy 会话，现改为**带冻结快照且不含 `web_search`** 的会话，仍断言 17 轮、16 种模型×联网状态转换全部按 live 生效（切换后 wire tools、回复模型、持久化与可见状态一致）——直接锁定“冻结快照不再挡联网/不决定工具”。grep 其余 androidTest（`DeepSeekLiveRegression`、`DataIntegrityRegression`、`HistoryShellRegression`、`ServiceConfigUiRegression` 等）未发现依赖“冻结后联网不可拨/请求被禁用”的断言；`DeepSeekLiveRegression` 创建的是 legacy 会话且只读写 `webSearch`，不受影响；`DataIntegrityRegression` 仅验证快照原样持久化/迁移，与门控无关。
+
+### 10.3 实际执行的验证（2026-12-31，工作树）
+
+- `cargo test -p chat-runtime web_search_state`：5 passed（`malformed_input_is_rejected`、`independent_search_supports_manual_switch_and_absent_route_disables_toggle`、`manual_switch_only_counts_on_the_request_profile_and_ignores_frozen_snapshots`、`automatic_search_is_live_and_cannot_be_suppressed_or_toggled_by_a_snapshot`、`route_is_recomputed_when_the_model_or_protocol_changes`）。
+- `cargo test -p chat-runtime agent_session`：11 passed（含 `agent_session_plan` 既有快照计划测试）。
+- `cargo test -p chat-runtime tool_policy`：4 passed。
+- `cargo test -p chat-core-ffi routing_helpers`：1 passed（`web_search_state_plan` FFI 用例；未改导出）。
+- `./gradlew :android-app:compileDebugKotlin :android-app:compileDebugAndroidTestKotlin`：BUILD SUCCESSFUL。
+- `./gradlew :android-app:testDebugUnitTest --tests ...`：`WebSearchStateTest` 4/4、`TurnToolPolicyTest` 7/7、`RequestOverheadEstimateTest` 4/4 通过；相关回归 `AgentSessionTest` 10/10、`AgentSessionPlanTest` 4/4、`AgentLoopResilienceTest` 11/11 通过。`ContextUsageTest` 当时 15/16（`outgoingToolHistoryTokens` 已因历史投影改为 0 而测试未同步），已在 §10.5 的历史投影改动中更新并通过。
+- 未操作真机/模拟器；androidTest 只做编译，未在设备上运行。
+
+### 10.4 剩余风险与未做项
+
+1. **G4（高，本轮未做，明确保留）**：OpenAI 兼容（Chat Completions）+ `tools` + thinking 时，官方 DeepSeek 要求**所有历史轮次**回传 `reasoning_content`，本仓库跨轮历史仍只发 `role+content`（`ChatViewModelPartsRequest.buildRequestMessagesImpl` 构造 assistant 时不带 reasoning）。本轮没有为 G4 增加“历史缺 reasoning 就禁用 tools”的保护，也没有在官方 DeepSeek OpenAI 兼容 / 第三方网关上实测 400。**默认官方 DeepSeek Anthropic 通道不受影响**；显式把官方 DeepSeek 切到 OpenAI 兼容协议、且同时开启思考 + 工具（现在联网可随时打开，因此更容易触发）时仍可能 400。建议下一轮按 §6.3 第 4 条实现并实测。
+2. **G6（已修，历史投影）**：lead 随后已实现“历史只保留最终回答正文”（见 §10.5）：`anthropic_request.rs` 的历史循环固定 `assistant_message(message, false, false)`，不再回放历史 thinking/search/签名 `read_link` 工具块；`outgoingToolHistoryTokens` 恒为 0；当前轮 `prefix` / `follow_up` 保持原样。已污染的历史在请求投影时自动清洗，不需要迁移数据库。
+3. **G5（高，既有）**：Anthropic 同轮工具续写缺少 thinking/signature 块；本轮未处理。
+4. **缓存/成本（既有 G2/G3 邻域）**：联网开关、模型切换、思考档位改动都会改变 `tools`/模型/尾部参数，下一次请求可能整段前缀未命中（官方缓存 best-effort）。本轮未做长对话 `prompt_cache_hit_tokens` A/B 实测；用户接受“下一条立即生效”的代价，但费用/首 token 影响应继续观测。
+5. **`web_search` 快照位成为历史字段**：新会话仍按创建时状态写入 `enabledToolIds` 的 `web_search`；旧读取方若仍用 `allows(TOOL_WEB_SEARCH)` 做门控会误拦——本仓库已 grep 清除所有生产调用；后续如做快照 v2 建议将其改名为 provenance 字段或移除门控语义。
+6. **自动搜索**：自动搜索模型恒开、开关不可拨（沿用现有路由语义）；切到自动搜索模型后无法手动关闭联网，属于预期产品行为而非本轮回归。
+7. **未覆盖的设备验证**：`AgentSwitchRegression` 的“冻结快照 + live 切换”更新只通过编译，未在模拟器/真机执行；建议 lead 在设备验收阶段跑一遍。
+
+### 10.5 后续加固：历史只投影最终正文（工具调用不进上下文）
+
+> 触发：用户反馈“已经做到无感，但稳定性欠佳，仍有工具调用污染上下文”，并给出“联网搜索成功、模型却答无法搜索”的问题截图（本 App 会拦截该矛盾回答并显示守卫提示）。用户提出“工具调用不包含进上下文”，并询问官方是否有参考。
+
+**官方依据**
+
+- [Web Tools · Multi-turn](https://api-docs.deepseek.com/guides/web_tools/)：后续轮次只并入回答文本；历史搜索、打开页面和思考不进入后续上下文；只有 `read_link` 可凭 `signature` 恢复网页正文。历史工具块不是必须回传的。
+- [chat-demo reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts) / [store.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/store.ts)：官方实现连 thinking、search/open_page、无签名/失败 read_link 和客户端工具都不回放；仅额外回放带签名的 `read_link` 以跨轮恢复网页正文，且没有自定义客户端工具。
+- [Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/) / [Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)：配对约束只在保留工具块时生效（OpenAI 的 assistant `tool_calls` 必须紧跟每个 `tool`；Anthropic 的 `tool_use` 必须紧跟含各 `tool_result` 的 user）。把整对工具块一起省略、历史只留 assistant `text` 完全合法；不能只删调用留结果，或反之。
+
+**本仓库选择更严格的一档**：跨轮历史只留最终正文，**连官方 demo 回放的 signed `read_link` 也不留**。代价是旧网页正文不能跨轮解密复用，只能依赖当轮回答里的结论与引用；换来历史前缀不再随模型/联网开关/思考档位/`read_link` 有无而变化，消除了旧工具轨迹对模型的误导与配对/模型不匹配风险。当前轮内的多步工具循环（搜索→读链→回答、客户端工具、生图）仍按协议保留 thinking/工具块，并在同轮结束后丢弃。
+
+**实现**
+
+- Rust `anthropic_request.rs`：`plan` 遍历 `path` 的历史 assistant 时固定 `assistant_message(message, false, false)`（只输出 `text`）；`prefix` 分支仍按 `flash_extensions` / `keep_thinking` 构造本轮续写块；`follow_up` 不变。
+- Rust `anthropic_content.rs`：`outgoingToolHistoryTokens` 恒返回 0（op/FFI 保留兼容）；当前轮临时工具历史仍由 `liveToolHistoryTokens` 单独计量。
+- Rust `request_ordering.rs` / `p13_content/compaction_plan.rs`：新增 `contextExcluded` 行标记，`orderedOutgoingMessages`、模型切换来源与压缩候选一律跳过。
+- Kotlin `ChatViewModelPartsStreamFinalize.kt`：联网矛盾守卫拦截答复时写入 `stopReason = "search_contradiction"`；`SearchConsistency.kt` 的 `isWithheldSearchAnswer` 同时识别新标记与旧版本的中英文守卫文案前缀；`RequestOrdering.kt` / `ContextCompaction.kt` 将布尔值传给 Rust。旧会话无需迁移：守卫提示只用于展示，不再作为 assistant 消息进入后续请求，也不会被压进摘要；`toolHistoryModelIdImpl()` 返回 null。
+- 数据库里的 `timeline`、`sources`、引用仍保留用于展示、复制与导出；只是不再进入请求。
+
+**“已经污染了的上下文”怎么办**
+
+1. **旧工具块/思考/read_link**：无需清库。下一次发送时由新的历史投影自动剔除；旧会话时间线照常显示。
+2. **被守卫拦截的本地提示**：新记录带 `stopReason` 标记，旧记录按守卫文案前缀识别，都在投影与压缩候选中自动排除，避免“守卫提示被当成上轮模型回答”二次污染。
+3. **更早的坏回答正文**（未触发守卫、但模型已说错话或答非所问）：投影只清工具块，不会改写已存正文。可用现成的「重新生成 / 编辑重发 / 从该条新建分支」让新回答从干净历史重建；若整段历史已被带偏，新开对话或先做一次压缩/裁剪更稳妥。若旧摘要本身已被污染，需要重新生成摘要或新开对话（摘要就是压缩后的历史，本次不做自动摘要清洗）。
+
+**验证（2026-12-31）**
+
+- Rust：`cargo test -p chat-runtime anthropic` 29 passed（新增 `history_projection_sends_only_final_text_without_thinking_or_tool_blocks`、`prefix_keeps_current_turn_thinking_and_signed_read_link_blocks`，更新 outgoing token 用例）；`request_ordering` 5 passed（新增 `context_excluded_rows_never_enter_history_or_model_switch_source`）；`compaction_plan` 8 passed（候选排除 `contextExcluded`）。
+- Kotlin：`SearchConsistencyTest`、`RequestOrderingTest`、`ContextCompactionTest`、`ContextUsageTest`、`AnthropicRequestBuilderTest` 定向运行通过（含历史纯正文、signed `read_link` 仅续写保留、守卫提示识别与排除、tool history token 为 0）。

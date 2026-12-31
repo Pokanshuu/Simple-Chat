@@ -5,7 +5,6 @@ import com.simplechat.app.R
 import com.simplechat.core.SettingsException
 import com.simplechat.app.data.Diagnostics
 import com.simplechat.app.data.Res
-import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.db.DraftEntity
@@ -123,12 +122,12 @@ internal fun ChatViewModel.webSearchStateImpl(routeProfileId: String = stored.ac
     manualSwitch = webSearch,
     activeProfileId = stored.activeApiProfileId,
     routeProfileId = routeProfileId,
-    snapshotAllowsWebSearch = agentSession?.allows(AgentSessionSnapshot.TOOL_WEB_SEARCH),
 )
 
 /**
  * 本会话这一轮真正生效的手动联网开关，与请求装配（`startStream` 的 `liveSearchSwitch`）
- * 同源：已冻结的会话以快照为准；旧会话要求仍是发起请求时的 profile 才认当前开关。
+ * 同源：联网是 live 控制，不读会话冻结快照；仍要求当前开关属于发起请求时的 profile
+ * （profile 归属规则），避免请求进行中切换了 profile 后误用新 profile 的开关。
  */
 internal fun ChatViewModel.liveSearchSwitchImpl(routeProfileId: String = stored.activeApiProfileId): Boolean =
     webSearchStateImpl(routeProfileId).liveSwitch
@@ -142,7 +141,8 @@ internal fun ChatViewModel.clearThinkingOverrideImpl(messageId: String) {
 }
 
 internal fun ChatViewModel.toggleWebSearchImpl() {
-    // 通道不支持 / 自动搜索 / 会话已冻结工具时不该有入口；这里再挡一道，避免其它路径把它打开。
+    // 通道不支持 / 自动搜索时不该有入口；这里再挡一道，避免其它路径把它打开。
+    // 会话冻结快照不再阻挡联网开关（image/memory 仍冻结）。
     // 与 UI 读的 [canToggleWebSearch] 同源，显示可点就一定点得动，反之亦然。
     if (!canToggleWebSearch) return
     val intent = PendingSearchSwitch(stored.activeApiProfileId, !webSearch, java.util.UUID.randomUUID().toString())

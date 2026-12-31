@@ -63,7 +63,8 @@ internal fun ChatViewModel.observeTitleImpl(conversationId: String) {
  *   不可拨动开关），并记一条诊断。绝不能退化成 legacy，否则坏数据等于把工具全部放开。
  *
  * 库里那串坏数据原样保留（不覆盖），方便从导出/诊断里查因；分叉会原样带走它，
- * 打开分叉同样 fail-closed。
+ * 打开分叉同样 fail-closed。唯一出口是用户显式点“重建工具契约”
+ * （[rebuildAgentSessionImpl]），以当前模型/设置生成新快照后写库。
  */
 internal fun ChatViewModel.restoreAgentSessionImpl(conversation: ConversationEntity) {
     val invalidReason = chatAgentSession.load(
@@ -79,6 +80,64 @@ internal fun ChatViewModel.restoreAgentSessionImpl(conversation: ConversationEnt
             "session_invalid conversation=${diagnosticToken(conversation.id)} " +
                 "reason=${diagnosticToken(invalidReason)} tools=disabled",
         )
+    }
+}
+
+/**
+ * 重建工具契约（G12）。
+ *
+ * 只在快照损坏 / schema 不认识时由“重建工具契约”触发：用**当前**模型、协议、
+ * 全局跨对话记忆与生图设置调用 Rust `agent_session_plan`（[AgentSessionSnapshot.freeze]）
+ * 生成一份新的合法快照，不新增第二套冻结规则，也不改动联网 live 语义。结果语义：
+ *
+ * - 生图 / 跨对话记忆按**此刻**设置重新冻结（例如当前全局记忆开 → 新契约允许记忆）；
+ * - `web_search` 位照旧只记录创建时状态，不参与任何门控；
+ * - 旧会话的其它设置（标题、消息、压缩、会话记忆开关）一概不动，只更新 `agentSession` 列。
+ *
+ * 写入顺序是“先落库，后装内存”：写库失败（会话已删除 / IO 错误）时保持 fail-closed 并记
+ * 诊断，绝不让界面显示已修复而重启后又坏掉。若写库期间用户切走，旧会话仍被修好，但不
+ * 覆盖新会话的内存状态。legacy（无契约）不是损坏，不显示也不调用本入口。
+ */
+internal fun ChatViewModel.rebuildAgentSessionImpl() {
+    if (switching || rebuildingAgentSession) return
+    val targetId = currentConversationId
+    // 同步生成（Rust 纯函数）；编码也先做，任何异常都不会留下“重建中”卡死的标志。
+    val snapshot = buildAgentSessionSnapshotImpl()
+    val encoded = AgentSessionSnapshot.encode(snapshot)
+    rebuildingAgentSession = true
+    viewModelScope.launch {
+        try {
+            if (targetId != null) {
+                val saved = runCatching { repository.setConversationAgentSession(targetId, encoded) }
+                    .getOrElse { error ->
+                        Diagnostics.log(
+                            "AGENT",
+                            "session_rebuild_failed conversation=${diagnosticToken(targetId)} " +
+                                "error=${error.javaClass.simpleName}",
+                        )
+                        false
+                    }
+                // 写库失败保持 fail-closed；写库成功但已切走时旧会话已修好，但不覆盖新会话内存。
+                if (!shouldInstallRebuiltContract(saved, targetId, currentConversationId)) {
+                    if (saved) {
+                        Diagnostics.log(
+                            "AGENT",
+                            "session_rebuilt conversation=${diagnosticToken(targetId)} apply=skipped_current_changed",
+                        )
+                    }
+                    return@launch
+                }
+            }
+            // Rust 状态机把 set 视为合法快照：invalid/reason 一并清空。
+            chatAgentSession.set(snapshot)
+            Diagnostics.log(
+                "AGENT",
+                "session_rebuilt conversation=${targetId?.let { diagnosticToken(it) }.orEmpty()} " +
+                    "tools=${snapshot.enabledToolIds.size}",
+            )
+        } finally {
+            rebuildingAgentSession = false
+        }
     }
 }
 
@@ -249,8 +308,10 @@ internal fun ChatViewModel.newConversationImpl() {
  * 开关实际生效）、`image_generation`（独立图片 API 或原生 Responses / Gemini 路由）与
  * `cross_chat_memory`（全局跨会话记忆开关）的判定归 Rust `agent_session_plan`。
  *
- * 只有 [agentSession] 为 null 时 [effectiveWebSearch] 才等于"此刻设置下的有效状态"，
- * 所以调用前必须先清掉旧快照（见 [ensureConversation]）。
+ * 其中 `web_search` 位仅记录创建时会话的联网状态（历史溯源），不再参与任何门控；
+ * 联网的显示、可拨性与请求准入一律按当前模型 / 协议 / profile / 开关实时计算
+ * （[effectiveWebSearch]，live）。`image_generation` / `cross_chat_memory` 仍按本快照冻结。
+ * 调用前仍须先清掉旧快照（见 [ensureConversation]），否则图片/记忆会沿用上一会话的契约。
  */
 internal fun ChatViewModel.buildAgentSessionSnapshotImpl(): AgentSessionSnapshot = AgentSessionSnapshot.freeze(
     providerId = stored.providerId,
@@ -278,7 +339,7 @@ internal suspend fun ChatViewModel.ensureConversationImpl(generation: Int): Stri
     if (exists) return existing
 
     // 走到这里要么是新对话，要么原会话已被删除：先清掉上一会话的快照，再按当前设置
-    // 重新冻结 —— 否则 [effectiveWebSearch] 会读到旧快照，把旧契约写进新会话。
+    // 重新冻结 —— 否则图片/记忆会读到旧快照，把旧契约写进新会话（联网已是 live，不受影响）。
     chatAgentSession.clear()
     chatMessages.clear()
     compaction = null

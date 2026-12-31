@@ -5,16 +5,9 @@ import com.simplechat.app.data.apiProfileJson
 import com.simplechat.core.toolContextPlan
 import com.simplechat.core.toolPolicyPlan
 import com.simplechat.app.net.ApiStyle
-import com.simplechat.app.net.FunctionDefinitionDto
-import com.simplechat.app.net.IndependentFetchName
 import com.simplechat.app.net.WebToolHistory
-import com.simplechat.app.net.imageToolDefinition
-import com.simplechat.app.net.imageToolInstruction
 import com.simplechat.app.net.mentionsRecentGeneratedImage
-import com.simplechat.app.net.serverSearchInstruction
 import com.simplechat.app.net.supportsOpenAiSearchTool
-import com.simplechat.app.net.webToolInstruction
-import com.simplechat.app.net.webTools
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -55,7 +48,6 @@ internal fun estimateToolContext(
     route: StoredSettings,
     apiStyle: ApiStyle,
     webSwitchOn: Boolean,
-    webSearchAllowed: Boolean = true,
     imageGenerationAllowed: Boolean = true,
 ): ToolContextEstimate {
     if (messages.isEmpty()) return ToolContextEstimate()
@@ -70,16 +62,10 @@ internal fun estimateToolContext(
         hasAttachedImages = latestUser.attachments.any { it.isImage },
         hasPreviousGeneratedImage = previousImage != null,
         allowClientTools = true,
-        webSearchAllowed = webSearchAllowed,
         imageGenerationAllowed = imageGenerationAllowed,
     )
     val policy = resolveTurnToolPolicy(settings, route, apiStyle, intent)
     val runtime = policy.runtimeState(webSwitchOn = webSwitchOn, textOnly = false)
-    fun toolJson(definition: FunctionDefinitionDto) = buildJsonObject {
-        put("name", definition.name)
-        put("description", definition.description)
-        put("parametersJson", definition.parameters.toString())
-    }
     val request = buildJsonObject {
         put("op", "estimate")
         put("apiStyle", policy.apiStyle.name)
@@ -94,12 +80,6 @@ internal fun estimateToolContext(
         put("webFetchEnabled", runtime.webFetchEnabled)
         put("openaiSearchSupported", supportsOpenAiSearchTool(policy.baseUrl, policy.wireModelId, policy.apiStyle))
         put("runtimeInstruction", runtime.instruction())
-        put("imageTool", toolJson(imageToolDefinition))
-        put("webDefinitions", JsonArray(webTools(true, fetch = true, search = true).map { toolJson(it) }))
-        put("fetchToolName", IndependentFetchName)
-        put("imageInstruction", imageToolInstruction)
-        put("serverSearchInstruction", serverSearchInstruction)
-        put("webToolInstruction", webToolInstruction)
     }
     val raw = toolContextPlan(request.toString())
         ?: error("Native tool context returned null")

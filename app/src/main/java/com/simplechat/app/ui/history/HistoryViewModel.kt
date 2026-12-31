@@ -224,6 +224,26 @@ class HistoryViewModel(
         viewModelScope.launch { repository.trashConversations(listOf(id)) }
     }
 
+    /**
+     * 复制对话：把源会话连同全部未删除的消息/分支、压缩摘要与附件引用复制成
+     * 一条独立的新会话（标题追加本地化「（副本）」）。新会话由 Room Flow 自动
+     * 顶到 Today 首位，不需要手动刷新列表。
+     *
+     * 失败（源会话已不存在 / 已进回收站 / 写库异常）只留诊断日志，不崩溃，也不
+     * 弹出会打断长按菜单的半成品会话。
+     */
+    fun duplicate(id: String) {
+        viewModelScope.launch {
+            repository.duplicateConversation(id)
+                .onFailure { error ->
+                    android.util.Log.w(
+                        "SimpleChat/Duplicate",
+                        "duplicate conversation failed (${error.javaClass.simpleName}): ${error.message}",
+                    )
+                }
+        }
+    }
+
     // ── 批量操作 ──────────────────────────────────────────
 
     fun pinSelected(pinned: Boolean) {

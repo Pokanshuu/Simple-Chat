@@ -197,12 +197,27 @@ internal fun ChatViewModel.preserveTurnWhenAttachmentsSkippedImpl(original: UiMe
 /**
  * 检索历史会话里与本轮提问相关的内容，供 [buildRequestMessages] 前置到用户消息。
  *
+ * 准入与界面/预取共用 [crossChatMemoryAllowed]：契约允许（legacy 视为允许）∧
+ * 全局 `route.crossChatMemory` ∧ 当前会话 `memoryEnabled` ∧ `limit > 0`。
+ * 预取和这里都在“发送/调用时”判定，不信任预取时的旧结论。
+ *
  * 检索失败时仍可发送；停止生成时则保留取消信号。
  */
 internal suspend fun ChatViewModel.crossChatMemoryForImpl(route: StoredSettings, activeConversationId: String, userContent: String): String {
-    if (!route.crossChatMemory || route.crossChatMemoryLimit <= 0 ||
-        (currentConversationId == activeConversationId && !conversationMemoryEnabled)) {
-        Diagnostics.log("MEM", "skip(disabled) limit=${route.crossChatMemoryLimit}")
+    val conversationEnabled = if (currentConversationId == activeConversationId) conversationMemoryEnabled else true
+    val contract = memoryContractOf(agentSession, agentSessionInvalid)
+    if (!crossChatMemoryAllowed(
+            globalEnabled = route.crossChatMemory,
+            conversationEnabled = conversationEnabled,
+            contract = contract,
+            limit = route.crossChatMemoryLimit,
+        )
+    ) {
+        Diagnostics.log(
+            "MEM",
+            "skip(disabled) limit=${route.crossChatMemoryLimit} global=${route.crossChatMemory} " +
+                "conversation=$conversationEnabled contract=$contract",
+        )
         return ""
     }
     return try {

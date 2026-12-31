@@ -5,9 +5,6 @@ import com.simplechat.app.data.apiProfileJson
 import com.simplechat.core.anthropicRequestPlan
 import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.net.claudeAdaptiveModel
-import com.simplechat.app.net.imageToolDefinition
-import com.simplechat.app.net.imageToolInstruction
-import com.simplechat.app.net.serverSearchInstruction
 import com.simplechat.app.net.anthropic.AnthropicRequest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -115,11 +112,6 @@ internal fun buildAnthropicRequest(
         }
         put("path", JsonArray(path.map { encodeAnthropicRequestMessage(it) }))
         put("defaultSystemPrompt", DefaultSystemPrompt)
-        put("serverSearchInstruction", serverSearchInstruction)
-        put("imageToolInstruction", imageToolInstruction)
-        put("imageToolName", imageToolDefinition.name)
-        put("imageToolDescription", imageToolDefinition.description)
-        put("imageToolSchema", imageToolDefinition.parameters)
     }
         val raw = anthropicRequestPlan(request.toString())
         ?: error("Native anthropic request returned null")

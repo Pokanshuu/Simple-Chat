@@ -13,15 +13,19 @@ import com.simplechat.app.data.import.ExternalBackup
 import com.simplechat.app.data.import.ImportSession
 import com.simplechat.app.data.import.ImportSessionSource
 import com.simplechat.app.data.import.OwnBackupStream
+import com.simplechat.app.data.import.decodeOwnBackupFilePlan
+import com.simplechat.app.data.import.failure
 import com.simplechat.app.data.archive.ChatArchive
+import com.simplechat.core.ownBackupArchiveReadPlan
+import com.simplechat.core.ownBackupFilePlan
 import java.io.File
 import java.util.zip.ZipFile
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 // ChatRepository 的「导入入口与请求前置处理：外部归档识别、附件落盘、DeepSeek 分享」实现（internal 扩展函数；公开入口见 ChatRepository.kt）。
 
@@ -34,12 +38,14 @@ import kotlinx.serialization.json.jsonPrimitive
  * 预设**两种模式都不删本地已有项**，只按 id 覆盖 —— 预设是用户长期积累的资产，
  * 不该因为恢复一份旧备份就被清掉。
  */
-internal suspend fun ChatRepository.importBackupImpl(text: String, mode: ImportMode): ImportReport =
-    importParsed(backupJson.decodeFromString<BackupFile>(text).also {
-        if (it.format != BackupFile.FORMAT) {
-            throw AppTextException(R.string.err_not_our_backup, it.format)
-        }
-    }, mode)
+internal suspend fun ChatRepository.importBackupImpl(text: String, mode: ImportMode): ImportReport {
+    // 与文件/ZIP 导入共用 Rust 门与字段缺省（`ownBackupFilePlan`）。
+    val plan = decodeOwnBackupFilePlan(ownBackupFilePlan(text))
+        ?: throw AppTextException(R.string.err_unrecognised_file)
+    plan.gate.failure()?.let { error(it) }
+    val file = plan.file ?: throw AppTextException(R.string.err_unrecognised_file)
+    return importParsed(file, mode)
+}
 
 /**
  * 从**任意**备份文件导入：认得本应用的 JSON，也认得 Chatbox 的 ZIP / JSON。
@@ -86,27 +92,31 @@ internal suspend fun ChatRepository.importExternalFile(
     onProgress: (Float) -> Unit,
 ): Pair<ImportReport, String> {
     val isZip = file.inputStream().use { it.read() == 0x50 && it.read() == 0x4b }
-    if (!isZip && runCatching { OwnBackupStream.format { file.reader(Charsets.UTF_8) } }.getOrNull() == BackupFile.FORMAT) {
+    // 非 ZIP：format 探测由 Rust gate 判定（`isOwnFormat` 只流式取顶层 format，
+    // 版本门在 `importOwnStream` → `open` 里做）。
+    if (!isZip && runCatching { OwnBackupStream.isOwnFormat { file.reader(Charsets.UTF_8) } }.getOrDefault(false)) {
         return importOwnStream({ file.reader(Charsets.UTF_8) }, scratchDir, mode, onProgress)
     }
     if (isZip) ZipFile(file).use { zip ->
+        // 自有归档的 manifest 路由（legacy DeepSeek 扩展 → user.json；simplechat-archive →
+        // backup.json；其余 → 外来包）在 Rust `ownBackupArchiveReadPlan`。这里只读
+        // manifest / 备份条目，并把非自有 ZIP 交给 DeepSeek / Chatbox 分支。
         val manifest = zip.getEntry(ChatArchive.MANIFEST)
-        val metadata = if (manifest != null && manifest.size in 1..65_536) {
-            runCatching { backupJson.parseToJsonElement(zip.getInputStream(manifest).reader(Charsets.UTF_8).use { it.readText() })
-                .jsonObject }.getOrNull()
+        val manifestText = if (manifest != null && manifest.size in 1..65_536) {
+            runCatching { zip.getInputStream(manifest).reader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
         } else null
-        if (metadata?.get("export_format_version")?.toString() == "3" &&
-            metadata["simplechat_extension_version"]?.toString() == "1" &&
-            metadata["simplechat_backup"]?.jsonPrimitive?.content == ChatArchive.LEGACY_DEEPSEEK_BACKUP) {
-            val backup = zip.getEntry(ChatArchive.LEGACY_DEEPSEEK_BACKUP)
-                ?: throw AppTextException(R.string.err_archive_damaged)
+        val route = manifestText?.let { text ->
+            runCatching {
+                apiProfileJson.decodeFromString<ChatArchive.ReadPlan>(ownBackupArchiveReadPlan(text))
+            }.getOrNull()
+        }
+        val ownEntry = route?.backupEntry
+        if (ownEntry != null) {
+            val backup = zip.getEntry(ownEntry) ?: throw AppTextException(R.string.err_archive_damaged)
             return importOwnStream({ zip.getInputStream(backup).reader(Charsets.UTF_8) }, scratchDir, mode, onProgress)
         }
-        val own = metadata?.get("export_format_version") == null && manifest != null && manifest.size in 1..65_536 &&
-            runCatching { OwnBackupStream.format { zip.getInputStream(manifest).reader(Charsets.UTF_8) } }.getOrNull() == ChatArchive.FORMAT
-        if (own) {
-            val backup = zip.getEntry(ChatArchive.BACKUP) ?: throw AppTextException(R.string.err_archive_damaged)
-            return importOwnStream({ zip.getInputStream(backup).reader(Charsets.UTF_8) }, scratchDir, mode, onProgress)
+        val metadata = manifestText?.let { text ->
+            runCatching { backupJson.parseToJsonElement(text).jsonObject }.getOrNull()
         }
         // Keep the same ZIP open while consuming the two-pass DeepSeek importer.
         if (metadata == null || metadata["export_format_version"] != null) {

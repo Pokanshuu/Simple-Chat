@@ -5,8 +5,10 @@ import com.simplechat.app.ui.common.styledClickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -44,8 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -69,6 +77,7 @@ import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
 import com.simplechat.app.ui.common.EmptyPlaceholder
 import com.simplechat.app.ui.common.FieldThickness
+import com.simplechat.app.ui.common.FoldAnimMs
 import com.simplechat.app.ui.common.IconCircleButton
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
@@ -159,7 +168,24 @@ fun HistoryDrawerContent(
     onOpenFavorites: () -> Unit,
     onManageSelection: () -> Unit,
     onNewConversation: () -> Unit,
+    /** 宽屏常驻侧栏不显示底部「新对话」（顶栏已有入口）；窄抽屉保持原样。 */
+    showNewConversation: Boolean = true,
+    /**
+     * 底栏渐隐改用“内容 alpha 蒙版”，而不是在内容上再画一层 `colors.card` 实色渐变。
+     *
+     * 平板常驻侧栏 / 平板抽屉有壁纸透出时，原来的 card 渐变会在壁纸上压出一条白色/灰色
+     * 白带；改成只把滚到 footer 附近的行本身淡出（DstIn 蒙版），露出的就是背后的
+     * 壁纸/玻璃，footer 按钮保持不变。默认 false：手机窄抽屉仍走原 card 渐变，行为不变。
+     */
+    maskFooterContent: Boolean = false,
     onOpenSettings: () -> Unit,
+    /**
+     * 「复制对话」：长按会话行菜单的第一项（复制对话 / 重命名 / 置顶 / 多选 / 分隔线 / 删除）。
+     *
+     * 默认空实现只是为了让不提供复制能力的宿主（预览、回归 fixture）继续编译；
+     * RootScreen 传 `{ historyViewModel.duplicate(it.id) }`。
+     */
+    onDuplicate: (ConversationEntity) -> Unit = {},
     modifier: Modifier = Modifier,
     backdrop: @Composable BoxScope.() -> Unit = {},
     /** Narrow drawers crossfade this content inside the one recorded plate. */
@@ -200,6 +226,41 @@ fun HistoryDrawerContent(
     val footerClearance = maxOf(measuredFooter, footerSize + footerGap * 2)
     val searchOverlay = search
     val searchShown = showingSearch && searchOverlay != null
+    // 与旧 edge 渐变同高：底栏净空 + 28dp 过渡带。
+    val footerFadeHeight = footerClearance + 28.dp
+    /*
+     * 仅平板/宽屏启用：列表内容底部淡出蒙版。渐隐的是“行”本身，不是背景——
+     * 这样壁纸/玻璃始终连续可见（与 ChatScreen 有壁纸时的底部渐隐同一套 DstIn 做法）。
+     * `CompositingStrategy.Offscreen` 只套在滚动内容这层，不覆盖固定顶部搜索框和底栏按钮。
+     */
+    val footerContentMask = if (maskFooterContent) {
+        Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val fade = footerFadeHeight.toPx().coerceAtMost(size.height)
+                if (fade > 0f) {
+                    val top = size.height - fade
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White,
+                                0.35f to Color.White.copy(alpha = .72f),
+                                0.68f to Color.White.copy(alpha = .32f),
+                                1f to Color.Transparent,
+                            ),
+                            startY = top,
+                            endY = size.height,
+                        ),
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, fade),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            }
+    } else {
+        Modifier
+    }
 
     val historyBody: @Composable () -> Unit = {
         val grouped = remember(conversations) { groupConversations(conversations) }
@@ -243,30 +304,66 @@ fun HistoryDrawerContent(
                             GroupHeader(label = group.label)
                         }
                     }
-                    if (isPinnedGroup && !pinnedGroupExpanded) return@forEach
+                    /*
+                     * 置顶分组的展开 / 收起动画。
+                     *
+                     * 置顶会话行**不再从 LazyColumn 里移除**：item 的 key、数量、顺序全程不变，
+                     * 因此滚动锚点（firstVisibleItemIndex / offset）、长按菜单、多选与 footer
+                     * 留白都不受影响。每行由 AnimatedVisibility 做「高度 + 淡入淡出」：
+                     * 收起时高度收到 0（内容被裁掉并淡出），Today 等后续分组随高度逐帧自然
+                     * 上移；展开时反向恢复。时长取全局折叠档 FoldAnimMs(220ms) + MotionEasing，
+                     * 比 300ms 页面转场快一档，也短于回归测试 400ms 的 settle。
+                     */
                     items(items = items, key = { it.id }) { conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            rowMenu = rowMenu,
-                            menuKey = "history:${conversation.id}",
-                            current = conversation.id == currentConversationId,
-                            selectionMode = selectionMode,
-                            selected = conversation.id in selectedIds,
-                            onClick = {
-                                if (selectionMode) {
-                                    onToggleSelection(conversation.id)
-                                } else {
-                                    onClick(conversation)
-                                }
-                            },
-                            onEnterSelection = { onEnterSelection(conversation) },
-                            onRename = { onRename(conversation) },
-                            onTogglePin = { onTogglePin(conversation) },
-                            onDelete = { onDelete(conversation) },
-                        )
+                        val row: @Composable () -> Unit = {
+                            ConversationRow(
+                                conversation = conversation,
+                                rowMenu = rowMenu,
+                                menuKey = "history:${conversation.id}",
+                                current = conversation.id == currentConversationId,
+                                selectionMode = selectionMode,
+                                selected = conversation.id in selectedIds,
+                                onClick = {
+                                    if (selectionMode) {
+                                        onToggleSelection(conversation.id)
+                                    } else {
+                                        onClick(conversation)
+                                    }
+                                },
+                                onEnterSelection = { onEnterSelection(conversation) },
+                                onRename = { onRename(conversation) },
+                                onTogglePin = { onTogglePin(conversation) },
+                                onDelete = { onDelete(conversation) },
+                                onDuplicate = onDuplicate,
+                            )
+                        }
+                        if (isPinnedGroup) {
+                            AnimatedVisibility(
+                                visible = pinnedGroupExpanded,
+                                enter = expandVertically(
+                                    animationSpec = tween(FoldAnimMs, easing = MotionEasing),
+                                    expandFrom = Alignment.Top,
+                                ) + fadeIn(tween(FoldAnimMs, easing = MotionEasing)),
+                                exit = shrinkVertically(
+                                    animationSpec = tween(FoldAnimMs, easing = MotionEasing),
+                                    shrinkTowards = Alignment.Top,
+                                ) + fadeOut(tween(FoldAnimMs, easing = MotionEasing)),
+                            ) { row() }
+                        } else {
+                            row()
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // 蒙版版列表：只让滚动内容淡出，露出背后壁纸/玻璃；手机（maskFooterContent=false）原样。
+    val fadedHistoryBody: @Composable () -> Unit = {
+        if (maskFooterContent) {
+            Box(Modifier.fillMaxSize().then(footerContentMask)) { historyBody() }
+        } else {
+            historyBody()
         }
     }
 
@@ -275,7 +372,7 @@ fun HistoryDrawerContent(
         Box(Modifier.matchParentSize()) {
             Box(Modifier.matchParentSize(), content = backdrop)
             if (searchOverlay == null) {
-                historyBody()
+                fadedHistoryBody()
             } else {
                 Crossfade(
                     targetState = showingSearch,
@@ -286,7 +383,7 @@ fun HistoryDrawerContent(
                     if (searching) {
                         Box(Modifier.fillMaxSize()) { searchOverlay() }
                     } else {
-                        historyBody()
+                        fadedHistoryBody()
                     }
                 }
             }
@@ -311,7 +408,15 @@ fun HistoryDrawerContent(
             }
         }
 
-        val edge = Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))
+        /*
+         * 底栏渐隐：手机窄抽屉仍铺 card 渐变（原视觉）；平板/宽屏启用内容蒙版时不再铺
+         * 实色渐变——否则壁纸透出的侧栏底部会出现一条白色渐变带。
+         */
+        val edge = if (maskFooterContent) {
+            Modifier
+        } else {
+            Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))
+        }
         AnimatedVisibility(
             visible = !searchShown,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
@@ -381,19 +486,21 @@ fun HistoryDrawerContent(
                                 DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
                                 DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
                             }
-                            Box(Modifier.size(footerSize)
-                                .surfaceShadow(
-                                    shape = CircleShape,
-                                    spec = footerShadow,
-                                    opacity = footerTint.alpha,
-                                )
-                                .clip(CircleShape)
-                                .background(footerTint)
-                                .styledClickable(footerTint, onClick = onNewConversation),
-                                contentAlignment = Alignment.Center) {
-                                Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
-                                    Modifier.size(19.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface)
+                            if (showNewConversation) {
+                                Box(Modifier.size(footerSize)
+                                    .surfaceShadow(
+                                        shape = CircleShape,
+                                        spec = footerShadow,
+                                        opacity = footerTint.alpha,
+                                    )
+                                    .clip(CircleShape)
+                                    .background(footerTint)
+                                    .styledClickable(footerTint, onClick = onNewConversation),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
+                                        Modifier.size(19.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface)
+                                }
                             }
                         }
                     }
@@ -429,8 +536,11 @@ internal fun SearchBox(onClick: () -> Unit) {
                 text = stringResource(R.string.search_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.placeholder,
-                maxLines = Int.MAX_VALUE,
+                // 宽屏常驻侧栏比手机抽屉窄：占位文案必须单行省略，不能折行把胶囊撑高。
+                maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
         }
     }

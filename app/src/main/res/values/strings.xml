@@ -47,6 +47,7 @@
     <string name="action_rename">重命名</string>
     <string name="action_pin">置顶</string>
     <string name="action_unpin">取消置顶</string>
+    <string name="action_duplicate_conversation">复制对话</string>
 
     <!-- ── 通用标签 / 取值 ──────────────────────────────── -->
     <string name="label_model">模型</string>
@@ -470,6 +471,9 @@
     <!-- ── 会话（仓库 / 顶栏 / 抽屉共用） ───────────────── -->
     <string name="conversation_fork_suffix">（副本）</string>
     <string name="conversation_fork_suffix_n">（副本 %1$d）</string>
+    <!-- 复制对话：直接拼在原标题之后；英文带前导空格（见 values-en）。 -->
+    <string name="conversation_copy_suffix">（副本）</string>
+    <string name="conversation_copy_suffix_n">（副本 %1$d）</string>
 
     <!-- ── 聊天页 ───────────────────────────────────────── -->
     <string name="chat_export_empty">当前对话尚未保存，无可导出内容</string>
@@ -1234,4 +1238,12 @@
     <string name="theme_text_color_value">当前预览文字色</string>
     <string name="input_tools">添加与工具</string>
     <string name="history_manage_selection">多选管理</string>
+
+    <!-- 工具契约 UX（G8 记忆门控 / G12 损坏快照修复） -->
+    <string name="memory_unavailable_global_off">跨对话记忆已在设置中关闭</string>
+    <string name="memory_unavailable_contract_denied">本对话未启用跨对话记忆，需新开对话启用</string>
+    <string name="tool_contract_invalid_short">工具契约异常</string>
+    <string name="tool_contract_section">工具契约</string>
+    <string name="tool_contract_invalid">工具契约已损坏，生图与记忆不可用</string>
+    <string name="tool_contract_rebuild">重建工具契约</string>
 </resources>

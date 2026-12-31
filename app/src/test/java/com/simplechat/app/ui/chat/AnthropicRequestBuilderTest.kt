@@ -159,7 +159,7 @@ class AnthropicRequestBuilderTest {
     }
 
     @Test
-    fun `沿用来展示的旧思考与旧签名绝不回传给模型`() {
+    fun `历史里的思考与签名都不回传给模型`() {
         val oldReply = assistant(
             "改前的回答",
             timeline = listOf(ReplyBlock.Thinking("旧回复的推导", signature = "old-signature", startedAt = 0, endedAt = 100)),
@@ -178,8 +178,8 @@ class AnthropicRequestBuilderTest {
         val encoded = ChatApi.defaultJson().encodeToString(
             com.simplechat.app.net.anthropic.AnthropicRequest.serializer(), request,
         )
-        assertTrue(encoded.contains("本轮自己的推导"))
-        assertTrue(encoded.contains("new-signature"))
+        assertFalse("历史思考不再回传，当前轮的思考也不随历史重放", encoded.contains("本轮自己的推导"))
+        assertFalse("历史思考签名不再回传", encoded.contains("new-signature"))
         assertFalse("沿用的旧思考不是本轮 assistant 输出，不能回传", encoded.contains("旧回复的推导"))
         assertFalse("来源标记是本地展示文字，不能回传", encoded.contains(InheritedThinkingSuffix))
         assertFalse("旧 signature 不能冒充新思考的签名", encoded.contains("old-signature"))
@@ -395,7 +395,7 @@ class AnthropicRequestBuilderTest {
     }
 
     @Test
-    fun `读链接的调用与结果连同签名原样回传`() {
+    fun `历史里的读链接工具块不再回传只保留正文`() {
         val reply = assistant(
             "正文",
             timeline = listOf(
@@ -417,12 +417,9 @@ class AnthropicRequestBuilderTest {
             ),
         )
         val blocks = build(listOf(user("问"), reply)).messages[1].content.jsonArray
-        assertEquals(3, blocks.size)
-        assertEquals("server_tool_use", blocks[0].jsonObject["type"]!!.jsonPrimitive.content)
-        assertEquals("read_link", blocks[0].jsonObject["kind"]!!.jsonPrimitive.content)
-        assertEquals("web_fetch_tool_result", blocks[1].jsonObject["type"]!!.jsonPrimitive.content)
-        assertEquals("sig-1", blocks[1].jsonObject["signature"]!!.jsonPrimitive.content)
-        assertEquals("text", blocks[2].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals(1, blocks.size)
+        assertEquals("text", blocks[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("正文", blocks[0].jsonObject["text"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -469,7 +466,7 @@ class AnthropicRequestBuilderTest {
     @Test
     fun `相邻正文块合并成一块`() {
         val reply = assistant(
-            "",
+            "甲乙",
             timeline = listOf(ReplyBlock.Text("甲"), ReplyBlock.Text("乙")),
         )
         val blocks = build(listOf(user("问"), reply)).messages[1].content.jsonArray
@@ -505,6 +502,37 @@ class AnthropicRequestBuilderTest {
         assertEquals(2, blocks.size)
         assertEquals("thinking", blocks[0].jsonObject["type"]!!.jsonPrimitive.content)
         assertEquals("sig", blocks[0].jsonObject["signature"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `续写前缀保留本轮读链接工具块与签名`() {
+        val prefix = assistant(
+            "正文",
+            timeline = listOf(
+                ReplyBlock.ToolUse(
+                    id = "rl1",
+                    name = "deepseek_read_url",
+                    kind = ReadLinkKind,
+                    action = "read_link",
+                    url = "https://e.com",
+                ),
+                ReplyBlock.FetchResult(
+                    toolUseId = "rl1",
+                    kind = ReadLinkKind,
+                    url = "https://e.com",
+                    title = "页面",
+                    signature = "sig-1",
+                ),
+                ReplyBlock.Text("正文"),
+            ),
+        )
+        val blocks = build(listOf(user("问")), search = true, prefix = prefix)
+            .messages.last().content.jsonArray
+        assertEquals(3, blocks.size)
+        assertEquals("server_tool_use", blocks[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("web_fetch_tool_result", blocks[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("sig-1", blocks[1].jsonObject["signature"]!!.jsonPrimitive.content)
+        assertEquals("text", blocks[2].jsonObject["type"]!!.jsonPrimitive.content)
     }
 
     @Test

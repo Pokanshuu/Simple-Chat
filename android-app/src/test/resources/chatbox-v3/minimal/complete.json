@@ -1,0 +1,11 @@
+{
+  "archiveId": "fixture-chatbox-v3",
+  "counts": {
+    "session": 1,
+    "thread": 2,
+    "message": 9,
+    "global": 4,
+    "resource": 1,
+    "warning": 0
+  }
+}

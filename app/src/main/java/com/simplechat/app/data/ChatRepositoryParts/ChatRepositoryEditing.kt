@@ -16,6 +16,7 @@ import com.simplechat.app.ui.chat.MessageRole
 import com.simplechat.app.ui.chat.MessageStatus
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.core.ownBackupFileJson
 import java.util.UUID
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -394,7 +395,9 @@ internal suspend fun ChatRepository.deleteAllConversationsImpl() {
 internal suspend fun ChatRepository.conversationCountImpl(): Int = conversations.count()
 
 /** 导出为可读的 JSON 文本。含**所有版本**，不只当前激活的。 */
-internal suspend fun ChatRepository.exportBackupImpl(): String = backupJson.encodeToString(fullBackup())
+internal suspend fun ChatRepository.exportBackupImpl(): String =
+    ownBackupFileJson(apiProfileJson.encodeToString(BackupFile.serializer(), fullBackup()), true)
+        ?: error("Native own backup export returned null")
 
 /** File-backed JSON export uses the same bounded message pipeline as ZIP. */
 internal suspend fun ChatRepository.exportBackupImpl(

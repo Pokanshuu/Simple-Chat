@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import com.simplechat.app.data.import.ExternalBackup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,8 +32,9 @@ class BackupFavoritesTest {
             ),
         )
 
+        // 旧 Kotlin 序列化器编码 → Rust `ownBackupFilePlan` 解码（收藏/收藏夹字段与缺省在 Rust）。
         val encoded = backupJson.encodeToString(BackupFile.serializer(), file)
-        val decoded = backupJson.decodeFromString(BackupFile.serializer(), encoded)
+        val decoded = ExternalBackup.parse(encoded.toByteArray()).file
 
         assertEquals(file.favoriteFolders, decoded.favoriteFolders)
         assertEquals(file.favorites, decoded.favorites)
@@ -41,10 +43,9 @@ class BackupFavoritesTest {
 
     @Test
     fun old_backup_without_favorites_still_decodes() {
-        val decoded = backupJson.decodeFromString(
-            BackupFile.serializer(),
-            """{"format":"simplechat-backup","version":2,"exportedAt":1,"conversations":[],"presets":[]}""",
-        )
+        val decoded = ExternalBackup.parse(
+            """{"format":"simplechat-backup","version":2,"exportedAt":1,"conversations":[],"presets":[]}""".toByteArray(),
+        ).file
         assertTrue(decoded.favoriteFolders.isEmpty())
         assertTrue(decoded.favorites.isEmpty())
     }

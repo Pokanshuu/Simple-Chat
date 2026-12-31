@@ -155,18 +155,35 @@ class TurnToolPolicyTest {
     }
 
     @Test
-    fun `冻结会话未允许自动搜索时不自动联网`() {
+    fun `自动搜索跟随实时模型与协议路由而不受会话快照门控`() {
         val route = StoredSettings(
             providerId = "CUSTOM", baseUrl = "https://api.openai.com/v1", modelId = "gpt-5-search-api",
             apiKey = "sk-test",
         )
         val settings = settings(ProviderKind.CUSTOM, "gpt-5-search-api")
-        val allowed = resolveTurnToolPolicy(settings, route, ApiStyle.OPENAI, TurnIntentContext("你好", false, false))
-        assertTrue(allowed.automaticSearch)
-        val frozenOut = resolveTurnToolPolicy(
-            settings, route, ApiStyle.OPENAI,
-            TurnIntentContext("你好", false, false, webSearchAllowed = false),
+        val automatic = resolveTurnToolPolicy(settings, route, ApiStyle.OPENAI, TurnIntentContext("你好", false, false))
+        assertTrue(automatic.automaticSearch)
+        assertTrue(automatic.runtimeState(webSwitchOn = false, textOnly = false).automaticSearchEnabled)
+
+        // 同一模型换到 Responses 协议后不再是自动搜索路由；下一条立即按新路由计算。
+        val responses = resolveTurnToolPolicy(
+            settings, route, ApiStyle.OPENAI_RESPONSES, TurnIntentContext("你好", false, false),
         )
-        assertFalse("冻结快照未允许 web_search 时自动搜索不得绕过", frozenOut.automaticSearch)
+        assertFalse(responses.automaticSearch)
+        assertFalse(responses.runtimeState(webSwitchOn = false, textOnly = false).automaticSearchEnabled)
+
+        // 非自动搜索路由下，联网只由当前手动开关决定（仍可随时拨动）。
+        val manualRoute = StoredSettings(
+            providerId = "CUSTOM", baseUrl = "https://api.openai.com/v1", modelId = "gpt-5.4",
+            apiKey = "sk-test",
+        )
+        val manual = resolveTurnToolPolicy(
+            settings(ProviderKind.CUSTOM, "gpt-5.4"), manualRoute, ApiStyle.OPENAI_RESPONSES,
+            TurnIntentContext("你好", false, false),
+        )
+        assertFalse(manual.automaticSearch)
+        assertEquals(AgentSearchRoute.RESPONSES_NATIVE, manual.searchRoute)
+        assertTrue(manual.runtimeState(webSwitchOn = true, textOnly = false).nativeSearchEnabled)
+        assertFalse(manual.runtimeState(webSwitchOn = false, textOnly = false).nativeSearchEnabled)
     }
 }

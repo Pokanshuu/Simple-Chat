@@ -114,7 +114,14 @@ private fun titlePlanJson(
     return apiProfileJson.parseToJsonElement(raw)
 }
 
-/** 服务端内联标题是否该请求：首轮、标题未改、每会话只试一次（与本地生成同一组护栏）。 */
+/**
+ * **旧服务端内联标题**请求门的纯判定（首轮、标题未改、每会话只试一次）。
+ *
+ * ⚠️ 主聊天已**不再**请求官方内联 title（主请求 `requestTitle=false`，见
+ * `docs/TITLE-GENERATION.md`）；主路径也不再调用本函数。它连同 Rust 的
+ * `request` op 只为兼容保留（旧契约/旧测试/迁移期调用），新代码不要再用它
+ * 决定是否向服务端要标题 —— 标题统一在首轮回复后用当前对话模型本地生成。
+ */
 fun shouldRequestServerTitle(
     conversationId: String?,
     requestedFor: String?,
@@ -131,8 +138,13 @@ fun shouldRequestServerTitle(
 ).jsonPrimitive.boolean
 
 /**
- * 本地标题生成计划。Rust 判定服务商/流式/首轮/单用户/标题未改/单次尝试护栏，
- * 并拼接 600 字以内的 user/assistant 素材与兜底标题；Kotlin 只发起网络请求与落库。
+ * 本地标题生成计划。Rust 判定流式/首轮/单用户/标题未改/单次尝试护栏，
+ * 并拼接 600 UTF-16 单元以内的 user/assistant 素材与兜底标题；Kotlin 负责按
+ * 当前对话协议、用当前对话模型发起最小请求与落库。
+ *
+ * `officialDeepSeekEndpoint` / `apiStyle` 仅为兼容旧调用保留：所有路由（官方
+ * DeepSeek 的 OpenAI/Responses/Anthropic 路由与第三方端点）现在都允许本地生成，
+ * Rust 不再据此跳过；传什么值都不影响结果。
  */
 fun planTitleGeneration(
     conversationId: String,

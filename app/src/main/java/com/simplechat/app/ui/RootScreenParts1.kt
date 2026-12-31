@@ -1,6 +1,7 @@
 package com.simplechat.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -62,6 +63,12 @@ import kotlinx.coroutines.launch
 
 /** 宽屏常驻侧栏的宽度。 */
 internal val WideSidebarWidth = 256.dp
+
+/**
+ * 平板常驻侧栏有壁纸时只叠一层很淡的侧栏色调：壁纸切片由 [RootWideSidebarContent]
+ * 按整窗适配绘制在底层，这里不再铺不透明玻璃底，否则壁纸就停在聊天区、延伸不过来。
+ */
+internal const val WideSidebarWallpaperTint = 0.12f
 
 /**
  * 抽屉/搜索导航的返回处理与退出选择 effect。
@@ -250,7 +257,13 @@ internal fun RootWideSidebarContent(
             GlassForeground(InterfaceControl.SIDEBAR) {
             if (searchMode) {
                 Box(Modifier.matchParentSize()
-                    .floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source))
+                    .then(
+                        if (bitmap != null) {
+                            Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                        } else {
+                            Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source)
+                        },
+                    ))
                 CompositionLocalProvider(LocalBackdropSource provides source) {
                     SearchContent(
                         searchPage = searchPage,
@@ -278,7 +291,15 @@ internal fun RootWideSidebarContent(
                 }
             } else CompositionLocalProvider(LocalBackdropSource provides source) {
                 drawer(true) {
-                    Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source))
+                    Box(
+                        Modifier.matchParentSize().then(
+                            if (bitmap != null) {
+                                Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                            } else {
+                                Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source)
+                            },
+                        ),
+                    )
                 }
             }
             }

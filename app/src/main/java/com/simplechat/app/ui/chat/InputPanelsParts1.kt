@@ -104,8 +104,11 @@ fun ThinkingPanelContent(
     modifier: Modifier = Modifier,
     supportsExplicitThinkingOff: Boolean = false,
     automaticWebSearch: Boolean = false,
-    toolsFrozen: Boolean = false,
     onConfigureApi: (() -> Unit)? = null,
+    /** 损坏 / 不支持的契约：在面板顶部显示状态与“重建工具契约”出口（G12）。 */
+    contractInvalid: Boolean = false,
+    contractRebuildEnabled: Boolean = true,
+    onRebuildContract: () -> Unit = {},
 ) {
     val colors = LocalChatColors.current
     val minimumRequiredEffort = settings.model.minimumRequiredEffort()
@@ -130,6 +133,33 @@ fun ThinkingPanelContent(
     Column(modifier = modifier.fillMaxWidth()) {
 
         /*
+         * ── 工具契约修复（G12）────────────────────────────
+         *
+         * 仅在持久化快照损坏 / 版本不认识时出现（legacy 与合法快照不占位、不加解释）：
+         * 说明哪些能力已因 fail-closed 停用，并提供“重建工具契约”——按当前模型/设置
+         * 重新冻结并写库（Rust agent_session_plan）。联网是 live，不受契约损坏影响。
+         */
+        if (contractInvalid) {
+            PanelSectionTitle(text = stringResource(R.string.tool_contract_section))
+            Spacer(Modifier.size(8.dp))
+            Text(
+                text = stringResource(R.string.tool_contract_invalid),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.placeholder,
+            )
+            Spacer(Modifier.size(8.dp))
+            CapsuleButton(
+                text = stringResource(R.string.tool_contract_rebuild),
+                leadingIcon = AppIcons.Refresh,
+                enabled = contractRebuildEnabled,
+                onClick = onRebuildContract,
+            )
+            Spacer(Modifier.size(16.dp))
+            PanelDivider()
+            Spacer(Modifier.size(16.dp))
+        }
+
+        /*
          * ── 智能搜索 ──────────────────────────────────────
          *
          * 放在**最前面**：它是这一轮"要不要联网"的开关，与下面的思考档位同属
@@ -143,7 +173,8 @@ fun ThinkingPanelContent(
                     .fillMaxWidth()
                     .flatRowClick(
                         MaterialTheme.colorScheme.onSurface,
-                        enabled = !automaticWebSearch && !toolsFrozen,
+                        // 联网是 live 控制：仅自动搜索时不可拨；会话冻结快照不再禁用。
+                        enabled = !automaticWebSearch,
                         onClick = onToggleWebSearch,
                     )
                     .padding(vertical = 4.dp),
@@ -158,7 +189,7 @@ fun ThinkingPanelContent(
                 // 全应用同一个 AppSwitch —— 别在这里用 M3 的 Switch（52dp，比行标题还大）
                 AppSwitch(
                     checked = automaticWebSearch || webSearchEnabled,
-                    enabled = !automaticWebSearch && !toolsFrozen,
+                    enabled = !automaticWebSearch,
                     onCheckedChange = { onToggleWebSearch() },
                 )
             }

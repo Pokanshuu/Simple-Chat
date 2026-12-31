@@ -9,31 +9,30 @@ import kotlinx.serialization.Serializable
  * 服务商。三选一，见设计文档 §5.2。
  *
  * 统一走 OpenAI 兼容 `/chat/completions`，只做这一个适配器。
+ * 默认 Base URL / 默认模型 / model listing 鉴权由 Rust `chat_core::model_registry` 拥有。
  */
 enum class ProviderKind(
     @StringRes private val nameRes: Int,
-    val defaultBaseUrl: String,
-    val defaultModel: String,
-    /** 模型列表接口是否需要鉴权。OpenCode Go 的 `/models` 实测无需鉴权。 */
-    val modelListNeedsAuth: Boolean = true,
 ) {
     DEEPSEEK(
         nameRes = R.string.provider_name_deepseek,
-        defaultBaseUrl = "https://api.deepseek.com",
-        defaultModel = DEEPSEEK_FLASH,
     ),
     OPENCODE_GO(
         nameRes = R.string.provider_name_opencode,
-        defaultBaseUrl = "https://opencode.ai/zen/go/v1",
-        defaultModel = "deepseek-v4-flash",
-        modelListNeedsAuth = false,
     ),
     CUSTOM(
         nameRes = R.string.provider_name_custom,
-        defaultBaseUrl = "",
-        defaultModel = "",
     ),
     ;
+
+    /** 默认 Base URL；单一来源在 Rust `chat_core::model_registry`。 */
+    val defaultBaseUrl: String get() = com.simplechat.core.providerDefaultBaseUrl(name)
+
+    /** 默认模型 id；单一来源在 Rust。 */
+    val defaultModel: String get() = com.simplechat.core.providerDefaultModel(name)
+
+    /** 模型列表接口是否需要鉴权；单一来源在 Rust（OpenCode Go 的 `/models` 无需鉴权）。 */
+    val modelListNeedsAuth: Boolean get() = com.simplechat.core.providerModelListNeedsAuth(name)
 
     /** 显示名，随界面语言取（`provider_name_*`）。 */
     val displayName: String get() = Res.get(nameRes)
@@ -43,12 +42,20 @@ enum class ProviderKind(
  * 模型能力。驱动 UI（例如不具备识图能力时不显示输入区的 ⊕）与参数条件显示（§5.4）。
  *
  * 能力不全的模型（尤其自定义端点）由用户在设置里手动勾选覆盖。
+ * 推导规则单一来源在 Rust `chat_core::model_registry`；此类型只保留平台/序列化契约。
  */
 @Serializable
 enum class ReasoningWire {
-    DEEPSEEK, EFFORT, REASONING_OBJECT, ENABLE_THINKING;
+    DEEPSEEK, EFFORT, REASONING_OBJECT, ENABLE_THINKING,
+    ;
 
     companion object {
+        /**
+         * 显式关闭思考的档位。Rust 的权威集合是
+         * `chat_core::model_registry::ReasoningWire::OFF_LEVELS`，`resolve/minimum/disabled`
+         * 规则已经不再读取这里；保留该集合只因 UI 支持判定（ChatViewModel / InputPanels）
+         * 仍在使用，待其迁入 Rust 后删除。
+         */
         internal val offLevels = setOf("none", "off", "disabled")
     }
 }
@@ -65,240 +72,112 @@ data class ModelInfo(
     val reasoningWire: ReasoningWire = ReasoningWire.DEEPSEEK,
     val completionTokenField: Boolean = false,
 ) {
-    fun clampOutputTokens(requested: Int?): Int? = requested?.takeIf { it > 0 }?.let {
-        minOf(it, maxOutputTokens ?: it)
-    }
+    /** 输出预算钳制：规则在 Rust `clamp_output_tokens`。 */
+    fun clampOutputTokens(requested: Int?): Int? =
+        com.simplechat.core.clampOutputTokens(requested, maxOutputTokens)
 
-    internal fun disabledReasoningEffort(): String? = effortLevels?.firstOrNull { it in ReasoningWire.offLevels }
-        ?: minimumRequiredEffort()
+    /** 关闭思考时要发送的 effort：规则在 Rust `disabled_reasoning_effort`。 */
+    internal fun disabledReasoningEffort(): String? =
+        com.simplechat.core.disabledReasoningEffort(
+            id,
+            supportsThinking,
+            reasoningWire.name,
+            effortLevels,
+        )
 
-    internal fun minimumRequiredEffort(): String? {
-        if (!supportsThinking || reasoningWire != ReasoningWire.EFFORT) return null
-        val gemini = normalizedGeminiModel(id)
-        val mandatoryGemini = gemini.startsWith("gemini-3") || gemini.startsWith("gemini-4-") || gemini == "gemini-2.5-pro"
-        val levels = effortLevels ?: modernGptBaseline(id)?.effortLevels
-        if (levels?.any { it in ReasoningWire.offLevels } == true) return null
-        if (!mandatoryGemini && modernGptBaseline(id)?.effortLevels == null) return null
-        return if (levels == null) "low" else resolveReasoningEffort("minimal")
-    }
+    /** 思考开启时强制保留的最低 effort：规则在 Rust `minimum_required_effort`。 */
+    internal fun minimumRequiredEffort(): String? =
+        com.simplechat.core.minimumRequiredEffort(
+            id,
+            supportsThinking,
+            reasoningWire.name,
+            effortLevels,
+        )
 
-    /** Match the nearest advertised enabled effort, preserving the selected one when accepted. */
-    fun resolveReasoningEffort(requested: String?): String? {
-        val wanted = requested ?: return null
-        val levels = effortLevels ?: return wanted
-        val enabled = levels.filterNot { it in ReasoningWire.offLevels }
-        if (wanted in enabled) return wanted
-        val ordered = listOf("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
-        val index = ordered.indexOf(wanted)
-        return enabled.filter { it in ordered }.minByOrNull { kotlin.math.abs(ordered.indexOf(it) - index) }
-            ?: enabled.firstOrNull()
-    }
+    /** 匹配最近的可选 effort（保留已选档位）：规则在 Rust `resolve_reasoning_effort`。 */
+    fun resolveReasoningEffort(requested: String?): String? =
+        com.simplechat.core.resolveReasoningEffort(requested, effortLevels)
 
     companion object {
-        const val DEFAULT_CONTEXT_WINDOW = 128_000
+        /** 未知模型的保守上下文窗口；单一来源在 Rust `DEFAULT_CONTEXT_WINDOW`。 */
+        val DEFAULT_CONTEXT_WINDOW: Int get() = com.simplechat.core.defaultContextWindow()
     }
 }
 
-/** 已知模型的能力表。未知模型回落到保守默认值，可在设置里手动覆盖。 */
+/**
+ * 已知模型能力目录与推导的 Kotlin 薄适配。
+ *
+ * 内置表（DeepSeek 2 条 + OpenCode Go 32 条）、`allKnown` 先到先得、
+ * manual > remote > baseline 合并、`pickerModels` 顺序/去重、Gemini/Claude/GPT
+ * 基线规则全部在 Rust `chat_core::model_registry`；这里只做 FFI 类型映射，
+ * 不保留第二套规则或 fallback。
+ */
 object ModelCatalog {
 
-    private val deepSeek = listOf(
-        ModelInfo(
-            id = DEEPSEEK_FLASH,
-            displayName = "DeepSeek V4.1 Flash",
-            supportsVision = true,
-            supportsThinking = true,
-            contextWindow = 1_000_000,
-        ),
-        ModelInfo(
-            id = "deepseek-v4-pro",
-            displayName = "DeepSeek V4 Pro",
-            supportsVision = false,
-            supportsThinking = true,
-            contextWindow = 1_000_000,
-        ),
-    )
+    fun knownModels(kind: ProviderKind): List<ModelInfo> =
+        com.simplechat.core.knownModels(kind.name).map { it.toModelInfo() }
 
-    /**
-     * OpenCode Go。能力来自官方目录与文档，未列出的模型按保守值处理。
-     * 模型列表本身运行时从 `/models` 拉取（§5.2）。
-     */
-    private val openCodeGo = listOf(
-        ModelInfo("deepseek-v4-flash", "DeepSeek V4 Flash", supportsVision = false, supportsThinking = true, contextWindow = 1_000_000),
-        ModelInfo("deepseek-flash", "DeepSeek Flash", supportsVision = false, supportsThinking = true, contextWindow = 1_000_000),
-        ModelInfo("deepseek-v4.1-flash", "DeepSeek V4.1 Flash", supportsVision = false, supportsThinking = true, contextWindow = 1_000_000),
-        ModelInfo("deepseek-v4-pro", "DeepSeek V4 Pro", supportsVision = false, supportsThinking = true, contextWindow = 1_000_000),
-        ModelInfo("deepseek-v4-flash-vision-exp", "DeepSeek V4 Flash Vision (exp)", supportsVision = true, supportsThinking = true, contextWindow = 1_000_000),
-        ModelInfo("kimi-k3", "Kimi K3", supportsVision = true, contextWindow = 262_144),
-        ModelInfo("kimi-k2.7-code", "Kimi K2.7 Code", supportsVision = true, contextWindow = 262_144),
-        ModelInfo("kimi-k2.6", "Kimi K2.6", supportsVision = true, contextWindow = 262_144),
-        ModelInfo("kimi-k2.5", "Kimi K2.5", supportsVision = true, contextWindow = 262_144),
-        ModelInfo("glm-5.3", "GLM-5.3", contextWindow = 202_752),
-        ModelInfo("glm-5.3-flash", "GLM-5.3 Flash", contextWindow = 202_752),
-        ModelInfo("glm-5.2", "GLM-5.2", contextWindow = 1_000_000),
-        ModelInfo("glm-5.1", "GLM-5.1", contextWindow = 202_752),
-        ModelInfo("glm-5", "GLM-5", contextWindow = 202_752),
-        ModelInfo("mimo-v2.5", "MiMo V2.5", supportsVision = true, contextWindow = 1_000_000),
-        ModelInfo("mimo-v2.5-pro", "MiMo V2.5 Pro", supportsVision = false, contextWindow = 1_048_576),
-        ModelInfo("mimo-v2-pro", "MiMo V2 Pro", supportsVision = true, contextWindow = 1_000_000),
-        ModelInfo("mimo-v2-omni", "MiMo V2 Omni", supportsVision = true, contextWindow = 1_000_000),
-        ModelInfo("qwen3.8-max", "Qwen3.8 Max", contextWindow = 1_000_000),
-        ModelInfo("qwen3.7-max", "Qwen3.7 Max", contextWindow = 1_000_000),
-        ModelInfo("qwen3.7-plus", "Qwen3.7 Plus", supportsVision = true, contextWindow = 1_000_000),
-        ModelInfo("qwen3.6-plus", "Qwen3.6 Plus", supportsVision = true, contextWindow = 262_144),
-        ModelInfo("qwen3.5-plus", "Qwen3.5 Plus", supportsVision = true, contextWindow = 262_144),
-        ModelInfo("grok-4.6", "Grok 4.6", supportsVision = true, contextWindow = 256_000),
-        ModelInfo("grok-4.5", "Grok 4.5", supportsVision = true, contextWindow = 256_000),
-        ModelInfo("minimax-m3", "MiniMax M3", contextWindow = 204_800),
-        ModelInfo("minimax-m2.7", "MiniMax M2.7", contextWindow = 204_800),
-        ModelInfo("minimax-m2.5", "MiniMax M2.5", contextWindow = 204_800),
-        ModelInfo("hy4-preview", "HY4 Preview", contextWindow = 262_144),
-        ModelInfo("hy3", "HY3", contextWindow = 262_144),
-        ModelInfo("hy3-preview", "HY3 Preview", contextWindow = 262_144),
-        ModelInfo("longcat-2.0", "LongCat 2.0", contextWindow = 262_144),
-    )
-
-    fun knownModels(kind: ProviderKind): List<ModelInfo> = when (kind) {
-        ProviderKind.DEEPSEEK -> deepSeek
-        ProviderKind.OPENCODE_GO -> openCodeGo
-        ProviderKind.CUSTOM -> emptyList()
-    }
-
-    /**
-     * 全部内置能力表按 id 索引（[deepSeek] 在前，同一 id 以先出现的为准）。
-     *
-     * 第三方端点（自建网关 / 中转站）常常原样代理官方模型，id 和官方**一模一样**：
-     * `deepseek-flash`、`glm-5.2`、`qwen3.8-max`… 这时能力表当然该照样生效。
-     * 早先只查「当前服务商」那张表，自定义服务商那张是空的 —— 于是一个明明是
-     * 1M 上下文、带识图与思考的 `deepseek-flash`，被当成 128K 的未知模型：
-     * 上下文占用条按 128K 算（显示 80% 实际才 10%）、压缩阈值提前触发、
-     * 图片被当成"模型不支持"直接摘掉。
-     *
-     * ⚠️ 不能直接 `associateBy`：同一个 id 两张表都收（`deepseek-flash` 在
-     * DeepSeek 官方表里带识图、在 OpenCode Go 表里不带），而 `associateBy`
-     * 是**后写覆盖前写**。这里显式「先到先得」，语义才和"官方表优先"一致。
-     */
-    private val allKnown: Map<String, ModelInfo> by lazy {
-        buildMap {
-            deepSeek.forEach { putIfAbsent(it.id, it) }
-            openCodeGo.forEach { putIfAbsent(it.id, it) }
-        }
-    }
-
-    /**
-     * 按 id 找能力：**先看当前服务商的那张表，再看全局表**，都没有就用保守默认值。
-     *
-     * 顺序不能反：同一个 id 在不同表里的能力可以不同（`deepseek-flash` 在
-     * OpenCode Go 那张里明确标了不支持识图 —— 那是上游实测的路由结果），
-     * 当前服务商的记录更可信。
-     *
-     * 窗口优先采用当前端点提供的值，再查内置能力表和已知 Gemini 聊天模型。
-     * 未知模型仍使用保守默认值；第三方端点可能比官方模型限制更低。
-     */
     fun find(
         kind: ProviderKind,
         modelId: String,
         contextWindows: Map<String, Int> = emptyMap(),
         metadata: Map<String, RemoteModelMetadata> = emptyMap(),
         overrides: Map<String, ModelCapabilityOverride> = emptyMap(),
-    ): ModelInfo {
-        val normalized = modelId.lowercase()
-        val canonical = normalized.removePrefix("deepseek/")
-        val baseline = knownModels(kind).firstOrNull { it.id == canonical } ?: allKnown[canonical]
-            ?: compatibleBaseline(normalized)
-        val remote = metadata[modelId]
-        val manual = overrides[modelId]
-        val wire = manual?.reasoningWire ?: remote?.reasoningWire ?: baseline?.reasoningWire
-            ?: ReasoningWire.EFFORT
-        return ModelInfo(
-            id = modelId,
-            displayName = remote?.name ?: baseline?.displayName ?: modelId,
-            supportsVision = manual?.vision ?: remote?.supportsVision ?: baseline?.supportsVision ?: false,
-            supportsThinking = manual?.thinking ?: remote?.supportsThinking ?: baseline?.supportsThinking ?: false,
-            contextWindow = manual?.contextWindow?.takeIf { it > 0 } ?: contextWindows[modelId]?.takeIf { it > 0 }
-                ?: baseline?.contextWindow ?: ModelInfo.DEFAULT_CONTEXT_WINDOW,
-            maxOutputTokens = remote?.maxOutputTokens ?: baseline?.maxOutputTokens,
-            effortLevels = remote?.effortLevels?.takeUnless { manual?.thinking == true && remote.supportsThinking == false }
-                ?: baseline?.effortLevels,
-            reasoningWire = wire,
-            completionTokenField = baseline?.completionTokenField == true && wire == ReasoningWire.EFFORT,
-        )
-    }
+    ): ModelInfo = com.simplechat.core.resolveModelInfo(
+        kind.name,
+        modelId,
+        contextWindows,
+        metadata.mapValues { it.value.toFfiModelMetadata() },
+        overrides.mapValues { it.value.toFfiOverride() },
+    ).toModelInfo()
 
-    // Match documented chat model IDs only; Gemini image, Live and embedding variants differ.
-    private val geminiMillionTokenModels = setOf(
-        "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite",
-        "gemini-3-pro", "gemini-3-flash", "gemini-3.1-pro", "gemini-3.1-flash-lite",
-    )
+    fun merge(kind: ProviderKind, remoteIds: List<String>): List<ModelInfo> =
+        com.simplechat.core.mergeModels(kind.name, remoteIds).map { it.toModelInfo() }
 
-    private fun compatibleBaseline(id: String): ModelInfo? {
-        val gemini = normalizedGeminiModel(id)
-        // Google AI Studio model cards and thinking guide. Gateway metadata can override these limits.
-        val standardEfforts = listOf("low", "medium", "high")
-        val geminiEfforts = when (gemini) {
-            "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon" -> standardEfforts
-            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3-flash", "gemini-3.1-flash-lite" ->
-                listOf("minimal") + standardEfforts
-            "gemini-3.7-flash", "gemini-3.1-pro", "gemini-2.5-pro" -> standardEfforts
-            "gemini-3-pro" -> listOf("low", "high")
-            "gemini-2.5-flash", "gemini-2.5-flash-lite" -> listOf("none") + standardEfforts
-            // This gateway alias selects the high-effort Flash variant.
-            "gemini-3.8-flash-high" -> listOf("high")
-            "gemini-4-hydrogen" -> standardEfforts + "xhigh"
-            else -> null
-        }
-        if (geminiEfforts != null || gemini in geminiMillionTokenModels) return ModelInfo(
-            id, supportsVision = true, supportsThinking = true, contextWindow = 1_048_576,
-            reasoningWire = ReasoningWire.EFFORT, effortLevels = geminiEfforts,
-            maxOutputTokens = 65_536,
-        )
-        modernClaudeBaseline(id)?.let { return it }
-        modernGptBaseline(id)?.let { return it }
-        val openAi = id.removePrefix("openai/").replace(Regex("-\\d{4}-\\d{2}-\\d{2}$"), "")
-        return when (openAi) {
-            "deepseek-chat" -> ModelInfo(id, contextWindow = 128_000)
-            "deepseek-reasoner", "deepseek-r1" -> ModelInfo(id, supportsThinking = true, contextWindow = 128_000)
-            "deepseek-v4.1-flash" -> deepSeek.first()
-            "gpt-4o", "gpt-4o-mini" -> ModelInfo(id, supportsVision = true, contextWindow = 128_000)
-            "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano" -> ModelInfo(id, supportsVision = true,
-                contextWindow = 1_047_576)
-            "o3", "o4-mini" -> ModelInfo(id, supportsVision = true, supportsThinking = true,
-                contextWindow = 200_000, reasoningWire = ReasoningWire.EFFORT, completionTokenField = true)
-            else -> null
-        }
-    }
-
-    /**
-     * 把运行时拉取到的模型 id 与已知能力表合并。
-     * 已知的保留能力（含别的服务商表里认得的），未知的用保守默认值补进来。
-     */
-    fun merge(kind: ProviderKind, remoteIds: List<String>): List<ModelInfo> {
-        if (remoteIds.isEmpty()) return knownModels(kind)
-        return remoteIds.map { find(kind, it) }
-    }
-
-    /**
-     * 设置页「模型」选择器要列出的模型。
-     *
-     * 与 [merge] 的差别是**不丢任何一边**：
-     *
-     * - 远端拉到的 id 排在最前 —— 它们是这个端点**真实可用**的模型，用户换端点
-     *   之后找的就是这些；顺序按服务端给的来（中转站常把主力模型放前面）。
-     * - 已知能力表里没被远端覆盖的条目补在后面。有些网关的 `/models` 只回一部分、
-     *   或者干脆不实现这个端点（返回 404），不能让用户因此一个都选不到。
-     *
-     * `CUSTOM` 没有内置目录，于是「远端列表为空」时这里就是空 —— 界面必须给出
-     * 空态提示和一个手动填写的入口，而不是弹一个只有标题的白框。
-     */
     fun pickerModels(
         kind: ProviderKind,
         remoteIds: List<String>,
         contextWindows: Map<String, Int> = emptyMap(),
         metadata: Map<String, RemoteModelMetadata> = emptyMap(),
         overrides: Map<String, ModelCapabilityOverride> = emptyMap(),
-    ): List<ModelInfo> = (remoteIds.map(String::trim).filter(String::isNotEmpty) + knownModels(kind).map { it.id })
-        .distinct().map { find(kind, it, contextWindows, metadata, overrides) }
+    ): List<ModelInfo> = com.simplechat.core.pickerModels(
+        kind.name,
+        remoteIds,
+        contextWindows,
+        metadata.mapValues { it.value.toFfiModelMetadata() },
+        overrides.mapValues { it.value.toFfiOverride() },
+    ).map { it.toModelInfo() }
 }
+
+internal fun com.simplechat.core.ModelInfo.toModelInfo(): ModelInfo = ModelInfo(
+    id = id,
+    displayName = displayName,
+    supportsVision = supportsVision,
+    supportsThinking = supportsThinking,
+    contextWindow = contextWindow,
+    maxOutputTokens = maxOutputTokens,
+    effortLevels = effortLevels,
+    reasoningWire = ReasoningWire.valueOf(reasoningWire),
+    completionTokenField = completionTokenField,
+)
+
+internal fun RemoteModelMetadata.toFfiModelMetadata(): com.simplechat.core.RemoteModelMetadata =
+    com.simplechat.core.RemoteModelMetadata(
+        name = name,
+        supportsVision = supportsVision,
+        supportsThinking = supportsThinking,
+        effortLevels = effortLevels,
+        reasoningWire = reasoningWire?.name,
+        maxOutputTokens = maxOutputTokens,
+    )
+
+internal fun ModelCapabilityOverride.toFfiOverride(): com.simplechat.core.ModelCapabilityOverride =
+    com.simplechat.core.ModelCapabilityOverride(
+        vision = vision,
+        thinking = thinking,
+        contextWindow = contextWindow,
+        reasoningWire = reasoningWire?.name,
+    )
 
 internal fun isOfficialOpenAiEndpoint(baseUrl: String): Boolean =
     com.simplechat.core.isOfficialOpenaiEndpoint(baseUrl)

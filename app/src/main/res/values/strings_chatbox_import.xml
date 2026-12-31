@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chatbox V3（formatVersion=3 / layout=rows）备份导入。独立于共享 strings.xml。 -->
+    <string name="err_chatbox_backup_unsupported">不支持的 Chatbox 备份（formatVersion=%1$s，layout=%2$s）</string>
+    <string name="err_chatbox_v3_zip_only">Chatbox V3 备份需要导入完整 ZIP 压缩包</string>
+    <string name="warn_chatbox_v3_limited">Chatbox 新备份（V3）：已导入会话、消息分支与图片；设置、记忆、预设关联和文件附件未导入</string>
+</resources>

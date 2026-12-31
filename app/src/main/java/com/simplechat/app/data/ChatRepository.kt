@@ -103,6 +103,8 @@ class ChatRepository(internal val db: AppDatabase, internal val context: Context
     internal suspend fun saveConversationWallpaper(id: String, wallpaper: ConversationWallpaper?) = saveConversationWallpaperImpl(id, wallpaper)
     suspend fun findConversation(id: String): ConversationEntity? = findConversationImpl(id)
     internal suspend fun setConversationMemoryEnabled(id: String, enabled: Boolean) = setConversationMemoryEnabledImpl(id, enabled)
+    /** 重建工具契约（G12）：只更新会话的快照列；返回是否命中会话行。 */
+    internal suspend fun setConversationAgentSession(id: String, agentSession: String): Boolean = setConversationAgentSessionImpl(id, agentSession)
     suspend fun revealSearchMessage(conversationId: String, messageId: String): Boolean = revealSearchMessageImpl(conversationId, messageId)
     suspend fun renameConversation(id: String, title: String) = renameConversationImpl(id, title)
     suspend fun setPinned(id: String, pinned: Boolean) = setPinnedImpl(id, pinned)
@@ -153,6 +155,13 @@ class ChatRepository(internal val db: AppDatabase, internal val context: Context
 
     suspend fun touchConversation(id: String) = touchConversationImpl(id)
     suspend fun forkConversation(fromMessageId: String): String? = forkConversationImpl(fromMessageId)
+    /**
+     * 复制整条会话（所有未删除分支 + 压缩摘要 + 挂载预设 + 附件引用），返回新会话 id。
+     *
+     * 失败（源会话已不存在 / 在回收站 / 写库异常）返回 [Result.failure] 并记日志，
+     * 不抛异常、不留半截数据。语义见 docs/DUPLICATE-CONVERSATION.md。
+     */
+    suspend fun duplicateConversation(id: String): Result<String> = duplicateConversationImpl(id)
     suspend fun loadActivePath(conversationId: String): List<UiMessage> = loadActivePathImpl(conversationId)
     suspend fun tailId(conversationId: String): String = tailIdImpl(conversationId)
 

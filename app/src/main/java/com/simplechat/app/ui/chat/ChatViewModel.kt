@@ -65,7 +65,8 @@ import kotlinx.coroutines.sync.Mutex
  *   整条消息 JSON）；16ms 事件泵按帧合并展示更新，整条提交只发生在 begin / finish。
  * - **非阻塞取消**：Stop 只 `cancelTurn` + 取消网络协程；收尾 `finishTurn(Cancelled)`
  *   提交已收到的部分内容。
- * - **不发送 `reasoning_content`**：本期不带 `tools`，官方明确无需回传（§11.1）。
+ * - **思考回放**：Anthropic/Responses 通道按各自协议在轮内回放；OpenAI 兼容通道跨轮
+ *   历史 `reasoning_content` 尚未回放（G4，见 `docs/TOOLS-CONTEXT.md`）。
  */
 class ChatViewModel(
     internal val chatApi: ChatApi,
@@ -175,18 +176,49 @@ class ChatViewModel(
     /**
      * Null means a legacy conversation; new conversations freeze this contract at creation.
      * An unreadable contract is represented by an empty-tool [AgentSessionSnapshot.failClosed]
-     * instance, so every tool gate stays shut instead of falling back to "unfrozen".
+     * instance, so every remaining gate stays shut instead of falling back to "unfrozen".
+     *
+     * Only `image_generation` / `cross_chat_memory` are still gated by this snapshot;
+     * `web_search` is a live control and is computed from the current model / protocol /
+     * profile / switch (see [effectiveWebSearch]).
      */
     internal val agentSession: AgentSessionSnapshot? get() = chatAgentSession.snapshot
+    /** 会话是否带有冻结契约；仅图片/跨对话记忆仍受它约束，联网搜索已改为 live。 */
     val toolsFrozen: Boolean get() = agentSession != null
 
     /**
      * True when the current conversation has a non-blank persisted contract that could not
      * be parsed (or uses an unsupported schema). Tools are already fail-closed in that case;
      * exposed so UI/diagnostics can tell it apart from a legacy conversation.
+     *
+     * 界面通过 [agentContractRepair] 显示状态与“重建工具契约”出口；legacy 会话这里是 false。
      */
     val agentSessionInvalid: Boolean get() = chatAgentSession.invalid
-    val showConversationMemorySetting: Boolean get() = stored.crossChatMemory
+
+    /**
+     * 对话设置面板“记忆对话”一行的唯一 UI 真相（G8）：`checked` 恒等于真实准入
+     * （契约允许 ∧ 全局开 ∧ 会话开）；开关只在拨动真能改变准入时可操作；阻塞时带一行
+     * 简短原因。求解见 [conversationMemoryUiState]，请求侧用同一组纯函数判定，不另抄条件。
+     */
+    internal val conversationMemoryUi: ConversationMemoryUiState
+        get() = conversationMemoryUiState(
+            globalEnabled = stored.crossChatMemory,
+            conversationEnabled = conversationMemoryEnabled,
+            contract = memoryContractOf(agentSession, agentSessionInvalid),
+            switching = switching,
+        )
+
+    /** 损坏契约的修复入口状态（G12）；legacy 与合法快照都不显示。 */
+    internal val agentContractRepair: ToolContractRepairUiState
+        get() = toolContractRepairUiState(
+            invalid = agentSessionInvalid,
+            switching = switching,
+            rebuilding = rebuildingAgentSession,
+        )
+
+    /** “重建工具契约”写库期间为 true：按钮置灰，防止重复触发。 */
+    internal var rebuildingAgentSession: Boolean by mutableStateOf(false)
+
     val conversationMemoryEnabled: Boolean
         get() = if (currentConversationId == null) pendingMemoryEnabled else openedMemoryEnabled
 
@@ -307,8 +339,8 @@ class ChatViewModel(
      * 实际生效的协议通道。
      *
      * 由「配置的档位 + 端点」共同决定（见 `ApiStyle.resolve`）：
-     * `AUTO` 时 DeepSeek 官方走扩展通道（能拿到搜索 / 引用 / 服务端标题），
-     * 其余端点走 OpenAI 兼容。
+     * `AUTO` 时 DeepSeek 官方走扩展通道（能拿到搜索 / 引用；内联标题已停用），
+     * 其余端点走 OpenAI 兼容。标题请求也跟随这里的实际协议（docs/TITLE-GENERATION.md）。
      */
     val defaultThinkingActive: Boolean
         get() {
@@ -328,8 +360,8 @@ class ChatViewModel(
     /**
      * 自动搜索对本会话是否实际生效。
      *
-     * 已冻结的会话只有快照允许 `web_search` 时才算数 —— 否则把当前 profile 切到自动搜索
-     * 模型就会绕过冻结、把会话从未启用的搜索重新打开。旧会话（无快照）仍按路由判断。
+     * Live 口径：只看当前模型 / 协议是否落在自动搜索路由（官方 OpenAI + 自动搜索模型），
+     * 不再读会话快照；切到自动搜索模型下一条即生效，切走下一条即失效。
      */
     val automaticWebSearch: Boolean get() = webSearchStateImpl().automatic
     val supportsWebSearch: Boolean get() = webSearchStateImpl().supports
@@ -349,14 +381,15 @@ class ChatViewModel(
     /**
      * 界面上应显示的联网搜索状态（含自动搜索），与请求此刻会不会联网同源。
      *
-     * 已冻结的会话换 profile 后仍以快照为准：快照允许 `web_search` 时即使新 profile 的
-     * 手动开关是关的，也仍然显示为开；快照不允许时，即使旧开关/自动搜索原本是开的也显示为关。
-     * UI 的输入栏激活态与思考面板开关状态都应读本属性（而不是 [webSearch] / 路由自动搜索）。
+     * 完全按当前模型 / 协议 / profile / 开关实时计算（自动搜索恒开；手动开关要求
+     * profile 属于发起请求的那一个）。会话冻结快照不参与。UI 的输入栏激活态与思考面板
+     * 开关状态都应读本属性（而不是 [webSearch] / 路由自动搜索）。
      */
     val effectiveWebSearch: Boolean
         get() = webSearchStateImpl().effective
     /**
-     * 联网开关当前是否可拨动：通道支持、不是自动搜索、且该会话尚未冻结工具。
+     * 联网开关当前是否可拨动：当前通道/模型支持路由、且不是自动搜索（自动搜索不可关）。
+     * 会话冻结快照不再禁用联网；其余工具（图片/记忆）仍按快照冻结。
      * 与 [toggleWebSearch] 的守卫保持同一套判断；UI 的点击/开关 enabled 应读本属性。
      */
     val canToggleWebSearch: Boolean
@@ -398,13 +431,6 @@ class ChatViewModel(
     /** 长按输入框开始语音输入（设置页可关）。 */
     val holdToTalk: Boolean get() = stored.holdToTalk
 
-    /**
-     * 已经向服务端要过标题的会话。
-     *
-     * 与 [titleGeneratedFor] 同一个作用：**每个会话只试一次**。
-     * 标题不值得为它反复烧 token，兜底标题本来就是能看的。
-     */
-    internal var serverTitleRequestedFor: String? = null
     /** 切换智能搜索（输入栏那个开关）。立即落库，下次启动保持。 */
     fun toggleWebSearch() = toggleWebSearchImpl()
     var refreshingModels: Boolean by mutableStateOf(false)
@@ -478,7 +504,16 @@ class ChatViewModel(
      * 建会话时一并用上 —— 于是"发第一条消息之前起好名"就成立了。
      */
     fun renameCurrentConversation(title: String) = renameCurrentConversationImpl(title)
-    fun setConversationMemoryEnabled(enabled: Boolean) = setConversationMemoryEnabledImpl(enabled)
+    /**
+     * 切换会话级“记忆对话”开关。与界面开关同一套准入：只有 [memoryContractOf] 允许、
+     * 全局记忆已开且不在切换会话时（即 [ConversationMemoryUiState.toggleEnabled]）才接受；
+     * 否则静默忽略，不写入一个不会生效的偏好。
+     */
+    fun setConversationMemoryEnabled(enabled: Boolean) {
+        if (conversationMemoryUi.toggleEnabled) setConversationMemoryEnabledImpl(enabled)
+    }
+    /** 用当前模型/设置重建损坏的工具契约并持久化（G12）；语义见 [rebuildAgentSessionImpl]。 */
+    fun rebuildAgentSession() = rebuildAgentSessionImpl()
 
     /**
      * 会话内搜索定位状态（当前目标 / 请求令牌 / ready / 推理命中 + 单调计数）

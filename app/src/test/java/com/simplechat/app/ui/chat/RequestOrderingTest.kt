@@ -49,6 +49,42 @@ class RequestOrderingTest {
         assertEquals(null, validCompaction(chain(4), compaction("other-branch")))
     }
 
+    @Test
+    fun `withheld search notice is never sent or used as previous model`() {
+        val path = listOf(
+            msg("u1", "", MessageRole.USER, "搜一下"),
+            msg("a1", "u1", MessageRole.ASSISTANT, "真实回答").copy(
+                model = "deepseek-flash",
+                stopReason = "end_turn",
+            ),
+            msg("guard", "a1", MessageRole.ASSISTANT, "本轮已成功联网搜索，结果和来源显示在上方，但模型给出了“无法搜索”的矛盾说明。").copy(
+                model = "deepseek-v4-pro",
+                stopReason = com.simplechat.app.net.SEARCH_CONTRADICTION_STOP_REASON,
+            ),
+            msg("u2", "guard", MessageRole.USER, "继续"),
+        )
+        assertEquals(listOf("u1", "a1", "u2"), orderedOutgoingMessages(path, null).map { it.id })
+        assertEquals("deepseek-flash", modelSwitchedFrom(path, "deepseek-v4-pro"))
+        assertTrue(compactionCandidates(path, null).none { it.id == "guard" })
+    }
+
+    @Test
+    fun `legacy withheld notice without marker is still excluded from history`() {
+        val legacy = msg(
+            "guard",
+            "a1",
+            MessageRole.ASSISTANT,
+            "Web search succeeded this turn; results and sources are shown above, but the model incorrectly claimed it could not search.",
+        )
+        val path = listOf(
+            msg("u1", "", MessageRole.USER, "question"),
+            msg("a1", "u1", MessageRole.ASSISTANT, "answer"),
+            legacy,
+            msg("u2", "guard", MessageRole.USER, "follow up"),
+        )
+        assertEquals(listOf("u1", "a1", "u2"), orderedOutgoingMessages(path, null).map { it.id })
+    }
+
     private fun msg(
         id: String,
         parentId: String,

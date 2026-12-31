@@ -9,7 +9,6 @@ import com.simplechat.app.data.ImageRequest
 import com.simplechat.app.data.Diagnostics
 import com.simplechat.app.data.Res
 import com.simplechat.app.data.nativeImageAdapter
-import com.simplechat.app.data.AgentSessionSnapshot
 import com.simplechat.app.data.userMessage
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
@@ -315,10 +314,25 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
     /*
      * 记忆检索有约 1s 的预算（扫描 + 载入），放在发送链路上就是首 token 前的串行等待。
      * 打字停手时已经预取过同一句话，就直接用那份；否则现算。
+     *
+     * 预取只是缓存：发送时要用**此刻**的门控（契约 ∧ 全局 ∧ 会话 ∧ 上限）重新判定，
+     * 否则“预取后关掉会话/全局记忆再发送”仍会把旧记忆塞进请求。判定与界面、现取路径
+     * 共用 [crossChatMemoryAllowed]；本轮内多次尝试复用第一次的结果（请求稳定）。
      */
     val memoryText = memorySnapshot ?: run {
-        val prefetched = if (route.crossChatMemory && (host.agentSession?.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY) ?: true)) host.prefetchedMemoryImpl(conversationId, latestQuestion) else null
-        (prefetched ?: if (host.agentSession?.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY) != false) host.crossChatMemoryForImpl(route, conversationId, latestQuestion) else "").also { memorySnapshot = it }
+        val memoryAllowed = crossChatMemoryAllowed(
+            globalEnabled = route.crossChatMemory,
+            conversationEnabled = if (host.currentConversationId == conversationId) host.conversationMemoryEnabled else true,
+            contract = memoryContractOf(host.agentSession, host.agentSessionInvalid),
+            limit = route.crossChatMemoryLimit,
+        )
+        val prefetched = if (memoryAllowed) host.prefetchedMemoryImpl(conversationId, latestQuestion) else null
+        val text = when (memoryInjectionPlan(memoryAllowed, prefetched != null)) {
+            MemoryInjectionPlan.SKIP -> ""
+            MemoryInjectionPlan.USE_PREFETCHED -> prefetched.orEmpty()
+            MemoryInjectionPlan.RETRIEVE -> host.crossChatMemoryForImpl(route, conversationId, latestQuestion)
+        }
+        text.also { memorySnapshot = it }
     }
     host.contextUsageTracker.recordInjectedMemory(generation, conversationId, latestUser?.id, memoryText)
     if (extended) {
@@ -340,7 +354,8 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             host.contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
             val prepared = history.anthropic(request, offer, fetch = history.requestState.webFetchEnabled,
                 search = history.requestState.clientSearchEnabled)
-            optionalFieldsSent = prepared.tools.isNotEmpty() || prepared.title != null || hasAttachments
+            // 主请求恒不请求内联 title（requestTitle=false），title 字段不会再出现。
+            optionalFieldsSent = prepared.tools.isNotEmpty() || hasAttachments
             agentLog(history.round, "wire tools=${prepared.tools.joinToString(",") { it.name }} choice=-")
             agentTranscript = history.transcript
             imageCallHandled = imageCallHandled || history.imageHandled
@@ -441,7 +456,6 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
         val timeNote = host.turnTailNoteImpl(today = turnDate)
         val builtInFlash = route.officialFlash && !textOnly
         val readLink = builtInFlash && HttpLink.containsMatchIn(latestQuestion)
-        val title = builtInFlash && host.shouldRequestTitleImpl()
         val search = builtInFlash && searchRoute == AgentSearchRoute.FLASH_NATIVE
         val openAiSearch = !textOnly && searchRoute == AgentSearchRoute.RESPONSES_NATIVE
         val hasAttachments = !textOnly && outgoing.any { it.content is kotlinx.serialization.json.JsonArray }
@@ -467,8 +481,8 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             agentStateInstruction = history.runtimeInstruction,
             automaticWebSearchAllowed = history.requestState.automaticSearchEnabled,
             onRequestMetadata = { tools, choice ->
-                optionalFieldsSent = tools.isNotEmpty() || hasAttachments || title && !history.textOnlyAnswer &&
-                    history.chat.isEmpty() && history.responses.isEmpty()
+                // 主请求不再携带内联 `title` 扩展；标题在首轮收尾后本地生成（docs/TITLE-GENERATION.md）。
+                optionalFieldsSent = tools.isNotEmpty() || hasAttachments
                 agentLog(history.round, "wire tools=${tools.joinToString(",")} choice=${choice ?: "-"}")
             },
             /* 同 Anthropic 通道：开搜索/读链的请求不自动重发，避免重复抓取与计费。 */
@@ -480,7 +494,6 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             search = search && history.requestState.nativeSearchEnabled,
             openAiSearch = openAiSearch && history.requestState.nativeSearchEnabled,
             readLink = readLink && history.requestState.nativeFetchEnabled,
-            requestTitle = title && !history.textOnlyAnswer && history.chat.isEmpty() && history.responses.isEmpty(),
             generateImageTool = history.imageOffered,
             thinkingEnabled = options.thinkingEnabled,
             reasoningEffort = options.reasoningEffort,

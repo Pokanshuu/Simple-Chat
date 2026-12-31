@@ -36,8 +36,6 @@ internal data class TurnIntentContext(
     val hasPreviousGeneratedImage: Boolean,
     /** 正常发送/估算为 true；续写前缀、`omitAttachmentsAndTools` 降级首轮为 false。 */
     val allowClientTools: Boolean = true,
-    /** 冻结快照是否允许 `web_search`（旧会话为 true）；自动搜索也不得绕过冻结。 */
-    val webSearchAllowed: Boolean = true,
     /** 冻结快照是否允许 `image_generation`（旧会话为 true）。 */
     val imageGenerationAllowed: Boolean = true,
 )
@@ -136,9 +134,9 @@ internal fun resolveTurnToolPolicy(
     }
     val wantsImage = imageIntent == ImageGenerationIntent.CREATE || imageIntent == ImageGenerationIntent.EDIT
     val nativeGeminiTurn = wantsImage && !resolvedRoute.imageGenApi.enabled && nativeAdapter == "GEMINI"
-    // 与 R 版冻结会话门控保持一致：已冻结且未允许的工具不得被自动搜索/原生生图路由绕过。
-    val automaticSearch = isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(wireModelId, apiStyle) &&
-        intent.webSearchAllowed
+    // 联网是 live 控制：自动搜索只看当前模型/协议路由，不读会话冻结快照。
+    // 自动搜索路由本身会用服务端联网，生图工具在自动搜索轮不暴露（避免工具表冲突）。
+    val automaticSearch = isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(wireModelId, apiStyle)
     val imageToolEnabled = imageRouteAvailable && !nativeGeminiTurn && !automaticSearch &&
         intent.allowClientTools && intent.imageGenerationAllowed
     val searchRoute = AgentSearchRoute.resolve(
