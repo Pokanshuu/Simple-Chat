@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -213,7 +214,7 @@ internal fun ConversationRow(
     // 高亮跟着主题色（Material 的 primary 就是设置页里选的品牌色）
     val highlightColor = MaterialTheme.colorScheme.primary
     val currentFill = colors.capsuleSelected
-    val menuOpen = rowMenu.isOpen(menuKey)
+    val menuOpen by remember(rowMenu, menuKey) { derivedStateOf { rowMenu.isOpen(menuKey) } }
 
     // 长按落点：菜单跟手从这里弹出，而不是贴到行边缘
     val (pressPosition, pressListener) = rememberPressPosition()

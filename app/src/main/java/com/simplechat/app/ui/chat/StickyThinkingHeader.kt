@@ -37,7 +37,12 @@ internal fun StickyThinkingHeader(
     thinkingBounds: Map<String, Rect>,
     /** 消息区（列表视口）顶边在窗口坐标里的 y。 */
     viewportTop: Float,
-    firstVisibleMessageId: String?,
+    /**
+     * Lazy read of the first visible message id. Kept as a lambda so the large
+     * message-area composition does not subscribe to `firstVisibleItemIndex`;
+     * only this small sticky header recomposes at row boundaries.
+     */
+    firstVisibleMessageId: () -> String?,
     policy: ThinkingDisplaySettings,
     overrides: Map<String, Boolean>,
     onCollapse: (UiMessage) -> Unit,
@@ -52,7 +57,7 @@ internal fun StickyThinkingHeader(
     val fadeInPx = with(density) { 18.dp.toPx() }
     val fadeOutPx = with(density) { 56.dp.toPx() }
 
-    val message = rows.firstOrNull { it.message.id == firstVisibleMessageId }?.message
+    val message = rows.firstOrNull { it.message.id == firstVisibleMessageId() }?.message
     val bounds = message?.let { thinkingBounds[it.id] }
     val thinkingBlock = message != null && bounds != null &&
         message.role == MessageRole.ASSISTANT && !message.streaming &&

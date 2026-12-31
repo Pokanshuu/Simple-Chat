@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.os.SystemClock
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.Space
@@ -107,10 +108,6 @@ internal fun Modifier.scrollBarDrag(
     val currentEnabled = rememberUpdatedState(enabled)
 
     return this
-        .onSizeChanged {
-            state.layoutWidthPx = it.width.toFloat()
-            state.layoutHeightPx = it.height.toFloat()
-        }
         .pointerInput(state, listState, contentKey) {
         val hitWidthPx = ScrollBarHitWidth.toPx()
         val thinSlopPx = ScrollBarThinSlop.toPx()
@@ -129,6 +126,7 @@ internal fun Modifier.scrollBarDrag(
                 fractionProvider = { raw, _ -> state.lockedFraction(raw) },
                 updateEstimator = false,
             )
+            if (listState.layoutInfo.totalItemsCount == 0) return@awaitEachGesture
             val hit = scrollBarHitTest(
                 x = down.position.x,
                 y = down.position.y,
@@ -138,7 +136,8 @@ internal fun Modifier.scrollBarDrag(
                 hitWidth = hitWidthPx,
                 thinSlop = thinSlopPx,
             )
-            val inBand = down.position.x >= state.layoutWidthPx - hitWidthPx
+            val inBand = down.position.x >= state.layoutWidthPx - hitWidthPx &&
+                down.position.y in 0f..geometry.track
             if (hit == ScrollBarHit.NONE && !inBand) return@awaitEachGesture
             val downTime = down.uptimeMillis
             var claimed = false
@@ -224,6 +223,14 @@ internal fun Modifier.scrollBarDrag(
             completed = true
             } finally {
                 // 路径 / 行结构变化会取消 pointerInput：取消时也必须清掉胶囊和拖动态。
+                if (completed && claimed) {
+                    flushScrollBarJump(
+                        state,
+                        listState,
+                        currentRowsProvider.value,
+                        currentScope.value,
+                    )
+                }
                 state.endDrag()
                 if (completed && claimed) currentOnResume.value()
             }
@@ -246,13 +253,43 @@ internal fun applyScrollBarTarget(
     val rows = rowsProvider()
     if (rows.isEmpty()) return
     val row = scrollBarRowForUnit(clamped, rows.size)
-    // 同一个行内继续移动：滑块照常跟手，但**不再请求列表重排** ——
-    // 拖动事件 90–120Hz，跨行一秒只有几次，不判重就会每帧要求一次重排。
+    // 同一行内继续移动：滑块照常跟手，不重复更新预览/请求列表。
     if (row == state.dragRow) return
     state.dragRow = row
     state.previewText = rows.getOrNull(row)?.let(previewProvider)
-    // 跨过一条消息：给一次"刻度"式的清脆小震动（与滑块吸附同一档）。
-    onDetent()
+    // 跨过一条消息：给一次"刻度"式的清脆小震动；快速拖动时限频。
+    val now = SystemClock.uptimeMillis()
+    if (now - state.lastDetentAt >= ScrollBarDetentIntervalMs) {
+        state.lastDetentAt = now
+        onDetent()
+    }
+    /*
+     * 列表重排是拖动中最贵的一步（长消息行重排可达 20–80ms，实测单次跳转帧
+     * 100–150ms）。滑块和预览胶囊逐事件跟手；列表不在连续滑动时逐行重排，
+     * 而是等手指停在同一目标行 160ms 后再跳一次，松手时立即补上最终目标。
+     */
+    state.pendingRow = row
+    state.jumpJob?.cancel()
+    state.jumpJob = scope.launch {
+        delay(ScrollBarIdleCommitMs)
+        val target = state.pendingRow
+        if (target >= 0) {
+            state.pendingRow = -1
+            applyScrollBarRow(state, listState, target, rows, scope)
+        }
+    }
+}
+
+/** Apply one coalesced target row to the list (never on the pointer-event hot path). */
+private fun applyScrollBarRow(
+    state: ChatScrollBarState,
+    listState: LazyListState,
+    row: Int,
+    rows: List<MessageListEntry>,
+    scope: CoroutineScope,
+) {
+    if (row == state.appliedRow) return
+    state.appliedRow = row
     when {
         /*
          * 最后一条按「底对齐」落地，而不是顶对齐。
@@ -272,4 +309,21 @@ internal fun applyScrollBarTarget(
         row in 0 until listState.layoutInfo.totalItemsCount ->
             listState.requestScrollToItem(row, 0)
     }
+}
+
+/** On release, apply the latest pending target immediately (no throttled tail). */
+internal fun flushScrollBarJump(
+    state: ChatScrollBarState,
+    listState: LazyListState,
+    rowsProvider: () -> List<MessageListEntry>,
+    scope: CoroutineScope,
+) {
+    val target = state.pendingRow
+    state.jumpJob?.cancel()
+    state.jumpJob = null
+    state.pendingRow = -1
+    if (target < 0) return
+    val rows = rowsProvider()
+    if (rows.isEmpty()) return
+    applyScrollBarRow(state, listState, target, rows, scope)
 }

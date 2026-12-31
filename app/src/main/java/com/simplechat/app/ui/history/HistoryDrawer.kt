@@ -92,10 +92,10 @@ import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
-import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.ui.theme.floatingSurface
-import com.simplechat.app.ui.theme.floatingGlassBackground
+import com.simplechat.app.ui.theme.floatingGlassOverBlur
+import com.simplechat.app.ui.theme.sidebarFooterAcrylicActive
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.data.InterfaceControl
 
@@ -208,16 +208,17 @@ fun HistoryDrawerContent(
     /*
      * 底栏三个按钮（设置 / 收藏 / 新对话）和输入栏、菜单等悬浮控件走同一套
      * 规则：底色 = footerTint 经「界面 → 高级选项 → 侧边栏底部按钮」行的
-     * 不透明度 / 主题色处理；再经 floatingGlassBackground 叠加亚克力
-     * （模糊源/混色/噪点）。三列全不生效时 surface alpha=1，函数直接退化为
-     * 原先的实色卡片；全局亚克力关闭时也一样。
+     * 不透明度 / 主题色处理。亚克力不再给按钮单独挂 Haze（移动层里重采样），
+     * 而是用 floatingGlassOverBlur 压一层很薄的底色，让底下已经模糊、着色、
+     * 带噪点的静态抽屉底板透出来——这样按钮真正「吃到」下面的模糊，也把
+     * 移动层里的 Haze 节点去掉。条件不满足时退回原来的实色/普通半透明底色。
      */
     val footerSurfaceColor = floatingSurface(footerTint, InterfaceControl.SIDEBAR_FOOTER)
-    val footerGlass = Modifier.floatingGlassBackground(
+    val footerAcrylicActive = sidebarFooterAcrylicActive()
+    val footerGlass = Modifier.floatingGlassOverBlur(
         base = footerTint,
         control = InterfaceControl.SIDEBAR_FOOTER,
         surface = footerSurfaceColor,
-        source = LocalBackdropSource.current,
     )
     /*
      * 与输入栏同一个投影族（shadow.panel：16dp 大范围、5%/8% 淡黑 + 2dp 贴边层）。
@@ -249,11 +250,17 @@ fun HistoryDrawerContent(
     // 与旧 edge 渐变同高：底栏净空 + 28dp 过渡带。
     val footerFadeHeight = footerClearance + 28.dp
     /*
+     * 手机窄抽屉在「侧边栏底部按钮亚克力」开启时，也改用内容淡出蒙版：底下的
+     * 静态底板已经是模糊玻璃，若仍铺 card→94% 渐变，按钮即使透明也只会透出
+     * 一条不透明卡片色，看起来仍是实心药丸。关闭该亚克力时保持原来的渐变。
+     */
+    val useFooterMask = maskFooterContent || footerAcrylicActive
+    /*
      * 仅平板/宽屏启用：列表内容底部淡出蒙版。渐隐的是“行”本身，不是背景——
      * 这样壁纸/玻璃始终连续可见（与 ChatScreen 有壁纸时的底部渐隐同一套 DstIn 做法）。
      * `CompositingStrategy.Offscreen` 只套在滚动内容这层，不覆盖固定顶部搜索框和底栏按钮。
      */
-    val footerContentMask = if (maskFooterContent) {
+    val footerContentMask = if (useFooterMask) {
         Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -378,9 +385,9 @@ fun HistoryDrawerContent(
         }
     }
 
-    // 蒙版版列表：只让滚动内容淡出，露出背后壁纸/玻璃；手机（maskFooterContent=false）原样。
+    // 蒙版版列表：只让滚动内容淡出，露出背后壁纸/玻璃；手机实色模式（useFooterMask=false）原样。
     val fadedHistoryBody: @Composable () -> Unit = {
-        if (maskFooterContent) {
+        if (useFooterMask) {
             Box(Modifier.fillMaxSize().then(footerContentMask)) { historyBody() }
         } else {
             historyBody()
@@ -429,10 +436,10 @@ fun HistoryDrawerContent(
         }
 
         /*
-         * 底栏渐隐：手机窄抽屉仍铺 card 渐变（原视觉）；平板/宽屏启用内容蒙版时不再铺
-         * 实色渐变——否则壁纸透出的侧栏底部会出现一条白色渐变带。
+         * 底栏渐隐：手机实色模式仍铺 card 渐变（原视觉）；平板/宽屏或手机亚克力
+         * 模式启用内容蒙版时不再铺实色渐变——否则壁纸透出的侧栏底部会出现一条卡片色带。
          */
-        val edge = if (maskFooterContent) {
+        val edge = if (useFooterMask) {
             Modifier
         } else {
             Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))

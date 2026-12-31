@@ -24,7 +24,8 @@ import kotlin.math.pow
  * - outline width      E = W * endFraction  (0.40; was 0.36)
  * - reveal fraction    f in [0, 1]; overdrag is rubber-banded to about [-0.08, 1.08]
  * - corner radius      r = RevealCornerRadius (28dp)
- * - underlay parallax  (1 - 0.22) * drawerWidth * (1 - f) of visible travel
+ * - underlay travel    (1 - f) * drawerWidth, 1:1 with the page (no parallax overlap);
+ *                      the page's drawer-side edge stays attached to the drawer edge
  * - foreground scale   1 - 0.10 * clamp(f, 0, 1)  → 90% when fully open
  * - foreground alpha   always 1 (no opacity change)
  * - overlay scrim      0.40 * clamp(f, 0, 1)  → 40% theme scrim over the chat page
@@ -83,19 +84,21 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `parallax travel is based on the drawer width not on the widened container`() {
+    fun `underlay travel is based on the drawer width and matches the page travel`() {
         val base = drawerWidth
         val container = base + cornerPx
         assertEquals(base, revealUnderlayParallaxBasePx(container, cornerPx), 0f)
-        // The old implementation translated by 0.22 * base * (1 - f); keep exactly that.
+        // The underlay now retreats the full base width (1:1 with the page), so the
+        // chat page's edge stays attached to the drawer edge; the extra corner
+        // overhang must not leak into the travel.
         for (i in 0..100) {
             val f = i / 100f
-            val oldTravel = .22f * base * (1f - f)
-            val newTravel = .22f * revealUnderlayParallaxBasePx(container, cornerPx) * (1f - f)
+            val oldTravel = base * (1f - f)
+            val newTravel = revealUnderlayParallaxBasePx(container, cornerPx) * (1f - f)
             assertEquals(oldTravel, newTravel, 0f)
-            // Using the widened container would have moved the drawer content by up to
-            // 0.22 * r (≈6dp), which this guard prevents.
-            assertTrue(.22f * (container - base) > 4f)
+            // Using the widened container would overshoot by a full corner width,
+            // which this guard prevents.
+            assertTrue(container - base > 4f)
         }
     }
 
@@ -139,12 +142,34 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `overhang needed is zero while the parallax still hides the corner under the underlay`() {
-        // Need r - 0.78 * U * (1 - f) <= 0  →  f <= 1 - r / (0.78 * U).
-        val threshold = 1f - cornerPx / (.78f * drawerWidth)
-        assertTrue(revealCornerOverhangPx(drawerWidth, cornerPx, 0f) == 0f)
-        assertTrue(revealCornerOverhangPx(drawerWidth, cornerPx, threshold - .05f) == 0f)
-        assertTrue(revealCornerOverhangPx(drawerWidth, cornerPx, threshold + .05f) > 0f)
+    fun `page edge stays attached to the drawer edge at every fraction side and direction`() {
+        for (side in RevealSide.values()) {
+            for (ltr in listOf(true, false)) {
+                val width = if (side == RevealSide.START) drawerWidth else outlineWidth
+                for (i in 0..100) {
+                    val f = i / 100f
+                    val pose = revealPoseGeometry(side, f, screenWidth, screenHeight, width, cornerPx, ltr)
+                    // The underlay uses RevealParallax = 1: its inner edge travels the
+                    // same distance as the page's drawer-adjacent edge.
+                    val retreat = width * (1f - f)
+                    val drawerInnerEdge = when {
+                        side == RevealSide.START && ltr -> width - retreat
+                        side == RevealSide.START -> screenWidth - width + retreat
+                        ltr -> screenWidth - width + retreat
+                        else -> width - retreat
+                    }
+                    if (side == RevealSide.START && ltr || side == RevealSide.END && !ltr) {
+                        assertEquals("side=$side ltr=$ltr f=$f page left", drawerInnerEdge, pose.pageLeft, 1e-2f)
+                    } else {
+                        assertEquals("side=$side ltr=$ltr f=$f page right", drawerInnerEdge, pose.pageRight, 1e-2f)
+                    }
+                    // The corner strip lives inside the page box right at that edge;
+                    // it is only visible through the rounded cut-out.
+                    assertTrue("side=$side ltr=$ltr f=$f strip inside page", pose.stripLeft >= pose.pageLeft - 1e-2f)
+                    assertTrue("side=$side ltr=$ltr f=$f strip inside page", pose.stripRight <= pose.pageRight + 1e-2f)
+                }
+            }
+        }
     }
 
     // ── centered shrink ("sink") + fade transform ───────────────────────────────────
@@ -361,10 +386,12 @@ class RevealGeometryTest {
             // The page's rounded corner scales with the page: cut-out width = s * r.
             val cutoutLeft = foregroundLeft
             val cutoutRight = foregroundLeft + scale * cornerPx
-            // Underlay content + its one-corner overhang, after the 0.22 parallax retreat.
-            val underlayLeft = -.22f * drawerWidth * (1f - f)
+            // Underlay retreats 1:1 with the page, so its content ends exactly at the
+            // page's drawer-side edge; only the one-corner overhang extends past it.
+            val underlayLeft = -drawerWidth * (1f - f)
             val contentRight = drawerWidth + underlayLeft
             val overhangRight = drawerWidth + cornerPx + underlayLeft
+            assertEquals("f=$f content must end at the attached page edge", foregroundLeft, contentRight, 1e-2f)
             assertTrue("f=$f contentRight=$contentRight cutoutLeft=$cutoutLeft", contentRight >= cutoutLeft - 1e-2f)
             assertTrue("f=$f overhangRight=$overhangRight cutoutRight=$cutoutRight", overhangRight >= cutoutRight - 1e-2f)
             // Overhang is exactly one corner beyond the content edge: content never changes.
@@ -382,12 +409,14 @@ class RevealGeometryTest {
         for (i in 0..1000) {
             val f = i / 1000f
             val scale = revealForegroundScale(f)
-            // LTR END: foreground slides left by panelWidth * f; panel parallax slides right.
+            // LTR END: foreground slides left by panelWidth * f; the panel retreats
+            // 1:1 in the opposite direction, so its inner edge stays attached.
             val foregroundRight = screenWidth - panelWidth * f
             val cutoutLeft = foregroundRight - scale * cornerPx
-            val contentLeft = screenWidth - panelWidth + .22f * panelWidth * (1f - f)
+            val contentLeft = screenWidth - panelWidth + panelWidth * (1f - f)
+            assertEquals("f=$f panel content must meet the page edge", foregroundRight, contentLeft, 1e-2f)
             // RevealScaffold's end strip sits one corner to the left of the panel content
-            // and rides the same parallax.
+            // and travels with it.
             val stripLeft = contentLeft - cornerPx
             val stripRight = contentLeft
             // The page's cut-out is [cutoutLeft, foregroundRight]; panel content covers
@@ -411,8 +440,9 @@ class RevealGeometryTest {
             // RTL START: foreground slides left, cut-out on its right corners.
             val foregroundRight = screenWidth - drawerWidth * f
             val cutoutLeft = foregroundRight - scale * cornerPx
-            // START underlay is pinned to the right and shifts right by the parallax.
-            val contentLeft = screenWidth - drawerWidth + .22f * drawerWidth * (1f - f)
+            // START underlay is pinned to the right and retreats 1:1 with the page.
+            val contentLeft = screenWidth - drawerWidth + drawerWidth * (1f - f)
+            assertEquals("f=$f drawer content must meet the page edge", foregroundRight, contentLeft, 1e-2f)
             val stripLeft = contentLeft - cornerPx
             assertTrue("f=$f stripLeft=$stripLeft cutoutLeft=$cutoutLeft", stripLeft <= cutoutLeft + 1e-2f)
             assertTrue(contentLeft <= foregroundRight + 1e-2f)
@@ -530,12 +560,16 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `settle spring is under-damped so overscroll rebounds`() {
-        assertTrue("damping must be in the requested 0.72-0.82 band", RevealSettleDamping in .72f..0.82f)
-        assertTrue(RevealSettleDamping < 1f)
+    fun `settle is critically damped unless the release was a manual overscroll`() {
+        // Ordinary releases must land without any closing/opening rebound.
+        assertTrue("ordinary settle must not overshoot", RevealSettleDamping >= 1f)
+        // Only a release that starts outside [0,1] keeps the soft spring so the
+        // manual rubber-band overscroll visibly rebounds.
+        assertTrue("overscroll rebound must be in the requested 0.72-0.82 band", RevealOverscrollReboundDamping in .72f..0.82f)
+        assertTrue(RevealOverscrollReboundDamping < 1f)
         assertEquals(400f, RevealSettleStiffness, 0f)
         // First overshoot of a unit step: exp(-pi*zeta/sqrt(1-zeta^2)).
-        val zeta = RevealSettleDamping
+        val zeta = RevealOverscrollReboundDamping
         val overshoot = (-Math.PI * zeta / kotlin.math.sqrt(1f - zeta * zeta)).toFloat().let { Math.E.toFloat().pow(it) }
         assertTrue("overshoot=$overshoot", overshoot in .01f..05f)
     }
@@ -683,7 +717,7 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `opening release overshoots and lands exactly on 1 with no fraction leak`() = runBlocking {
+    fun `opening release settles to 1 without bouncing and leaves no fraction leak`() = runBlocking {
         val clock = FakeFrameClock()
         val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
         state.drag(RevealSide.START, .3f)
@@ -691,9 +725,10 @@ class RevealGeometryTest {
 
         val samples = state.settleSamples(clock, 240)
         val peak = samples.max()
-        // Under-damped spring: it passes the fully-open target before settling back.
-        assertTrue("spring should overshoot past 1, peak=$peak, samples=${samples.take(24)}", peak > 1f)
-        assertTrue("overshoot must stay small, peak=$peak", peak < 1f + RevealOverscrollLimit)
+        // Ordinary release uses the critically damped spring: no bounce past 1.
+        assertTrue("opening must not overshoot past 1, peak=$peak, samples=${samples.take(24)}", peak <= 1f + 1e-3f)
+        assertTrue("opening must reach 1, peak=$peak", peak >= 1f - 1e-3f)
+        assertTrue("opening approach must not bounce", samples.zipWithNext().all { (a, b) -> b >= a - 1e-4f })
         // Exact landing: not 0.999, not 1.0001.
         assertEquals(1f, state.fraction, 0f)
         assertEquals(1f, samples.last(), 0f)
@@ -730,9 +765,11 @@ class RevealGeometryTest {
 
         state.settle(RevealSide.START, open = true)
         val samples = state.settleSamples(clock, 240)
-        // It comes back from beyond 1 and never leaves the 8% band.
-        assertTrue("should monotonically return from the overdrag", samples.zipWithNext().all { (a, b) -> b <= a + 1e-5f })
-        assertTrue(samples.all { it <= released + 1e-5f && it >= 1f - .02f })
+        // Manual overscroll keeps the under-damped rebound: it returns from beyond
+        // 1, dips slightly below 1, then lands on 1; it never leaves the 8% band.
+        assertTrue("must start from the overdragged frame", samples.first() <= released + 1e-5f)
+        assertTrue(samples.all { it <= released + 1e-5f && it >= 1f - RevealOverscrollLimit })
+        assertTrue("manual overscroll must rebound past 1, min=${samples.min()}", samples.min() < 1f - 1e-4f)
         assertEquals("must snap exactly to 1", 1f, state.fraction, 0f)
         assertEquals(1f, samples.last(), 0f)
         assertEquals(1f, state.dragFraction, 0f)
@@ -741,7 +778,7 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `closing release rebounds below 0 and lands exactly on 0 then clears the side`() = runBlocking {
+    fun `closing release lands on 0 without bouncing then clears the side`() = runBlocking {
         val clock = FakeFrameClock()
         val state = RevealState(CoroutineScope(coroutineContext + clock + Job()))
         state.drag(RevealSide.END, .7f)
@@ -749,8 +786,10 @@ class RevealGeometryTest {
 
         val samples = state.settleSamples(clock, 240)
         val min = samples.min()
-        assertTrue("closing spring should rebound past 0, min=$min, samples=${samples.take(28)}", min < 0f)
-        assertTrue("rebound stays inside the rubber-band cap, min=$min", min > -RevealOverscrollLimit - 1e-3f)
+        // Ordinary release: no closing rebound past 0.
+        assertTrue("closing must not rebound below 0, min=$min, samples=${samples.take(28)}", min >= -1e-4f)
+        assertTrue("closing must approach 0 without stopping short", samples.max() <= .7f + 1e-4f)
+        assertTrue("closing approach must not bounce", samples.zipWithNext().all { (a, b) -> b <= a + 1e-4f })
         // Exact landing and cleanup: no leaked fraction or side.
         assertEquals(0f, state.fraction, 0f)
         assertEquals(0f, samples.last(), 0f)
@@ -769,6 +808,21 @@ class RevealGeometryTest {
         // After the side is cleared the visual transform reads fraction only through
         // the side-guard in RevealScaffold; state.fraction itself is exactly 0.
         assertEquals(0f, state.fraction, 0f)
+
+        // Manual overscroll (pulled past the closed end) keeps the soft rebound:
+        // releasing it bounces back through 0 and lands exactly.
+        val manualClock = FakeFrameClock()
+        val manual = RevealState(CoroutineScope(coroutineContext + manualClock + Job()))
+        manual.drag(RevealSide.END, -.4f)
+        val pulled = manual.fraction
+        assertTrue("pulled=$pulled", pulled < 0f)
+        manual.settle(RevealSide.END, open = false)
+        val rebound = manual.settleSamples(manualClock, 240)
+        assertTrue("manual overscroll rebound must move back toward 0", rebound.first() <= pulled + 1e-5f)
+        assertTrue("manual overscroll must bounce past 0, max=${rebound.max()}", rebound.max() > 1e-4f)
+        assertTrue(rebound.all { it in -RevealOverscrollLimit - 1e-3f..RevealOverscrollLimit + 1e-3f })
+        assertEquals(0f, manual.fraction, 0f)
+        assertFalse(manual.active)
     }
 
     @Test

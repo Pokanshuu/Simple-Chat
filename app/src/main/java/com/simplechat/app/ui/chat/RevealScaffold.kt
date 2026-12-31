@@ -112,11 +112,12 @@ import kotlin.math.tanh
  *   overshoot = [RevealOverscrollLimit] · tanh([RevealOverscrollResistance] · excess /
  *   [RevealOverscrollLimit]) 压缩，初始只跟手约 30%，最多越界 8%（[revealRubberBand]）。
  *   RevealState 保存未受阻尼的 dragFraction，反向拖动立即回卷、无粘滞。
- * - 回弹：松手后用 spring(dampingRatio = [RevealSettleDamping], stiffness =
- *   [RevealSettleStiffness]) 落位，欠阻尼会小幅越过目标再回来（超界回弹），动画结束后
- *   fraction 被精确写成 0 或 1，并同步 dragFraction（[revealRubberBandInverse]），
- *   不会泄漏到下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、
- *   800dp fling、取消手势回到起始状态）。
+ * - 落位（Round 34）：普通松手（fraction 在 [0,1] 内）用临界阻尼 spring
+ *   （[RevealSettleDamping] = 1）落位，**关闭/打开都不再回弹**；只有手动拖过
+ *   0/1 的越界松手才用欠阻尼 spring（[RevealOverscrollReboundDamping]）保留
+ *   可见的回弹。动画结束后 fraction/ dragFraction 精确写成 0 或 1，不会泄漏到
+ *   下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、800dp
+ *   fling、取消手势回到起始状态）。
  * - 整页缩小后页面上下缩到系统栏边界之间（露出的是系统栏区域，后面是抽屉背景），
  *   越界拖开时还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应
  *   透过圆角缺口可见；[revealPoseGeometry] / [revealStripMaskRects] 按同一 fitScale
@@ -177,8 +178,8 @@ internal fun revealUnderlayReportedWidthPx(slotWidthPx: Int, parentMaxWidthPx: I
     slotWidthPx.coerceAtMost(parentMaxWidthPx).coerceAtLeast(0)
 
 /**
- * 视差行程仍按抽屉自身宽度算：容器多出的补片不参与平移，否则拖动中侧栏内容会比
- * 修复前多退 [RevealParallax]·补片 的距离（约 4–6dp），改变既有手势观感。
+ * 平移行程按抽屉自身宽度算：容器多出的补片不参与平移。Round 34 起
+ * [RevealParallax] = 1，underlay 与前景同速（见下），页面边缘始终贴着抽屉边缘。
  */
 internal fun revealUnderlayParallaxBasePx(containerWidthPx: Float, overhangPx: Float): Float =
     (containerWidthPx - overhangPx).coerceAtLeast(0f)
@@ -186,13 +187,10 @@ internal fun revealUnderlayParallaxBasePx(containerWidthPx: Float, overhangPx: F
 /**
  * 在揭示进度 [fraction] 时，侧栏原宽度之外还差多少背景才能填满前景的圆角缺口。
  *
- * 几何（LTR，START）：抽屉宽 W、圆角 r、underlay 视差 [RevealParallax]。
- * - 前景左缘：W·f（前景平移量正好是一个抽屉宽）
- * - 前景左下圆角缺口：x ∈ [W·f, W·f + r]
- * - 侧栏内容右缘（含视差）：W − [RevealParallax]·W·(1−f)
- * 所以缺口超出侧栏内容的部分为 r − (1 − [RevealParallax])·W·(1−f)，夹在 [0, r]。
- * 最大值出现在 f = 1，恰为 r，即 [RevealUnderlayOverhang] 对任意 f 都足够；
- * RTL 与 END 只是镜像，距离不变。
+ * 几何（LTR，START）：抽屉宽 W、圆角 r、underlay 与前景同速（[RevealParallax]
+ * = 1，Round 34 贴边模型）。前景左缘 = W·f，侧栏内容右缘 = W − W·(1−f) = W·f，
+ * 两者始终相接；页面圆角缺口区域由紧贴该边缘的 28dp 补片/静态底幕覆盖。
+ * 保留该函数作为几何上界检查（当前实现下 needed 恒为 r，夹在 [0, r]）。
  */
 internal fun revealCornerOverhangPx(drawerWidthPx: Float, cornerPx: Float, fraction: Float): Float {
     val f = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
@@ -235,8 +233,18 @@ internal const val RevealForegroundScrimStrength = .40f
  */
 internal const val RevealForegroundOriginY = .5f
 
-/** Spring that settles a release: under-damped (ζ ≈ 0.76) so overscroll visibly rebounds. */
-internal const val RevealSettleDamping = .76f
+/**
+ * Ordinary release settle: critically damped (ζ = 1) so closing/opening lands
+ * without an overshoot bounce (user request: no close rebound).
+ */
+internal const val RevealSettleDamping = 1f
+
+/**
+ * Only a release that starts outside [0,1] — i.e. the user manually dragged
+ * past an end — uses the under-damped ζ ≈ 0.76 spring so the rubber band
+ * visibly rebounds. In-range releases never bounce.
+ */
+internal const val RevealOverscrollReboundDamping = .76f
 internal const val RevealSettleStiffness = 400f
 
 /** Fraction threshold that decides open vs close when the release is not a fling. */
@@ -409,8 +417,8 @@ internal fun revealReleaseOpen(
  * drawer-adjacent edge and the **vertical centre** (no translationY). With the
  * production fit scale the top/bottom gaps are equal: max(statusBar, navBar).
  * With the default `fitScale = 1` (legacy/tests) the page stays full height.
- * Strip: the one-corner overhang of the underlay, shifted by that underlay's own parallax
- * ([RevealParallax]).
+ * Strip: the one-corner overhang of the underlay, which travels 1:1 with the page
+ * (Round 34 attached-edge model).
  */
 internal data class RevealPoseGeometry(
     val pageLeft: Float,
@@ -732,11 +740,25 @@ class RevealState internal constructor(private val scope: CoroutineScope) {
         this.side = side
         target = if (open) side else null
         val end = if (open) 1f else 0f
+        // A release inside [0,1] must not bounce; only a manual overscroll
+        // release keeps the under-damped rebound.
+        val manuallyOverscrolled = fraction < 0f || fraction > 1f
+        val damping = if (manuallyOverscrolled) RevealOverscrollReboundDamping else RevealSettleDamping
+        // The manual-overscroll excursion is only ≤8% of a drawer width, so its
+        // first rebound peak is usually smaller than Compose's default 0.01
+        // visibility threshold. Without a smaller threshold Animatable would
+        // snap at that peak and the manual bounce would silently disappear.
+        val spec = spring(
+            dampingRatio = damping,
+            stiffness = RevealSettleStiffness,
+            visibilityThreshold = if (manuallyOverscrolled) 1e-4f else null,
+        )
         // A grab during the spring continues from what is on screen.
         rawFraction = revealRubberBandInverse(fraction)
         motion = scope.launch {
-            Animatable(fraction).animateTo(end, spring(dampingRatio = RevealSettleDamping, stiffness = RevealSettleStiffness)) {
-                // Deliberately not coerced: ζ < 1 lets the spring overshoot 0/1 and come back.
+            Animatable(fraction).animateTo(end, spec) {
+                // Deliberately not coerced: a manual overscroll release with ζ < 1
+                // rebounds past the target before landing exactly on 0/1.
                 fraction = value
                 rawFraction = revealRubberBandInverse(value)
             }
@@ -1114,30 +1136,24 @@ fun RevealScaffold(
                 clip = false
                 shadowElevation = 0f
             }
-        }.background(pageColor).drawWithContent {
-            drawContent()
-            val motion = revealPageMotion(state.side, state.fraction, endOverlay, fitScale = cardFitScale)
-            if (motion.transforms && motion.fraction > 0f) {
-                // Theme-aware scrim overlay instead of reducing foreground alpha. Inside
-                // the clipped sheet, so it follows the scaled/rounded page and never
-                // covers the drawer.
-                if (motion.scrimAlpha > 0f) {
-                    drawRect(scrimColor.copy(alpha = motion.scrimAlpha))
-                }
-                // Drawn inside the clipped sheet so only the inner hairline shows.
-                drawRoundRect(
-                    color = sheetRim,
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, size.height),
-                    cornerRadius = CornerRadius(corner.toPx()),
-                    style = Stroke(1.dp.toPx()),
-                )
-            }
-        }) {
+        }.background(pageColor)) {
             // Keep the `active` read out of RevealScaffold's own composition scope.
             // On drag start only these two small children recompose, not the
             // scaffold (and its gesture/measure lambdas).
             RevealForegroundPage(state, content)
+            /*
+             * Scrim + hairline live in their own graphics layer inside the page
+             * layer. Previously they were drawn by the page layer's
+             * `drawWithContent`, which invalidated the whole page display list
+             * every drag frame (the expensive part of the reveal). Now only this
+             * thin overlay layer is re-recorded while the chat page and its
+             * cacheable content stay untouched; the parent layer only updates
+             * scale/translation/shadow properties.
+             */
+            RevealForegroundOverlay(
+                state, endOverlay, cardFitScale, scrimColor, sheetRim, corner,
+                modifier = Modifier.matchParentSize(),
+            )
             RevealDismissLayer(state, closeLabel, endOverlay)
         }
         /*
@@ -1176,6 +1192,37 @@ fun RevealScaffold(
             }
         }
     }
+}
+
+@Composable
+private fun RevealForegroundOverlay(
+    state: RevealState,
+    endOverlay: Boolean,
+    fitScale: Float,
+    scrimColor: Color,
+    rimColor: Color,
+    corner: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.graphicsLayer {}.drawBehind {
+        val motion = revealPageMotion(state.side, state.fraction, endOverlay, fitScale = fitScale)
+        if (motion.transforms && motion.fraction > 0f) {
+            // Theme-aware scrim overlay instead of reducing foreground alpha. Inside
+            // the clipped sheet, so it follows the scaled/rounded page and never
+            // covers the drawer.
+            if (motion.scrimAlpha > 0f) {
+                drawRect(scrimColor.copy(alpha = motion.scrimAlpha))
+            }
+            // Drawn inside the clipped sheet so only the inner hairline shows.
+            drawRoundRect(
+                color = rimColor,
+                topLeft = Offset.Zero,
+                size = Size(size.width, size.height),
+                cornerRadius = CornerRadius(corner.toPx()),
+                style = Stroke(1.dp.toPx()),
+            )
+        }
+    })
 }
 
 @Composable
@@ -1303,20 +1350,26 @@ private fun RevealEndOverlayPanel(
     }
 }
 
-// The foreground travels one drawer width. The underlay starts a little
-// farther behind it and travels only a fraction of that distance. No shade is
-// drawn above the underlay: the sidebar keeps its own colours while sliding
-// (user request — it must not darken/brighten as the reveal progresses).
-private const val RevealParallax = .22f
+/*
+ * Page and drawer share the same travel (no parallax): the chat page's drawer-side
+ * edge stays attached to the drawer's inner edge for every fraction. The old
+ * 0.22 parallax let the page overlap the drawer during the drag; user request:
+ * "侧栏打开的时候，对话界面的最左边就接在侧边栏的最右边…右边同理".
+ * The same value drives both START (left edge) and END (right edge).
+ * No shade is drawn above the underlay: the sidebar keeps its own colours while
+ * sliding (user request — it must not darken/brighten as the reveal progresses).
+ */
+private const val RevealParallax = 1f
 
 /**
  * Fills the strip behind the foreground's rounded corner on the END side.
  *
  * The END underlay keeps its normal layout width (the message index panel is not
- * resized), so the corner cut-out sits just outside it. This strip mirrors the
- * panel's own plate — page colour plus the same sidebar glass, with no blur source —
- * and rides the end underlay's parallax (with no dimming shade), so the corner reveals the
- * panel surface instead of the scaffold backdrop even when the panel is translucent.
+ * resized), so the corner cut-out sits just inside the page's adjacent edge. This
+ * strip mirrors the panel's own plate — page colour plus the same sidebar glass,
+ * with no blur source — and travels 1:1 with the panel (no dimming shade), so the
+ * corner reveals the panel surface instead of the scaffold backdrop even when the
+ * panel is translucent.
  * (At the default opaque panel opacity both are the sidebar colour already, so this
  * is a no-op visually; it matters once opacity/acrylic is lowered.)
  *
@@ -1347,8 +1400,8 @@ private fun RevealEndCornerBackdrop(
 @Composable
 private fun RevealUnderlay(
     state: RevealState, side: RevealSide, sideSign: Float, modifier: Modifier, content: @Composable () -> Unit,
-    /** Extra background width at the end of the container; parallax stays based on the
-     *  drawer's own width so the reveal keeps its old travel (START carries the overhang). */
+    /** Extra background width at the end of the container; travel is based on the
+     *  drawer's own width and stays 1:1 with the page (START carries the overhang). */
     parallaxInsetPx: Float = 0f,
 ) {
     val visible = state.side == side

@@ -93,6 +93,11 @@ class ScrollBarTest {
         // Thin：远离滑块的落点不拦
         assertEquals(ScrollBarHit.NONE, scrollBarHitTest(360f, 20f, 400f, geometry, interactive = false, 96f, 30f))
         assertEquals(ScrollBarHit.THUMB, scrollBarHitTest(360f, 130f, 400f, geometry, interactive = false, 96f, 30f))
+        // 轨道之外（顶栏上方/输入栏下方）即使处于可交互态也不算命中：
+        // 否则按住时会多出一个顶栏高度的行程，滑块钻进输入栏。
+        assertEquals(ScrollBarHit.NONE, scrollBarHitTest(360f, 300.5f, 400f, geometry, interactive = true, 96f, 30f))
+        assertEquals(ScrollBarHit.NONE, scrollBarHitTest(360f, -0.5f, 400f, geometry, interactive = true, 96f, 30f))
+        assertEquals(ScrollBarHit.NONE, scrollBarHitTest(360f, 320f, 400f, geometry, interactive = false, 96f, 30f))
     }
 
     // ── 滑块长度：滚动期间不动，只有内容真的变了才慢慢跟上 ──────────────

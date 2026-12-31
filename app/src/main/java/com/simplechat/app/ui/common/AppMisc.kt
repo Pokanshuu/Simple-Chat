@@ -178,7 +178,13 @@ fun Modifier.dismissKeyboardOnTouch(clearFocus: () -> Boolean = { true }): Modif
  */
 @Composable
 fun rememberPressPosition(): Pair<() -> IntOffset, Modifier> {
-    val position = remember { mutableStateOf(IntOffset.Zero) }
+    /*
+     * Deliberately NOT snapshot state: writing it on pointer-down would
+     * recompose the whole message row before the long-press menu even opens.
+     * The row already recomposes when its menuOpen flips (derived row-menu
+     * state), and reads this holder then to anchor the popup at the finger.
+     */
+    val position = remember { PressPositionHolder() }
 
     val listener = Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
@@ -186,7 +192,7 @@ fun rememberPressPosition(): Pair<() -> IntOffset, Modifier> {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull() ?: continue
                 if (change.pressed && !change.previousPressed) {
-                    position.value = IntOffset(
+                    position.offset = IntOffset(
                         x = change.position.x.roundToInt(),
                         y = change.position.y.roundToInt(),
                     )
@@ -195,7 +201,11 @@ fun rememberPressPosition(): Pair<() -> IntOffset, Modifier> {
         }
     }
 
-    return ({ position.value }) to listener
+    return ({ position.offset }) to listener
+}
+
+private class PressPositionHolder {
+    var offset: IntOffset = IntOffset.Zero
 }
 
 /**

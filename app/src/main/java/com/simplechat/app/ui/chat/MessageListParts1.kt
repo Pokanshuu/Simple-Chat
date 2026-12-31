@@ -63,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
@@ -216,7 +217,9 @@ internal fun MessageRow(
     onFoldToggle: () -> Unit,
     onThinkingPanelBounds: ((Rect) -> Unit)? = null,
 ) {
-    val menuOpen = rowMenu.isOpen(menuKey)
+    // Per-row derived state: opening row A's menu must only recompose A (and the
+    // previously open row), not every visible message row.
+    val menuOpen by remember(rowMenu, menuKey) { derivedStateOf { rowMenu.isOpen(menuKey) } }
     /*
      * 「选择文本」= 让这一条的正文变成可选，**不留任何界面痕迹**：
      * 没有提示条、没有「完成」按钮，点空白处就退出（见

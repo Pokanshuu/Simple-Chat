@@ -51,6 +51,7 @@ import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -153,7 +154,7 @@ internal fun FavoriteRow(
     val colors = LocalChatColors.current
     val previewBadgeShape = RoundedCornerShape(6.dp)
     val density = LocalDensity.current
-    val menuOpen = rowMenu.isOpen(menuKey)
+    val menuOpen by remember(rowMenu, menuKey) { derivedStateOf { rowMenu.isOpen(menuKey) } }
     val (pressPosition, pressListener) = rememberPressPosition()
     val images = remember(favorite.attachments) { Attachments.decode(favorite.attachments) }
     val cover = remember(favorite.coverImage, images) {

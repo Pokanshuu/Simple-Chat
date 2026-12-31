@@ -51,7 +51,9 @@ internal fun firstLinePreview(content: String, maxCodePoints: Int = ScrollPrevie
 
 /** 首行清洗 + 按码点截断的完整实现；`limit <= 0` 返回空串。 */
 internal fun preview(content: String, limit: Int): String {
-    val line = content.split('\n', '\r')
+    // Lazy line scan: the old split() allocated every line of a huge message on
+    // each target-row change while dragging the scrollbar.
+    val line = content.lineSequence()
         .map { it.trim() }
         .firstOrNull { it.isNotEmpty() }
         .orEmpty()

@@ -806,11 +806,13 @@ fun ChatScreen(
     val scrollBarGestureKey = remember(vm.currentConversationId, vm.pathRevision) {
         vm.currentConversationId to vm.pathRevision
     }
-    /** 第一条可见消息的 id（吸附遮罩只认这一条；随滚动换行时更新）。 */
-    val firstVisibleMessageId by remember(messageRows, listState) {
-        androidx.compose.runtime.derivedStateOf {
-            messageRows.getOrNull(listState.firstVisibleItemIndex)?.message?.id
-        }
+    /*
+     * 第一条可见消息的 id 不再在这里读取：读取会让整个消息区（包含 MessageList
+     * 及几十个回调）在每次跨行滚动时重组。改为把读取 lambda 传给
+     * StickyThinkingHeader，让这一行状态只在吸附标题自己的重组范围内失效。
+     */
+    val firstVisibleMessageId = remember(messageRows, listState) {
+        { messageRows.getOrNull(listState.firstVisibleItemIndex)?.message?.id }
     }
     /** 第一条可见消息的思考面板窗口坐标（MessageList 上报，docs/47 §47.8）。 */
     val thinkingPanelBounds = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
@@ -1407,6 +1409,37 @@ fun ChatScreen(
             Box(
                 Modifier
                     .fillMaxSize()
+                    /*
+                     * 滚动条手势挂在这层「消息视口」上，而不是外层 Layout：
+                     * 视口坐标原点在顶栏下方，且尺寸不含顶栏/输入栏，和
+                     * ChatScrollBar 的 Canvas 完全同一坐标系；外层 Layout 的
+                     * 高度包含顶栏与输入栏，绑在上面会让按住拖动的轨道多出
+                     * 一个顶栏高度（滑块钻进输入栏），也会抢顶栏/输入栏的触摸。
+                     * 仍位于列表与索引手势之上：Initial 遍从外到内先看到事件。
+                     * 选择文本 / 分享多选 / 索引面板/输入面板打开时禁用。
+                     */
+                    .scrollBarDrag(
+                        state = scrollBarState,
+                        listState = listState,
+                        rowsProvider = { messageRows },
+                        previewProvider = { entry -> scrollBarPreview(entry.message, scrollBarPreviewLabels) },
+                        onDetach = { scrollFollow.detach() },
+                        scope = scope,
+                        onResume = {
+                            // 拖到底且没有搜索定位时恢复跟底（与 DragInteraction.Stop 同一语义）。
+                            if (listState.isAtBottom() && vm.searchTarget == null) resumeFollowing()
+                        },
+                        // 拖动跨行不逐行震动：每次震动都是一次 IPC，快速拖动时会和列表
+                        // 重排叠加成掉帧；只保留按住变粗时的一次确认震动。
+                        onDetent = {},
+                        // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
+                        onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        enabled = {
+                            !shareSelection.active && !textSelection.isActive && !reveal.active &&
+                                panel == InputPanelState.NONE
+                        },
+                        contentKey = scrollBarGestureKey,
+                    )
                     .then(if (wallpaperLayer != null) Modifier.onGloballyPositioned { backdropCoordinates.value = it } else Modifier)
                     .then(
                         Modifier.backdropSource(glassSource) {
@@ -2193,30 +2226,7 @@ fun ChatScreen(
         ) {
         Layout(
             modifier = Modifier.fillMaxWidth()
-                .weight(1f)
-                /*
-                 * 滚动条拖动挂在父节点、且在索引手势**之前**：Initial 遍从外到内，
-                 * 滚动条先看到事件并消费；索引手势看到 `isConsumed` 会直接 break。
-                 * 选择文本 / 分享多选 / 索引面板打开时禁用，避免抢掉它们的手势。
-                 */
-                .scrollBarDrag(
-                    state = scrollBarState,
-                    listState = listState,
-                    rowsProvider = { messageRows },
-                    previewProvider = { entry -> scrollBarPreview(entry.message, scrollBarPreviewLabels) },
-                    onDetach = { scrollFollow.detach() },
-                    scope = scope,
-                    onResume = {
-                        // 拖到底且没有搜索定位时恢复跟底（与 DragInteraction.Stop 同一语义）。
-                        if (listState.isAtBottom() && vm.searchTarget == null) resumeFollowing()
-                    },
-                    // 拖动跨过一条消息 → 一次清脆刻度震动（TextHandleMove = 滑块吸附同档）
-                    onDetent = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                    // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
-                    onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
-                    enabled = { !shareSelection.active && !textSelection.isActive && !reveal.active },
-                    contentKey = scrollBarGestureKey,
-                ),
+                .weight(1f),
             contents = listOf(backdrop, {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.simplechat.app.ui.theme.LocalBackdropSource provides glassSource,

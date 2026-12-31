@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -166,14 +167,15 @@ internal fun Modifier.userBubbleBackground(shape: Shape, surface: Color): Modifi
     val mix = acrylicMixColor(LocalChatColors.current.card, strength)
     val recipe = rememberFluentAcrylicRecipe(strength)
     val backdrop = LocalBubbleBackdrop.current
-    val base = this.clip(shape).then(
-        if (backdrop == null) Modifier
-        else Modifier.hazeBlur(
+    val clipped = this.clip(shape)
+    if (backdrop == null) return clipped.acrylicTint(mix, surface)
+    return clipped
+        .hazeBlur(
             input = HazeInput.Sources(state = backdrop.haze),
             style = rememberGlassBlurStyle(recipe.blur, recipe.noise),
-        ),
-    )
-    return base.acrylicFallback(mix, surface, recipe.noise)
+            performanceMode = HazePerformanceMode.Performance,
+        )
+        .acrylicTint(mix, surface)
 }
 
 /** 只把抽屉/侧栏背后的页面内容登记为 Haze 源。 */
@@ -182,19 +184,21 @@ internal fun Modifier.recordBackdrop(source: BackdropSource?): Modifier {
     return this.hazeSource(source.haze)
 }
 
-/** 菜单 Popup 的 Haze 源（同一 HazeState 可跨窗口使用，Haze 会自动对齐坐标并重采）。 */
-private val LocalMenuBackdrop = compositionLocalOf<HazeState?> { null }
-
+/**
+ * 菜单以前把整个 `RootScreen` 当成 Haze 源（跨窗口 Popup 再模糊一次整屏）：每次
+ * 长按打开都要重建全屏源层，源画面（气泡、滚动、按压波纹）一刷新就整屏重采、弹窗
+ * 重模糊，长按菜单因此明显卡顿。现在菜单使用不带实时模糊的静态亚克力（混色 + 底色
+ * + 边框/投影不变），这里只保留外壳以兼容调用点，不再创建 HazeState / source。
+ */
 @Composable
 internal fun MenuBackdropHost(content: @Composable () -> Unit) {
-    val state = if (rememberLiveBlurAvailable() && needsLiveSurface(InterfaceControl.MENU)) rememberHazeState() else null
-    val source = if (state != null) Modifier.hazeSource(state) else Modifier
-    CompositionLocalProvider(LocalMenuBackdrop provides state) {
-        Box(Modifier.fillMaxSize().then(source)) { content() }
-    }
+    Box(Modifier.fillMaxSize()) { content() }
 }
 
-/** 菜单在独立窗口；Haze 的 Sources 支持跨窗口取源（快照变化后重采）。 */
+/**
+ * 弹出菜单的静态亚克力表面：沿用面板不透明度 / 主题色 / 混色，不再跨窗口做实时
+ * 模糊（见 [MenuBackdropHost]）。边框、圆角、投影与 GlassForeground 对比不变。
+ */
 @Composable
 internal fun Modifier.menuGlassBackground(base: Color): Modifier {
     val strength = LocalFloatingGlass.current
@@ -202,39 +206,27 @@ internal fun Modifier.menuGlassBackground(base: Color): Modifier {
     val acrylic = LocalAcrylicEnabled.current
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(InterfaceControl.MENU) || surface.alpha == 1f) return background(surface)
     val mix = acrylicMixColor(base, strength)
-    val recipe = rememberFluentAcrylicRecipe(strength)
-    val state = LocalMenuBackdrop.current ?: return acrylicFallback(mix, surface, recipe.noise)
-    return this
-        .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(recipe.blur, recipe.noise))
-        .acrylicFallback(mix, surface, recipe.noise)
+    // Without a live blur the page text behind stays sharp; keep the menu readable
+    // even if the user lowered the global panel opacity for glass surfaces.
+    return acrylicTint(mix, surface.copy(alpha = maxOf(surface.alpha, MenuStaticMinAlpha)))
 }
 
-private fun Modifier.acrylicFallback(mix: Color, surface: Color, noise: Float): Modifier = drawBehind {
+private const val MenuStaticMinAlpha = .97f
+
+/**
+ * Tint over a live Haze blur: mix + base surface only.
+ *
+ * Both the live-Haze and the no-blur fallback path use only these two full-surface
+ * rectangles. The old deterministic 4px noise loop drew tens of thousands of
+ * `drawRect`s for the full-screen drawer backdrop / message index and thousands
+ * for every input, bubble and menu glass node, every time the layer re-recorded.
+ * Its actual alpha was `noise * 0.028` (≈0.1% white), visually negligible; Haze's
+ * own `noiseFactor` supplies the grain on live surfaces. Removing the loop is a
+ * large per-frame CPU/GPU win with no meaningful visual change.
+ */
+private fun Modifier.acrylicTint(mix: Color, surface: Color): Modifier = drawBehind {
     drawRect(mix)
     drawRect(surface)
-    // Deterministic low-alpha grain for devices without a live blur source.
-    // The live Haze path uses the same noise amount in its blur recipe.
-    val cell = 4f
-    var y = 0f
-    var row = 0
-    while (y < size.height) {
-        var x = 0f
-        var column = 0
-        while (x < size.width) {
-            val hash = (column * 1103515245 + row * 12345) xor (row * 265443576)
-            if ((hash and 7) == 0) {
-                drawRect(
-                    Color.White.copy(alpha = noise * if ((hash and 16) == 0) .028f else .018f),
-                    topLeft = Offset(x, y),
-                    size = androidx.compose.ui.geometry.Size(cell, cell),
-                )
-            }
-            x += cell
-            column++
-        }
-        y += cell
-        row++
-    }
 }
 
 /** 底色绘制在亚克力层之上；调底色 alpha 不会降低模糊图层的 alpha。 */
@@ -251,11 +243,56 @@ internal fun Modifier.floatingGlassBackground(
     val strength = LocalFloatingGlass.current
     val mix = acrylicMixColor(base, strength)
     val recipe = rememberFluentAcrylicRecipe(strength)
-    val state = source?.haze ?: return acrylicFallback(mix, surface, recipe.noise)
+    val state = source?.haze ?: return acrylicTint(mix, surface)
     return this
-        .hazeBlur(input = HazeInput.Sources(state = state), style = rememberGlassBlurStyle(recipe.blur, recipe.noise))
-        .acrylicFallback(mix, surface, recipe.noise)
+        .hazeBlur(
+            input = HazeInput.Sources(state = state),
+            style = rememberGlassBlurStyle(recipe.blur, recipe.noise),
+            performanceMode = HazePerformanceMode.Performance,
+        )
+        .acrylicTint(mix, surface)
 }
+
+/**
+ * 侧边栏底部三个按钮是否处于「透出底下已模糊底板」的模式：全局亚克力开、
+ * 该控件勾了亚克力与不透明度、且面板不透明度 < 100%。RootScreen 的底幕渐变
+ * 和 HistoryDrawer 的内容蒙版都按这个状态同步切换。
+ */
+@Composable
+internal fun sidebarFooterAcrylicActive(): Boolean {
+    val effects = LocalControlEffects.current
+    return LocalAcrylicEnabled.current &&
+        effects.usesAcrylic(InterfaceControl.SIDEBAR_FOOTER) &&
+        effects.usesOpacity(InterfaceControl.SIDEBAR_FOOTER) &&
+        LocalFloatingBaseOpacity.current < 1f
+}
+
+/**
+ * 给「已经由底下的静态底板模糊好」的表面叠一层很薄的抬升填充（不给移动层再加
+ * Haze 消费节点）。用于侧边栏底部三个按钮：底下的抽屉玻璃板已经完成模糊/混色/
+ * 噪点，这里只按 40% 的底色比例压一层透明卡片色，让底板的模糊与壁纸颜色真正透出来。
+ *
+ * 条件不满足（全部不透明度 / 未勾亚克力 / 全局亚克力关闭 / 不透明度 100%）时，
+ * 退回原来的实色或普通半透明底色，与高级选项里三个勾选的语义一致。
+ */
+@Composable
+internal fun Modifier.floatingGlassOverBlur(
+    base: Color,
+    control: InterfaceControl,
+    surface: Color,
+): Modifier {
+    val effects = LocalControlEffects.current
+    if (!LocalAcrylicEnabled.current || !effects.usesAcrylic(control) ||
+        !effects.usesOpacity(control) || LocalFloatingBaseOpacity.current >= 1f
+    ) {
+        return background(surface)
+    }
+    val fillBase = base.copy(alpha = (surface.alpha * FooterGlassFillFraction).coerceIn(.10f, .40f))
+    val fill = if (effects.usesAccent(control)) panelTint(fillBase) else fillBase
+    return drawBehind { drawRect(fill) }
+}
+
+private const val FooterGlassFillFraction = .40f
 
 private data class FluentAcrylicRecipe(val blur: Dp, val opacity: Float, val noise: Float, val saturation: Float)
 

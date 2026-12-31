@@ -288,6 +288,9 @@ internal fun scrollBarHitTest(
 ): ScrollBarHit {
     if (layoutWidth <= 0f) return ScrollBarHit.NONE
     if (x < layoutWidth - hitWidth) return ScrollBarHit.NONE
+    // The track ends at the composer top; points in the right band over the
+    // header/composer/back-to-bottom button are not scrollbar targets.
+    if (y < 0f || y > geometry.track) return ScrollBarHit.NONE
     val top = geometry.thumbTop
     val bottom = geometry.thumbTop + geometry.thumbHeight
     if (interactive) {

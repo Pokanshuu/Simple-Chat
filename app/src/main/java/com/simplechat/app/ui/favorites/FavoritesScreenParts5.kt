@@ -50,6 +50,7 @@ import com.simplechat.app.ui.theme.drawWallpaper
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -148,7 +149,7 @@ internal fun FolderSheetRow(
 ) {
     val colors = LocalChatColors.current
     val rowShape = SoftShape
-    val menuOpen = rowMenu.isOpen(menuKey)
+    val menuOpen by remember(rowMenu, menuKey) { derivedStateOf { rowMenu.isOpen(menuKey) } }
     val (pressPosition, pressListener) = rememberPressPosition()
     val stateLabel = stringResource(
         if (checked) R.string.favorites_included else R.string.favorites_not_included,

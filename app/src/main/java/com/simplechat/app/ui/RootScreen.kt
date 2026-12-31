@@ -58,6 +58,7 @@ import kotlin.math.roundToInt
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
+import com.simplechat.app.ui.theme.sidebarFooterAcrylicActive
 import com.simplechat.app.ui.theme.sidebarBackground
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
@@ -443,9 +444,7 @@ internal fun ChatRootContent(
     } else 0
     val navigationDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val liveBlur = rememberLiveBlurAvailable()
-    // Footer buttons can opt into acrylic independently of the sidebar body;
-    // either consumer needs the same wallpaper backdrop source.
-    val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR, InterfaceControl.SIDEBAR_FOOTER) && liveBlur
+    val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && liveBlur
 
     /*
      * Pages are retained after their first composition. The old AnimatedContent
@@ -749,6 +748,9 @@ private fun rememberHistoryRevealLayers(
     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
     val bitmap = rememberWallpaperBitmap(wallpaper)
     val source = rememberBackdropSource(sidebarBlur && bitmap != null)
+    // Footer glass no longer consumes Haze itself; it lets the plate's blur show
+    // through a thin fill, so the plate's phone footer fade must step aside too.
+    val footerAcrylicActive = sidebarFooterAcrylicActive()
     // 底栏渐变高度与 HistoryDrawerContent.footerFadeHeight 对齐：footerClearance + 28dp；
     // 普通态 = 导航栏 + FooterActionSize + 2*FooterGap，多选态再 +29dp。
     val selectionMode = historyViewModel.selectionMode
@@ -759,7 +761,7 @@ private fun rememberHistoryRevealLayers(
     // 搜索页/全宽搜索抽屉没有底栏渐变（HistoryDrawerContent 用
     // AnimatedVisibility 淡出它）；整屏底幕上的渐变要同进同出。
     val footerFade = animateFloatAsState(
-        targetValue = if (searchMode) 0f else 1f,
+        targetValue = if (searchMode || footerAcrylicActive) 0f else 1f,
         animationSpec = tween(MotionDurationMs, easing = MotionEasing),
         label = "historyCornerFooterFade",
     )
@@ -798,7 +800,7 @@ private fun rememberHistoryRevealLayers(
             ))
             // 3) 手机窄屏底栏渐变：抽屉内容在自己宽度内已画一份；底幕只补抽屉
             //    右缘之外的那段，两块同一公式在 x=抽屉宽处自然衔接（不重复叠加）。
-            if (configuration.screenWidthDp < 600) {
+            if (configuration.screenWidthDp < 600 && !footerAcrylicActive) {
                 Box(Modifier.matchParentSize().drawBehind {
                     val top = size.height - footerFadeHeight
                     val baseWidth = size.width * drawerFraction().coerceIn(0f, 1f)
