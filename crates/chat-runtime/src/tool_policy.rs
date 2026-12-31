@@ -548,6 +548,11 @@ fn live_history_tokens(request: &ToolPolicyRequest) -> i64 {
 /// execute in the next round: 0 when tools are withheld, then 1/2/3/4 as the
 /// result budget grows past 2k/4k/8k chars. This keeps a tight window from
 /// spending four results in one round; unknown windows keep the policy default 4.
+///
+/// `turnResultCharBudget` is the cumulative evidence cap for the whole turn
+/// (`clamp(slack × 3, 4000, 24000)`); the host subtracts each executed result
+/// and stops further tool calls once it is exhausted. Unknown windows return
+/// `null` (no cumulative cap, preserving the legacy behaviour).
 fn tool_turn_budget(request: &ToolPolicyRequest) -> serde_json::Value {
     let used = request.used_tokens.max(0);
     let live = request.live_tool_history_tokens.max(0);
@@ -562,6 +567,7 @@ fn tool_turn_budget(request: &ToolPolicyRequest) -> serde_json::Value {
             "safetyTriggered": false,
             "resultCharBudget": 12_000,
             "maxToolCallsThisRound": 4,
+            "turnResultCharBudget": serde_json::Value::Null,
         });
     }
     let window = request.window_tokens;
@@ -574,6 +580,9 @@ fn tool_turn_budget(request: &ToolPolicyRequest) -> serde_json::Value {
         .saturating_sub(reserve)
         .saturating_mul(3)
         .clamp(2_000, 12_000);
+    // Twice the per-result cap: enough for a normal multi-call round, but
+    // bounded so the turn cannot keep accumulating pages (4k..24k chars).
+    let turn_result_char_budget = result_char_budget.saturating_mul(2).clamp(4_000, 24_000);
     let max_tool_calls_this_round = if !allow {
         0
     } else {
@@ -593,6 +602,7 @@ fn tool_turn_budget(request: &ToolPolicyRequest) -> serde_json::Value {
         "safetyTriggered": !allow,
         "resultCharBudget": result_char_budget,
         "maxToolCallsThisRound": max_tool_calls_this_round,
+        "turnResultCharBudget": turn_result_char_budget,
     })
 }
 
@@ -797,10 +807,12 @@ mod tests {
         assert_eq!(unknown["safetyTriggered"], json!(false));
         assert_eq!(unknown["resultCharBudget"], json!(12_000));
         assert_eq!(unknown["maxToolCallsThisRound"], json!(4));
+        assert_eq!(unknown["turnResultCharBudget"], serde_json::Value::Null);
         let negative = budget(json!({"windowTokens": -1}));
         assert_eq!(negative["allowTools"], json!(true));
         assert_eq!(negative["resultCharBudget"], json!(12_000));
         assert_eq!(negative["maxToolCallsThisRound"], json!(4));
+        assert_eq!(negative["turnResultCharBudget"], serde_json::Value::Null);
 
         // 10% reserve: 100k window -> 10k reserve.
         let healthy = budget(json!({
@@ -815,6 +827,7 @@ mod tests {
         // Plenty of slack -> legacy 12k cap.
         assert_eq!(healthy["resultCharBudget"], json!(12_000));
         assert_eq!(healthy["maxToolCallsThisRound"], json!(4));
+        assert_eq!(healthy["turnResultCharBudget"], json!(24_000));
 
         // Exactly at the reserve -> tools withheld.
         let boundary = budget(json!({
@@ -827,6 +840,7 @@ mod tests {
         assert_eq!(boundary["resultCharBudget"], json!(2_000));
         // Tools withheld -> no tool calls may be executed this round.
         assert_eq!(boundary["maxToolCallsThisRound"], json!(0));
+        assert_eq!(boundary["turnResultCharBudget"], json!(4_000));
 
         // Just above it -> still allowed.
         let above = budget(json!({
@@ -836,6 +850,7 @@ mod tests {
         assert_eq!(above["allowTools"], json!(true));
         assert_eq!(above["resultCharBudget"], json!(2_000));
         assert_eq!(above["maxToolCallsThisRound"], json!(1));
+        assert_eq!(above["turnResultCharBudget"], json!(4_000));
 
         // Partial slack shrinks the per-result cap proportionally (2k tokens of
         // slack -> 6k chars) before it reaches the 12k ceiling.
@@ -846,6 +861,7 @@ mod tests {
         assert_eq!(mid["resultCharBudget"], json!(6_000));
         // 6k chars of slack -> at most 3 tool calls in the next round.
         assert_eq!(mid["maxToolCallsThisRound"], json!(3));
+        assert_eq!(mid["turnResultCharBudget"], json!(12_000));
 
         // Over the window clamps remaining at 0 and never underflows.
         let over = budget(json!({
@@ -855,6 +871,7 @@ mod tests {
         assert_eq!(over["allowTools"], json!(false));
         assert_eq!(over["resultCharBudget"], json!(2_000));
         assert_eq!(over["maxToolCallsThisRound"], json!(0));
+        assert_eq!(over["turnResultCharBudget"], json!(4_000));
 
         // Small windows use the 1024-token floor for the reserve.
         let small = budget(json!({
@@ -865,12 +882,14 @@ mod tests {
         assert_eq!(small["allowTools"], json!(false));
         assert_eq!(small["resultCharBudget"], json!(2_000));
         assert_eq!(small["maxToolCallsThisRound"], json!(0));
+        assert_eq!(small["turnResultCharBudget"], json!(4_000));
         let small_ok = budget(json!({
             "windowTokens": 8_000, "usedTokens": 6_000, "liveToolHistoryTokens": 500
         }));
         assert_eq!(small_ok["remainingTokens"], json!(1_500));
         assert_eq!(small_ok["allowTools"], json!(true));
         assert_eq!(small_ok["maxToolCallsThisRound"], json!(1));
+        assert_eq!(small_ok["turnResultCharBudget"], json!(4_000));
     }
 
     #[test]

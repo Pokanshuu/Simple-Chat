@@ -158,11 +158,16 @@ internal data class AgentHarnessPolicy(
  * - [maxToolCallsThisRound] caps how many tool calls may execute in this round
  *   (0 when tools are withheld, 1..4 as the remaining budget tightens; 4 when
  *   the window is unknown).
+ * - [turnResultCharBudget] is the cumulative evidence budget for the whole turn
+ *   (4000..24000 chars); the agent loop subtracts each executed result and stops
+ *   further calls when it is exhausted. [Int.MAX_VALUE] = unknown window / legacy
+ *   no cumulative cap.
  */
 internal data class ToolTurnBudget(
     val allowTools: Boolean = true,
     val resultCharBudget: Int = DefaultToolResultCharBudget,
     val maxToolCallsThisRound: Int = 4,
+    val turnResultCharBudget: Int = Int.MAX_VALUE,
 )
 
 internal enum class AgentTranscriptKind {

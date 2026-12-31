@@ -326,6 +326,14 @@ class TurnToolPolicyTest {
         assertEquals(1, toolTurnBudget(100_000, 84_999, 5_000).maxToolCallsThisRound)
         assertEquals(3, toolTurnBudget(100_000, 85_000, 3_000).maxToolCallsThisRound)
         assertEquals(1, toolTurnBudget(8_000, 6_000, 500).maxToolCallsThisRound)
+
+        // G14 cumulative turn budget: unknown window keeps no cap (MAX_VALUE);
+        // healthy slack -> 24k; at the reserve -> 4k floor; 2k slack -> 12k.
+        assertEquals(Int.MAX_VALUE, toolTurnBudget(0, 999_999, 999_999).turnResultCharBudget)
+        assertEquals(24_000, toolTurnBudget(100_000, 50_000, 20_000).turnResultCharBudget)
+        assertEquals(4_000, toolTurnBudget(100_000, 85_000, 5_000).turnResultCharBudget)
+        assertEquals(12_000, toolTurnBudget(100_000, 85_000, 3_000).turnResultCharBudget)
+        assertEquals(4_000, toolTurnBudget(8_000, 6_000, 500).turnResultCharBudget)
     }
 
     @Test

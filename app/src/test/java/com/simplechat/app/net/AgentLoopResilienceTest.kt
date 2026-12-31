@@ -103,6 +103,47 @@ class AgentLoopResilienceTest {
     }
 
     @Test
+    fun cumulativeTurnResultBudgetStopsFurtherCallsInTheSameRound() = runBlocking {
+        var executed = 0
+        var requests = 0
+        var statuses: List<String> = emptyList()
+        agentLoop(
+            session = null,
+            style = ApiStyle.OPENAI,
+            nativeSearch = { executed++; AgentToolOutcome.success("x".repeat(1000)) },
+            runtime = { runtime() },
+            // 2500 chars for the whole turn: three 1000-char results fit (the
+            // third exhausts the budget), the fourth call must not execute.
+            turnBudget = {
+                ToolTurnBudget(
+                    allowTools = true,
+                    resultCharBudget = 12_000,
+                    maxToolCallsThisRound = 4,
+                    turnResultCharBudget = 2_500,
+                )
+            },
+        ) { history, _, _ ->
+            if (++requests == 1) {
+                val frames = mutableListOf<StreamEvent>()
+                repeat(4) { index ->
+                    frames += StreamEvent.ToolCallDelta(index, "c$index", IndependentSearchName, """{"query":"q$index"}""")
+                }
+                frames += StreamEvent.Stopped("tool_calls")
+                flowOf(*frames.toTypedArray())
+            } else {
+                statuses = history.transcript.events
+                    .filter { it.kind == AgentTranscriptKind.TOOL_RESULT }
+                    .map { checkNotNull(it.status) }
+                flowOf(StreamEvent.Content("done"), StreamEvent.Stopped("stop"))
+            }
+        }.toList()
+        assertEquals(3, executed)
+        assertEquals(2, requests)
+        assertEquals(3, statuses.count { it == "success" })
+        assertEquals(1, statuses.count { it == "budget_exceeded" })
+    }
+
+    @Test
     fun blankAndReplayedCallIdsAreRepairedWithoutLosingTheAnswer() = runBlocking {
         var executed = 0
         var requests = 0

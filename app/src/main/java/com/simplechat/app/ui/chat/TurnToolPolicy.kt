@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -247,6 +248,7 @@ internal fun toolTurnBudget(
         allowTools = plan.getValue("allowTools").jsonPrimitive.boolean,
         resultCharBudget = plan.getValue("resultCharBudget").jsonPrimitive.int,
         maxToolCallsThisRound = plan.getValue("maxToolCallsThisRound").jsonPrimitive.int,
+        turnResultCharBudget = plan["turnResultCharBudget"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE,
     )
 }
 

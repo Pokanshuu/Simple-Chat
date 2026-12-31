@@ -54,6 +54,8 @@ internal fun agentLoop(
         // G14: the shared rule also caps how many tool calls may run this round
         // under a tight window (never above the harness policy).
         val maxCallsThisRound = minOf(policy.maxToolCallsPerRound, budget.maxToolCallsThisRound.coerceAtLeast(0))
+        // G14: cumulative evidence cap for the turn; Int.MAX_VALUE = legacy no cap.
+        var roundResultCharsLeft = budget.turnResultCharBudget.coerceAtLeast(0)
         if (!budgetAllows) {
             history.transcript.add(AgentTranscriptEvent(
                 kind = AgentTranscriptKind.STATE_CHANGE,
@@ -297,9 +299,26 @@ internal fun agentLoop(
                         "Too many tool calls in one round for the remaining context budget; this call was not executed.",
                     )
                 }
+                roundResultCharsLeft <= 0 -> {
+                    notExecuted += index
+                    AgentToolExecutionResult(
+                        harness.toolId(call.name), AgentToolStatus.BUDGET_EXCEEDED,
+                        "The in-turn tool result budget is exhausted; this call was not executed.",
+                    )
+                }
                 else -> {
                     executedThisRound++
-                    executor.execute(call.name, call.args.toString())
+                    if (roundResultCharsLeft != Int.MAX_VALUE) {
+                        session?.resultCharBudget = minOf(
+                            budget.resultCharBudget,
+                            maxOf(MinToolResultCharBudget, roundResultCharsLeft),
+                        )
+                    }
+                    val result = executor.execute(call.name, call.args.toString())
+                    if (roundResultCharsLeft != Int.MAX_VALUE) {
+                        roundResultCharsLeft = (roundResultCharsLeft - result.message.length).coerceAtLeast(0)
+                    }
+                    result
                 }
             }
             results[index] = outcome
