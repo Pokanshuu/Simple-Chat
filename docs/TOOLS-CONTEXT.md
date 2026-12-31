@@ -126,7 +126,7 @@
 | G7 | 已按决策处理 | **思考档位可中途修改但无「下一条生效」提示**：滑块直接 `updateSettings` → 写 profile 级设置；本轮的 `options` 在 `startStream` 已快照，所以运行中改只影响下一轮；UI 未说明。用户明确要“无感”，运行中改档下一轮生效属预期行为，故不加提示（§10）。 | `InputPanelsParts1.kt:183-198`；`ChatViewModelPartsSettings.kt:253-265`；`ChatViewModelPartsStream.kt:152`；文案只有「档位越高越慢越贵」(`res/values/strings.xml:677`)。影响：用户以为立即生效；与（legacy 会话）联网开关「吐正文前可重发」的语义也不一致。 |
 | G8 | 已修（**Rust 共享层** + Kotlin 薄适配） | **跨对话记忆三重门控与 UI 一致**：准入 = 契约允许（legacy 视为允许；损坏 fail-closed）∧ 全局开 ∧ 会话开 ∧ limit>0；开关 `checked` 恒等于真实准入，`toggleEnabled` 只在拨动真能改变准入时为 true，每个不可用状态给原因（全局关 / 契约冻结为否 / 契约损坏）；全局关时不再隐藏或给出假可拨开关；预取结果在发送时重新门控。 | Rust `crates/chat-runtime/src/tool_contract.rs` + FFI `toolContractPlan`；Kotlin `ToolContractUx.kt` 仅类型/JSON 适配；覆盖 `ToolContractUxTest` 12 项、`ToolContractRebuildTest` 7 项与 Rust 10 项；见 §10.8。 |
 | G9 | 已修 | **联网开关对新会话被禁用且无任何解释**（§10 已解除快照冻结）：`canToggle = supports && !automatic && !toolsFrozen`；所有新会话都有快照 → 开关永不可拨；`ThinkingPanelContent` 只禁用不解释，`strings.xml` 无「新对话生效/本会话已固定」类文案。结果反而是「用户无法在对话中切换联网」，与需求假设相反，但体验像坏了。 | `crates/chat-runtime/src/web_search_state.rs:36-61`；`ChatViewModelPartsSettings.kt:144-148`；`InputPanelsParts1.kt:139-165`；`ChatScreenParts3.kt:187-192`；`res/values/strings.xml` 检索无相关文案。 |
-| G10 | 中 | **记忆注入只改「最新一条 user」且不落库**：上一轮请求里 `u_n` 前带了记忆，下一轮重建历史时 `u_n` 恢复原文；前缀只能匹配到 `u_n` 之前（连同上一轮时间注记同理）。虽不污染落库内容、不追溯改写，但切换记忆/时间后上一轮交换也要重算，不能靠「记忆放尾部」完全保住上一轮缓存。 | 记忆：`ChatViewModelPartsRequest.kt:150-164,379-385`；Anthropic 同：`:150-164`；时间注记尾插：`net/ChatApi.kt:129-131`。影响：长对话 + 记忆开启时缓存命中低于预期；属成本/性能问题，不是正确性问题。 |
+| G10 | 中 → **部分已修（Round 20：历史 user 记忆按消息落盘回放，前缀跨轮稳定；真实 key A/B 未做）** | 原问题：记忆只改最新一条 user 且不落库，下一轮重建历史时 `u_n` 恢复原文，只能匹配到 `u_n` 之前，长对话缓存命中低于预期（成本/性能问题，非正确性）。**修复**：Rust `prompt_assembly::plan` 输入新增 `memoryHistory:[{messageId,text}]`，对**历史 user 消息**回放其发送时落下的同一段记忆前缀（字节稳定），最新 user 仍用本轮 `memoryText`；输出 `memoryPrefixes`（每条命中 user 的 `{messageId,prefix}`）并保留旧 `memoryMessageId/memoryPrefix`。Kotlin 用应用私有 SharedPreferences（`memory_replay_v1`，不进出备份/导出、不进 Room schema）按 `(conversationId,messageId)` 保存每轮解析出的记忆；发送前读取该 map 传给两种请求装配；Anthropic 路径按 `memoryPrefixes` 贴前缀，通用路径直接用 `promptPlan.messages`；`ContextStats` 的 memoryWeight 同时计入最新注入与历史回放。**仍存**：侧存在重装/换机/备份恢复后丢失（回退旧行为：仅最新 user 带记忆）；时间注记仍逐轮变化；真实长对话 `prompt_cache_hit_tokens` A/B 未做。 | `crates/chat-runtime/src/prompt_assembly.rs`（`memory_history`/`memory_prefixes` + 单测）；`ChatViewModelPartsRequest.kt`（`PromptMemoryHistoryInput`/`PromptMemoryPrefix`、两种 builder `memoryHistory`、Anthropic `memoryPrefixes` 贴前缀、`memoryReplayHistoryImpl`/`rememberInjectedMemoryImpl`）；`ChatViewModelPartsStreamAttempt.kt`（发送前读取/保存）；`ChatRepository.kt`（`MemoryReplayStore` 侧存）；`ChatViewModelPartsContextStats.kt`（memoryWeight 计入回放）。测试：Rust `prompt_assembly` 13 项（新增 `memory_history_replays_saved_prefixes_and_keeps_previous_turns_stable`），全量 Rust 887；Kotlin `PromptAssemblyPlanTest` 新增 G10 FFI 用例，全量 JVM 240 suites / 2694 tests。真实 key 未验。见 §10.11。 |
 | G11 | 中 → **已代码修复（Round 16，共享 `imageAdmission`；真机/真实 key 未验）** | 原问题：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`；显式「生图模式」/重试不受快照门控且入口只看图片 API 配置；会话后开图片 API 可让面板与自动工具不一致。**修复**：Rust `tool_policy::plan` 新增 op `imageAdmission`（复用 `toolPolicyPlan`，不新增导出）：输入同 `TurnPolicyInput`，输出 `allowExplicit = contract ∧ route`、`allowAutoTool`（同 `resolve_turn_tool_policy` 的 `image_tool_enabled`）、`allowNativeDirect = contract ∧ native Gemini route ∧ !imageGenApi.enabled`、`contractAllowed/routeAvailable/nativeAdapter/reason`；同时 `resolve_turn_tool_policy` 的 `native_gemini_turn` 增加 `image_generation_allowed` 条件，契约拒绝时不再直连生图、回落普通文本流程。Kotlin `TurnToolPolicy.imageAdmissionPlan` + `ChatViewModel.explicitImageAdmission`；`ChatScreen` 的 `showImageEntry`/`canSubmitImage` 需 `allowExplicit`；`generateImageImpl`（含重试）入口按 `allowExplicit` 拦截，契约拒绝用新文案 `image_generation_disabled_by_contract`。legacy 无快照会话保持允许；已冻结快照不含 `image_generation` 时本会话显式/自动/直连均不可用，需新开对话。iOS 调同一 op，并在显式/重试/直连三处使用。 | `crates/chat-runtime/src/tool_policy.rs`（`image_admission`、`resolve_turn_tool_policy`）；`TurnToolPolicy.kt`（`ImageAdmission`/`imageAdmissionPlan`）；`ChatViewModel.kt`（`explicitImageAdmission`）；`ChatScreen.kt`（`showImageEntry`/`canSubmitImage`）；`ChatViewModelPartsImages.kt`（`generateImageImpl`）；`strings.xml`/`values-en`（新增文案）。测试：Rust `tool_policy` 20 项（新增 `image_admission_gates_explicit_auto_and_native_direct_paths`，并更新 Gemini frozen 断言）；Kotlin `TurnToolPolicyTest` G11 FFI 用例。全量 Rust 886 / JVM 2692 通过。真机 UI（入口隐藏、banner）与真实 key 未实测。见 §10.10。 |
 | G12 | 已修（损坏契约修复；legacy 保持不冻结） | **损坏 / 不支持快照有修复出口**：非空但解析失败 / schema 不认识 → fail-closed，仅损坏态显示「重建工具契约」入口；切换会话或重建中禁用；重建用当前设置经 `agentSessionPlan` 生成新契约，先写库成功且仍在目标会话才装入内存；写库失败保持 fail-closed。legacy（空列 / 旧会话）仍不冻结、不显示损坏提示，也不强制迁移（保持既有语义）；损坏原始串在重建前原样保留便于诊断。 | Rust `tool_contract.rs`（repair/installRebuilt）+ `agentSessionPlan`；Kotlin `ChatViewModelPartsConversation.kt` 的 `rebuildAgentSessionImpl` + `ToolContractUx.kt` 薄适配；见 §10.8。 |
 | G13 | 部分已修 | **legacy 历史与新契约的交叉**（2026-12-31 后续已统一历史只发正文、不再回放 signed `read_link`；切换模型时一次性 `model_switch_context` 造成的头部变化仍在）：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
@@ -507,7 +507,7 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 - 本轮未改 legacy 语义：legacy 仍“不冻结、按当前开关”，不强制迁移为新契约（G12 只提供损坏契约的“重建契约”出口；是否给 legacy 首次打开自动补契约仍属产品决策）。
 - 真实 UI 验证仅 Android（JVM + 设备）；Swift 侧需在 Mac 按 `toolContractPlan` 接入记忆开关与修复入口并复测。
-- G3 原 intent 机制已消除（Round 14 审计：部分已修；剩余 URL/开关/预算/工具次数等非 intent 逐轮变化与真实 key A/B 未完成）；G11 已代码修复（Round 16 共享 `imageAdmission`，原生直连/显式/重试全部受契约门控；真机/真实 key 未验）；G10（记忆只注入最新 user 且不落库）仍未修；G14 已部分修复（Round 12/15 轮内预算闸门 + 单次结果字符预算；轮内摘要/压缩后 cache 观测未做）；真实 API key 的缓存/工具使用 A/B 仍未做。
+- G3 原 intent 机制已消除（Round 14 审计：部分已修；剩余 URL/开关/预算/工具次数等非 intent 逐轮变化与真实 key A/B 未完成）；G11 已代码修复（Round 16 共享 `imageAdmission`，原生直连/显式/重试全部受契约门控；真机/真实 key 未验）；G10 已部分修复（Round 20 历史 user 记忆按消息落盘回放，前缀跨轮稳定；侧存不进出备份、重装丢失回退旧行为；真实 key A/B 未做）；G14 已部分修复（Round 12/15/17/19 轮内预算 + 单次结果字符预算 + 本轮调用数 + 整轮累计字符预算；轮内摘要/压缩后 cache 观测未做）；真实 API key 的缓存/工具使用 A/B 仍未做。
 
 ### 10.9 G14 轮内工具预算闸门 + 单次结果字符预算（Round 12/15，Rust 共享；G14 部分修复）
 
@@ -532,8 +532,8 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 **测试**
 
-- Rust `tool_policy` 20 项（`tool_turn_budget_allows_tools_until_the_safety_reserve_is_reached` 覆盖未知/负窗口、10% 预留、边界、超窗、8k 下限以及 `resultCharBudget` 与 `maxToolCallsThisRound`；`image_admission_gates_explicit_auto_and_native_direct_paths` 覆盖 G11）。该用例现覆盖未知/负窗口、10% 预留、边界、超窗、8k 下限以及 `resultCharBudget`、`maxToolCallsThisRound`、`turnResultCharBudget`；Round 19 全量 Rust **886 passed**（`artifacts/r19-rust-full.log`）。
-- Kotlin `TurnToolPolicyTest` 的 G14 FFI 契约用例同样经 `toolPolicyPlan` 往返，并断言 `resultCharBudget`（12000/2000/6000）；Round 15 定向运行该测试类通过；Round 16 全量 JVM 240 suites / 2692 tests（含 G11 新用例）通过；Round 19 新增 `AgentLoopResilienceTest.cumulativeTurnResultBudgetStopsFurtherCallsInTheSameRound`，全量 JVM **240 suites / 2693 tests，0 failed / 13 skipped**（`artifacts/r19-jvm-full.log`），见 ARCHITECTURE。
+- Rust `tool_policy` 20 项（`tool_turn_budget_allows_tools_until_the_safety_reserve_is_reached` 覆盖未知/负窗口、10% 预留、边界、超窗、8k 下限以及 `resultCharBudget` 与 `maxToolCallsThisRound`；`image_admission_gates_explicit_auto_and_native_direct_paths` 覆盖 G11）。该用例现覆盖未知/负窗口、10% 预留、边界、超窗、8k 下限以及 `resultCharBudget`、`maxToolCallsThisRound`、`turnResultCharBudget`；Round 20 全量 Rust **887 passed**（`artifacts/r20-rust-full.log`）。
+- Kotlin `TurnToolPolicyTest` 的 G14 FFI 契约用例同样经 `toolPolicyPlan` 往返，并断言 `resultCharBudget`（12000/2000/6000）；Round 15 定向运行该测试类通过；Round 16 全量 JVM 240 suites / 2692 tests（含 G11 新用例）通过；Round 19 新增 `AgentLoopResilienceTest.cumulativeTurnResultBudgetStopsFurtherCallsInTheSameRound`，全量 JVM **240 suites / 2694 tests，0 failed / 13 skipped**（`artifacts/r20-jvm-full.log`），见 ARCHITECTURE。
 - 全量 Rust / JVM / 设备计数见 [ARCHITECTURE.md](ARCHITECTURE.md) §6。
 
 **边界 / 仍未做**
@@ -541,7 +541,7 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 - Round 12 只做“何时停止继续给工具”的预算闸门；**Round 15 已补单次工具结果的动态字符预算**（`resultCharBudget`，2000–12000）；**Round 17 补轮内调用数降级**（`maxToolCallsThisRound`，0–4，按剩余预算分档），独立搜索/抓取与 Flash 读链已接，超出本轮上限的工具调用不执行；**Round 19 补整轮累计结果字符预算**（`turnResultCharBudget`，4000–24000；未知窗口 `null`=无上限），按已执行结果长度扣减，耗尽后后续工具调用不执行（只限后续、不重写历史）。仍**没有**轮内摘要/压缩，也**没有**强制模型立即收尾（若预算拒绝但模型不产出文本，循环仍会走到 `maxRounds`）；Flash 读链另有 4000 字符固定上限。
 - `usedTokens` 是发送前本地估算（`ContextStats.usedTokens`），`liveToolHistoryTokens` 是当前轮临时工具历史；两者都不含本轮模型输出 token，10% 预留与 `3 chars/token` 的字符预算都是近似保护，不是硬保证。`resultCharBudget` 只约束下一次工具结果，不追溯裁剪已产生的历史。
 - iOS 需在每轮调用同一 `toolPolicyPlan` op，传入相同窗口/估算/临时历史：`allowTools=false` 时撤回全部工具；`resultCharBudget` 应用到每次工具结果（独立搜索/抓取与原生读链）；`maxToolCallsThisRound` 限制本轮实际执行（或声明后可执行）的工具调用数（与策略上限取小）；`turnResultCharBudget` 作为整轮累计结果字符预算（未知窗口 `null`=无上限），按已执行结果长度扣减并在耗尽后停止后续工具调用。未知窗口沿 12000 / 读链 4000 / 4 次旧上限。真实长网页 + 大历史场景仍需真实 key 验收。
-- G14 剩余：轮内摘要/压缩兜底、压缩后 cache 命中观测仍未修（单次结果字符预算已于 Round 15 补上）；G3 剩余非 intent 逐轮变化与真实 key A/B、G10 仍未修；G11 已于 Round 16 代码修复（真机/真实 key 未验）。
+- G14 剩余：轮内摘要/压缩兜底、压缩后 cache 命中观测仍未修（单次结果字符预算、本轮调用数与整轮累计预算已于 Round 15/17/19 补上）；G3 剩余非 intent 逐轮变化与真实 key A/B 未做；G10 已部分修复（Round 20 记忆回放；侧存不进备份、真实 key 缓存收益未验）；G11 已于 Round 16 代码修复（真机/真实 key 未验）。
 ### 10.10 G11 生图准入共享规则（Round 16，Rust 共享；已代码修复）
 
 > 触发：`完成所有任务为ios平台移植打好基础` Round 16。原 G11 问题：原生 Gemini 直连生图绕过 `imageGenerationAllowed`；显式生图模式/重试不受会话契约门控；入口只看图片 API 配置，会话后开图片 API 会出现面板与自动工具不一致。
@@ -562,11 +562,40 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 **测试**
 
-- Rust：`tool_policy::image_admission_gates_explicit_auto_and_native_direct_paths`（Gemini 允许/契约拒绝/独立图片 API/无路由）；`turn_policy_tests` 更新 frozen Gemini 断言为 `!native_gemini_turn`。全工作区 **886 passed**（core 138、runtime 650、core-ffi 98，`artifacts/r16-rust-full.log`）。
-- Kotlin：`TurnToolPolicyTest` 新增 G11 FFI 用例（显式/直连/自动、契约拒绝、route_unavailable）。Round 16 全量 **240 suites / 2692 tests**；Round 19 全量 **240 suites / 2693 tests，0 failed / 13 skipped**（`artifacts/r19-jvm-full.log`）。
+- Rust：`tool_policy::image_admission_gates_explicit_auto_and_native_direct_paths`（Gemini 允许/契约拒绝/独立图片 API/无路由）；`turn_policy_tests` 更新 frozen Gemini 断言为 `!native_gemini_turn`。全工作区 **887 passed**（core 138、runtime 651、core-ffi 98，`artifacts/r20-rust-full.log`）。
+- Kotlin：`TurnToolPolicyTest` 新增 G11 FFI 用例（显式/直连/自动、契约拒绝、route_unavailable）。Round 16 全量 **240 suites / 2692 tests**；Round 19 全量 **240 suites / 2694 tests，0 failed / 13 skipped**（`artifacts/r20-jvm-full.log`）。
 
 **边界 / 未验**
 
 - 已冻结快照不含 `image_generation` 时，本会话显式/重试/自动/直连均不可用，需新开对话启用；legacy 无快照会话维持旧行为（允许）。
 - 新增文案中文 `本对话未启用图片生成，需新开对话启用` / 英文 `Image generation is off for this chat; start a new chat to use it`。
 - 真机 UI（入口隐藏、banner、重试按钮）与真实 API key 未实测；iOS 需调同一 op，并在显式模式、重试、原生直连三处使用（`allowExplicit` / `allowNativeDirect`）。
+### 10.11 G10 记忆按消息落盘与回放（Round 20，Rust 共享规则 + 宿主侧存）
+
+> 触发：`完成所有任务为ios平台移植打好基础` Round 20。原 G10：记忆只注入最新 user 且不落库，下一轮该 user 恢复原文，导致上一轮交换落在缓存前缀之外（成本/性能，不是正确性）。
+
+**Rust 规则（`crates/chat-runtime/src/prompt_assembly.rs`）**
+
+- 请求新增 `memoryHistory: [{messageId, text}]`（缺省空；空白 text 忽略）。
+- 输出消息时：**历史 user** 若在 `memoryHistory` 中，则前缀其保存的 `text + "\n\n"`（字节稳定，跨轮不变）；**最新 user** 一律使用本轮 `memoryText`（空白则无前缀；重试/关闭记忆不会注入旧文本）；其他消息不变。
+- 输出新增 `memoryPrefixes: [{messageId, prefix}]`（本轮所有获得前缀的 user，顺序同消息）；旧 `memoryMessageId/memoryPrefix` 保留（值反映最新 user 实际前缀）。
+- 该规则不改变落库消息与 UI；只是请求装配时的确定性投影。
+
+**Kotlin 接线**
+
+- `ChatRepository.kt`：新增 `MemoryReplayStore`（应用私有 SharedPreferences `memory_replay_v1`，每个会话 JSON `messageId→text`；内存缓存；不进出备份/导出、不改 Room schema）。
+- `ChatViewModelPartsRequest.kt`：`PromptMemoryHistoryInput`/`PromptMemoryPrefix` 与两种请求 builder 的 `memoryHistory` 入参；Anthropic 路径按 `promptPlan.memoryPrefixes` 给 `preparedPath` 贴前缀（替换旧的单目标逻辑）；通用路径直接使用 `promptPlan.messages`；`memoryReplayHistoryImpl` / `rememberInjectedMemoryImpl` 适配。
+- `ChatViewModelPartsStreamAttempt.kt`：每轮先读取会话的 replay map（只含此前消息），解析出本轮 `memoryText` 后保存 `latestUser.id → memoryText`，再把 map 传给两种 builder。
+- `ChatViewModelPartsContextStats.kt`：`memoryWeight` 计入最新注入 + 历史回放文本（空白/未发送不计）。
+
+**测试**
+
+- Rust `prompt_assembly` 13 项（新增 `memory_history_replays_saved_prefixes_and_keeps_previous_turns_stable`：首轮/次轮/第三轮历史前缀字节相同、最新轮到当前值、重试取当前值、空白 history 忽略）；全量 Rust **887 passed**（core 138、runtime 651、core-ffi 98，`artifacts/r20-rust-full.log`）。
+- Kotlin `PromptAssemblyPlanTest` 新增 G10 FFI 用例；全量 JVM **240 suites / 2694 tests，0 failed / 13 skipped**（`artifacts/r20-jvm-full.log`）。
+
+**边界 / 未验**
+
+- replay 侧存是**缓存性质**：重装、换机、备份恢复、清数据后丢失 → 自动回退旧行为（只有最新 user 带记忆）；不写进备份/导出，也不改 Room schema。
+- 时间注记（`turnTailNote`）仍逐轮变化；压缩摘要仍作为头部 system 变化；真实长对话 `prompt_cache_hit_tokens` A/B 未做。
+- 消息/会话删除不会清理侧存条目（惰性残留，不影响正确性）；如需可后续加清理。
+- iOS 需传递相同的 `memoryHistory`、应用规则 `promptPlan` 输出 `memoryPrefixes` 贴前缀，并在宿主侧持久化 `(conversationId,messageId)→memoryText`。

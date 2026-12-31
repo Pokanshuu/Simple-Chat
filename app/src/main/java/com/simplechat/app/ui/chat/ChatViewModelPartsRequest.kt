@@ -90,6 +90,8 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
     today: java.time.LocalDate = java.time.LocalDate.now(),
     generateImageTool: Boolean = false,
     visualFollowUp: Attachment? = null,
+    /** G10: saved per-message memory texts replayed on earlier user messages. */
+    memoryHistory: Map<String, String> = emptyMap(),
 ): AnthropicRequest {
     skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
     val active = validCompaction(messages, compaction)
@@ -144,6 +146,7 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
             summary = active?.summary,
             officialDeepSeek = officialDeepSeek,
             memoryText = memoryText,
+            memoryHistory = memoryHistory.map { PromptMemoryHistoryInput(it.key, it.value) },
             messages = preparedPath.map { message ->
                 PromptMessageInput(
                     id = message.id,
@@ -162,16 +165,17 @@ internal suspend fun ChatViewModel.buildAnthropicRequestNowImpl(
         dateFromReminder = promptPlan.tailNote.dateFromReminder,
     )
     /*
-     * 跨对话记忆：与 OpenAI 通道同一策略 —— 只拼在**最后一条 user 消息**前，
-     * 历史与落库内容都不动。目标消息与分隔/空白规则由 Rust 计算，这里只把
-     * Rust 给出的前缀贴到目标消息上。
+     * 跨对话记忆（G10）：Rust `promptPlan` 给出本轮应该贴在每条 user 消息上的
+     * 前缀列表 `memoryPrefixes`：历史 user 回放它们发送时落下的同一段记忆
+     * （保持上一轮交换的前缀字节稳定，缓存可复用），最新 user 才用本轮记忆；
+     * 落库消息与历史保持原样。这里只按 messageId 把 Rust 给出的前缀贴上。
      */
-    val memoryTargetId = promptPlan.memoryMessageId
-        ?.takeIf { promptPlan.memoryPrefix.isNotEmpty() }
-    val path = if (memoryTargetId != null) {
+    val memoryPrefixes = promptPlan.memoryPrefixes.associate { it.messageId to it.prefix }
+    val path = if (memoryPrefixes.isNotEmpty()) {
         preparedPath.map { message ->
-            if (message.role == MessageRole.USER && message.id == memoryTargetId) {
-                message.copy(content = promptPlan.memoryPrefix + message.content)
+            val prefix = memoryPrefixes[message.id]
+            if (message.role == MessageRole.USER && prefix != null) {
+                message.copy(content = prefix + message.content)
             } else {
                 message
             }
@@ -405,6 +409,8 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
     visualFollowUp: Attachment? = null,
     apiStyle: ApiStyle = ApiStyle.OPENAI,
     toolsWouldBeOffered: Boolean = false,
+    /** G10: saved per-message memory texts replayed on earlier user messages. */
+    memoryHistory: Map<String, String> = emptyMap(),
 ): OutgoingRequest {
     skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
     /*
@@ -469,6 +475,7 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
             summary = active?.summary,
             research = research,
             memoryText = memoryText,
+            memoryHistory = memoryHistory.map { PromptMemoryHistoryInput(it.key, it.value) },
             messages = prepared.map { it.first },
             apiStyle = apiStyle.name,
             thinkingEnabled = options.thinkingEnabled,
@@ -554,6 +561,8 @@ internal data class PromptPlanRequest(
     val research: String = "",
     val officialDeepSeek: Boolean = false,
     val memoryText: String = "",
+    /** G10: per-message memory texts persisted from earlier turns. */
+    val memoryHistory: List<PromptMemoryHistoryInput> = emptyList(),
     val messages: List<PromptMessageInput> = emptyList(),
     /** G4: `OPENAI` (Chat Completions) only; other styles leave G4 inactive. */
     val apiStyle: String = "",
@@ -576,6 +585,20 @@ internal data class PromptMessagePlan(
     val hasAttachments: Boolean = false,
 )
 
+/** G10: memory text that a historical user message was sent with. */
+@Serializable
+internal data class PromptMemoryHistoryInput(
+    val messageId: String,
+    val text: String,
+)
+
+/** G10: prefix Rust applied to one user message in this plan. */
+@Serializable
+internal data class PromptMemoryPrefix(
+    val messageId: String,
+    val prefix: String,
+)
+
 @Serializable
 internal data class PromptTailNote(
     val includeDate: Boolean,
@@ -596,6 +619,8 @@ internal data class PromptPlan(
     val hasUser: Boolean = false,
     val memoryMessageId: String? = null,
     val memoryPrefix: String = "",
+    /** G10: every user message that received a memory prefix (history + latest). */
+    val memoryPrefixes: List<PromptMemoryPrefix> = emptyList(),
     val tailNote: PromptTailNote,
     /** G4 output: assistant id → replayable reasoning (own thinking or fallback). */
     val reasoningByMessageId: Map<String, String> = emptyMap(),
@@ -614,4 +639,15 @@ internal fun buildPromptPlan(request: PromptPlanRequest): PromptPlan {
     val raw = promptPlan(apiProfileJson.encodeToString(request))
         ?: error("Native prompt plan returned null")
     return apiProfileJson.decodeFromString(raw)
+}
+
+/** G10: read the saved memory texts for a conversation (empty = legacy behaviour). */
+internal fun ChatViewModel.memoryReplayHistoryImpl(conversationId: String): Map<String, String> =
+    repository.memoryReplay.load(conversationId)
+
+/** G10: remember the memory injected into one user message for future turns. */
+internal fun ChatViewModel.rememberInjectedMemoryImpl(conversationId: String, messageId: String?, memoryText: String) {
+    if (messageId != null && memoryText.isNotBlank()) {
+        repository.memoryReplay.save(conversationId, messageId, memoryText)
+    }
 }

@@ -362,12 +362,21 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
         text.also { memorySnapshot = it }
     }
     host.contextUsageTracker.recordInjectedMemory(generation, conversationId, latestUser?.id, memoryText)
+    /*
+     * G10: replay the memory saved for earlier user messages so their content stays
+     * identical across turns (the previous exchange remains in the prompt-cache
+     * prefix). The latest user always takes the current memoryText; after this
+     * turn it is persisted for replay once it becomes historical.
+     */
+    val memoryHistory = host.memoryReplayHistoryImpl(conversationId)
+    host.rememberInjectedMemoryImpl(conversationId, latestUser?.id, memoryText)
     if (extended) {
         val request = host.buildAnthropicRequestNowImpl(
             prefix, headContext, route, options, searchRoute == AgentSearchRoute.FLASH_NATIVE && !textOnly, textOnly, memoryText,
             today = turnDate,
             generateImageTool = imageToolEnabled && !textOnly,
             visualFollowUp = visualFollowUp,
+            memoryHistory = memoryHistory,
         )
         val hasAttachments = !textOnly && request.messages.any {
             it.role == "user" && it.content is kotlinx.serialization.json.JsonArray
@@ -482,6 +491,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             headContext, route, options, textOnly, memoryText, visualFollowUp,
             apiStyle = selectedApiStyle,
             toolsWouldBeOffered = toolsWouldBeOffered,
+            memoryHistory = memoryHistory,
         )
         /*
          * G4 (OpenAI Chat Completions + tools + thinking) lives in Rust

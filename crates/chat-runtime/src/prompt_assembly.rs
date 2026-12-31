@@ -11,8 +11,8 @@
 //! - `plan`: system blocks for OpenAI/Responses (`research`, model-switch,
 //!   composed system, recap), the single-string Anthropic system (including
 //!   the legacy `StringBuilder.appendLine` newline layout), outgoing messages
-//!   (sendable filter + cross-chat memory injected only into the last user
-//!   message), memory target/prefix for the Anthropic path, and the tail-note
+//!   (sendable filter + cross-chat memory injected into user messages), memory
+//!   prefix list for replay/cache stability, legacy memory target/prefix, and the tail-note
 //!   flag branch (official DeepSeek Anthropic strips date/weekday because
 //!   `latest_reminder` supplies them).
 //! - `openai_instructions_plan`: per-turn app-instruction order and the
@@ -23,7 +23,7 @@
 //! Wire contracts are camelCase JSON. Malformed JSON, non-object roots, wrong
 //! field types and unknown protocols return `None`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -168,6 +168,15 @@ struct PromptMessageInput {
     timeline: Option<String>,
 }
 
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct MemoryHistoryInput {
+    /// Id of the user message that received this memory text when it was sent.
+    message_id: String,
+    /// Memory text persisted for that message (G10 replay); blank entries are ignored.
+    text: String,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct PromptRequest {
@@ -183,6 +192,10 @@ struct PromptRequest {
     research: String,
     official_deep_seek: bool,
     memory_text: String,
+    /// G10: per-message memory texts persisted from earlier turns. Replaying the
+    /// same prefix keeps historical user messages byte-identical across turns
+    /// (the last turn's memory no longer disappears when the next turn is built).
+    memory_history: Vec<MemoryHistoryInput>,
     messages: Vec<PromptMessageInput>,
     /// G4: OpenAI Chat Completions needs historical `reasoning_content` when the
     /// current turn combines thinking with tools. Other protocols ignore these.
@@ -209,6 +222,13 @@ struct PromptMessageOutput {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct MemoryPrefixOutput {
+    message_id: String,
+    prefix: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct TailNote {
     include_date: bool,
     include_weekday: bool,
@@ -227,8 +247,13 @@ struct PromptOutput {
     anthropic_system: String,
     messages: Vec<PromptMessageOutput>,
     has_user: bool,
+    /// Legacy latest-user target/prefix (compatibility for hosts that still use it).
     memory_message_id: Option<String>,
     memory_prefix: String,
+    /// G10: every user message that received a memory prefix this request (latest
+    /// fallback plus replayed history). Historical entries are byte-stable across
+    /// turns so the prompt prefix up to the previous exchange stays cacheable.
+    memory_prefixes: Vec<MemoryPrefixOutput>,
     tail_note: TailNote,
     /// G4 plan: assistant id → replayable reasoning text (own thinking blocks
     /// first, persisted `reasoning` fallback; edited-only inherited chains are
@@ -460,34 +485,67 @@ pub fn plan(request_json: &str) -> Option<String> {
         summary,
     );
 
-    // The memory target is the latest user message in the ordered outgoing
-    // path (regardless of whether it turns out sendable). Only that message
-    // gets the memory prefix, and only while the memory text is non-blank.
+    // G10 memory placement:
+    // - earlier user messages replay the memory text persisted for exactly that
+    //   message id (byte-stable across turns, so the previous exchange stays in
+    //   the prompt-cache prefix);
+    // - the latest user message always uses the current memory text supplied by
+    //   the host (a retry after disabling/changing memory must not inject stale
+    //   text; the previous latest becomes "earlier" on the next turn and then
+    //   replays its saved text);
+    // - blank texts are ignored; no earlier user message ever receives the
+    //   latest turn's memory.
+    let history: HashMap<&str, &str> = request
+        .memory_history
+        .iter()
+        .filter(|item| !item.message_id.is_empty() && !item.text.trim().is_empty())
+        .map(|item| (item.message_id.as_str(), item.text.as_str()))
+        .collect();
+    let history_prefix = |text: &str| format!("{text}\n\n");
     let memory_message_id = request
         .messages
         .iter()
         .rev()
         .find(|message| message.role == "user")
         .map(|message| message.id.clone());
-    let memory_prefix = if request.memory_text.trim().is_empty() {
+    let latest_memory_prefix = if request.memory_text.trim().is_empty() {
         String::new()
     } else {
-        format!("{}\n\n", request.memory_text)
+        history_prefix(&request.memory_text)
     };
-
+    let mut memory_prefixes: Vec<MemoryPrefixOutput> = Vec::new();
+    let mut latest_applied_prefix = String::new();
     let mut messages = Vec::new();
     for message in &request.messages {
         if !message.sendable {
             continue;
         }
         let role = message_role(&message.role);
-        let applies_memory = role == "user"
-            && !memory_prefix.is_empty()
-            && memory_message_id.as_deref() == Some(message.id.as_str());
-        let text = if applies_memory {
-            format!("{memory_prefix}{}", message.content)
+        let is_latest_user = role == "user" && memory_message_id.as_deref() == Some(message.id.as_str());
+        let prefix = if role == "user" {
+            if is_latest_user {
+                latest_memory_prefix.clone()
+            } else if let Some(saved) = history.get(message.id.as_str()) {
+                history_prefix(saved)
+            } else {
+                String::new()
+            }
         } else {
+            String::new()
+        };
+        if !prefix.is_empty() {
+            if is_latest_user {
+                latest_applied_prefix = prefix.clone();
+            }
+            memory_prefixes.push(MemoryPrefixOutput {
+                message_id: message.id.clone(),
+                prefix: prefix.clone(),
+            });
+        }
+        let text = if prefix.is_empty() {
             message.content.clone()
+        } else {
+            format!("{prefix}{}", message.content)
         };
         messages.push(PromptMessageOutput {
             id: message.id.clone(),
@@ -496,6 +554,13 @@ pub fn plan(request_json: &str) -> Option<String> {
             has_attachments: role == "user" && message.has_attachments,
         });
     }
+    // Legacy single-target fields: keep the latest user as the target; its
+    // prefix reflects what was actually applied (replayed history wins).
+    let memory_prefix = if latest_applied_prefix.is_empty() {
+        latest_memory_prefix
+    } else {
+        latest_applied_prefix
+    };
     let has_user = messages.iter().any(|message| message.role == "user");
     let (
         reasoning_by_message_id,
@@ -524,6 +589,7 @@ pub fn plan(request_json: &str) -> Option<String> {
         has_user,
         memory_message_id,
         memory_prefix,
+        memory_prefixes,
         tail_note,
         reasoning_by_message_id,
         sendable_assistant_ids,

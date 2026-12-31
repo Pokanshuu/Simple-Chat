@@ -27,6 +27,7 @@ import com.simplechat.app.ui.chat.UiMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 // 本文件是 ChatRepository 的公开门面：成员签名与行为保持不变，实现见同包
 // ChatRepositoryParts/（含共享的顶层常量与预设对账逻辑）。
@@ -51,6 +52,13 @@ class ChatRepository(internal val db: AppDatabase, internal val context: Context
     internal val compactionDao = db.compactionDao()
 
     internal val drafts = db.draftDao()
+
+    /**
+     * G10: per-message injected memory (messageId → text) replayed on later turns so
+     * historical user messages stay byte-identical in the prompt prefix. Cache-only
+     * side storage: never part of exports/backups and never shown in the UI.
+     */
+    internal val memoryReplay = MemoryReplayStore(context)
 
     internal val attachmentRefs = db.attachmentRefDao()
 
@@ -352,4 +360,60 @@ class ChatRepository(internal val db: AppDatabase, internal val context: Context
         stream: DeepSeekShare.ShareStream,
         onProgress: (Float) -> Unit = {},
     ): String = importDeepSeekShareImpl(stream, onProgress)
+}
+
+/**
+ * G10 memory-replay sidecar.
+ *
+ * Stores each user message's injected memory text in app-private SharedPreferences
+ * (`memory_replay_v1`, one JSON object per conversation). Deliberately outside Room
+ * and the backup/export formats: if this cache is lost (reinstall/backup restore) the
+ * app simply falls back to the old behaviour (only the latest user gets memory).
+ * Reads are served from an in-memory cache; writes are synchronous to that cache and
+ * persisted with `apply()`.
+ */
+internal class MemoryReplayStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val cache = mutableMapOf<String, Map<String, String>>()
+
+    @Synchronized
+    fun load(conversationId: String): Map<String, String> {
+        if (conversationId.isBlank()) return emptyMap()
+        cache[conversationId]?.let { return it }
+        val raw = prefs.getString(conversationId, null) ?: return emptyMap()
+        val parsed = runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                obj.keys().forEach { key ->
+                    val text = obj.optString(key)
+                    if (text.isNotBlank()) put(key, text)
+                }
+            }
+        }.getOrDefault(emptyMap())
+        cache[conversationId] = parsed
+        return parsed
+    }
+
+    @Synchronized
+    fun save(conversationId: String, messageId: String, memoryText: String) {
+        if (conversationId.isBlank() || messageId.isBlank() || memoryText.isBlank()) return
+        val existing = load(conversationId)
+        if (existing[messageId] == memoryText) return
+        val updated = existing + (messageId to memoryText)
+        cache[conversationId] = updated
+        val obj = JSONObject()
+        updated.forEach { (key, value) -> obj.put(key, value) }
+        prefs.edit().putString(conversationId, obj.toString()).apply()
+    }
+
+    @Synchronized
+    fun clear(conversationId: String) {
+        if (conversationId.isBlank()) return
+        cache.remove(conversationId)
+        prefs.edit().remove(conversationId).apply()
+    }
+
+    private companion object {
+        const val PREFS_NAME = "memory_replay_v1"
+    }
 }

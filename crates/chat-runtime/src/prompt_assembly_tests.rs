@@ -563,3 +563,102 @@ fn g4_plan_is_inactive_outside_openai_chat_completions_or_without_thinking_tools
     assert_eq!(value["reasoningByMessageId"], json!({"a1": "r"}));
     assert_eq!(value["replayReasoning"], json!(false));
 }
+
+#[test]
+fn memory_history_replays_saved_prefixes_and_keeps_previous_turns_stable() {
+    // Turn 1: the latest user gets the current memory prefix.
+    let first = plan_value(json!({
+        "protocol": "OPENAI",
+        "memoryText": "M1",
+        "messages": [user_message("u1", "first", true)]
+    }));
+    assert_eq!(first["messages"][0]["text"], json!("M1\n\nfirst"));
+    assert_eq!(
+        first["memoryPrefixes"],
+        json!([{"messageId": "u1", "prefix": "M1\n\n"}])
+    );
+
+    // Turn 2: u1 replays the M1 it was sent with (not the new M2); u2 gets M2.
+    let second = plan_value(json!({
+        "protocol": "OPENAI",
+        "memoryText": "M2",
+        "memoryHistory": [{"messageId": "u1", "text": "M1"}],
+        "messages": [
+            user_message("u1", "first", true),
+            assistant_message("a1", "answer", true),
+            user_message("u2", "second", true)
+        ]
+    }));
+    assert_eq!(second["messages"][0]["text"], json!("M1\n\nfirst"));
+    assert_eq!(second["messages"][2]["text"], json!("M2\n\nsecond"));
+    assert_eq!(
+        second["memoryPrefixes"],
+        json!([
+            {"messageId": "u1", "prefix": "M1\n\n"},
+            {"messageId": "u2", "prefix": "M2\n\n"}
+        ])
+    );
+    assert_eq!(second["memoryMessageId"], json!("u2"));
+    assert_eq!(second["memoryPrefix"], json!("M2\n\n"));
+
+    // Turn 3: u1/u2 stay byte-identical to turn 2 (cache prefix survives); only
+    // the new u3 takes the current M3.
+    let third = plan_value(json!({
+        "protocol": "OPENAI",
+        "memoryText": "M3",
+        "memoryHistory": [
+            {"messageId": "u1", "text": "M1"},
+            {"messageId": "u2", "text": "M2"}
+        ],
+        "messages": [
+            user_message("u1", "first", true),
+            assistant_message("a1", "answer", true),
+            user_message("u2", "second", true),
+            assistant_message("a2", "reply", true),
+            user_message("u3", "third", true)
+        ]
+    }));
+    assert_eq!(third["messages"][0]["text"], second["messages"][0]["text"]);
+    assert_eq!(third["messages"][2]["text"], second["messages"][2]["text"]);
+    assert_eq!(third["messages"][4]["text"], json!("M3\n\nthird"));
+    assert_eq!(third["memoryMessageId"], json!("u3"));
+    assert_eq!(third["memoryPrefix"], json!("M3\n\n"));
+
+    // Retry / re-send of the same latest user after memory changed: the latest
+    // always uses the current memory text (no stale replay on the active turn).
+    let retry = plan_value(json!({
+        "protocol": "ANTHROPIC",
+        "memoryText": "M-new",
+        "memoryHistory": [{"messageId": "u2", "text": "M2"}],
+        "messages": [
+            user_message("u1", "first", true),
+            assistant_message("a1", "answer", true),
+            user_message("u2", "second", true)
+        ]
+    }));
+    assert_eq!(retry["messages"][2]["text"], json!("M-new\n\nsecond"));
+    assert_eq!(retry["memoryMessageId"], json!("u2"));
+    assert_eq!(retry["memoryPrefix"], json!("M-new\n\n"));
+    assert_eq!(
+        retry["memoryPrefixes"],
+        json!([{"messageId": "u2", "prefix": "M-new\n\n"}])
+    );
+
+    // Blank persisted memory is ignored: older user gets no prefix, latest uses current.
+    let blank = plan_value(json!({
+        "protocol": "OPENAI",
+        "memoryText": "M3",
+        "memoryHistory": [{"messageId": "u1", "text": "   "}],
+        "messages": [
+            user_message("u1", "first", true),
+            assistant_message("a1", "answer", true),
+            user_message("u2", "second", true)
+        ]
+    }));
+    assert_eq!(blank["messages"][0]["text"], json!("first"));
+    assert_eq!(blank["messages"][2]["text"], json!("M3\n\nsecond"));
+    assert_eq!(
+        blank["memoryPrefixes"],
+        json!([{"messageId": "u2", "prefix": "M3\n\n"}])
+    );
+}

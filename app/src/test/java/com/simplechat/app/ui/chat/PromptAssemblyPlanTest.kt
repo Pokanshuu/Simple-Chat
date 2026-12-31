@@ -32,6 +32,77 @@ class PromptAssemblyPlanTest {
     ) = PromptMessageInput(id, role, content, sendable, hasAttachments)
 
     @Test
+    fun `G10 memory history replays saved prefixes and keeps earlier turns byte-stable`() {
+        val second = buildPromptPlan(
+            PromptPlanRequest(
+                protocol = "OPENAI",
+                memoryText = "M2",
+                memoryHistory = listOf(PromptMemoryHistoryInput("u1", "M1")),
+                messages = listOf(
+                    message("u1", "user", "first"),
+                    message("a1", "assistant", "answer"),
+                    message("u2", "user", "second"),
+                ),
+            )
+        )
+        assertEquals("M1\n\nfirst", second.messages[0].text)
+        assertEquals("M2\n\nsecond", second.messages[2].text)
+        assertEquals(
+            listOf(PromptMemoryPrefix("u1", "M1\n\n"), PromptMemoryPrefix("u2", "M2\n\n")),
+            second.memoryPrefixes,
+        )
+
+        // Next turn: u1/u2 keep the exact text they were sent with; only u3 gets M3.
+        val third = buildPromptPlan(
+            PromptPlanRequest(
+                protocol = "ANTHROPIC",
+                memoryText = "M3",
+                memoryHistory = listOf(
+                    PromptMemoryHistoryInput("u1", "M1"),
+                    PromptMemoryHistoryInput("u2", "M2"),
+                ),
+                messages = listOf(
+                    message("u1", "user", "first"),
+                    message("a1", "assistant", "answer"),
+                    message("u2", "user", "second"),
+                    message("a2", "assistant", "reply"),
+                    message("u3", "user", "third"),
+                ),
+            )
+        )
+        assertEquals(second.messages[0].text, third.messages[0].text)
+        assertEquals(second.messages[2].text, third.messages[2].text)
+        assertEquals("M3\n\nthird", third.messages[4].text)
+        assertEquals("u3", third.memoryMessageId)
+        assertEquals("M3\n\n", third.memoryPrefix)
+        assertEquals(
+            listOf(
+                PromptMemoryPrefix("u1", "M1\n\n"),
+                PromptMemoryPrefix("u2", "M2\n\n"),
+                PromptMemoryPrefix("u3", "M3\n\n"),
+            ),
+            third.memoryPrefixes,
+        )
+
+        // Retry after memory changed: the active latest user takes the current text,
+        // not the older saved entry.
+        val retry = buildPromptPlan(
+            PromptPlanRequest(
+                protocol = "ANTHROPIC",
+                memoryText = "M-new",
+                memoryHistory = listOf(PromptMemoryHistoryInput("u2", "M2")),
+                messages = listOf(
+                    message("u1", "user", "first"),
+                    message("a1", "assistant", "answer"),
+                    message("u2", "user", "second"),
+                ),
+            )
+        )
+        assertEquals("M-new\n\nsecond", retry.messages[2].text)
+        assertEquals("M-new\n\n", retry.memoryPrefix)
+    }
+
+    @Test
     fun `anthropic plan composes system tail note and memory target`() {
         val plan = buildPromptPlan(
             PromptPlanRequest(

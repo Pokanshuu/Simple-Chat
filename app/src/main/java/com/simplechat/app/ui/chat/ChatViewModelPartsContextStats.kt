@@ -201,16 +201,24 @@ internal fun ChatViewModel.computeContextStatsImpl(input: StatsInput, previous: 
     }
     val runtimeWeight = runtimeTexts.filter { it.isNotBlank() }.sumOf { TokenEstimate.weight(it) }
 
-    // 跨对话记忆只在它真正被拼进最新一条 user 消息时计入；未发送的预取、旧消息残留都不算。
+    // 跨对话记忆（G10）：最新 user 用本轮注入的记忆；历史 user 回放发送时落下的
+    // 同一段记忆（repo 侧存 `memoryReplay`）。两者都按实际发送文本计入；未发送的
+    // 预取不算，当前记忆开关关闭时最新 user 不再注入（历史回放保持不变）。
     val latestOutgoingUserId = outgoing.lastOrNull { it.role == MessageRole.USER }?.id
     val injectedMemory = input.contextUsage.injectedMemory?.takeIf {
         it.conversationId == input.conversationId &&
             it.messageId == latestOutgoingUserId &&
             input.route.crossChatMemory && input.route.crossChatMemoryLimit > 0 && input.memoryEnabled
     }?.text
-    val memoryWeight = injectedMemory?.takeIf { it.isNotBlank() }?.let {
-        TokenEstimate.weight(it + "\n\n")
-    } ?: 0L
+    val replayMemory = memoryReplayHistoryImpl(input.conversationId.orEmpty())
+    val memoryTexts = outgoing.filter { it.role == MessageRole.USER }.mapNotNull { message ->
+        if (message.id == latestOutgoingUserId) {
+            injectedMemory?.takeIf { it.isNotBlank() }
+        } else {
+            replayMemory[message.id]?.takeIf { it.isNotBlank() }
+        }
+    }
+    val memoryWeight = memoryTexts.sumOf { TokenEstimate.weight(it + "\n\n") }
 
     // 工具声明 + 工具/运行时说明 + 会回传的历史工具块 + 本轮临时工具调用。
     val toolEstimate = estimateToolContext(
