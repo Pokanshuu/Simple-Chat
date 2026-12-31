@@ -9,6 +9,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 
+/**
+ * G14 per-tool-result character caps. The shared Rust `toolTurnBudget` op
+ * returns a `resultCharBudget` between [MinToolResultCharBudget] and
+ * [DefaultToolResultCharBudget]; hosts apply it to the evidence text of one
+ * tool call so a long page cannot consume the rest of the window. Unknown
+ * windows (or no budget callback) keep the legacy 12000-character cap.
+ */
+internal const val DefaultToolResultCharBudget = 12_000
+internal const val MinToolResultCharBudget = 2_000
+
 internal data class SearchAugmentation(
     val blocks: List<ReplyBlock> = emptyList(),
 ) {
@@ -34,6 +44,11 @@ internal class WebResearchSession(
     private val candidates = linkedMapOf<String, String>()
     private val searched = linkedSetOf<String>()
     private val fetched = linkedSetOf<String>()
+    /**
+     * Per-call evidence cap for the current round, set by the agent loop from
+     * the shared Rust `toolTurnBudget` op (G14). Bounds: 2000..12000 chars.
+     */
+    var resultCharBudget: Int = DefaultToolResultCharBudget
     // URL 识别/规范化/最多 6 个候选的规则在 Rust `tool_policy::web_candidate_urls`；
     // 这里只登记候选（网络抓取与重试仍留在 Kotlin）。
     private fun registerLinks(text: String) {
@@ -121,7 +136,7 @@ internal class WebResearchSession(
         if (result is ReplyBlock.SearchResult && result.failed || result is ReplyBlock.FetchResult && result.failed)
             return AgentToolOutcome(AgentToolStatus.FAILED, "The tool request failed; no evidence was obtained from this call.")
         val evidence = buildJsonArray {
-            var remaining = 12000
+            var remaining = resultCharBudget.coerceIn(MinToolResultCharBudget, DefaultToolResultCharBudget)
             for (url in urls.distinct()) {
                 val source = sources[url] ?: continue
                 val item = buildJsonObject {

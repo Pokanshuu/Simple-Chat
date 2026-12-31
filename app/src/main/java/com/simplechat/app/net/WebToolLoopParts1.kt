@@ -31,11 +31,12 @@ internal fun agentLoop(
     onSearchAnswerUnresolved: (() -> Unit)? = null,
     observe: (Int, String) -> Unit = { _, _ -> },
     /**
-     * G14: after each round the host re-evaluates the in-turn context budget.
-     * Returning false withdraws every tool for the remaining rounds (the model
-     * answers with the evidence already collected). Default allows everything.
+     * G14: evaluated at the start of each round. `allowTools=false` withdraws
+     * every tool for the remaining rounds (the model answers with the evidence
+     * already collected); `resultCharBudget` caps this round's tool-result
+     * evidence so one long page cannot consume the remaining window.
      */
-    budgetAllowsTools: (WebToolHistory) -> Boolean = { true },
+    turnBudget: (WebToolHistory) -> ToolTurnBudget = { ToolTurnBudget() },
     request: (WebToolHistory, Boolean, ((Int, JsonObject) -> Unit)?) -> Flow<StreamEvent>,
 ): Flow<StreamEvent> = flow {
     val policy = AgentHarnessPolicy()
@@ -47,7 +48,9 @@ internal fun agentLoop(
         history.round = round
         if (round == policy.maxRounds) history.phase = AgentRoundPhase.FINAL_ANSWER
         val state = runtime()
-        val budgetAllows = budgetAllowsTools(history)
+        val budget = turnBudget(history)
+        val budgetAllows = budget.allowTools
+        session?.resultCharBudget = budget.resultCharBudget
         if (!budgetAllows) {
             history.transcript.add(AgentTranscriptEvent(
                 kind = AgentTranscriptKind.STATE_CHANGE,

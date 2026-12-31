@@ -8,10 +8,12 @@ import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ImageGenerationIntent
+import com.simplechat.app.net.ToolTurnBudget
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -168,14 +170,15 @@ internal fun resolveTurnToolPolicyPlan(
  * offered given the model window, the pre-turn prompt estimate and the live
  * tool history already accumulated in this turn. The Rust rule reserves 10% of
  * the window (at least 1024 tokens) for the next model answer; an unknown
- * window (<= 0) preserves the old "allow" behaviour. Swift calls the same
- * `toolPolicyPlan` op — no new FFI export.
+ * window (<= 0) preserves the old "allow" behaviour. It also returns
+ * `resultCharBudget` (2000..12000 chars) for capping the next tool result.
+ * Swift calls the same `toolPolicyPlan` op — no new FFI export.
  */
-internal fun toolTurnBudgetAllowsTools(
+internal fun toolTurnBudget(
     windowTokens: Int,
     usedTokens: Int,
     liveToolHistoryTokens: Int,
-): Boolean {
+): ToolTurnBudget {
     val request = buildJsonObject {
         put("op", "toolTurnBudget")
         put("windowTokens", windowTokens)
@@ -184,6 +187,15 @@ internal fun toolTurnBudgetAllowsTools(
     }
     val raw = toolPolicyPlan(request.toString())
         ?: error("Native tool budget plan returned null")
-    return apiProfileJson.parseToJsonElement(raw).jsonObject
-        .getValue("allowTools").jsonPrimitive.boolean
+    val plan = apiProfileJson.parseToJsonElement(raw).jsonObject
+    return ToolTurnBudget(
+        allowTools = plan.getValue("allowTools").jsonPrimitive.boolean,
+        resultCharBudget = plan.getValue("resultCharBudget").jsonPrimitive.int,
+    )
 }
+
+internal fun toolTurnBudgetAllowsTools(
+    windowTokens: Int,
+    usedTokens: Int,
+    liveToolHistoryTokens: Int,
+): Boolean = toolTurnBudget(windowTokens, usedTokens, liveToolHistoryTokens).allowTools

@@ -150,6 +150,17 @@ internal data class AgentHarnessPolicy(
     val maxToolCallsPerRound: Int = 4,
 )
 
+/**
+ * G14 per-round tool budget from the shared Rust `toolTurnBudget` op:
+ * - [allowTools] false withdraws every tool for the rest of the turn;
+ * - [resultCharBudget] caps the evidence text of each tool result in this round
+ *   (host-side trim; 2000..12000 chars, 12000 when the window is unknown).
+ */
+internal data class ToolTurnBudget(
+    val allowTools: Boolean = true,
+    val resultCharBudget: Int = DefaultToolResultCharBudget,
+)
+
 internal enum class AgentTranscriptKind {
     MODEL_TURN,
     TOOL_CALL,

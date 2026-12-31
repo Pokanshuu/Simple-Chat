@@ -309,5 +309,13 @@ class TurnToolPolicyTest {
         assertTrue(toolTurnBudgetAllowsTools(windowTokens = 8_000, usedTokens = 6_000, liveToolHistoryTokens = 500))
         // Unknown window keeps the historical allow (host cannot compute a budget).
         assertTrue(toolTurnBudgetAllowsTools(windowTokens = 0, usedTokens = 999_999, liveToolHistoryTokens = 999_999))
+
+        // G14 result cap: plenty of slack keeps the legacy 12k chars; at the
+        // reserve it floors at 2k; partial slack shrinks proportionally (2k
+        // tokens of slack -> 6k chars); unknown windows stay at 12k.
+        assertEquals(12_000, toolTurnBudget(100_000, 50_000, 20_000).resultCharBudget)
+        assertEquals(12_000, toolTurnBudget(0, 999_999, 999_999).resultCharBudget)
+        assertEquals(2_000, toolTurnBudget(100_000, 85_000, 5_000).resultCharBudget)
+        assertEquals(6_000, toolTurnBudget(100_000, 85_000, 3_000).resultCharBudget)
     }
 }

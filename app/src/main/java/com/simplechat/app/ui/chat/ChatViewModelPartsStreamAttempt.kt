@@ -28,6 +28,8 @@ import com.simplechat.app.net.shouldRestartForSearchSwitch
 import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.AgentToolOutcome
 import com.simplechat.app.net.AgentToolStatus
+import com.simplechat.app.net.DefaultToolResultCharBudget
+import com.simplechat.app.net.ToolTurnBudget
 import com.simplechat.app.net.diagnosticToken
 import com.simplechat.app.net.agentLoop
 import com.simplechat.app.net.ImageGenerationIntent
@@ -210,6 +212,13 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
     } else null
     val nativeQueries = mutableSetOf<String>()
     val pageUrls = toolPolicy.readablePageUrls
+    /*
+     * G14: per-result char cap from the shared Rust `toolTurnBudget` op for the
+     * current round. The agent loop's turnBudget callback updates it at the start
+     * of each round; before the first round / unknown windows it stays at the
+     * legacy 12000-char cap. Native Flash lookups also respect the tighter cap.
+     */
+    var liveToolResultCharBudget = DefaultToolResultCharBudget
     suspend fun lookupThroughFlash(input: String, fetch: Boolean): AgentToolOutcome {
         return if (nativeQueries.size >= 3 || !nativeQueries.add(if (fetch) input else input.lowercase())) {
             AgentToolOutcome(AgentToolStatus.BUDGET_EXCEEDED, "Web request already attempted or budget exhausted.")
@@ -279,11 +288,11 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             }
             if (completed == true && !lookupFailed && fetch &&
                 blocks.filterIsInstance<ReplyBlock.FetchResult>().any { !it.failed } && lookupSummary.snapshot.content.isNotBlank()) {
-                AgentToolOutcome.success(lookupSummary.snapshot.content.take(4000) + "\nSource: $input")
+                AgentToolOutcome.success(lookupSummary.snapshot.content.take(minOf(4000, liveToolResultCharBudget)) + "\nSource: $input")
             } else if (!fetch && completed == true && !lookupFailed && com.simplechat.app.net.hasSuccessfulWebSearch(blocks)) {
                 val sources = blocks.filterIsInstance<ReplyBlock.SearchResult>().flatMap { it.results }
                     .distinctBy { it.url }.take(12)
-                AgentToolOutcome.success(lookupSummary.snapshot.content.take(4000) + "\nSources:\n" + sources.joinToString("\n") {
+                AgentToolOutcome.success(lookupSummary.snapshot.content.take(minOf(4000, liveToolResultCharBudget)) + "\nSources:\n" + sources.joinToString("\n") {
                     "${it.url} ${it.title.orEmpty().take(160)} ${it.snippet.orEmpty().take(300)}"
                 })
             } else if (completed != true || lookupFailed || blocks.any {
@@ -313,16 +322,17 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
      * G14: in-turn tool budget. `contextStats.usedTokens` is the prompt estimate
      * before this turn; `liveToolHistoryTokens(history)` is the tool history
      * accumulated inside this turn. Rust decides whether another round may
-     * still offer tools (10% window reserve) — iOS uses the same toolPolicyPlan op.
+     * still offer tools (10% window reserve) and the per-result character cap
+     * (`resultCharBudget`, 2000..12000) — iOS uses the same toolPolicyPlan op.
      */
     val toolBudgetWindowTokens = host.contextStats.windowTokens
     val toolBudgetBaseTokens = host.contextStats.usedTokens
-    val budgetAllowsTools: (WebToolHistory) -> Boolean = { history ->
-        toolTurnBudgetAllowsTools(
+    val turnBudget: (WebToolHistory) -> ToolTurnBudget = { history ->
+        toolTurnBudget(
             windowTokens = toolBudgetWindowTokens,
             usedTokens = toolBudgetBaseTokens,
             liveToolHistoryTokens = liveToolHistoryTokens(history),
-        )
+        ).also { liveToolResultCharBudget = it.resultCharBudget }
     }
     fun resolveSearchAnswerFailure() {
         discardStaleSearchAnswer()
@@ -366,7 +376,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             webSession, selectedApiStyle, runImageTool, searchThroughFlash, fetchThroughFlash,
             runtime = ::runtimeState, onSearchAnswerRetry = { discardStaleSearchAnswer() },
             onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
-            budgetAllowsTools = budgetAllowsTools,
+            turnBudget = turnBudget,
         ) { history, offer, _ ->
             activeHistory = history
             host.contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
@@ -505,7 +515,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             webSession, selectedApiStyle, runImageTool, searchThroughFlash, fetchThroughFlash,
             runtime = loopRuntime, onSearchAnswerRetry = { discardStaleSearchAnswer() },
             onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
-            budgetAllowsTools = budgetAllowsTools,
+            turnBudget = turnBudget,
         ) { history, offer, onOutput ->
             activeHistory = history
             host.contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
