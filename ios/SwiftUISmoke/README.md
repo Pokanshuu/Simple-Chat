@@ -1,7 +1,7 @@
 # SwiftUI smoke（离线、待 Mac 验收）
 
 最小 SwiftUI 端到端样例：Rust `chat-core-ffi` 静态库 → XCFramework → UniFFI 生成的 Swift 绑定 →
-SwiftUI 一次点击跑 5 组**纯函数、无状态、不触网/不读写文件**的核心调用：
+SwiftUI 一次点击跑 8 组**纯函数、无状态、不触网/不读写文件**的核心调用：
 
 | # | 调用 | 验证内容 |
 | --- | --- | --- |
@@ -10,11 +10,14 @@ SwiftUI 一次点击跑 5 组**纯函数、无状态、不触网/不读写文件
 | 3 | `resolveModelInfo` | 模型能力注册表解析：DEEPSEEK 内置 `deepseek-flash` 的 vision/thinking/window/wire |
 | 4 | `deepseekShareId` | DeepSeek 分享链接 → id；`http` 链接被拒绝 |
 | 5 | `toolDefinitionsPlan` | 共享工具契约：wire 名称 / client 工具集 / web 工具定义数量 |
+| 6 | `toolPolicyPlan`（G11 `imageAdmission`） | 生图准入共享规则：原生 Gemini 路由 + 契约允许 → `allowExplicit`/`allowNativeDirect` 为 true；契约拒绝 → 两者 false 且 `reason=contract_denied` |
+| 7 | `toolPolicyPlan`（G14/G17 `toolTurnBudget`） | 轮内预算：100k 窗口、85k used + 3k live → 剩余 12k、`allowTools=true`、`resultCharBudget=6000`、`maxToolCallsThisRound=3` |
+| 8 | `toolContractPlan`（G8/G12） | 记忆契约：快照允许 + 全局/会话开启 + limit=5 + 有预取 → `memoryAllowed=true`、`memoryUi.checked=true`、`injectionPlan=USE_PREFETCHED` |
 
-当前绑定快照：`259` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）；本样例只使用其中 5 个顶层函数，不涉及对象的 `feed`/`finish`/`free` 生命周期。完整盘点和生命周期见 [docs/IOS-PORT-PLAN.md](../../docs/IOS-PORT-PLAN.md)，开发说明见 [docs/IOS.md](../../docs/IOS.md)。
+当前绑定快照：`259` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）；本样例只使用其中 7 个顶层函数（8 组调用），不涉及对象的 `feed`/`finish`/`free` 生命周期。完整盘点和生命周期见 [docs/IOS-PORT-PLAN.md](../../docs/IOS-PORT-PLAN.md)，开发说明见 [docs/IOS.md](../../docs/IOS.md)。
 
 <!-- ios-ffi-summary: top-level=259 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
-<!-- ios-ffi-refs: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, ModelCatalog -->
+<!-- ios-ffi-refs: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, toolPolicyPlan, toolContractPlan, ModelCatalog -->
 
 当前状态：**脚本 + 生成绑定 + SwiftUI 源码已完成；Swift 编译、XCFramework 构建与模拟器/真机运行必须在 macOS + Xcode 上完成，尚未验收**。在 Windows/Linux 上可以先跑下面的静态契约检查。
 
@@ -38,7 +41,7 @@ binding: top-level=259 objects=10 object-methods=39 records=35 enums=16 error-en
 - 本页的 `ios-ffi-summary` 与绑定计数一致；
 - `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory`（259 个顶层函数，按 19 个领域）、`ios-ffi-objects`（10 对象 / 39 方法）、`ios-ffi-types`（35 record / 11 普通 enum / 5 错误 enum）与绑定完全一致；
 - 各文档 `ios-ffi-refs` 标记里的名称都是存在的 Swift UniFFI 导出/类型/对象方法；
-- `ChatCoreSmokeView.swift` 的 `ios-smoke-contract` 标记列出的 5 个顶层函数都存在且确实被调用，没有未声明的绑定函数调用，并保留 `SWIFT_UNIFFI_SMOKE_PASS` 输出标记。
+- `ChatCoreSmokeView.swift` 的 `ios-smoke-contract` 标记列出的 7 个顶层函数都存在且确实被调用，没有未声明的绑定函数调用，并保留 `SWIFT_UNIFFI_SMOKE_PASS` 输出标记。
 
 > 修改约定：新增/删除 smoke 调用时同步更新 Swift 文件里的 `// ios-smoke-contract: ...`；Rust FFI 变化后先 `bash scripts/gen-bindings.sh`，再更新 `docs/IOS-PORT-PLAN.md` 的清单/计数和本页的 `ios-ffi-summary`，最后复跑脚本。正式 API 权威永远是重新生成的 `bindings/swift/ChatCoreFFI.swift`。
 
@@ -82,11 +85,14 @@ contextStats=window:128000,used:1164,total:1074,threshold:96000
 model=deepseek-flash,DeepSeek V4.1 Flash,window:1000000,vision:true,thinking:true
 shareId=Example_123
 tools=[simplechat_independent_search, simplechat_independent_fetch, generate_image]
+g11=explicit:true,native:true,denied:false
+g14=allow:true,remaining:12000,resultChars:6000,maxCalls:3
+g12=memoryAllowed:true,checked:true,plan:USE_PREFETCHED
 ```
 
 - 无报错弹窗；`CatalogError.InvalidListing` / `CatalogError.MissingCollection` 为 UniFFI 生成类型，`import Foundation` 的 `JSONSerialization` 能解析 `contextStatsPlan` / `toolDefinitionsPlan` 的返回 JSON。
 - 如果任一前置断言失败，Swift `precondition` 会在调试构建中停在该行（输出不会出现 `SWIFT_UNIFFI_SMOKE_PASS`）；`parseModelListing` 抛错时界面显示 `CatalogError: ...`。把 Xcode 断言行号、模拟器/真机型号与截图一起记录后再判定失败原因。
-- `contextStatsPlan` 与 `toolDefinitionsPlan` 的 fixture/期望值来自 Rust 契约测试（`context_stats_plan_derive_and_preset_split_wire_json_and_null_semantics`、`tool_definitions_and_anthropic_stream_wire_contracts`）；如果 Rust 规则有意变更，先更新 Rust 测试与这些期望值，再更新本页与 smoke。
+- `contextStatsPlan` / `toolDefinitionsPlan` 的 fixture 来自 Rust 契约测试；第 6–8 组 fixture 来自共享规则当前实现（`tool_policy::image_admission` / `tool_turn_budget`、`tool_contract::plan`，与 `TurnToolPolicyTest`、Rust `tool_policy` / `tool_contract` 测试同值）。如果 Rust 规则有意变更，先更新 Rust 测试与这些期望值，再更新本页与 smoke。
 
 ## 5. 已知限制（验收时注意）
 

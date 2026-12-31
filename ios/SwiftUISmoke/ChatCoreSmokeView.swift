@@ -9,10 +9,12 @@ import SwiftUI
 ///
 /// The smoke is offline and file-free: it only calls pure, synchronous FFI
 /// entry points (model listing, context stats, model registry, DeepSeek share
-/// id, tool definitions). `scripts/check_ios_smoke_contract.py` keeps this
-/// list and `docs/IOS-PORT-PLAN.md` in sync with the generated Swift binding.
+/// id, tool definitions, shared tool policy ops for G11 image admission and
+/// G14/G17 turn budget, and the G8/G12 tool-contract plan).
+/// `scripts/check_ios_smoke_contract.py` keeps this list and
+/// `docs/IOS-PORT-PLAN.md` in sync with the generated Swift binding.
 struct ChatCoreSmokeView: View {
-    // ios-smoke-contract: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan
+    // ios-smoke-contract: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, toolPolicyPlan, toolContractPlan
     @State private var output = "Tap to run the shared Rust core smoke"
 
     private let listing = """
@@ -149,6 +151,45 @@ struct ChatCoreSmokeView: View {
             )
             precondition(webToolCount == 2, "toolDefinitionsPlan webToolDefinitions")
 
+            // 6. G11 shared image admission: the frozen image_generation contract
+            //    gates explicit mode, automatic tool and native Gemini direct turns.
+            let admissionRequest = """
+            {"op":"imageAdmission","providerId":"CUSTOM","baseUrl":"https://gateway.example/v1","modelId":"gemini-2.5-flash-image","apiStyle":"ANTHROPIC","imageGenApi":{"enabled":false,"modelId":"","nativeResponsesEnabled":true},"imageGenerationAllowed":true,"question":"帮我生成一张图片"}
+            """
+            let admission = jsonObject(toolPolicyPlan(requestJson: admissionRequest))
+            precondition(admission?["allowExplicit"] as? Bool == true, "toolPolicyPlan imageAdmission allowExplicit")
+            precondition(admission?["allowNativeDirect"] as? Bool == true, "toolPolicyPlan imageAdmission allowNativeDirect")
+            precondition(admission?["reason"] as? String == "ok", "toolPolicyPlan imageAdmission reason")
+            let deniedRequest = """
+            {"op":"imageAdmission","providerId":"CUSTOM","baseUrl":"https://gateway.example/v1","modelId":"gemini-2.5-flash-image","apiStyle":"ANTHROPIC","imageGenApi":{"enabled":false,"modelId":"","nativeResponsesEnabled":true},"imageGenerationAllowed":false,"question":"帮我生成一张图片"}
+            """
+            let denied = jsonObject(toolPolicyPlan(requestJson: deniedRequest))
+            precondition(denied?["allowExplicit"] as? Bool == false, "toolPolicyPlan imageAdmission denied allowExplicit")
+            precondition(denied?["allowNativeDirect"] as? Bool == false, "toolPolicyPlan imageAdmission denied allowNativeDirect")
+            precondition(denied?["reason"] as? String == "contract_denied", "toolPolicyPlan imageAdmission denied reason")
+
+            // 7. G14/G17 turn budget: 100k window, 85k used + 3k live leaves
+            //    12k tokens (10k reserve): tools allowed, 6k chars per result,
+            //    at most 3 tool calls this round.
+            let budgetRequest = """
+            {"op":"toolTurnBudget","windowTokens":100000,"usedTokens":85000,"liveToolHistoryTokens":3000}
+            """
+            let budget = jsonObject(toolPolicyPlan(requestJson: budgetRequest))
+            precondition(budget?["allowTools"] as? Bool == true, "toolPolicyPlan toolTurnBudget allowTools")
+            precondition(budget?["remainingTokens"] as? Int == 12000, "toolPolicyPlan toolTurnBudget remainingTokens")
+            precondition(budget?["resultCharBudget"] as? Int == 6000, "toolPolicyPlan toolTurnBudget resultCharBudget")
+            precondition(budget?["maxToolCallsThisRound"] as? Int == 3, "toolPolicyPlan toolTurnBudget maxToolCallsThisRound")
+
+            // 8. G8/G12 tool-contract plan: memory allowed + prefetched result
+            //    reused only while the gate still passes.
+            let contractRequest = """
+            {"snapshotAllowsMemory":true,"invalid":false,"globalEnabled":true,"conversationEnabled":true,"limit":5,"hasPrefetched":true}
+            """
+            let contract = jsonObject(toolContractPlan(requestJson: contractRequest))
+            precondition(contract?["memoryAllowed"] as? Bool == true, "toolContractPlan memoryAllowed")
+            precondition((contract?["memoryUi"] as? [String: Any])?["checked"] as? Bool == true, "toolContractPlan memoryUi.checked")
+            precondition(contract?["injectionPlan"] as? String == "USE_PREFETCHED", "toolContractPlan injectionPlan")
+
             output = """
             SWIFT_UNIFFI_SMOKE_PASS
             ids=[\(catalog.ids.joined(separator: ", "))]
@@ -158,6 +199,9 @@ struct ChatCoreSmokeView: View {
             model=\(model.id),\(model.displayName),window:\(model.contextWindow),vision:\(model.supportsVision),thinking:\(model.supportsThinking)
             shareId=\(shareId ?? "nil")
             tools=[\(clientToolNames.joined(separator: ", "))]
+            g11=explicit:\(admission?["allowExplicit"] as? Bool ?? false),native:\(admission?["allowNativeDirect"] as? Bool ?? false),denied:\(denied?["allowExplicit"] as? Bool ?? true)
+            g14=allow:\(budget?["allowTools"] as? Bool ?? false),remaining:\(budget?["remainingTokens"] as? Int ?? 0),resultChars:\(budget?["resultCharBudget"] as? Int ?? 0),maxCalls:\(budget?["maxToolCallsThisRound"] as? Int ?? 0)
+            g12=memoryAllowed:\(contract?["memoryAllowed"] as? Bool ?? false),checked:\((contract?["memoryUi"] as? [String: Any])?["checked"] as? Bool ?? false),plan:\(contract?["injectionPlan"] as? String ?? "nil")
             """
         } catch let error as CatalogError {
             output = "CatalogError: \(error)"

@@ -60,6 +60,8 @@ REQUIRED_SMOKE_APIS = (
     "resolveModelInfo",
     "deepseekShareId",
     "toolDefinitionsPlan",
+    "toolPolicyPlan",
+    "toolContractPlan",
 )
 
 SUMMARY_KEYS = (

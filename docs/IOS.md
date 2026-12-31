@@ -57,7 +57,7 @@ inventory: ...
 2. 同文档 `ios-ffi-objects` 块完整列出 10 个对象及其 39 个方法，`ios-ffi-types` 块完整列出 35 record / 11 普通 enum / 5 错误 enum；
 3. 本文、`docs/IOS-PORT-PLAN.md`、`ios/SwiftUISmoke/README.md` 三处 `ios-ffi-summary` 的计数与绑定一致；
 4. 各文档 `ios-ffi-refs` 标记里的顶层函数/对象/类型/`Object.method` 都存在于绑定，且在文档正文中被提到；
-5. `ChatCoreSmokeView.swift` 的 `// ios-smoke-contract: ...` 标记里 5 个顶层函数都存在、确实被调用，且不存在未声明的绑定函数调用；文件保留 `SWIFT_UNIFFI_SMOKE_PASS` 输出。
+5. `ChatCoreSmokeView.swift` 的 `// ios-smoke-contract: ...` 标记里 7 个顶层函数（含 `toolPolicyPlan` 的 G11/G14–G17 与 `toolContractPlan` 的 G8/G12）都存在、确实被调用，且不存在未声明的绑定函数调用；文件保留 `SWIFT_UNIFFI_SMOKE_PASS` 输出。
 
 > 修改约定：任何 Rust FFI 变化 → 先重新生成绑定（§2.2）→ 更新 `docs/IOS-PORT-PLAN.md` 清单/计数与三处 `ios-ffi-summary` → 复跑本脚本。新增 smoke 调用同时更新 `// ios-smoke-contract: ...`。脚本失败时按 `FAIL:` 行修正，不要绕过。
 
