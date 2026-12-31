@@ -141,7 +141,7 @@ messageRewriteTimelineReasoning — 用编辑后的 reasoning 重写 timeline
 messageRewriteTimelineText — 用编辑后的 text 重写 timeline answer 文本块
 messageShouldAttachVisualFollowUp — 仅最新无图 user 消息附加 visual follow-up
 promptInstructionsPlan — 每轮 OpenAI/Responses app instructions 与插入位置
-promptPlan — 提示词与请求装配（system 块/Anthropic system/消息过滤/记忆注入/尾注）
+promptPlan — 提示词与请求装配（system 块/Anthropic system/消息过滤/记忆注入/尾注/G4 reasoning 计划）。G10：输入 `memoryHistory:[{messageId,text}]` 回放历史 user 的已注入记忆（字节稳定），最新 user 用当前 `memoryText`；输出 `memoryPrefixes:[{messageId,prefix}]`（旧 `memoryMessageId/memoryPrefix` 保留兼容）
 replyTimelinePlan — 回复 blocks → timeline steps / answer markdown / sources
 requestOrderingPlan — active-path 发送顺序与压缩适用
 timeContextBuildNote — 按 host 提供的 pieces 组装完整时间尾注
@@ -153,7 +153,7 @@ titleDerived — 首条 user 消息推导兜底标题
 titleIsAuto — 是否本地化自动标题
 titlePlan — 本地/内联标题生成计划（action: skip / mark / generate）
 toolContextPlan — 下一轮工具声明/指令 token 统计
-toolPolicyPlan — 运行时工具门控 + live 工具历史 token 统计
+toolPolicyPlan — 共享工具政策 op 集合（camelCase JSON，不新增 FFI 导出）：`runtimeState`（运行时工具门控）、`liveToolHistoryTokens`（轮内工具历史估算）、`toolTurnBudget`（G14：`allowTools`/`remainingTokens`/`reserveTokens`/`resultCharBudget`/`maxToolCallsThisRound`/`turnResultCharBudget`/`compactToolHistory`/`keepRecentToolResults`/`oldToolResultCharLimit`）、`imageAdmission`（G11：`allowExplicit`/`allowAutoTool`/`allowNativeDirect`/`contractAllowed`/`routeAvailable`/`reason`）。字段公式与 iOS 应用方式见 TOOLS-CONTEXT §10.9–10.11
 userContentJson — 用户消息 content JSON（文本 + 附件）
 # 4. 工具契约与流式事件解析（9）
 anthropicStreamDecodePayload — Anthropic SSE `data` payload → events / done / ignore JSON
