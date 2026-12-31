@@ -92,7 +92,12 @@ import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.surfaceShadow
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
+import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.GlassForeground
+import com.simplechat.app.ui.theme.floatingSurface
+import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.tokens.AppTheme
+import com.simplechat.app.data.InterfaceControl
 
 
 
@@ -196,13 +201,28 @@ fun HistoryDrawerContent(
     val dark = LocalIsDarkTheme.current
     /*
      * 底栏按钮底色：浅色 card（白），深色 card 混 7% 白略微提亮。
-     * 普通态胶囊 / 圆钮与多选态卡片共用同一个颜色，切换时底部视觉重量一致。
+     * 普通态胶囊 / 圆钮以它为底色（可再按高级选项叠加不透明度 / 亚克力 /
+     * 主题色），多选态卡片保持实色；切换时底部视觉重量一致。
      */
     val footerTint = drawerFooterTint(colors.card, dark)
     /*
+     * 底栏三个按钮（设置 / 收藏 / 新对话）和输入栏、菜单等悬浮控件走同一套
+     * 规则：底色 = footerTint 经「界面 → 高级选项 → 侧边栏底部按钮」行的
+     * 不透明度 / 主题色处理；再经 floatingGlassBackground 叠加亚克力
+     * （模糊源/混色/噪点）。三列全不生效时 surface alpha=1，函数直接退化为
+     * 原先的实色卡片；全局亚克力关闭时也一样。
+     */
+    val footerSurfaceColor = floatingSurface(footerTint, InterfaceControl.SIDEBAR_FOOTER)
+    val footerGlass = Modifier.floatingGlassBackground(
+        base = footerTint,
+        control = InterfaceControl.SIDEBAR_FOOTER,
+        surface = footerSurfaceColor,
+        source = LocalBackdropSource.current,
+    )
+    /*
      * 与输入栏同一个投影族（shadow.panel：16dp 大范围、5%/8% 淡黑 + 2dp 贴边层）。
-     * 顺序必须是 surfaceShadow → clip → background：投影挂在形状外侧，先画影子再
-     * 画不透明的按钮底色，才不会从按钮内部透出来。投影分别挂在胶囊、圆钮、多选
+     * 顺序必须是 surfaceShadow → clip → 底色：投影挂在形状外侧，先画影子再
+     * 画按钮底色（实色或玻璃），才不会从按钮内部透出来。投影分别挂在胶囊、圆钮、多选
      * 卡片上，不挂到整条 Row / Column（否则会连底栏留白一起投影）。
      *
      * 底栏的 AnimatedVisibility / Column / Row 都不裁剪绘制，所以影子可以从
@@ -482,9 +502,11 @@ fun HistoryDrawerContent(
                                     opacity = footerTint.alpha,
                                 )
                                 .clip(PillShape)
-                                .background(footerTint)) {
-                                DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
-                                DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
+                                .then(footerGlass)) {
+                                GlassForeground(InterfaceControl.SIDEBAR_FOOTER, footerSurfaceColor) {
+                                    DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
+                                    DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
+                                }
                             }
                             if (showNewConversation) {
                                 Box(Modifier.size(footerSize)
@@ -494,12 +516,14 @@ fun HistoryDrawerContent(
                                         opacity = footerTint.alpha,
                                     )
                                     .clip(CircleShape)
-                                    .background(footerTint)
+                                    .then(footerGlass)
                                     .styledClickable(footerTint, onClick = onNewConversation),
                                     contentAlignment = Alignment.Center) {
-                                    Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
-                                        Modifier.size(19.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface)
+                                    GlassForeground(InterfaceControl.SIDEBAR_FOOTER, footerSurfaceColor) {
+                                        Icon(AppIcons.MessageSquarePlus, stringResource(R.string.topbar_new_chat),
+                                            Modifier.size(19.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface)
+                                    }
                                 }
                             }
                         }

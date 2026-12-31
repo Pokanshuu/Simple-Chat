@@ -175,6 +175,7 @@ internal fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelApp
                     InterfaceControl.SCROLL_BUTTON -> R.string.theme_scroll_bottom_button
                     InterfaceControl.USER_BUBBLE -> R.string.theme_user_bubble
                     InterfaceControl.MESSAGE_INDEX -> R.string.theme_message_index
+                    InterfaceControl.SIDEBAR_FOOTER -> R.string.theme_sidebar_footer_buttons
                 })
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1.4f), style = MaterialTheme.typography.bodyMedium)

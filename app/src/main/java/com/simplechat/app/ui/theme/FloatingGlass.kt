@@ -54,6 +54,20 @@ val LocalBackdropSource = compositionLocalOf<BackdropSource?> { null }
 internal fun acrylicMixColor(color: Color, strength: Float): Color =
     color.copy(alpha = lerp(0.08f, 0.24f, strength.coerceIn(0f, 1f)))
 
+/**
+ * 把「可调不透明度 + 主题色」这套悬浮控件表面规则应用到自定义底色上。
+ * 历史抽屉底栏按钮需要保留自己提亮过的卡片底色，因此单独走这里。
+ */
+@Composable
+internal fun floatingSurface(base: Color, control: InterfaceControl): Color {
+    val effects = LocalControlEffects.current
+    // B5：Simple 路径下角色只决定“是否应用用户设定的面板不透明度”
+    // （旧 SurfaceRole.bodyOpacity 的 SIMPLE 分支：enabled ? requested : 1f）。
+    val opacity = if (effects.usesOpacity(control)) LocalFloatingBaseOpacity.current else 1f
+    val plain = base.copy(alpha = opacity)
+    return if (effects.usesAccent(control)) panelTint(plain) else plain
+}
+
 @Composable
 internal fun floatingPanelSurface(control: InterfaceControl): Color {
     val colors = LocalChatColors.current
@@ -68,12 +82,7 @@ internal fun floatingPanelSurface(control: InterfaceControl): Color {
         InterfaceControl.SIDEBAR, InterfaceControl.MESSAGE_INDEX -> colors.sidebarBackground
         else -> colors.card
     }
-    val effects = LocalControlEffects.current
-    // B5：Simple 路径下角色只决定“是否应用用户设定的面板不透明度”
-    // （旧 SurfaceRole.bodyOpacity 的 SIMPLE 分支：enabled ? requested : 1f）。
-    val opacity = if (effects.usesOpacity(control)) LocalFloatingBaseOpacity.current else 1f
-    val plain = base.copy(alpha = opacity)
-    return if (effects.usesAccent(control)) panelTint(plain) else plain
+    return floatingSurface(base, control)
 }
 
 /** Live blur is supported from Android 12, including in Battery Saver. */

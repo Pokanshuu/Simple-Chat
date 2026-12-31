@@ -443,7 +443,9 @@ internal fun ChatRootContent(
     } else 0
     val navigationDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val liveBlur = rememberLiveBlurAvailable()
-    val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR) && liveBlur
+    // Footer buttons can opt into acrylic independently of the sidebar body;
+    // either consumer needs the same wallpaper backdrop source.
+    val sidebarBlur = needsLiveSurface(InterfaceControl.SIDEBAR, InterfaceControl.SIDEBAR_FOOTER) && liveBlur
 
     /*
      * Pages are retained after their first composition. The old AnimatedContent

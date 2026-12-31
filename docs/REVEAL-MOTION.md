@@ -12,13 +12,14 @@
 - 追加 ⑦（2026-12-31 Round 11–12）：「上下多出来的真的修不好了吗，就没有更优雅的解决办法吗，请你跳出盒子思考」「上下都露馅」「就不能整体一点吗」，随后贴出官方客户端截图「睁大你的狗眼」。先后试过：取消垂直缩小全高贴边（Round 11）→ 原尺寸在系统栏内缩裁剪（Round 12 中途，用户指出「你是直接裁切」）→ **最终：整页等比缩小到系统栏之间**。`RevealScaleReduction = 0f` 仅作纯函数默认回退；生产由 `revealFitScale(H, statusBar, navBar) = (H − 2·max(status, nav))/H`（约 0.95）把聊天页**整页含内容一起等比缩小**，再按系统栏对齐（**Round 14 最终改为** `gap = revealSymmetricInsetPx = max(status, nav)`、无 translationY，`pageTop = gap`、`pageBottom = H − gap`，上下等高），圆角落在系统栏边界；状态栏/导航栏后面继续显示整块抽屉背景；没有 5%H 带、没有裁剪。保留抽屉侧 28dp 圆角、40% 主题页内遮罩、阴影/1dp rim、阻尼与越界回弹。`ChatScreen` 不传 `bandBackdrop`；`revealPageBandRects`/`revealStripMaskRects` 按同一 fitScale + 系统栏偏移几何处理系统栏区与越界缝的补片。`r11-reveal-fullheight.png`、`r12-reveal-inset.png` 均为被否定的中间版。见 §6.1。
 - 追加 ⑧（2026-12-31 Round 13）：「取消滑动中，侧边栏的半透明遮罩变化，不再压暗」——删除 `RevealShade = .30f` 及 `RevealUnderlay` / `RevealEndCornerBackdrop` 里的 `drawWithContent` 黑罩：抽屉/大纲在拖动、回弹、全开过程中保持自身原亮度（不再有 `.30·(1 − fraction)` 的压暗）。前景页的 40% 主题遮罩（追加③）保留不动。
 - 追加 ⑨（2026-12-31 Round 14）：「改一下，为啥不能上下等高」——上下间距改为**对称等高**：`gap = revealSymmetricInsetPx(statusBar, navigationBar) = max(statusBar, navigationBar)`，`fitScale = (H − 2·gap)/H`；页面仍以 `originY = 0.5` 居中，**`translationY = 0`**（不再用 `(status−nav)/2` 偏移）。全开时 `pageTop = gap`、`pageBottom = H − gap`；3 键导航（底部 132px > 顶部 64px）时顶部也让出 132px，上下相等。截图 `artifacts/r14-reveal-equal.png`。
+- 追加 ⑩（2027-01-01 Round 32–33，真机反馈）：「滑动打开对话列表非常非常卡，而且露出了下面的壁纸；左滑打开对话大纲反而不卡也不露」——根因是 START 底幕只画原始壁纸（与抽屉的玻璃 tint 不同表面），且 Haze 实时模糊放在随视差移动的 underlay 里。现在 `RootScreen.rememberHistoryRevealLayers` 把**整块抽屉表面**做成静态全屏 `backdrop`：① 壁纸源（`recordBackdrop(source)`）② 与抽屉相同的 `floatingGlassBackground(SIDEBAR)` 玻璃/tint ③ 手机窄屏底栏渐变（只补抽屉右缘之外）；`RevealScaffold.startBackdrop` 改为 `@Composable`，画在 underlay 与页面后（只在 START 绘制，读 phase 不重组）。underlay 只保留透明抽屉内容，不再画底幕/补片/Haze；Haze 只在静态底幕计算一次。任意壁纸/深浅主题下系统栏带与抽屉一致。实测：API34 模拟器旧版在深色+黄色壁纸+78% 亚克力下开抽屉 p50 73–89ms / 卡顿帧 30–33 of 33–38，新版 p50 34–42ms / 卡顿帧 1–8 of 62–69；浅/深主题×红/蓝/绿/黄无露壁纸（`artifacts/r32-gfx-ab.txt`、`r32-old-yellow-drawer.png` vs `r32-yellow-dark-3btn-drawer.png`）。同日「界面 → 高级选项」新增「侧边栏底部按钮」控件行（三列与其他悬浮控件一致）。
 - 平板响应式补充（task-26）：「注意平板下的壁纸是能延伸到侧边栏的，右侧边栏（对话大纲）变为聊天界面不动，在上一级盖上来」。→ 平板/宽屏（窗口 ≥600dp）的 END 大纲改为**覆盖层**，聊天页恒等不动；手机窄屏保留下面的 Reveal 动效。详见 §12。
 
 对应代码与测试：
 
 - `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt`
 - `app/src/test/java/com/simplechat/app/ui/chat/RevealGeometryTest.kt`（40 项纯 JVM 测试）
-- 协作背景：问题 7 的 28dp 圆角 + 圆角背景补片（`RevealCornerRadius` / `RevealUnderlayOverhang`，见 `RootScreen.kt` 的 `historyUnderlay` 与 `RevealScaffold` 的 `RevealEndCornerBackdrop`）保持不变。
+- 协作背景：问题 7 的 28dp 圆角与 `RevealCornerRadius` / `RevealUnderlayOverhang` 几何保持不变；Round 32 起 START 的圆角补给由静态全屏底幕统一承担（underlay 不再自画补片），END 仍由 `RevealEndCornerBackdrop` 负责。
 
 ## 0. 口径变化：从底部贴底回到居中缩小
 
@@ -80,12 +81,12 @@ transformOrigin = (originX, 0.5)                           // 纵向居中
 - **横向原点钉在贴着抽屉的那条边**（`revealForegroundOriginX`）：START → 物理起点（LTR 左 / RTL 右），END → 物理终点（LTR 右 / RTL 左）。页面缩小后贴抽屉的那条边仍在抽屉/大纲边缘上，不会产生 `0.05W≈20dp` 的缝，问题 7 的 28dp 圆角补片继续无缝填角（`revealCornerOverhangPx` 的覆盖证明仍成立；圆角随页面缩为 `fitScale·28dp ≈ 26.6dp`，28dp 补片仍更宽裕）。
 - **半透明遮罩跟手、颜色随主题（仅前景页）**：前景 `alpha` 恒为 1；`scrimAlpha = 0.40·p` 是 `fraction` 的纯函数，与缩放共用同一个 `p`：拖动逐帧跟手、松手跟同一条回弹 spring，无独立动画/延迟；越界被 `p` 钳制在 `[0, 0.40]`。遮罩颜色由 `revealScrimColor(pageLight)` 决定：**浅色页（`pageColor.luminance() > .5f`）用 `Color.White`，深色页用 `Color.Black`**。它在前景 layer 的 `drawWithContent` 内、内容/壁纸之上、hairline 之下绘制，被同一 `clip` 裁成圆角——只覆盖聊天页，**不盖抽屉/underlay、系统栏或输入法**。**侧边栏自身不叠任何遮罩/压暗**：Round 13 删除 `RevealShade`（原为 `.30·(1 − fraction)` 黑罩），抽屉/大纲滑入与回弹全程保持自身原亮度。
 - 缩放**不改变内容布局**：`content` 仍以全尺寸测量，只是 `graphicsLayer` 的 scale/translation 变化；圆角裁剪（`shape`/`clip`）、1dp hairline、12dp 阴影都跟随同一 layer。**投影从拖动的第一帧起就存在**：`shadowElevation = revealPageShadowPx(fraction, 12dp)` 随进度 0→12dp 连续增长（Round 13 修复「最后突然出现」；旧实现只 fraction > .995 才给 12dp）。遮罩在内容之上、rim 之下，所以圆角仍由 rim 勾出。
-- **START 底层整块抽屉表面（Round 13）**：`RootScreen.rememberHistoryRevealLayers` 提供 `historyBackdrop`，经 `ChatScreen` 传到 `RevealScaffold.startBackdrop`，铺满整个聊天区（`sidebarBackground` + 侧栏壁纸 + 底栏渐变），画在 underlay 与缩放后的页面后面；`RevealScaffold` 在 START 且存在 `startBackdrop` 时跳过 `revealStripMaskRects` 的根背景遮盖（28dp 补片与底幕是同一表面）。系统栏带与越界缝不再露出根背景色，修复左侧抽屉底部 x≈920 的竖向色差（`artifacts/r12-reveal-fixed2.png`）。右侧 END 覆盖层/手机 END 本来就占满露出区域，不需要该底幕。
+- **START 静态全屏玻璃底幕（Round 32 起，当前）**：`RootScreen.rememberHistoryRevealLayers` 的 `backdrop` 是 `@Composable`：先用 `recordBackdrop(source)` 登记壁纸源（沿用按抽屉宽适配并延续到整屏），再叠一层 `floatingGlassBackground(colors.sidebarBackground, SIDEBAR, surface, source)`（Haze/亚克力 + 与抽屉相同的 tint），最后手机窄屏只补抽屉右缘之外的底栏渐变。`RevealScaffold.startBackdrop` 是 `@Composable`，静态放在 underlay 与页面后面（`drawWithContent` 只在 `side == START` 时绘制，不随 fraction 重组）。underlay 只保留 `GlassForeground(SIDEBAR)` + 抽屉内容，背景透明，不再画壁纸/补片/玻璃。这样任意壁纸/主题下系统栏带、越界缝与抽屉是同一块玻璃表面；Haze 只在静态底幕计算一次，拖动时不再随 underlay 每帧重算。修复了彩色壁纸下右上/右下露亮壁纸条（旧版只画原始壁纸 + `sidebarBackground` 实色）与左抽屉拖动卡顿；`startBackdrop` 非空时仍跳过 START 的 `revealStripMaskRects` 根色遮盖。见追加⑩、`artifacts/r32-old-yellow-drawer.png` / `r32-yellow-dark-3btn-drawer.png`、`r32-gfx-ab.txt`。
 - 关闭（`side == null` 或 `fraction == 0`）回到 100% / alpha 1 / 遮罩 0 / 零位移。
 
 备注：如果以后希望横轴也「完全居中」（`originX = .5`），只需把 `revealForegroundOriginX` 改为返回 `.5f`；届时页面与抽屉之间会出现 `0.05W` 的接缝（由 `revealStripMaskRects` 的遮罩保证接缝显示根背景），圆角缺口也不再贴着抽屉，需同时调整问题 7 的补片语义。当前实现是「横向贴边 + 纵向居中」。
 
-性能提示：前景遮罩是一次 `drawRect`，不再让整个前景 layer 走 `alpha < 1` 的离屏透明度合成；但仍保留原有 `graphicsLayer` 做整页缩放、平移与圆角裁剪。侧边栏已无 `RevealShade` 黑罩绘制。若真机 reveal 性能有回退，优先用 Perfetto 对比「缩放+平移+裁剪+drawRect 遮罩」与额外离屏合成的帧耗时（见 §11）。
+性能提示：前景遮罩是一次 `drawRect`，不再让整个前景 layer 走 `alpha < 1` 的离屏透明度合成；但仍保留原有 `graphicsLayer` 做整页缩放、平移与圆角裁剪。侧边栏已无 `RevealShade` 黑罩绘制。若真机 reveal 性能有回退，优先用 Perfetto 对比「缩放+平移+裁剪+drawRect 遮罩」与额外离屏合成的帧耗时（见 §11）。 Round 32 起 Haze 只在静态底幕的 `floatingGlassBackground` 上计算，underlay 不再持有 Haze；「高级选项 → 侧边栏底部按钮」开启后三个按钮各有一个小型 Haze 节点（`SIDEBAR_FOOTER`），API34 实测开抽屉 p50 36–44ms（关闭时 34–42ms，仍显著优于旧版 73–89ms；`artifacts/r33-gfx-footer.txt`）。
 
 ## 3. 越界橡皮筋（阻尼）
 
@@ -138,7 +139,7 @@ if (!open) side = null
 
 ## 6. 圆角补片遮罩（Reveal 路径：START 与手机 END，整页等比缩小下的几何）
 
-问题 7 让 START underlay 容器多出 28dp、由 `RootScreen.historyUnderlay` 在补片里画与抽屉相同的玻璃 + 底栏渐变 + 壁纸延续；END 侧由 `RevealEndCornerBackdrop` 复刻消息索引面板底板。补片原本只在「前景圆角缺口」里可见。Round 12 最终整页等比缩小后，页面包围盒在系统栏边界内收（上下各让出系统栏），越界拖开时页面与抽屉之间也会露缝——若不处理，补片（壁纸/玻璃/底栏渐变）会在系统栏区和缝隙冒出窄条。`revealStripMaskRects` 用与前景相同的 `fitScale`/系统栏偏移几何把这些区域刷成根背景；补片在圆角缺口处照常可见。
+**Round 32 当前**：START 的 28dp 圆角补给与系统栏带由静态全屏抽屉底幕统一提供（见追加⑩、§2）；underlay 仍按 `base + 28dp overhang` 布局，但背景透明，不再自己画补片/壁纸/玻璃；`startBackdrop != null` 时 `RevealScaffold` 跳过 START 的 strip mask，圆角缺口透出的是同一块底幕。END（手机窄屏）仍由 `RevealEndCornerBackdrop` 复刻消息索引面板底板，并由 `revealStripMaskRects` 遮住包围盒外的部分。下文关于补片的描述保留为历史/END 路径。补片原本只在「前景圆角缺口」里可见。Round 12 最终整页等比缩小后，页面包围盒在系统栏边界内收（上下各让出系统栏），越界拖开时页面与抽屉之间也会露缝——若不处理，补片（壁纸/玻璃/底栏渐变）会在系统栏区和缝隙冒出窄条。`revealStripMaskRects` 用与前景相同的 `fitScale`/系统栏偏移几何把这些区域刷成根背景；补片在圆角缺口处照常可见。
 
 > 本节只适用于 Reveal 路径（START 与手机 END）。平板/宽屏 END 是覆盖层：没有 underlay 补片、没有 `RevealEndCornerBackdrop`、也没有补片遮罩；scrim/面板的几何见 §12。
 
@@ -251,6 +252,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 ```
 
 设备验收：Round 11 最终构建于 2026-12-31 23:37–23:47 跑过全量 **22 套 / 140 PASS**（`artifacts/r11-*.log`，一次通过；Round 10 的 `agentSwitches` 5s 超时记录保留在 `artifacts/r10-agentSwitches-flake.log`）。Round 12/13 的侧滑改动（整页等比缩小、侧边栏去压暗、START 整块底幕、投影连续）**只跑定向设备套件**（见 `artifacts/r12-nav-*.log` / `artifacts/r12-composer.log` 等；本轮按用户要求不再反复跑全量 22 套）。截图证据：`r12-reveal-fixed2.png`（浅色全开：聊天页整页缩小到系统栏之间、底部系统栏整宽同色、无侧边栏压暗）、`r12-reveal-mid2.png`（半开：侧边栏亮度不变、投影已出现）、`r12-reveal-end.png`（右侧对照）；`r12-reveal-scaled.png`、`r12-reveal-inset.png`、`r11-reveal-fullheight.png` 为历史版本；`nav-results.png`（修复前）与 `nav-results-fixed.png`（修复后）记录搜索页横向对齐。`RevealGeometryTest` 41 项全绿（Round 14 只跑该定向套件 + 模拟器截图 `r14-reveal-equal.png`，按用户要求未反复跑全量；上次全量 JVM 2691 / Rust 885 见 ARCHITECTURE）。
+Round 32–33 验证：API34 模拟器（`Pixel_8_Pro`，Android 14，3 键导航）覆盖浅色红/蓝与深色蓝/绿/黄壁纸 + Haze 78% 亚克力，检查系统栏带/底栏区与抽屉同表面、无露壁纸；A/B 帧耗时见 `artifacts/r32-gfx-ab.txt` / `r33-gfx-footer.txt`；截图 `artifacts/r32-old-yellow-drawer.png`（修复前右缘露黄条）对照 `r32-yellow-dark-3btn-drawer.png`、`r33-blue-light-footer-acrylic.png`；High-level 回归：底部按钮行勾选/取消不透明度与亚克力、重启持久化（`r33-advanced-expanded.png` 等）。全量 JVM **241 suites / 2699 tests，0 failed / 13 skipped**（`artifacts/r33-jvm-full.log`）；按用户要求本轮未再跑 API29 设备全量套件。
 
 并行代理改主代码时若遇 `compileDebugKotlin` 失败，先确认错误是否来自其他人的文件；等其稳定后重跑即可（不要 clean）。
 

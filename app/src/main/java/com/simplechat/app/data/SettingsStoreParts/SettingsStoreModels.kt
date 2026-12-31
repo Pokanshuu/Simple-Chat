@@ -97,7 +97,7 @@ internal data class WallpaperAppearance(
 
 enum class InterfaceControl(val id: String) {
     INPUT("input"), INPUT_PANEL("input_panel"), SIDEBAR("sidebar"), MENU("menu"), SCROLL_BUTTON("scroll_button"),
-    USER_BUBBLE("user_bubble"), MESSAGE_INDEX("message_index"),
+    USER_BUBBLE("user_bubble"), MESSAGE_INDEX("message_index"), SIDEBAR_FOOTER("sidebar_footer"),
 }
 
 /** Store exclusions so older profiles and newly introduced controls inherit the global effects. */
