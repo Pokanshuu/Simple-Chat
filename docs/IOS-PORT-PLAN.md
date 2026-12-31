@@ -608,7 +608,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ### 阶段 7：22 套设备回归的 iOS 对等验收
 
-Android 侧最新证据：`artifacts/r9-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 21:24–21:34，Round 9 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
+Android 侧最新证据：`artifacts/r10-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 22:26–22:35，Round 10 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行；`agentSwitches` 首跑超时、隔离重跑 18 PASS）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
 
 | # | Android `final` 套件 | 覆盖 | iOS 对等验收（建议） |
 | --- | --- | --- | --- |

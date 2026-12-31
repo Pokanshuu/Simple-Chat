@@ -182,11 +182,11 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 > 结论：**P0/P1/P2 规则层都没有 PENDING 文件**（`SHARED_RULE_PENDING = 0`，见 §6.3）。P0-1/P0-2 的宿主输入收集/IO 编排是设计边界，不计入“未迁规则”。仍存的实际风险是 §6.4 的 G4/G5 真实 key 验证/协议边界与 Mac 上尚未开始的编译/验收，而不是“还有 Kotlin 规则没迁”。
 
-### 6.2 Android 22 套设备回归（最新 `r9` 证据）
+### 6.2 Android 22 套设备回归（最新 `r10` 证据）
 
-证据目录：`artifacts/r9-*.log`（2026-12-31 21:24–21:34，由 lead 在 Android API29 模拟器执行；Round 9 最终构建：G4 迁入 Rust promptPlan + G2 Anthropic 工具说明尾部化 + G5 协议修复 + 居中缩小/上下带页面背景/页内遮罩 + 无边框无分隔线工具列表 + 关闭符号同心）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
+证据目录：`artifacts/r10-*.log`（2026-12-31 22:26–22:35，由 lead 在 Android API29 模拟器执行；Round 10 最终构建：侧滑主题遮罩（浅色白/深色黑）+ 全宽搜索页横向对齐修复 + 上下文明细占比基准标注与圆角滚动边缘淡出 + G4 Rust promptPlan + G2/G5 协议修复 + 居中缩小/上下带页面背景 + 无边框无分隔线工具列表 + 关闭符号同心；`agentSwitches` 首跑超时、隔离重跑 18 PASS）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
 
-| # | 套件（`artifacts/r9-*.log`） | PASS 条数 | 覆盖摘要 |
+| # | 套件（`artifacts/r10-*.log`） | PASS 条数 | 覆盖摘要 |
 | --- | --- | --- | --- |
 | 1 | `agentSwitches` | 18 | 联网/模型/思考 live 切换与请求矩阵 |
 | 2 | `appearanceMatrix` | 5 | 外观矩阵下布局/IME/工具选择与流式中切布局 |

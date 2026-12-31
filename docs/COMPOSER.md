@@ -72,20 +72,22 @@ internal fun gptPlusCornerShiftForHeight(
 - JVM `GptPlusCornerShiftTest`：空态 / 叠起 / 弹簧超调 / 旧插值边界，以及新 `measuredHeightShift_staysConcentricAtEveryTransitionHeight`（52..400dp 每个高度都落在实际角圆心；含 66dp 过渡帧）。
 - JVM `RevealGeometryTest`：居中缩小（见 §5）。
 - 设备 `appearanceMatrix`：简洁面板的 7 个入口都可点，并新增**三行工具入口必须纵向排列、左缘对齐**的断言（旧横向胶囊布局会直接失败）。
-- 设备回归（最新构建 `r9`，21:24–21:34；UI 与 `r7` 相同）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r9-*.log`。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
-- 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 669、`RevealScaffold.kt` 1,224，均小于各自现有规模基线）。
+- 设备回归（最新构建 `r10`，22:26–22:35；含 Round 10 侧滑主题遮罩、搜索页横向对齐、上下文面板占比基准与滚动边缘淡出）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r10-*.log`（`agentSwitches` 首跑超时，隔离重跑 18 PASS；首跑日志 `artifacts/r10-agentSwitches-flake.log`）。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
+- 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 669、`RevealScaffold.kt` 1,272、`InputPanels.kt` 509，均小于各自现有规模基线）。
+- 上下文统计面板（Round 10 用户反馈）：明细分组标题右侧标明占比基准（`占已用` / `占窗口`，英文 `% of used` / `% of window`），避免 `System 72 100%` 被误读为占满窗口（72 是当前全部已用，故为已用的 100%；顶部占用率仍是 `<1%` 窗口占比）；滚动内容在经典/简洁两种容器上都套 `softScrollEdges(state, 24dp)`，滚动时在面板 24dp 圆角边缘淡出，不再被圆角弧线硬切首/末行，停在顶部/底部或内容不溢出时不淡出。见 [CONTEXT-STATS.md](CONTEXT-STATS.md) §4。
 
 ## 5. 与「居中缩小」的衔接
 
 2026-12-31 最新口径下，侧滑打开左历史/手机右侧大纲时前景聊天页是**居中缩小**：
 
-- `scale = 1 − 0.10·p`、前景 `alpha = 1`（不再改不透明度）、页内黑色遮罩 `scrimAlpha = 0.20·p`、`translationY = 0`；
+- `scale = 1 − 0.10·p`、前景 `alpha = 1`（不再改不透明度）、页内主题遮罩 `scrimAlpha = 0.20·p`（**浅色/白天白色，深色/黑夜黑色**，按页面亮度选择）、`translationY = 0`；
 - `transformOrigin = (originX, 0.5)`，`pageTop = (1−s)·H/2`、`pageBottom = H − (1−s)·H/2`，全开上下各留 5%H（1080×2160 实测页面 `y=110..2051`，上下留白均约 109px）；
 - 顶部/底部两条带先由 `revealStripMaskRects` 盖掉 underlay 补片，再由 `ChatScreen` 传入的 `bandBackdrop` 在页面横向范围内重绘成聊天页背景/壁纸（无壁纸填 `pageColor`），不再露侧栏底色；
+- 全宽搜索抽屉（`startFraction = 1`）的 START 容器比屏幕宽 28dp；`RevealUnderlay` 只向父级上报屏幕内宽度（`revealUnderlayReportedWidthPx`），修复 Compose 居中超宽子项造成的整页左移 14dp + 右侧露底 14dp（Round 10）。见 [REVEAL-MOTION.md](REVEAL-MOTION.md) §6.2。
 - 详见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；截图 `artifacts/r6b-centered-reveal.png`。
 
 ## 6. iOS 对齐提示
 
 - 这是 UI 布局/动效，不进 Rust；SwiftUI 按同一规格（52dp 胶囊 / 28dp 圆角 / 44dp 命中 / 3+1 动作块 / 48dp 列表行 / 返回头部 / 居中缩小）实现即可。
 - 简洁面板的工具顺序、子页标题与本地化 key 已由现有字符串锁定（`input_settings` / `input_tool_thinking` / `input_tool_context`）；iOS 不要新增第二套文案 key。
-- 侧滑动效参数（90% 缩放 / alpha 恒 1 / 页内 20% 黑色遮罩 / 阻尼 .76 / 刚度 400 / 越界 .08 / 上下带用页面背景补齐）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。
+- 侧滑动效参数（90% 缩放 / alpha 恒 1 / 页内 20% 主题遮罩（浅色白、深色黑） / 阻尼 .76 / 刚度 400 / 越界 .08 / 上下带用页面背景补齐并叠同主题遮罩）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。

@@ -6,5 +6,7 @@
     <string name="context_stats_session">会话内容</string>
     <string name="context_stats_config">配置与规则</string>
     <string name="context_stats_reserved">预留与可用</string>
+    <string name="context_stats_percent_of_used">占已用</string>
+    <string name="context_stats_percent_of_window">占窗口</string>
     <string name="context_stats_cache_hit">缓存命中</string>
 </resources>

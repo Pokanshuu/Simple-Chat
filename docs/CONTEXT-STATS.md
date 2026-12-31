@@ -1,6 +1,6 @@
 # 上下文占用统计：分类、口径与界面
 
-> 更新：2026-12-31（P0-1：统计口径/派生/系统-预设拆分迁入 Rust）。适用范围：Android 输入面板「上下文信息」（`ContextPanelContent`）及其 Rust 校验状态。相关：[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)（工具/思考回放协议）、[ARCHITECTURE.md](ARCHITECTURE.md)（总体边界）、[SHARED-RULES.md](SHARED-RULES.md)（归属审计）。
+> 更新：2026-12-31（Round 10：明细分组标出占比基准「占已用 / 占窗口」；滚动内容在 24dp 圆角边缘淡出，避免裁字）。适用范围：Android 输入面板「上下文信息」（`ContextPanelContent`）及其 Rust 校验状态。相关：[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)（工具/思考回放协议）、[ARCHITECTURE.md](ARCHITECTURE.md)（总体边界）、[SHARED-RULES.md](SHARED-RULES.md)（归属审计）。
 
 ## 1. 为什么参考图里有「思考」，我们这里没有
 
@@ -35,7 +35,7 @@
 
 1. **已用上下文 `usedTokens`** = 上表 8 个已用类别的 token 之和（本地估算，非计费）。Rust `context_stats_plan` 在生成 `breakdown` 后重新求和，不接受宿主传入的 `usedTokens`。
 2. **占用率** = `usedTokens / windowTokens`（`f32`，0..1 钳制；窗口 ≤ 0 时为 0）；**百分比** = `(ratio * 100).toInt()`（截断，不四舍五入）。二者都由 Rust 计算。
-3. **分类百分比** = 该类 / `usedTokens`（与参考图一致：5.7k / 25k = 23%），不是窗口占比；**预留与可用**行显示窗口占比。这是纯展示除法，留在 UI。
+3. **分类百分比** = 该类 / `usedTokens`（与参考图一致：5.7k / 25k = 23%），不是窗口占比；**预留与可用**行显示窗口占比。这是纯展示除法，留在 UI。**界面必须标明基准**：分组标题右侧显示「占已用」/「占窗口」（英文 `% of used` / `% of window`）。没有这一说明时，只剩 72 token 的 System 会显示「100%」——它表示「占已用提示词的 100%」，不是「占满 1M 窗口」；顶部占用率仍是 `<1%`（占窗口）。Round 10 用户问「System 占用 100% 是啥意思」后补上基准标注。
 4. **系统 vs 预设**（全部在 Rust）：
    - `presetTokens = fromWeight(weight(启用预设文本按 "\n\n" 连接))`；
    - `systemOnly = max(fromWeight(weight(完整系统文本) + weight(头注) + weight(模型切换提示)) − presetTokens, 0)`；
@@ -65,7 +65,9 @@
 - **下方**：原「对话统计」（本地内容合计、消息条数、平均首字延迟/速度、累计思考时长、最近一次缓存明细、本会话累计用量与估算费用）与「压缩」区块全部保留。
 - 展开控件保留无障碍名 `context_legend_expand` / `context_legend_collapse`，设备回归仍可定位；`stats_context_usage` 标题保留。
 - 面板高度：上下文统计页上限约为 `max(360dp, min(520dp, 屏高 × 62%))`（360×720dp 模拟器约 446dp），其余面板保持 360dp；内容超出仍由页内滚动承担。
-- 本轮未改 `InputPanelsParts2.kt` / `ContextOverview.kt` / `ContextUsageUi.kt` 的颜色、文案、布局。
+- **圆角与滚动（Round 10）**：整个输入面板被 `containerShape = RoundedCornerShape(24dp)` 裁剪；此前长页滚动时，首/末行会直接被 24dp 圆角弧线切断（用户截图反馈「圆角把内容裁切了」）。现在经典与简洁两种滚动容器都在滚动视口上应用 `softScrollEdges(state, 24dp)`：有内容滚出顶部/底部时，用 24dp 高的渐变做 `DstOut` 淡出；停在顶部/底部或内容不溢出时完全不淡出。圆角面板形状本身不变。
+- **分组基准标注（Round 10）**：`ContextCompactGroup` 标题行右侧用 `labelSmall` 显示 `context_stats_percent_of_used`（占已用）/ `context_stats_percent_of_window`（占窗口）；行内颜色、数值、条目顺序与排布未变。
+- Round 10 未改 `InputPanelsParts2.kt` / `ContextUsageUi.kt` 的颜色与条目布局；`ContextOverview.kt` 仅增加分组基准标注，`InputPanels.kt` 仅增加滚动边缘淡出。
 
 ## 5. Rust / Kotlin 边界与 FFI 契约
 

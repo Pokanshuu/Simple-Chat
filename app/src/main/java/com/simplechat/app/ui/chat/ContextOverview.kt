@@ -70,6 +70,7 @@ internal fun ContextBreakdownDetails(stats: ContextStats) {
                 title = stringResource(R.string.context_stats_session),
                 segments = session,
                 percentBasis = total,
+                basisNote = stringResource(R.string.context_stats_percent_of_used),
             )
         }
         if (session.isNotEmpty() && config.isNotEmpty()) Spacer(Modifier.size(8.dp))
@@ -78,6 +79,7 @@ internal fun ContextBreakdownDetails(stats: ContextStats) {
                 title = stringResource(R.string.context_stats_config),
                 segments = config,
                 percentBasis = total,
+                basisNote = stringResource(R.string.context_stats_percent_of_used),
             )
         }
         if (reserved.isNotEmpty()) {
@@ -86,6 +88,7 @@ internal fun ContextBreakdownDetails(stats: ContextStats) {
                 title = stringResource(R.string.context_stats_reserved),
                 segments = reserved,
                 percentBasis = stats.windowTokens,
+                basisNote = stringResource(R.string.context_stats_percent_of_window),
                 muted = true,
             )
         }
@@ -97,14 +100,27 @@ private fun ContextCompactGroup(
     title: String,
     segments: List<ContextSegment>,
     percentBasis: Int,
+    basisNote: String,
     muted: Boolean = false,
 ) {
     val colors = LocalChatColors.current
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall,
-        color = colors.placeholder,
-    )
+    // The rows mix two denominators: used categories are shares of the used
+    // prompt (System 72 / 72 used = 100%), while reserves/free are shares of the
+    // model window. Spell the basis out so "System 100%" cannot be read as
+    // "100% of the window" next to the "<1%" usage headline.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.placeholder,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = basisNote,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.placeholder,
+        )
+    }
     Spacer(Modifier.size(2.dp))
     segments.forEach { segment ->
         ContextCompactRow(segment = segment, percentBasis = percentBasis, muted = muted)

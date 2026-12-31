@@ -1,13 +1,13 @@
 # 文件行数台账（>500 行）
 
-- 更新：2026-12-31（Round 9：G4 迁入 Rust `promptPlan`、删除 Kotlin `OpenAiReplay.kt` 后重测）。
+- 更新：2026-12-31（Round 10：主题遮罩、搜索页横向对齐修复、上下文面板占比标注与滚动边缘淡出后重测）。
 - 口径：`app/src/main/java` 的 `.kt`；per-file 行数 = 文件总行数，全局行数 = 非空行。UniFFI 生成绑定不计入手写 500 行门槛。
-- 实测：Kotlin main **483 文件 / 96,196 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
+- 实测：Kotlin main **483 文件 / 96,319 行（非空）**；**11 个文件 >500 行（其中 2 个 >1000 行）**。
 
 | 行数 | 文件 |
 | ---: | --- |
 | 2344 | `app/src/main/java/com/simplechat/app/ui/chat/ChatScreen.kt` |
-| 1224 | `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt` |
+| 1272 | `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt` |
 | 876 | `app/src/main/java/com/simplechat/app/ui/RootScreen.kt` |
 | 787 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModel.kt` |
 | 669 | `app/src/main/java/com/simplechat/app/ui/chat/InputBar.kt` |
@@ -16,9 +16,10 @@
 | 594 | `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts1.kt` |
 | 576 | `app/src/main/java/com/simplechat/app/ui/history/HistoryDrawer.kt` |
 | 572 | `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts8.kt` |
+| 509 | `app/src/main/java/com/simplechat/app/ui/chat/InputPanels.kt` |
 
 - `ChatScreen.kt`、`RevealScaffold.kt` 两个 >1000 行文件；`RevealScaffold.kt` 因平板大纲覆盖层、缩放/阻尼/回弹等手势改造超过 1000 行。
-- Round 9 把 G4 reasoning 提取/守卫迁入 Rust `prompt_assembly::plan` 并删除 Kotlin `OpenAiReplay.kt`（88 行）；`ChatViewModelPartsRequest.kt`（617）与 `ChatViewModelPartsStreamAttempt.kt`（602）承担 G4 的 timeline 组装/`toolsWouldBeOffered` 计算/guard 执行，仍在 >500 行列表；`RevealScaffold.kt`（1,224）含 band backdrop 与 scrim；后续可选择继续拆分（不阻塞功能/iOS）。`RevealGeometryTest`、`OpenAiReplayTest` 等测试不计入 main 统计。
+- Round 9 把 G4 reasoning 提取/守卫迁入 Rust `prompt_assembly::plan` 并删除 Kotlin `OpenAiReplay.kt`（88 行）；`ChatViewModelPartsRequest.kt`（617）与 `ChatViewModelPartsStreamAttempt.kt`（602）承担 G4 的 timeline 组装/`toolsWouldBeOffered` 计算/guard 执行，仍在 >500 行列表；Round 10 侧滑遮罩改为主题相关（浅色白/深色黑）并用于平板 END 覆盖层，`RevealScaffold.kt` 增至 1,272 行（含 band backdrop、scrim、overlay scrim 参数与搜索 underlay 上报宽度修正）；`InputPanels.kt` 因 `softScrollEdges` 滚动边缘淡出增至 509 行，进入 >500 行列表；后续可选择继续拆分（不阻塞功能/iOS）。`RevealGeometryTest`（39 项）、`OpenAiReplayTest` 等测试不计入 main 统计。
 - `chat-ui`、`android-bridge`、`NativeCore` 已删除；不再有对应行数项。
 
 ## 生成绑定（UniFFI，不计入门槛）

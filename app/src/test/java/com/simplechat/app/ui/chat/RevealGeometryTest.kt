@@ -1,6 +1,7 @@
 package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -26,7 +27,8 @@ import kotlin.math.pow
  * - underlay parallax  (1 - 0.22) * drawerWidth * (1 - f) of visible travel
  * - foreground scale   1 - 0.10 * clamp(f, 0, 1)  → 90% when fully open
  * - foreground alpha   always 1 (no opacity change)
- * - overlay scrim      0.20 * clamp(f, 0, 1)  → 20% black over the chat page
+ * - overlay scrim      0.20 * clamp(f, 0, 1)  → 20% theme scrim over the chat page
+ *                      (white on light pages, black on dark pages)
  *
  * "Sink" is the visual effect of a centered shrink, not a downward translation: the scale
  * pivot is the page's vertical centre (origin Y = 0.5) and translationY stays 0, so the
@@ -107,6 +109,13 @@ class RevealGeometryTest {
         assertEquals(screenWidth, (container - cornerPx.toInt()).toFloat(), 0f)
         // The extra strip starts at W and is clipped by the scaffold's root clipToBounds().
         assertTrue(container - base == cornerPx.toInt())
+        // The layout must report only the on-screen width: reporting the wider
+        // container makes Compose centre the oversized child, shifting the whole
+        // search page left by half the overhang (left inset lost, right backdrop strip).
+        assertEquals(screenWidth.toInt(), revealUnderlayReportedWidthPx(container, screenWidth.toInt()))
+        // A normal 78% drawer is narrower than the screen and keeps its width.
+        val normalContainer = revealUnderlayWidthPx(drawerWidth.toInt(), cornerPx.toInt())
+        assertEquals(normalContainer, revealUnderlayReportedWidthPx(normalContainer, screenWidth.toInt()))
         val overhangNeededAtFullOpen = revealCornerOverhangPx(drawerWidthPx = screenWidth, cornerPx = cornerPx, fraction = 1f)
         assertTrue(overhangNeededAtFullOpen <= cornerPx)
     }
@@ -209,6 +218,13 @@ class RevealGeometryTest {
             assertTrue("f=$f step too large", a - previous <= .0002f + 1e-6f)
             previous = a
         }
+    }
+
+    @Test
+    fun `reveal scrim is white on light pages and black on dark pages`() {
+        // 白天白色遮罩、黑夜黑色遮罩：scrim colour follows the page/theme brightness.
+        assertEquals(Color.White, revealScrimColor(pageLight = true))
+        assertEquals(Color.Black, revealScrimColor(pageLight = false))
     }
 
     @Test

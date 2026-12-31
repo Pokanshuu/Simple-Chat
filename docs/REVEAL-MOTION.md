@@ -5,14 +5,16 @@
 - 第 3 项：「对话界面滑动的时候，加个缩小的下沉效果（缩小到 90% 差不多了），并加入一定的阻尼和超界回弹，并略微增大对话大纲的宽度」。
 - 追加 ①：「对话界面下沉的同时，降低上面所有内容的不透明度到 80%，过渡跟手」。
 - 追加 ②：「对话界面的下沉是居中缩小不是下移」——最终口径：**居中缩小**（`originY = 0.5`，上下各收 5%H，`translationY = 0`）。此前曾为解决导航栏截断把纵向锚点试成底部贴底（`originY = 1.0`），但那是把「下沉」做成了单向下移，用户明确否定，现行实现改回居中缩小。
-- 追加 ③（2026-12-31 Round 7）：「侧滑时不再进行不透明变化，改为叠加半透明遮罩」——前景 `alpha` 恒为 1；改为在聊天页内叠加黑色半透明遮罩（0 → 20%，跟手、越界钳制）。
+- 追加 ③（2026-12-31 Round 7）：「侧滑时不再进行不透明变化，改为叠加半透明遮罩」——前景 `alpha` 恒为 1；改为在聊天页内叠加半透明遮罩（0 → 20%，跟手、越界钳制）。**Round 10 按用户反馈修正颜色：浅色/白天为白色遮罩，深色/黑夜为黑色遮罩**（按页面亮度选色，见 §2）。
 - 追加 ④（2026-12-31 Round 7）：「居中缩小，底部又露馅了，能不能改的时候改完整」——居中缩小后上下各 5%H 的带不再露侧栏/根底色；`ChatScreen` 传入 `bandBackdrop`，在页面横向范围内用**聊天页自己的背景/壁纸**重绘上下带（无壁纸时填 `pageColor`）。见 §6.1。
+- 追加 ⑤（2026-12-31 Round 10）：用户问「上下多出来的是什么？」并指出「白天模式下应当是白色遮罩，黑夜是黑遮罩」。上下两条是居中缩小各收 5%H 的带（`bandBackdrop` 用页面背景/壁纸补的带）；之前遮罩一律黑色，浅色模式下把白页和带压成灰色，看起来像多出的灰条。现在遮罩随主题：浅色页用白色、深色页用黑色，上下带叠同色同强度的遮罩，浅色下与白页/白底融在一起，不再是灰条；深色下与深色页一致。
+- 追加 ⑥（2026-12-31 Round 10）：用户反馈搜索页「左边缺了一块右边多出来了一块」。全宽搜索时 underlay 容器比屏幕宽 28dp，Compose 把超宽子项居中，导致整页左移 14dp、右侧露出 14dp 底层背景。现在 slot 只上报屏幕内宽度，页面固定在 x=0、内容保持全宽，补片落在屏幕外；见 §6.2。
 - 平板响应式补充（task-26）：「注意平板下的壁纸是能延伸到侧边栏的，右侧边栏（对话大纲）变为聊天界面不动，在上一级盖上来」。→ 平板/宽屏（窗口 ≥600dp）的 END 大纲改为**覆盖层**，聊天页恒等不动；手机窄屏保留下面的 Reveal 动效。详见 §12。
 
 对应代码与测试：
 
 - `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt`
-- `app/src/test/java/com/simplechat/app/ui/chat/RevealGeometryTest.kt`（38 项纯 JVM 测试）
+- `app/src/test/java/com/simplechat/app/ui/chat/RevealGeometryTest.kt`（39 项纯 JVM 测试）
 - 协作背景：问题 7 的 28dp 圆角 + 圆角背景补片（`RevealCornerRadius` / `RevealUnderlayOverhang`，见 `RootScreen.kt` 的 `historyUnderlay` 与 `RevealScaffold` 的 `RevealEndCornerBackdrop`）保持不变。
 
 ## 0. 口径变化：从底部贴底回到居中缩小
@@ -61,7 +63,7 @@
 p            = clamp(fraction, 0, 1)                       // revealTransformProgress
 scaleX       = scaleY = 1 − 0.10 · p                       // 1.00 → 0.90
 alpha        = 1.0                                         // 不再改变前景不透明度
-scrimAlpha   = 0.20 · p                                    // 0 → 0.20 黑色遮罩（页内）
+scrimAlpha   = 0.20 · p                                    // 0 → 0.20（页内；浅色白 / 深色黑）
 translationY = 0                                           // 没有向下平移
 translationX = START:  W · startFraction · fraction · sign  // 原逻辑不变（用原始 fraction，越界也有位移）
                END:   −W · endFraction   · fraction · sign
@@ -70,7 +72,7 @@ transformOrigin = (originX, 0.5)                           // 纵向居中
 
 - **下沉 = 居中的纵向缩小**：缩放原点 Y = `0.5`（页面中心），所以全开时页面中心仍在 `H/2`，上下各收 `5%H`（852dp 屏上下各约 42.6dp）。**没有 `translationY`，不是整页下移。**
 - **横向原点钉在贴着抽屉的那条边**（`revealForegroundOriginX`）：START → 物理起点（LTR 左 / RTL 右），END → 物理终点（LTR 右 / RTL 左）。页面缩小后贴抽屉的那条边仍在抽屉/大纲边缘上，不会产生 `0.05W≈20dp` 的缝，问题 7 的 28dp 圆角补片继续无缝填角（`revealCornerOverhangPx` 的覆盖证明仍成立；圆角随页面缩为 `0.9·28dp = 25.2dp`，28dp 补片更宽裕）。
-- **半透明遮罩跟手**：前景 `alpha` 恒为 1；`scrimAlpha = 0.20·p` 是 `fraction` 的纯函数，与缩放共用同一个 `p`：拖动逐帧跟手、松手跟同一条回弹 spring，无独立动画/延迟；越界被 `p` 钳制在 `[0, 0.20]`。遮罩是在前景 layer 的 `drawWithContent` 内、内容/壁纸之上、hairline 之下画的 `Color.Black.copy(alpha=scrimAlpha)`，被同一 `clip` 裁成圆角——只压暗聊天页，**不盖抽屉/underlay、系统栏或输入法**。
+- **半透明遮罩跟手、颜色随主题**：前景 `alpha` 恒为 1；`scrimAlpha = 0.20·p` 是 `fraction` 的纯函数，与缩放共用同一个 `p`：拖动逐帧跟手、松手跟同一条回弹 spring，无独立动画/延迟；越界被 `p` 钳制在 `[0, 0.20]`。遮罩颜色由 `revealScrimColor(pageLight)` 决定：**浅色页（`pageColor.luminance() > .5f`）用 `Color.White`，深色页用 `Color.Black`**，即白天白色遮罩、黑夜黑色遮罩。它在前景 layer 的 `drawWithContent` 内、内容/壁纸之上、hairline 之下绘制，被同一 `clip` 裁成圆角——只覆盖聊天页，**不盖抽屉/underlay、系统栏或输入法**。浅色下页面被提亮/洗白，深色下被压暗。
 - 缩放**不改变内容布局**：`content` 仍以全尺寸测量，只是 `graphicsLayer` 的 scale/translation 变化；圆角裁剪（`shape`/`clip`）、1dp hairline、12dp 阴影（`fraction > .995` 时）都跟随同一 layer。遮罩在内容之上、rim 之下，所以圆角仍由 rim 勾出。
 - 关闭（`side == null` 或 `fraction == 0`）回到 100% / alpha 1 / 遮罩 0 / 零位移。
 
@@ -154,17 +156,33 @@ if (!open) side = null
 
 - `revealPageBandRects(pose, screenWidth, screenHeight)` 计算当前帧的顶部/底部带，范围仅限**页面横向可见区间** `[clamp(pageLeft), clamp(pageRight)]`（不包含侧缝、不画出屏幕）；
 - `RevealScaffold` 在补片遮罩**之后**、前景页**之前**挂一层 `matchParentSize().drawBehind`，只读 `state.fraction` 重绘这些带；`bandBackdrop(rect)` 内用 `clipRect(rect)` 裁到带内，再画 `pageColor` + 壁纸（无壁纸只画 `pageColor`）；
-- 每条带在画完背景后，再叠与前景页相同的黑色遮罩（`revealForegroundScrimAlpha`），因此页内与上下带一起变暗，不会出现「页面变暗、底部带仍亮」的亮条；
+- 每条带在画完背景后，再叠与前景页相同的**主题遮罩**（颜色 `revealScrimColor`：浅色白/深色黑；强度 `revealForegroundScrimAlpha`），因此页内与上下带始终同色同强度：浅色模式下白页 + 白遮罩与白带融在一起，不再像多出来的灰条；深色模式下一起变暗，不会出现「页面变暗、底部带仍亮」的亮条；
 - 壁纸按整窗适配的同一套 `drawWallpaper`/`wallpaperFrame*` 参数绘制，因此与聊天页/宽屏共享壁纸的坐标一致；放大/平移后的前景页本身仍是 90% 并带圆角与投影，上下带只是**同背景的延续**，不再露出侧栏底色；
 - 未传 `bandBackdrop` 的调用方/测试仍保留旧的「带=backdropColor」行为；当前 App 的唯一生产调用在 `ChatScreen`。
 
 边界：
 
 - `f = 1`：顶部与底部各 `5%H` 的带先被遮罩，再由 `bandBackdrop` 填成聊天页背景/壁纸；顶部圆角缺口在 `[pageTop, pageTop + 25.2dp]`、底部圆角缺口在 `[pageBottom − 25.2dp, pageBottom]`，都在页面包围盒内 → 不被遮罩，补片照常填充。
-- 搜索页 `startFraction = 1`（全宽搜索抽屉）：`U = W`，容器 `W + 28dp` 仅多出屏幕外部分（根 `clipToBounds` 裁掉），内容仍全宽；此时补片在屏幕外，遮罩里外都无影响。`f` 在 (0,1) 拖回搜索页时补片随视差移动，遮罩保证它只在圆角缺口/页面内显示。
+- 搜索页 `startFraction = 1`（全宽搜索抽屉）：`U = W`，容器 `W + 28dp` 仅多出屏幕外部分（根 `clipToBounds` 裁掉），内容仍全宽；Round 10 修正超宽子项被居中的问题后，页面固定从 x=0 开始，补片完全在屏幕外，见 §6.2。`f` 在 (0,1) 拖回搜索页时补片随视差移动，遮罩保证它只在圆角缺口/页面内显示。
 - `f < 0`（关到最左还继续拉）：页面整体左移，右侧露根背景；顶/底留白带仍在；补片仍在页面包围盒内，遮罩规则不变。
 - `f > 1`（开到最右还继续拉）：页面右移，与抽屉出现 `0.78·U·(f−1)` 的缝（最大约 19dp）；遮罩把补片在这条缝里的部分刷成根背景，圆角内仍保留补片（与上一帧连续）；顶部带仍遮罩。
 - END / RTL：用同一 `revealPoseGeometry`（`side`、`ltr` 区分）；测试对 4 种组合 × 11 个 fraction 采样验证「遮罩 == 补片在页面包围盒外的部分」，并断言 `pageTop == H − pageBottom`（垂直居中）对所有 f 成立。
+
+### 6.2 全宽搜索页横向对齐（Round 10 修复）
+
+**现象**：搜索页看起来「左边缺了一块、右边多出来一块」——整页左移约 14dp，左侧 16dp 内边距被裁掉（行标题几乎贴屏），右侧露出约 14dp 的底层背景条。修复前截图：`artifacts/nav-results.png`（1080×2160，右缘 x≈1042 起为底层色 `(21,21,23)`，页面底色 `(26,26,28)` 到 x≈1041 止）。
+
+**根因**：搜索把 `startFraction` 动画到 1 后，START underlay 容器宽度 = `W + RevealUnderlayOverhang`（`1080 + 77 = 1157px`，大于屏幕 1080px）。Compose 的 `Box` 在子项宽度超过父级时仍会按“剩余空间”居中（即使写了 `Alignment.CenterStart`）：slot 被放在 `x = (1080 − 1157) / 2 = −38.5px`。`RootScreen` 里的 `contentWidth = maxWidth − overhang` 仍算出 W=1080px，但整个内容盒从 x≈−38px 开始，于是左侧被根 `clipToBounds` 裁掉约 38px、右侧 1042..1079 露出 backdrop。此时 reveal `fraction = 1`、视差为 0，所以不是手势/动画导致。
+
+**修复**：`RevealUnderlay` 的 START `layout` 仍按 `width = base + overhang` 测量子树（保证 `RootScreen` 拿到 `contentWidth = base = W`），但**上报给父级的宽度**改为 `revealUnderlayReportedWidthPx(width, constraints.maxWidth) = min(width, parentMaxWidth)`。搜索全宽时 slot 上报 1080px 而不是 1157px，父 `Box` 无法再把它居中，slot 固定从 x=0 开始；多出的 28dp 仍在子树内，落在屏幕外，由根 `clipToBounds` 裁掉。普通 78% 抽屉的容器小于屏幕宽，上报值不变（`919px`），手势/视差/圆角补片行为不变。
+
+**验证**：
+
+- `RevealGeometryTest` 的 `search expansion keeps full content width and only clips the overhang offscreen` 增加上报宽度断言：全宽时 `reported = screenWidth`（1080），普通抽屉时 `reported = 容器宽`（919）。
+- `navigation` 套件实测布局坐标：全宽搜索稳态 `contentBox pos=Offset(0.0, 0.0) size=1080`（修复前 `Offset(-38.0, 0.0)`），`bwc size=1157`；分步日志见临时诊断（已移除）。
+- 修复后截图：`artifacts/nav-results-fixed.png`（1080×2160）；行标题从 28dp 起、日期右缘留 28dp，右缘整列均为页面底色 `(26,26,28)`，无底层条。
+
+**说明**：该修复只影响 START 槽位在容器宽于父级时的布局上报；END 槽位宽度始终 ≤ 屏幕，不受影响。
 
 ## 7. 右侧「对话大纲」宽度
 
@@ -188,7 +206,7 @@ if (!open) side = null
 
 | 场景 | 行为 |
 | --- | --- |
-| 拖动 0 → 1 | 线性平移 + 线性缩放 + 线性加遮罩（p 线性）；以页面中心为锚，顶边 0→5%H、底边 0→5%H（上下对称，带由 `bandBackdrop` 补成页面背景/壁纸）；前景 alpha 恒 1、scrim 0→0.20；圆角补片随视差移动并继续填角 |
+| 拖动 0 → 1 | 线性平移 + 线性缩放 + 线性加遮罩（p 线性）；以页面中心为锚，顶边 0→5%H、底边 0→5%H（上下对称，带由 `bandBackdrop` 补成页面背景/壁纸并叠同主题遮罩）；前景 alpha 恒 1、scrim 0→0.20（浅色白/深色黑）；圆角补片随视差移动并继续填角 |
 | 松手开（≥.25 或 fling 正向） | 欠阻尼弹簧冲过 1.0 约 2.5% 位移后精确落 1；scale/scrim 在越界期间钳在 0.9/0.20；越界只体现在平移/遮罩接缝 |
 | 松手关（<.25 或 fling 反向） | 弹簧到 0，可能短暂 <0（页面略向左/右弹），精确落 0 并清 `side`；scrim 精确回 0、页面 alpha 恒 1 |
 | 越界开（>1） | 视觉 fraction 上限 1.08；反向拖立即回卷；松手弹回 1 |
@@ -196,7 +214,7 @@ if (!open) side = null
 | 回弹中再抓 | `dragFraction = inverse(fraction)`，首帧拖动连续、无跳变；旧弹簧被取消 |
 | 手势取消 | `revealReleaseOpen(!released)` 返回 `initialOpen`，从当前（可能越界）位置弹回起始态 |
 | 搜索展开 / 从搜索结果左缘滑回搜索页 | `startFraction=1`：`base=W`、内容全宽；容器多出的 28dp 被根裁掉；补片不进入可见区；遮罩在拖回过程中按包围盒规则处理 |
-| 右侧消息索引（END）— 手机窄屏（窗口 <600dp） | Reveal 路径：默认 `.40`；尾部补片/遮罩、顶/底对称带（页面背景补齐）；聊天页 90% 居中缩小 + 20% 页内黑色遮罩；面板布局宽度 = `0.40·W` |
+| 右侧消息索引（END）— 手机窄屏（窗口 <600dp） | Reveal 路径：默认 `.40`；尾部补片/遮罩、顶/底对称带（页面背景补齐）；聊天页 90% 居中缩小 + 20% 主题页内遮罩（浅色白/深色黑）；面板布局宽度 = `0.40·W` |
 | 右侧消息索引（END）— 平板/宽屏（窗口 ≥600dp） | **覆盖层**（§12）：聊天页恒等（scale 1 / alpha 1 / translation 0 / 无圆角裁剪与投影）；面板宽 `0.40·聊天pane`，从物理终点侧滑入，单层 12dp 投影 + 28dp 内侧圆角 + 1dp rim；scrim 只覆盖聊天 pane（0→34% 跟手）；拖拽/点击 scrim/返回/选条目关闭；越界时面板与 scrim 钳在两端 |
 | RTL | 平移、缩放原点 X、补片左右、遮罩几何全部镜像（测试覆盖 4 种 side × ltr 组合） |
 | 宽屏（≥600dp） | 常驻左侧栏不由 `RevealScaffold` 负责（RootScreen `RootWideSidebarContent` + 共享壁纸，未改）；START 不走 reveal（`historyUnderlay = null`）；START 在竖屏平板（RootScreen 仍按窄屏布局）保持原 Reveal 动效；END 走覆盖层 |
@@ -205,7 +223,7 @@ if (!open) side = null
 
 ## 10. 测试
 
-`app/src/test/java/com/simplechat/app/ui/chat/RevealGeometryTest.kt`（38 项，全部纯 JVM，无 Robolectric/设备）：
+`app/src/test/java/com/simplechat/app/ui/chat/RevealGeometryTest.kt`（39 项，全部纯 JVM，无 Robolectric/设备）：
 
 - 问题 7 回归：28dp 圆角/补片宽度、容器 = base+corner、视差基宽、搜索全宽、overhang 上下界。
 - 变换：`revealForegroundScale`（0→1、1→0.90、.5→.95、越界钳制、连续单调）；`revealForegroundAlpha` 恒 1（无 opacity 变化）；`revealForegroundScrimAlpha`（0→0、.25→.05、.5→.10、.75→.15、1→.20；越界钳在 [0,.20]；连续单调、1:1 跟 fraction、NaN/Inf 安全）；`RevealForegroundOriginY = 0.5`（居中）；`revealForegroundOriginX` 的 4 种 side/RTL 组合。
@@ -225,16 +243,16 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat :android-app:testDebugUnitTest --tests "com.simplechat.app.ui.chat.RevealGeometryTest"
 ```
 
-设备验收（Round 7 实测 UI + Round 9 最新回归，2026-12-31 21:24–21:34）：API29 22 套 / 140 PASS（`artifacts/r9-*.log`）；`r7-reveal-scrim.png` 实测 1080×2160 全开抽屉时，页内白色内容与上下带均变为 `(204,204,204)`（页内 20% 黑色遮罩；带=页面底色+同遮罩，不再出现侧栏底色 `(245,246,248)`），抽屉保持明亮；`RevealGeometryTest` 38 项全绿，`appearanceMatrix` / `historyShell` / `navigation` 等 22 套全绿。
+设备验收（Round 10，2026-12-31 22:26–22:35）：API29 22 套 / 140 PASS（`artifacts/r10-*.log`；`agentSwitches` 首跑 5s 超时，隔离重跑 18 PASS，首跑日志 `artifacts/r10-agentSwitches-flake.log`）。截图证据：`r7-reveal-scrim.png` 是旧口径（20% 黑色遮罩，页内与上下带均为 `(204,204,204)`）；`r10-reveal-light.png` 为浅色主题全开抽屉，页面/上下带保持白色（页内 `(255,255,255)`，抽屉 `(245,246,248)`），不再出现灰条；`r10-reveal-dark.png` 为深色主题黑色遮罩（页内 `(12,12,13)`、抽屉 `(21,21,23)`）；`nav-results.png`（修复前）与 `nav-results-fixed.png`（修复后，右缘无底层条）记录搜索页横向对齐；`r10-context-panel.png` / `r10-context-scrolled.png` 记录上下文面板占比基准与滚动边缘淡出。`RevealGeometryTest` 39 项全绿（含 `reveal scrim is white on light pages and black on dark pages` 与搜索 underlay 上报宽度断言）。
 
 并行代理改主代码时若遇 `compileDebugKotlin` 失败，先确认错误是否来自其他人的文件；等其稳定后重跑即可（不要 clean）。
 
 ## 11. 已知限制 / 后续
 
 1. **横向贴边**：当前缩放原点 X 不是页面中心（见 §2 备注）。若产品希望两轴完全居中，改 `revealForegroundOriginX` 为 `.5f` 并复核问题 7 的圆角补片观感/遮罩。
-2. **顶/底带**：居中缩小 90% 天然在顶部与底部各留 5%H 的带。`ChatScreen` 现在通过 `bandBackdrop` 在页面横向范围内把两条带补成**聊天页自己的背景/壁纸**（无壁纸时填 `pageColor`），不再露侧栏底色；未传 `bandBackdrop` 的调用方才会看到旧根底色。注意带内壁纸按未缩放坐标绘制，前景页内壁纸随 90% 缩放，二者在页边接缝处有正常的缩放差异（卡片边缘 + 投影仍可辨）。
+2. **顶/底带**：居中缩小 90% 天然在顶部与底部各留 5%H 的带。`ChatScreen` 现在通过 `bandBackdrop` 在页面横向范围内把两条带补成**聊天页自己的背景/壁纸**（无壁纸时填 `pageColor`），再叠**主题遮罩**（浅色白/深色黑），不再露侧栏底色，也不再变成灰条；未传 `bandBackdrop` 的调用方才会看到旧根底色。注意带内壁纸按未缩放坐标绘制，前景页内壁纸随 90% 缩放，二者在页边接缝处有正常的缩放差异（卡片边缘 + 投影仍可辨）。
 3. **关闭层不覆盖顶/底带**：点击顶部或底部 5%H 的带（即使已由 `bandBackdrop` 补成页面背景）不会关闭抽屉（见 §8）。若想「点外部关闭」，需要把关闭层移到 underlay 下方并接受搜索页空白处也会关闭的副作用，属于行为变更，未做。
-4. **遮罩成本与透明度**：前景 alpha 恒 1，不再触发整层透明度离屏合成；改为页内 1 次 `drawRect` 黑色遮罩（0→20%）。若需要更弱/更强的压暗，只改 `RevealForegroundScrimStrength`（当前 `.20f`）。
+4. **遮罩成本、透明度与颜色**：前景 alpha 恒 1，不再触发整层透明度离屏合成；改为页内 1 次 `drawRect` 主题遮罩（0→20%；浅色页白色、深色页黑色）。若需要更弱/更强，只改 `RevealForegroundScrimStrength`（当前 `.20f`）；颜色选择在 `revealScrimColor(pageLight)`，不要写死黑色。
    - 另：页面左缘 28dp 与抽屉补片（`RevealUnderlayOverhang`）重叠；前景现在 alpha 恒 1，页面左缘是不透明的，不会再透出补片的 20% 颜色。补片是问题 7 圆角连续性的实现细节，只在圆角缺口处可见；若将来仍看到左缘淡带，需要让 RootScreen 只在圆角缺口处绘制补片（超出本任务文件范围）。
 5. **END 补片**仍复刻 `ChatMessageIndexPanel` 的底板（`pageColor + floatingGlassBackground(backdropColor, MESSAGE_INDEX, source=null)`）；若替换 end 槽位内容/改面板底板需同步。
 6. **补片宽度固定 28dp**（= 圆角半径）；圆角随页面缩为 25.2dp，尚有 2.8dp 余量；若以后圆角/缩放比例改动，`RevealUnderlayOverhang` 与 `revealCornerOverhangPx` 的覆盖证明仍成立（取圆角最大值）。
@@ -254,7 +272,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 
 - `RevealOverlayEndMinWidthDp = 600`；`revealEndOverlayForWindowWidth(windowWidthDp) = windowWidthDp >= 600`。
 - `ChatScreen` 用 `LocalConfiguration.current.screenWidthDp`（**窗口**宽度，与 RootScreen 的 `wideChatLayout`/安全区/阅读列断点同源）计算 `endOutlineOverlay`，作为 `endOverlay` 传给 `RevealScaffold`。用窗口宽度而不是聊天 pane 宽度：宽屏布局下左侧常驻侧栏出现/收起（256dp）不会改变判定。不需要 RootScreen 传参。
-- 结果：窗口 < 600dp（手机/窄窗）→ END 走 Reveal（scale .90、alpha 1 + .20 页内遮罩、居中缩小、位移、圆角补片、上下带页面背景等，全部同 §2–§6）；窗口 ≥ 600dp → END 走覆盖层（本节）。**START 永远不受该开关影响**：宽屏布局下它由 RootScreen 的常驻侧栏负责，竖屏平板若 RootScreen 按窄屏布局则仍走原 Reveal 动效。
+- 结果：窗口 < 600dp（手机/窄窗）→ END 走 Reveal（scale .90、alpha 1 + .20 页内主题遮罩、居中缩小、位移、圆角补片、上下带页面背景等，全部同 §2–§6）；窗口 ≥ 600dp → END 走覆盖层（本节）。**START 永远不受该开关影响**：宽屏布局下它由 RootScreen 的常驻侧栏负责，竖屏平板若 RootScreen 按窄屏布局则仍走原 Reveal 动效。
 
 ### 12.2 聊天页：恒等不动
 
@@ -262,7 +280,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 
 - `revealTransformsPage(side, endOverlay) = side != null && !(endOverlay && side == END)`；
 - 平板 END：`transforms = false` → 有效 fraction 0 → `scaleX = scaleY = 1`、`alpha = 1`、`translationX = 0`、`translationY = 0`、`transformOrigin` 无效、`shape/clip` 关闭（不切圆角）、hairline 不画、shadowElevation 0。聊天页的内容、壁纸、输入栏、hit 区域与原位完全一致——**在 scrim/面板下面完全没动**。
-- 手机 END / 任意 START：`transforms = true`，与 §2 完全相同（缩放 1−.10·p、alpha 恒 1、scrim .20·p、居中缩小、抽屉/大纲边贴边、位移用原始 fraction、圆角裁剪/hairline/投影、上下带页面背景）。
+- 手机 END / 任意 START：`transforms = true`，与 §2 完全相同（缩放 1−.10·p、alpha 恒 1、scrim .20·p 且浅色白/深色黑、居中缩小、抽屉/大纲边贴边、位移用原始 fraction、圆角裁剪/hairline/投影、上下带页面背景）。
 - 恒等也覆盖边界：`side == null` 或残留 fraction 时按 0 处理；平板 END 的越界（fraction<0 或 >1）也不改变页面。
 
 ### 12.3 面板几何
@@ -298,7 +316,7 @@ panelRight = panelLeft + panelWidth
 
 - `RevealEndOverlayScrim` 仅当 `side == END` 时挂载，是 scaffold 根 `BoxWithConstraints` 的 `matchParentSize()` 子节点：覆盖范围恒为聊天 pane `[0, W] × [0, H]`（`revealEndOverlayGeometry.scrimLeft/Right = 0 / paneWidth`），位于前景之上、面板之下（`zIndex = RevealEndOverlayScrimZ = 1`；面板 `RevealEndOverlayPanelZ = 2`；前景/underlay 默认 z=0）。
 - 宽屏布局下，左侧常驻侧栏 + 它的壁纸切片是 `RootWideSidebarContent`，位于 ChatScreen/RevealScaffold 之外的 Row 兄弟节点：scrim/面板都被 `clipToBounds()` 关在聊天 pane 内，**不会盖到左侧侧栏和它的壁纸**；共享壁纸在聊天 pane 内的那一段会被 scrim 正常压暗（它就是「聊天区域」），两段壁纸在 pane 边界仍然画面连续（RootScreen 既有 `rowWidth/leftSafeInset` 共享适配逻辑未改）。
-- 遮罩颜色 `Color.Black`，强度 `RevealEndOverlayScrimStrength = .34`（与 RootScreen 设置/收藏页 overlay 的 `.34f` 一致）：`alpha = .34 · p`，0 → 17% → 34%，跟手逐帧（`drawBehind` 只读 fraction），越界钳制在 [0, .34]。没有独立淡入动画。
+- 遮罩颜色同 `revealScrimColor(pageLight)`（**浅色白 / 深色黑**），强度 `RevealEndOverlayScrimStrength = .34`（与 RootScreen 设置/收藏页 overlay 的 `.34f` 一致）：`alpha = .34 · p`，0 → 17% → 34%，跟手逐帧（`drawBehind` 只读 fraction），越界钳制在 [0, .34]。没有独立淡入动画。平板 END 覆盖层在浅色下也用白色遮罩，与手机侧滑保持同一主题口径。
 - 点击 scrim（= 点聊天区域任意非面板处）→ `state.close()`；scrim 带 `onClickLabel = contentDescription = closeLabel`，是 END 覆盖层唯一的关闭语义节点（前景的 `RevealDismissLayer` 在 `endOverlay && side == END` 时退出）。
 
 ### 12.6 层级、手势与关闭路径
@@ -345,4 +363,4 @@ adb -s emulator-5554 shell wm size      # 应显示 Physical size / Override siz
 adb -s emulator-5554 shell wm density   # 应显示 Physical density / Override density 已清空
 ```
 
-手机窄屏回归：同一 APK 在默认尺寸（<600dp）下 END 仍是 90% 缩放 / alpha 1 + 20% 页内黑色遮罩 / 居中缩短的 Reveal 动效（面板在聊天页下面、聊天页圆角 + 补片、上下带补页面背景）；START 抽屉、搜索全宽、右侧补片/圆角、宽屏常驻侧栏/共享壁纸都不变。
+手机窄屏回归：同一 APK 在默认尺寸（<600dp）下 END 仍是 90% 缩放 / alpha 1 + 20% 页内主题遮罩（浅色白/深色黑）/ 居中缩短的 Reveal 动效（面板在聊天页下面、聊天页圆角 + 补片、上下带补页面背景）；START 抽屉、搜索全宽、右侧补片/圆角、宽屏常驻侧栏/共享壁纸都不变。

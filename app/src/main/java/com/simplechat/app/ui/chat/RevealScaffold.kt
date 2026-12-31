@@ -91,12 +91,13 @@ import kotlin.math.tanh
  * 手势动效（用户第 3 项）：
  * - 前景「居中缩小 + 半透明遮罩」：p = clamp(fraction, 0, 1)；
  *   scaleX = scaleY = 1 − [RevealScaleReduction]·p（1.0 → 0.90）；
- *   前景 alpha 恒为 1（不再做不透明变化）；改为在聊天页内叠加黑色半透明遮罩，
+ *   前景 alpha 恒为 1（不再做不透明变化）；改为在聊天页内叠加半透明遮罩
+ *   （浅色主题白色、深色主题黑色——按页面亮度选择），
  *   scrimAlpha = [RevealForegroundScrimStrength]·p（0 → 0.20，由 fraction 逐帧
  *   驱动、越界钳制），只盖前景页、不盖抽屉/underlay；
  *   没有 translationY。缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END
  *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）：
- *   全开时页面向中心收到 90%，上下各留 5%H 的根背景带（左/右仍贴侧栏），形成
+ *   全开时页面向中心收到 90%，上下各留 5%H 的页面背景带（左/右仍贴侧栏），形成
  *   「居中缩小」的下沉感，而不是整页向下平移；横向贴边让页面不从侧栏脱开，圆角
  *   缺口仍由补片无缝填充。收起后回到 100%、alpha 1、零位移。
  *   遮罩画在前景页内部（内容与壁纸之上、hairline 之下），不影响 underlay 抽屉、
@@ -158,6 +159,18 @@ internal val RevealUnderlayOverhang = RevealCornerRadius
 internal fun revealUnderlayWidthPx(baseWidthPx: Int, overhangPx: Int): Int = baseWidthPx + overhangPx
 
 /**
+ * On-screen width reported by the START underlay slot. A full-width search
+ * drawer's container is `screen + overhang`; Compose centres an oversized Box
+ * child even when aligned CenterStart, which used to shift the whole search
+ * page left by half the overhang (losing the left inset and exposing a strip of
+ * backdrop on the right). Report only the parent's width so the slot stays
+ * pinned to x=0; the inner content is still measured wider and the overhang
+ * simply falls outside the scaffold's clip.
+ */
+internal fun revealUnderlayReportedWidthPx(slotWidthPx: Int, parentMaxWidthPx: Int): Int =
+    slotWidthPx.coerceAtMost(parentMaxWidthPx).coerceAtLeast(0)
+
+/**
  * 视差行程仍按抽屉自身宽度算：容器多出的补片不参与平移，否则拖动中侧栏内容会比
  * 修复前多退 [RevealParallax]·补片 的距离（约 4–6dp），改变既有手势观感。
  */
@@ -191,11 +204,14 @@ internal const val RevealEndFraction = .40f
 internal const val RevealScaleReduction = .10f
 
 /**
- * Black overlay scrim over the chat page at a fully revealed drawer: 20%.
+ * Maximum overlay scrim opacity over the chat page at a fully revealed drawer: 20%.
  * Replaces the old foreground opacity change (alpha used to drop to 0.80). The chat
- * page keeps alpha = 1; the scrim is a pure function of the reveal fraction, so it
- * tracks the drag/spring 1:1 and saturates on overscroll. Only the foreground page is
- * dimmed (the underlay drawer, system bars and IME stay untouched).
+ * page keeps alpha = 1; the scrim opacity is a pure function of the reveal fraction,
+ * so it tracks the drag/spring 1:1 and saturates on overscroll. **Colour is theme
+ * aware**: white in a light theme, black in a dark theme (selected from `pageColor`
+ * luminance), so the exposed bands blend into the page instead of turning grey.
+ * Only the foreground page is covered (the underlay drawer, system bars and IME stay
+ * untouched).
  */
 internal const val RevealForegroundScrimStrength = .20f
 
@@ -242,10 +258,21 @@ internal fun revealForegroundAlpha(@Suppress("UNUSED_PARAMETER") fraction: Float
 /**
  * Overlay scrim alpha: 0 at rest → [RevealForegroundScrimStrength] (0.20) when fully
  * open. Pure function of the same clamped progress as the scale, so it is frame-locked
- * to drag/spring and clamps on overscroll.
+ * to drag/spring and clamps on overscroll. The colour is white for light page colours
+ * and black for dark page colours (see `RevealScaffold`).
  */
 internal fun revealForegroundScrimAlpha(fraction: Float): Float =
     RevealForegroundScrimStrength * revealTransformProgress(fraction)
+
+/**
+ * Colour of the page scrim: a white veil on light pages (day theme) and a black
+ * veil on dark pages (night theme). Keeping the scrim the same hue as the page
+ * keeps the top/bottom bands of the centred shrink visually seamless instead of
+ * turning them into grey bars. Both the phone reveal path and the tablet END
+ * overlay use this colour.
+ */
+internal fun revealScrimColor(pageLight: Boolean): Color =
+    if (pageLight) Color.White else Color.Black
 
 /**
  * Horizontal transform origin of the foreground (fraction of page width) for [side].
@@ -453,8 +480,10 @@ internal const val RevealOverlayEndMinWidthDp = 600
 internal fun revealEndOverlayForWindowWidth(windowWidthDp: Int): Boolean =
     windowWidthDp >= RevealOverlayEndMinWidthDp
 
-/** Scrim strength (black alpha) of the END overlay at fully open; same 34% used by the
- *  Settings/Favorites page overlays. Multiplied by the clamped reveal progress. */
+/** Scrim strength (alpha) of the END overlay at fully open; same 34% used by the
+ *  Settings/Favorites page overlays. The colour follows the theme via
+ *  [revealScrimColor] (white on light pages, black on dark pages). Multiplied by the
+ *  clamped reveal progress. */
 internal const val RevealEndOverlayScrimStrength = .34f
 
 /** Scrim opacity for a reveal fraction: 0 closed → [RevealEndOverlayScrimStrength] at
@@ -724,7 +753,10 @@ fun RevealScaffold(
     // drop shadow plus a hairline rim follows its rounded contour over the
     // square sidebar, so the corner stays readable on both light and dark
     // surfaces instead of dissolving into a low-contrast background.
-    val sheetRim = if (pageColor.luminance() > .5f) Color.Black.copy(alpha = .10f)
+    val lightPage = pageColor.luminance() > .5f
+    // Theme-aware reveal scrim: white veil in light mode, black veil in dark mode.
+    val scrimColor = revealScrimColor(lightPage)
+    val sheetRim = if (lightPage) Color.Black.copy(alpha = .10f)
     else Color.White.copy(alpha = .12f)
     // The chat sheet should lift off the sidebar with a wide, faint shadow
     // rather than a tight dark seam: a larger elevation spreads the platform
@@ -840,8 +872,16 @@ fun RevealScaffold(
                     // One extra corner radius toward the foreground; the start slot lays its
                     // drawer content out at `base` and paints its own background into the strip.
                     val width = revealUnderlayWidthPx(base, RevealUnderlayOverhang.roundToPx())
+                    // A full-width search drawer is wider than the screen by the corner
+                    // overhang. Compose centres an oversized Box child even with
+                    // CenterStart, which shifted the whole search page left by half the
+                    // overhang (left inset lost, right backdrop strip exposed). Report
+                    // only the on-screen width so the slot stays pinned to the start edge;
+                    // the inner content is still measured at `width` so the page keeps its
+                    // full width and the overhang simply extends off-screen.
+                    val reportedWidth = revealUnderlayReportedWidthPx(width, constraints.maxWidth)
                     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                    layout(width, placeable.height) { placeable.placeRelative(0, 0) }
+                    layout(reportedWidth, placeable.height) { placeable.placeRelative(0, 0) }
                 }, start, overhangPx)
         }
         if (!endOverlay && end != null && canEnd && (prepared || state.side == RevealSide.END)) {
@@ -913,11 +953,11 @@ fun RevealScaffold(
                 val bandScrim = revealForegroundScrimAlpha(state.fraction)
                 for (rect in revealPageBandRects(pose, size.width, size.height)) {
                     paintBands(rect)
-                    // Same scrim as the foreground page so the bands (page wallpaper/
-                    // colour extension) don't stay bright while the page darkens.
+                    // Same theme-aware scrim as the foreground page so the bands
+                    // (page wallpaper/colour extension) match the page exactly.
                     if (bandScrim > 0f) {
                         drawRect(
-                            color = Color.Black.copy(alpha = bandScrim),
+                            color = scrimColor.copy(alpha = bandScrim),
                             topLeft = Offset(rect.left, rect.top),
                             size = Size(rect.width, rect.height),
                         )
@@ -975,10 +1015,11 @@ fun RevealScaffold(
             drawContent()
             val motion = revealPageMotion(state.side, state.fraction, endOverlay)
             if (motion.transforms && motion.fraction > 0f) {
-                // Scrim overlay instead of reducing foreground alpha. Inside the clipped
-                // sheet, so it follows the scaled/rounded page and never covers the drawer.
+                // Theme-aware scrim overlay instead of reducing foreground alpha. Inside
+                // the clipped sheet, so it follows the scaled/rounded page and never
+                // covers the drawer.
                 if (motion.scrimAlpha > 0f) {
-                    drawRect(Color.Black.copy(alpha = motion.scrimAlpha))
+                    drawRect(scrimColor.copy(alpha = motion.scrimAlpha))
                 }
                 // Drawn inside the clipped sheet so only the inner hairline shows.
                 drawRoundRect(
@@ -1011,6 +1052,7 @@ fun RevealScaffold(
                     RevealEndOverlayScrim(
                         state = state,
                         closeLabel = closeLabel,
+                        scrimColor = scrimColor,
                         modifier = Modifier.matchParentSize().zIndex(RevealEndOverlayScrimZ),
                     )
                 }
@@ -1070,16 +1112,22 @@ private fun RevealDismissLayer(state: RevealState, closeLabel: String, endOverla
  * Scrim + tap-to-close layer for the tablet END overlay. It is a full-size child of the
  * scaffold root, so it covers exactly the chat area (the chat pane in the wide layout) and
  * never the persistent left sidebar / wallpaper that live outside this scaffold. Opacity
- * follows the same reveal fraction as the panel slide; a tap anywhere on the chat closes
+ * follows the same reveal fraction as the panel slide; the colour is the theme-aware
+ * page scrim (white in light mode, black in dark mode); a tap anywhere on the chat closes
  * the outline, and this layer carries the single closeLabel semantics node for END overlay.
  */
 @Composable
-private fun RevealEndOverlayScrim(state: RevealState, closeLabel: String, modifier: Modifier) {
+private fun RevealEndOverlayScrim(
+    state: RevealState,
+    closeLabel: String,
+    scrimColor: Color,
+    modifier: Modifier,
+) {
     Box(
         modifier
             .drawBehind {
                 val alpha = revealEndOverlayScrimAlpha(state.fraction)
-                if (alpha > 0f) drawRect(Color.Black.copy(alpha = alpha))
+                if (alpha > 0f) drawRect(scrimColor.copy(alpha = alpha))
             }
             .clickable(interactionSource = null, indication = null, onClickLabel = closeLabel, onClick = state::close)
             .semantics { contentDescription = closeLabel },
