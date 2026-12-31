@@ -1,13 +1,13 @@
 # 文件行数台账（>500 行）
 
-- 更新：2026-12-31（Round 12–13：G14 轮内工具预算进 Rust `toolPolicyPlan`；侧滑整页等比缩小 + START 整块底幕 + 侧边栏去压暗 + 连续投影；`RootScreen` 抽 `rememberHistoryRevealLayers`、`RevealScaffold`/`ChatScreen` 清理与接线后重测）。
+- 更新：2026-12-31（Round 12–14：G14 轮内工具预算进 Rust `toolPolicyPlan`；侧滑整页等比缩小 + START 整块底幕 + 侧边栏去压暗 + 连续投影；`RootScreen` 抽 `rememberHistoryRevealLayers`、`RevealScaffold`/`ChatScreen` 清理与接线后重测）。
 - 口径：`app/src/main/java` 的 `.kt`；per-file 行数 = 文件总行数，全局行数 = 非空行。UniFFI 生成绑定不计入手写 500 行门槛。
-- 实测：Kotlin main **483 文件 / 96,521 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
+- 实测：Kotlin main **483 文件 / 96,511 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
 
 | 行数 | 文件 |
 | ---: | --- |
 | 2324 | `app/src/main/java/com/simplechat/app/ui/chat/ChatScreen.kt` |
-| 1377 | `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt` |
+| 1367 | `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt` |
 | 941 | `app/src/main/java/com/simplechat/app/ui/RootScreen.kt` |
 | 787 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModel.kt` |
 | 672 | `app/src/main/java/com/simplechat/app/ui/chat/InputBar.kt` |
@@ -18,7 +18,7 @@
 | 572 | `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts8.kt` |
 
 - `ChatScreen.kt`、`RevealScaffold.kt` 两个 >1000 行文件；`RevealScaffold.kt` 因平板大纲覆盖层、整页 fit-scale/系统栏对齐、底幕入口、阻尼/越界回弹等手势改造超过 1000 行。
-- Round 9 把 G4 reasoning 提取/守卫迁入 Rust `prompt_assembly::plan` 并删除 Kotlin `OpenAiReplay.kt`（88 行）；Round 10 侧滑遮罩改为主题相关并用于平板 END 覆盖层；Round 11 加深至 40% 并取消垂直缩小/上下带、删除 `softScrollEdges`（`InputPanels.kt` 447 行，退出 >500 列表）、`ChatScreen.kt` 删除 `revealBandBackdrop`；Round 12–13 侧滑最终为整页等比缩小到系统栏之间（`RevealScaffold` 1,377 行：新增 `revealFitScale`/`revealCenterOffsetYPx`/`revealPageShadowPx`/`startBackdrop`、删除 `RevealShade` 与临时 `RevealPageCardShape`），`RootScreen.kt` 因抽出 `rememberHistoryRevealLayers`（underlay + 整屏抽屉底幕共享）由 876 增至 941 行，`ChatScreen.kt` 增加 `historyBackdrop` 透传由 2,315 增至 2,324 行，`ChatViewModelPartsStreamAttempt.kt` 因 G14 `budgetAllowsTools` 接线由 602 增至 620 行；`InputBar.kt` 保持 672 行（Round 11 经典输入框 28dp 同心圆角/12dp 等宽内边距）。`ToolContractUx.kt` 285 行（RUST_WRAPPER，仅类型与 JSON 适配）；`RevealGeometryTest`（41 项）等测试不计入 main 统计。
+- Round 9 把 G4 reasoning 提取/守卫迁入 Rust `prompt_assembly::plan` 并删除 Kotlin `OpenAiReplay.kt`（88 行）；Round 10 侧滑遮罩改为主题相关并用于平板 END 覆盖层；Round 11 加深至 40% 并取消垂直缩小/上下带、删除 `softScrollEdges`（`InputPanels.kt` 447 行，退出 >500 列表）、`ChatScreen.kt` 删除 `revealBandBackdrop`；Round 12–13 侧滑最终为整页等比缩小到系统栏之间（`RevealScaffold` 1,367 行：新增 `revealFitScale`/`revealSymmetricInsetPx`/`revealPageShadowPx`/`startBackdrop`、删除 `RevealShade`、`revealCenterOffsetYPx` 与临时 `RevealPageCardShape`，Round 14 改上下等高对称间隙），`RootScreen.kt` 因抽出 `rememberHistoryRevealLayers`（underlay + 整屏抽屉底幕共享）由 876 增至 941 行，`ChatScreen.kt` 增加 `historyBackdrop` 透传由 2,315 增至 2,324 行，`ChatViewModelPartsStreamAttempt.kt` 因 G14 `budgetAllowsTools` 接线由 602 增至 620 行；`InputBar.kt` 保持 672 行（Round 11 经典输入框 28dp 同心圆角/12dp 等宽内边距）。`ToolContractUx.kt` 285 行（RUST_WRAPPER，仅类型与 JSON 适配）；`RevealGeometryTest`（41 项，Round 14 更新为对称等高断言）等测试不计入 main 统计。
 - `chat-ui`、`android-bridge`、`NativeCore` 已删除；不再有对应行数项。
 
 ## 生成绑定（UniFFI，不计入门槛）

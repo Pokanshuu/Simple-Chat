@@ -170,28 +170,43 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `fit scale and centre offset place the uniformly scaled page between the system bars`() {
+    fun `symmetric fit gives the scaled page equal top and bottom gaps`() {
         val h = 2400f
-        // Symmetric 24dp-ish bars: 60px top and bottom -> 95% uniform shrink.
+        // Symmetric bars: 60px top and bottom -> 95% uniform shrink, 60px gaps.
         val symmetric = revealFitScale(h, statusBarPx = 60f, navigationBarPx = 60f)
         assertEquals(.95f, symmetric, 1e-4f)
-        assertEquals(60f, (h - h * symmetric) / 2f + revealCenterOffsetYPx(60f, 60f, 1f), 1e-3f)
-        assertEquals(h - 60f, (h + h * symmetric) / 2f + revealCenterOffsetYPx(60f, 60f, 1f), 1e-3f)
+        assertEquals(60f, (h - h * symmetric) / 2f, 1e-3f)
+        assertEquals(h - 60f, (h + h * symmetric) / 2f, 1e-3f)
 
-        // Asymmetric bars (3-button nav): the offset keeps top=status, bottom=H-nav.
+        // Unequal bars (3-button nav, 60 vs 120): both gaps use the larger bar.
+        // Top = 120 and bottom = 2400 - 120 = 2280 -> equal 120px margins.
+        val inset = revealSymmetricInsetPx(60f, 120f)
+        assertEquals(120f, inset, 0f)
         val asymmetric = revealFitScale(h, statusBarPx = 60f, navigationBarPx = 120f)
-        assertEquals(.925f, asymmetric, 1e-4f)
-        val offset = revealCenterOffsetYPx(60f, 120f, 1f)
-        assertEquals(-30f, offset, 1e-3f)
-        assertEquals(60f, (h - h * asymmetric) / 2f + offset, 1e-3f)
-        assertEquals(h - 120f, (h + h * asymmetric) / 2f + offset, 1e-3f)
+        assertEquals(.90f, asymmetric, 1e-4f)
+        val topGap = (h - h * asymmetric) / 2f
+        val bottomGap = h - (h + h * asymmetric) / 2f
+        assertEquals(120f, topGap, 1e-3f)
+        assertEquals(120f, bottomGap, 1e-3f)
+        assertEquals("top and bottom margins must be equal", topGap, bottomGap, 1e-3f)
 
-        // At rest the page is identity; offset ramps with progress and clamps on overscroll.
+        // Production pose geometry keeps the symmetric gaps for an asymmetric device
+        // (reference test uses fitScale computed from 60/120 bars).
+        val pose = revealPoseGeometry(
+            RevealSide.START, 1f, screenWidth = 1080f, screenHeight = h,
+            drawerWidthPx = 842f, cornerPx = 77f, ltr = true, fitScale = asymmetric,
+        )
+        assertEquals(120f, pose.pageTop, 1e-2f)
+        assertEquals(h - 120f, pose.pageBottom, 1e-2f)
+        assertEquals(pose.pageTop, h - pose.pageBottom, 1e-2f)
+
+        // At rest the page is identity; scale ramps with progress and clamps on overscroll.
         assertEquals(1f, revealForegroundScale(0f, asymmetric), 0f)
-        assertEquals(0f, revealCenterOffsetYPx(60f, 120f, 0f), 0f)
-        assertEquals(-30f, revealCenterOffsetYPx(60f, 120f, 1.08f), 1e-4f)
-        // Unknown/zero height never produces a wild shrink.
+        assertEquals(asymmetric, revealForegroundScale(1f, asymmetric), 0f)
+        assertEquals(asymmetric, revealForegroundScale(1.08f, asymmetric), 0f)
+        // Unknown/zero height never produces a wild shrink; negative bars are ignored.
         assertEquals(1f, revealFitScale(0f, 60f, 120f), 0f)
+        assertEquals(0f, revealSymmetricInsetPx(-10f, -20f), 0f)
     }
 
     @Test

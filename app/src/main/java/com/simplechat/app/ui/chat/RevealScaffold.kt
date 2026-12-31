@@ -94,18 +94,18 @@ import kotlin.math.tanh
  * 手势动效（用户第 3 项 + Round 12 官方客户端口径）：
  * - 前景「整页等比缩小 + 半透明遮罩」：p = clamp(fraction, 0, 1)；
  *   scaleX = scaleY = 1 − (1 − fitScale)·p，其中
- *   fitScale = (H − statusBar − navigationBar) / H（约 0.95，见 [revealFitScale]）。
+ *   fitScale = (H − 2·max(statusBar, navigationBar)) / H（见 [revealFitScale]）。
  *   整页**含内容一起缩小**，不是把原尺寸页面裁掉上下；
  *   前景 alpha 恒为 1；改为在聊天页内叠加半透明遮罩
  *   （浅色主题白色、深色主题黑色——按页面亮度选择），
  *   scrimAlpha = [RevealForegroundScrimStrength]·p（0 → 0.40，由 fraction 逐帧
  *   驱动、越界钳制），只盖前景页、不盖抽屉/underlay；
  *   缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END 物理终点，RTL 镜像，
- *   见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）；再用
- *   translationY = (statusBar − navigationBar)/2 · p（[revealCenterOffsetYPx]）把缩放后
- *   的页面中心对齐到系统栏之间：全开时 pageTop = statusBar、pageBottom = H − navigationBar，
- *   圆角正好落在系统栏边界，上下露出的只有系统栏区域（显示整块抽屉背景，含状态栏/
- *   导航栏后面），没有 5%H 带、也不裁剪内容。收起后回到 100%、alpha 1、零位移。
+ *   见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）；**不做 translationY**：
+ *   上下间距对称取 `max(statusBar, navigationBar)`，全开时 pageTop = max(status, nav)、
+ *   pageBottom = H − max(status, nav)，上下等高（Round 14 用户反馈「上下等高」）。
+ *   圆角落在系统栏边界，上下露出的区域显示整块抽屉背景（含状态栏/导航栏后面），
+ *   没有 5%H 带、也不裁剪内容。收起后回到 100%、alpha 1、零位移。
  *   遮罩画在前景页内部（内容与壁纸之上、hairline 之下），不影响 underlay 抽屉、
  *   系统导航/状态栏图标与输入法窗口。
  * - 越界阻尼：fraction 在 [0,1] 内等于手指行程；越过 0/1 时按
@@ -207,11 +207,11 @@ internal const val RevealEndFraction = .40f
 /**
  * Legacy fixed scale reduction. Kept for the pure geometry defaults/tests, but
  * **0**: the production reveal does not use a hard-coded shrink. Instead the
- * whole chat page is uniformly scaled to fit between the system bars —
- * [revealFitScale] = (H − statusBar − navigationBar) / H, roughly 0.95 — and
- * shifted by [revealCenterOffsetYPx] so the scaled card ends exactly at the
- * status-bar and navigation-bar boundaries. That matches the official client
- * (content shrinks with the page; no 5%H bands, no clipping). The drawer-side
+ * whole chat page is uniformly scaled so the top and bottom gaps are **equal**:
+ * [revealFitScale] = (H − 2·max(statusBar, navigationBar)) / H. The page stays
+ * vertically centred (originY = 0.5, no translationY), so pageTop = max(status,
+ * nav) and pageBottom = H − max(status, nav) — 上下等高 (user request, Round 14).
+ * Content shrinks with the page; no 5%H bands, no clipping. The drawer-side
  * 28dp rounded corners, 40% scrim, damping and overscroll stay unchanged.
  */
 internal const val RevealScaleReduction = 0f
@@ -230,8 +230,8 @@ internal const val RevealForegroundScrimStrength = .40f
 
 /**
  * Vertical transform origin: the page's **centre** (0.5). The page shrinks around
- * its centre, then [revealCenterOffsetYPx] shifts it by (statusBar − navBar)/2 · p
- * so the uniformly scaled page sits exactly between the status and navigation bars.
+ * its centre and is not shifted vertically: the symmetric gap is
+ * max(statusBar, navigationBar), so top and bottom margins are equal.
  */
 internal const val RevealForegroundOriginY = .5f
 
@@ -258,25 +258,26 @@ internal fun revealTransformProgress(fraction: Float): Float =
     if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
 
 /**
- * Uniform scale that fits the whole page between the status bar and the
- * navigation bar: `(H − statusBar − navigationBar) / H`. This makes the reveal
- * a real shrink (content included, like the official client) instead of
- * clipping the full-size page; the top/bottom gaps are only the system bars.
+ * Symmetric top/bottom gap of the revealed page: the larger of the status and
+ * navigation bars. Using the larger bar on both sides keeps the page clear of
+ * both system bars and makes the two margins **equal** (user request: 上下等高);
+ * on devices where the navigation bar is much taller than the status bar the
+ * top gap grows to match the bottom one instead of the page being off-centre.
+ */
+internal fun revealSymmetricInsetPx(statusBarPx: Float, navigationBarPx: Float): Float =
+    maxOf(statusBarPx.coerceAtLeast(0f), navigationBarPx.coerceAtLeast(0f))
+
+/**
+ * Uniform scale that leaves equal top/bottom gaps of
+ * [revealSymmetricInsetPx] = max(statusBar, navigationBar):
+ * `(H − 2·inset) / H`. This makes the reveal a real shrink (content included)
+ * instead of clipping the full-size page, and the page stays vertically centred.
  */
 internal fun revealFitScale(screenHeightPx: Float, statusBarPx: Float, navigationBarPx: Float): Float {
     if (!screenHeightPx.isFinite() || screenHeightPx <= 0f) return 1f
-    val inset = statusBarPx.coerceAtLeast(0f) + navigationBarPx.coerceAtLeast(0f)
-    return ((screenHeightPx - inset) / screenHeightPx).coerceIn(0f, 1f)
+    val inset = revealSymmetricInsetPx(statusBarPx, navigationBarPx)
+    return ((screenHeightPx - 2f * inset) / screenHeightPx).coerceIn(0f, 1f)
 }
-
-/**
- * Vertical offset that keeps the uniformly scaled page exactly between the
- * system bars: centre the scaled page (scale about originY = 0.5), then shift
- * by `(statusBar − navigationBar) / 2 · p`. At p = 1 the page top equals the
- * status-bar height and the bottom equals H − navigation-bar height.
- */
-internal fun revealCenterOffsetYPx(statusBarPx: Float, navigationBarPx: Float, fraction: Float): Float =
-    ((statusBarPx.coerceAtLeast(0f) - navigationBarPx.coerceAtLeast(0f)) / 2f) * revealTransformProgress(fraction)
 
 /**
  * Foreground scale: 1 at rest → [fitScale] when fully open. Defaults to the
@@ -405,8 +406,8 @@ internal fun revealReleaseOpen(
  * the page's rounded corners under the shrink/sink transform.
  *
  * Foreground: slide by ±drawerWidth·fraction, then scale uniformly about the
- * drawer-adjacent edge and the **vertical centre**; [revealCenterOffsetYPx] shifts the
- * scaled page so its top/bottom land on the status/navigation bar boundaries.
+ * drawer-adjacent edge and the **vertical centre** (no translationY). With the
+ * production fit scale the top/bottom gaps are equal: max(statusBar, navBar).
  * With the default `fitScale = 1` (legacy/tests) the page stays full height.
  * Strip: the one-corner overhang of the underlay, shifted by that underlay's own parallax
  * ([RevealParallax]).
@@ -430,8 +431,6 @@ internal fun revealPoseGeometry(
     ltr: Boolean,
     parallax: Float = RevealParallax,
     fitScale: Float = 1f - RevealScaleReduction,
-    statusBarPx: Float = 0f,
-    navigationBarPx: Float = 0f,
 ): RevealPoseGeometry {
     val f = if (fraction.isFinite()) fraction else 0f
     val scale = revealForegroundScale(f, fitScale)
@@ -441,10 +440,9 @@ internal fun revealPoseGeometry(
         RevealSide.START -> if (ltr) travel else screenWidth - travel - scaledWidth
         RevealSide.END -> if (ltr) screenWidth - travel - scaledWidth else travel
     }
-    // Centered shrink about originY = .5, then the system-bar centre offset keeps the
-    // scaled page exactly between the status and navigation bars.
+    // Centred shrink about originY = .5; no vertical translation, so top and
+    // bottom gaps are equal (symmetric inset folded into fitScale).
     val verticalInset = screenHeight * (1f - scale) * .5f
-    val centerOffset = revealCenterOffsetYPx(statusBarPx, navigationBarPx, f)
     val retreat = parallax * drawerWidthPx * (1f - f)
     val stripLeft = when (side) {
         RevealSide.START -> if (ltr) drawerWidthPx - retreat else screenWidth - drawerWidthPx - cornerPx + retreat
@@ -453,8 +451,8 @@ internal fun revealPoseGeometry(
     return RevealPoseGeometry(
         pageLeft = pageLeft,
         pageRight = pageLeft + scaledWidth,
-        pageTop = verticalInset + centerOffset,
-        pageBottom = screenHeight - verticalInset + centerOffset,
+        pageTop = verticalInset,
+        pageBottom = screenHeight - verticalInset,
         stripLeft = stripLeft,
         stripRight = stripLeft + cornerPx,
     )
@@ -1026,8 +1024,6 @@ fun RevealScaffold(
                     cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
                     ltr = sign > 0f,
                     fitScale = cardFitScale,
-                    statusBarPx = statusBarInsetPx,
-                    navigationBarPx = navigationBarInsetPx,
                 )
                 for (rect in revealStripMaskRects(pose, size.height)) {
                     drawRect(backdropColor, Offset(rect.left, rect.top), Size(rect.width, rect.height))
@@ -1055,8 +1051,6 @@ fun RevealScaffold(
                     cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
                     ltr = sign > 0f,
                     fitScale = cardFitScale,
-                    statusBarPx = statusBarInsetPx,
-                    navigationBarPx = navigationBarInsetPx,
                 )
                 val bandScrim = revealForegroundScrimAlpha(state.fraction)
                 for (rect in revealPageBandRects(pose, size.width, size.height)) {
@@ -1104,13 +1098,9 @@ fun RevealScaffold(
                 endFraction = endPart(),
                 ltr = sign > 0f,
             )
-            // Whole-page shrink about originY=.5 then shift so the scaled card sits
-            // exactly between the status bar and the navigation bar.
-            translationY = if (motion.transforms) {
-                revealCenterOffsetYPx(statusBarInsetPx, navigationBarInsetPx, state.fraction)
-            } else {
-                0f
-            }
+            // Whole-page shrink about originY=.5; no vertical translation so the
+            // top and bottom gaps stay equal (symmetric max(status, nav) inset).
+            translationY = 0f
             if (motion.transforms && fraction > 0f) {
                 // Retain the foreground outline during the drag rather than tessellating it every frame.
                 shape = revealShape

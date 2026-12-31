@@ -9,8 +9,9 @@
 - 追加 ④（2026-12-31 Round 7）：「居中缩小，底部又露馅了，能不能改的时候改完整」——Round 7 曾让 `ChatScreen` 传入 `bandBackdrop`，把上下 5%H 的带重绘成聊天页自己的背景/壁纸；**Round 11 最终弃用该做法**（见 ⑦）。
 - 追加 ⑤（2026-12-31 Round 10）：用户问「上下多出来的是什么？」并指出「白天模式下应当是白色遮罩，黑夜是黑遮罩」。遮罩颜色改为浅色页用白色、深色页用黑色；**当前只覆盖前景页内，上下带不叠 page scrim，直接露出抽屉表面**（Round 11 起）。
 - 追加 ⑥（2026-12-31 Round 10）：用户反馈搜索页「左边缺了一块右边多出来了一块」。全宽搜索时 underlay 容器比屏幕宽 28dp，Compose 把超宽子项居中，导致整页左移 14dp、右侧露出 14dp 底层背景。现在 slot 只上报屏幕内宽度，页面固定在 x=0、内容保持全宽，补片落在屏幕外；见 §6.2。
-- 追加 ⑦（2026-12-31 Round 11–12）：「上下多出来的真的修不好了吗，就没有更优雅的解决办法吗，请你跳出盒子思考」「上下都露馅」「就不能整体一点吗」，随后贴出官方客户端截图「睁大你的狗眼」。先后试过：取消垂直缩小全高贴边（Round 11）→ 原尺寸在系统栏内缩裁剪（Round 12 中途，用户指出「你是直接裁切」）→ **最终：整页等比缩小到系统栏之间**。`RevealScaleReduction = 0f` 仅作纯函数默认回退；生产由 `revealFitScale(H, statusBar, navBar) = (H − status − nav)/H`（约 0.95）把聊天页**整页含内容一起等比缩小**，再用 `revealCenterOffsetYPx = (status − nav)/2 · p` 平移：全开时 `pageTop = statusBar`、`pageBottom = H − navBar`，圆角落在系统栏边界；状态栏/导航栏后面继续显示整块抽屉背景；没有 5%H 带、没有裁剪。保留抽屉侧 28dp 圆角、40% 主题页内遮罩、阴影/1dp rim、阻尼与越界回弹。`ChatScreen` 不传 `bandBackdrop`；`revealPageBandRects`/`revealStripMaskRects` 按同一 fitScale + 系统栏偏移几何处理系统栏区与越界缝的补片。`r11-reveal-fullheight.png`、`r12-reveal-inset.png` 均为被否定的中间版。见 §6.1。
+- 追加 ⑦（2026-12-31 Round 11–12）：「上下多出来的真的修不好了吗，就没有更优雅的解决办法吗，请你跳出盒子思考」「上下都露馅」「就不能整体一点吗」，随后贴出官方客户端截图「睁大你的狗眼」。先后试过：取消垂直缩小全高贴边（Round 11）→ 原尺寸在系统栏内缩裁剪（Round 12 中途，用户指出「你是直接裁切」）→ **最终：整页等比缩小到系统栏之间**。`RevealScaleReduction = 0f` 仅作纯函数默认回退；生产由 `revealFitScale(H, statusBar, navBar) = (H − 2·max(status, nav))/H`（约 0.95）把聊天页**整页含内容一起等比缩小**，再按系统栏对齐（**Round 14 最终改为** `gap = revealSymmetricInsetPx = max(status, nav)`、无 translationY，`pageTop = gap`、`pageBottom = H − gap`，上下等高），圆角落在系统栏边界；状态栏/导航栏后面继续显示整块抽屉背景；没有 5%H 带、没有裁剪。保留抽屉侧 28dp 圆角、40% 主题页内遮罩、阴影/1dp rim、阻尼与越界回弹。`ChatScreen` 不传 `bandBackdrop`；`revealPageBandRects`/`revealStripMaskRects` 按同一 fitScale + 系统栏偏移几何处理系统栏区与越界缝的补片。`r11-reveal-fullheight.png`、`r12-reveal-inset.png` 均为被否定的中间版。见 §6.1。
 - 追加 ⑧（2026-12-31 Round 13）：「取消滑动中，侧边栏的半透明遮罩变化，不再压暗」——删除 `RevealShade = .30f` 及 `RevealUnderlay` / `RevealEndCornerBackdrop` 里的 `drawWithContent` 黑罩：抽屉/大纲在拖动、回弹、全开过程中保持自身原亮度（不再有 `.30·(1 − fraction)` 的压暗）。前景页的 40% 主题遮罩（追加③）保留不动。
+- 追加 ⑨（2026-12-31 Round 14）：「改一下，为啥不能上下等高」——上下间距改为**对称等高**：`gap = revealSymmetricInsetPx(statusBar, navigationBar) = max(statusBar, navigationBar)`，`fitScale = (H − 2·gap)/H`；页面仍以 `originY = 0.5` 居中，**`translationY = 0`**（不再用 `(status−nav)/2` 偏移）。全开时 `pageTop = gap`、`pageBottom = H − gap`；3 键导航（底部 132px > 顶部 64px）时顶部也让出 132px，上下相等。截图 `artifacts/r14-reveal-equal.png`。
 - 平板响应式补充（task-26）：「注意平板下的壁纸是能延伸到侧边栏的，右侧边栏（对话大纲）变为聊天界面不动，在上一级盖上来」。→ 平板/宽屏（窗口 ≥600dp）的 END 大纲改为**覆盖层**，聊天页恒等不动；手机窄屏保留下面的 Reveal 动效。详见 §12。
 
 对应代码与测试：
@@ -21,7 +22,7 @@
 
 ## 0. 口径变化：从底部贴底回到居中缩小
 
-> **Round 12 最终口径（当前实现，覆盖下文历史）**：用户否定「上下带」和「原尺寸裁剪」后，最终采用**整页等比缩小 + 系统栏对齐**：`fitScale = revealFitScale(H, statusBars.top, navigationBars.bottom) = (H − status − nav)/H`（约 0.95），`scale = 1 − (1 − fitScale)·p`，`translationY = (status − nav)/2 · p`，`originY = 0.5`；全开时 `pageTop = statusBar`、`pageBottom = H − navBar`，内容随页面一起变小，系统栏后是铺满全屏的抽屉背景。没有 5%H 带、没有裁剪、没有 `RevealPageCardShape`。侧边栏（underlay）不再叠压暗罩（`RevealShade` 已删除）。下文 §0/§2/§6.1 中关于「90% 居中缩小、上下各 5%H、bandBackdrop 补带、系统栏内缩裁剪」的描述是历史；纯几何函数默认 `fitScale = 1` 以兼容旧测试，生产传 `cardFitScale`。
+> **Round 14 最终口径（当前实现，覆盖下文历史）**：用户要求「上下等高」，最终采用**整页等比缩小 + 对称间隙**：`gap = revealSymmetricInsetPx(statusBar, navigationBar) = max(status, nav)`，`fitScale = revealFitScale(H, statusBar, nav) = (H − 2·gap)/H`，`scale = 1 − (1 − fitScale)·p`，`translationY = 0`，`originY = 0.5`；全开时 `pageTop = gap`、`pageBottom = H − gap`，内容随页面一起变小，上下等高、系统栏后是铺满全屏的抽屉背景。没有 5%H 带、没有裁剪、没有 `RevealPageCardShape`。侧边栏（underlay）不再叠压暗罩（`RevealShade` 已删除）。下文 §0/§2/§6.1 中关于「90% 居中缩小、上下各 5%H、bandBackdrop 补带、系统栏内缩裁剪、不对称 status/nav 偏移」的描述是历史；纯几何函数默认 `fitScale = 1` 以兼容旧测试，生产传 `cardFitScale`。
 
 第一版「下沉」把纵向缩放原点放在页面中心（`originY = 0.5`），上下各收 5%H。当时为了排查页面底边（输入栏/底栏卡片与底部圆角）离开屏幕底后与透明导航栏区域产生的视觉截断，曾把锚点改为底部贴底：
 
@@ -32,11 +33,11 @@
 
 - 页面底边精确等于 `H`，只有顶部下移 `pageTop = (1 − scale)·H = 10%H`（852dp 屏约 85dp）；
 - 这实际上把「下沉」变成了单向下移，且中部内容也跟着下移 5%H；
-- 用户最终口径是「**居中缩小，不是下移**」——Round 7–10 因此改回 `RevealForegroundOriginY = 0.5`，上下各收 5%H；**Round 11 取消垂直缩小改为全高贴边，Round 12 最终改为整页等比缩小到系统栏之间**（`fitScale ≈ 0.95`，`translationY = (status − nav)/2 · p`，`originY = 0.5`）。
+- 用户最终口径是「**居中缩小，不是下移**」——Round 7–10 因此改回 `RevealForegroundOriginY = 0.5`，上下各收 5%H；**Round 11 取消垂直缩小改为全高贴边，Round 12 最终改为整页等比缩小到系统栏之间**（`fitScale ≈ 0.95`，`translationY = 0（上下对称间隙）`，`originY = 0.5`）。
 
 现行居中缩小下：
 
-- 整页以 `originY = 0.5` 为中心等比缩小，再由 `translationY = (status − nav)/2 · p` 平移到系统栏之间；文字、输入栏与底部卡片都随页面等比缩小，而不是整页向下挪；
+- 整页以 `originY = 0.5` 为中心等比缩小，**没有 `translationY`**；上下间距对称取 `max(statusBar, navigationBar)`（Round 14 用户反馈「上下等高」），文字、输入栏与底部卡片都随页面等比缩小，而不是整页向下挪；
 - Round 12 最终：全开时页面上下边精确落在状态栏下沿/导航栏上沿，露出的上/下条带就是系统栏区域（后面是整块抽屉背景）；`revealStripMaskRects` 按同一 fitScale/系统栏偏移遮补片，越界时同时处理侧缝（§6.1）；
 - 如果底边低于 `H` 的位置仍看到与导航栏的截断/错位，问题不在缩放：请检查 `RootScreen`/`ChatScreen` 的导航栏 scrim、`SystemBars` 或输入栏底部 padding（`SystemBars` 已透明）。
 
@@ -65,17 +66,17 @@
 
 ```
 p            = clamp(fraction, 0, 1)                       // revealTransformProgress
-fitScale     = (H − statusBar − navBar) / H            // revealFitScale ≈ 0.95
+fitScale     = (H − 2·max(statusBar, navBar)) / H   // revealFitScale（上下对称）
 scaleX       = scaleY = 1 − (1 − fitScale) · p          // 1.00 → fitScale
 alpha        = 1.0                                         // 不再改变前景不透明度
 scrimAlpha   = 0.40 · p                                    // 0 → 0.40（页内；浅色白 / 深色黑）
-translationY = (statusBar − navBar) / 2 · p             // revealCenterOffsetYPx：缩后页面落在系统栏之间
+translationY = 0             // revealSymmetricInsetPx：缩后页面落在系统栏之间
 translationX = START:  W · startFraction · fraction · sign  // 原逻辑不变（用原始 fraction，越界也有位移）
                END:   −W · endFraction   · fraction · sign
 transformOrigin = (originX, 0.5)                           // 纵向居中
 ```
 
-- **Round 12 最终（当前）**：`scaleX = scaleY = 1 − (1 − fitScale)·p`，整页**含内容**等比缩小（约 95%），`translationY = (status − nav)/2·p` 把页面对齐到系统栏之间：全开时 `pageTop = statusBar`、`pageBottom = H − navBar`，圆角落在系统栏边界；状态栏/导航栏区域后面是整块抽屉背景。**历史**：Round 7–10 的 90% 居中缩小 + 5%H 带、Round 11 的全高贴边、Round 12 中途的「系统栏内缩裁剪」均已弃用（§6.1）。
+- **Round 14 最终（当前）**：`scaleX = scaleY = 1 − (1 − fitScale)·p`，整页**含内容**等比缩小；`fitScale = (H − 2·max(status, nav))/H`，页面保持垂直居中且 `translationY = 0`：全开时 `pageTop = pageBottomGap = max(status, nav)`（上下等高），圆角落在等高边界；上下区域后面是整块抽屉背景。**历史**：Round 7–10 的 90% 居中缩小 + 5%H 带、Round 11 的全高贴边、Round 12 中途的「系统栏内缩裁剪」、Round 12–13 的 `(status−nav)` 不对称偏移均已弃用（§6.1）。
 - **横向原点钉在贴着抽屉的那条边**（`revealForegroundOriginX`）：START → 物理起点（LTR 左 / RTL 右），END → 物理终点（LTR 右 / RTL 左）。页面缩小后贴抽屉的那条边仍在抽屉/大纲边缘上，不会产生 `0.05W≈20dp` 的缝，问题 7 的 28dp 圆角补片继续无缝填角（`revealCornerOverhangPx` 的覆盖证明仍成立；圆角随页面缩为 `fitScale·28dp ≈ 26.6dp`，28dp 补片仍更宽裕）。
 - **半透明遮罩跟手、颜色随主题（仅前景页）**：前景 `alpha` 恒为 1；`scrimAlpha = 0.40·p` 是 `fraction` 的纯函数，与缩放共用同一个 `p`：拖动逐帧跟手、松手跟同一条回弹 spring，无独立动画/延迟；越界被 `p` 钳制在 `[0, 0.40]`。遮罩颜色由 `revealScrimColor(pageLight)` 决定：**浅色页（`pageColor.luminance() > .5f`）用 `Color.White`，深色页用 `Color.Black`**。它在前景 layer 的 `drawWithContent` 内、内容/壁纸之上、hairline 之下绘制，被同一 `clip` 裁成圆角——只覆盖聊天页，**不盖抽屉/underlay、系统栏或输入法**。**侧边栏自身不叠任何遮罩/压暗**：Round 13 删除 `RevealShade`（原为 `.30·(1 − fraction)` 黑罩），抽屉/大纲滑入与回弹全程保持自身原亮度。
 - 缩放**不改变内容布局**：`content` 仍以全尺寸测量，只是 `graphicsLayer` 的 scale/translation 变化；圆角裁剪（`shape`/`clip`）、1dp hairline、12dp 阴影都跟随同一 layer。**投影从拖动的第一帧起就存在**：`shadowElevation = revealPageShadowPx(fraction, 12dp)` 随进度 0→12dp 连续增长（Round 13 修复「最后突然出现」；旧实现只 fraction > .995 才给 12dp）。遮罩在内容之上、rim 之下，所以圆角仍由 rim 勾出。
@@ -133,7 +134,7 @@ if (!open) side = null
 - ζ = 0.76（0.72–0.82），k = 400（不变）；单位阶跃首峰值超调约 2.5%（`exp(−πζ/√(1−ζ²))`）。
 - 从拖到 0.3 松手 → 冲过 1.0（峰值约 1.018）→ 落回 1.0；从越界 1.6（视觉约 1.079）松手 → 直接弹回 1.0；从 0.7 松手关闭 → 越到 0 以下（约 −0.018）→ 落回 0.0 并清 `side`。
 - 关闭/全开后 `fraction` 与 `dragFraction` 都精确等于 0/1（JVM 测试用假 `MonotonicFrameClock` 驱动真实 `Animatable` 验证）。
-- 缩放、纵向偏移与前景遮罩都只读 `fraction`，因此回弹时与弹簧同帧变化；全开时 `scale=fitScale`（≈0.95，整页缩到系统栏之间）、`translationY=(status−nav)/2`、`alpha=1`、`scrim=0.40`；关闭时 `scale=1`、`translationY=0`、`alpha=1`、`scrim=0`、`side=null`。
+- 缩放与前景遮罩都只读 `fraction`，因此回弹时与弹簧同帧变化；全开时 `scale=fitScale`（`(H − 2·max(status, nav))/H`，整页缩到上下等高的系统栏边界内）、`translationY=0`、`alpha=1`、`scrim=0.40`；关闭时 `scale=1`、`alpha=1`、`scrim=0`、`side=null`。
 
 ## 6. 圆角补片遮罩（Reveal 路径：START 与手机 END，整页等比缩小下的几何）
 
@@ -146,7 +147,7 @@ if (!open) side = null
 | 量 | 公式（LTR START；其余镜像/平移） |
 | --- | --- |
 | 页面横向 | `pageLeft = U·f`（贴边缩放，`U = 抽屉宽`）；`pageRight = pageLeft + s·W`，`s = 1 − (1 − fitScale)·p` |
-| 页面纵向 | `pageTop = (1 − s)·H/2 + (status − nav)/2·p`、`pageBottom = H − (1 − s)·H/2 + (status − nav)/2·p`；全开时 `pageTop = statusBar`、`pageBottom = H − navBar`（默认 `fitScale=1` 的旧测试退化为 `pageTop=0`、`pageBottom=H`） |
+| 页面纵向 | `pageTop = (1 − s)·H/2`、`pageBottom = H − (1 − s)·H/2`；生产 fitScale 取 `(H − 2·max(status, nav))/H`，全开时 `pageTop = pageBottomGap = max(status, nav)`（上下等高）；默认 `fitScale=1` 的旧测试退化为 `pageTop=0`、`pageBottom=H` |
 | 补片横向 | `stripLeft = U − 0.22·U·(1 − f)`（随 underlay 视差）；`stripRight = stripLeft + 28dp` |
 
 `revealStripMaskRects` 返回「补片 ∖ 页面包围盒」的矩形（当前最多 4 个：顶部系统栏区、底部系统栏区、越界拖开时的左/右接缝）。`RevealScaffold` 在 underlay 与前景之间用一个 `matchParentSize` 的 `drawBehind` 先把这些矩形刷成 `backdropColor`（根背景色）：
@@ -160,7 +161,7 @@ if (!open) side = null
 
 整页缩小时顶部/底部会露出系统栏高度。Round 7–10 曾用 90% 居中缩小 + 5%H 带，先后尝试「用页面背景/壁纸填带」「用抽屉表面填带」，用户仍反馈像多出来/露馅；Round 11 改为全高贴边，用户指出不是官方效果；Round 12 中途改为原尺寸在系统栏内缩（裁剪），用户指出「你是直接裁切」。**最终 Round 12：整页等比缩小到系统栏之间，内容一起变小**：
 
-- `RevealScaleReduction = 0f` 仅作纯函数默认回退；生产 `cardFitScale = revealFitScale(maxHeightPx, statusBarInsetPx, navigationBarInsetPx) = (H − statusBar − navigationBar)/H`（约 0.95）。`graphicsLayer`：`scaleX = scaleY = 1 − (1 − cardFitScale)·p`（整页含内容等比缩小），`translationY = revealCenterOffsetYPx(statusBar, navigationBar, fraction) = (statusBar − navigationBar)/2 · p`，`originY = 0.5`；全开时 `pageTop = statusBar`、`pageBottom = H − navigationBar`，圆角落在系统栏边界；抽屉背景（`backdropColor`）铺满全屏（含状态栏/导航栏后面）。
+- `RevealScaleReduction = 0f` 仅作纯函数默认回退；生产 `cardFitScale = revealFitScale(maxHeightPx, statusBarInsetPx, navigationBarInsetPx) = (H − 2·max(status, nav))/H`。`graphicsLayer`：`scaleX = scaleY = 1 − (1 − cardFitScale)·p`（整页含内容等比缩小），**`translationY = 0`**（上下对称，页面垂直居中），`originY = 0.5`；全开时 `pageTop = pageBottomGap = max(statusBar, navigationBar)`（上下等高），圆角落在等高边界；抽屉背景（`backdropColor`）铺满全屏（含状态栏/导航栏后面）。
 - `ChatScreen` 不传 `bandBackdrop`；`bandBackdrop` 参数、`revealPageBandRects` 与带内 scrim 仅作为 Round 7–10 的可选 API/历史测试保留，生产路径为空。
 - 聊天页整页缩到系统栏之间；抽屉侧（START 左边 / 手机 END 右边）保留 28dp 圆角 + 投影 + 1dp rim；页内叠 **40% 主题遮罩**（浅色白/深色黑）；**侧边栏自身没有遮罩/压暗**（Round 13 删除 `RevealShade`）；系统栏区域显示整块抽屉背景。
 - 平板/宽屏 END 仍为覆盖层（§12），与 START 的整页缩放 Reveal 无关。
@@ -168,7 +169,7 @@ if (!open) side = null
 
 边界：
 
-- `f = 1`（当前）：`pageTop = statusBar`、`pageBottom = H − navBar`；生产 START 有 `startBackdrop` 时 strip mask 跳过（补片/底幕同面）；无底幕时 mask 把上/下系统栏区里补片的部分刷成 `backdropColor`。页面包围盒内的抽屉侧圆角缺口仍由补片填充；没有 5%H 带。
+- `f = 1`（当前）：`pageTop = max(status, nav)`、`pageBottom = H − max(status, nav)`；生产 START 有 `startBackdrop` 时 strip mask 跳过（补片/底幕同面）；无底幕时 mask 把上/下系统栏区里补片的部分刷成 `backdropColor`。页面包围盒内的抽屉侧圆角缺口仍由补片填充；没有 5%H 带。
 - 搜索页 `startFraction = 1`（全宽搜索抽屉）：`U = W`，容器 `W + 28dp` 仅多出屏幕外部分（根 `clipToBounds` 裁掉），内容仍全宽；Round 10 修正超宽子项被居中的问题后，页面固定从 x=0 开始，补片完全在屏幕外，见 §6.2。`f` 在 (0,1) 拖回搜索页时补片随视差移动，遮罩保证它只在圆角缺口/页面内显示。
 - `f < 0`（关到最左还继续拉）：页面整体左移，右侧露根背景；系统栏区与越界侧缝按同一几何处理，补片不会在页面外露条。
 - `f > 1`（开到最右还继续拉）：页面右移，与抽屉出现 `0.78·U·(f−1)` 的缝（最大约 19dp）；遮罩把补片在这条缝里的部分刷成根背景，圆角内仍保留补片（与上一帧连续）；侧边栏保持原亮度（不再压暗）。
@@ -232,7 +233,7 @@ if (!open) side = null
 `app/src/test/java/com/simplechat/app/ui/chat/RevealGeometryTest.kt`（41 项，全部纯 JVM，无 Robolectric/设备）：
 
 - 问题 7 回归：28dp 圆角/补片宽度、容器 = base+corner、视差基宽、搜索全宽、overhang 上下界。
-- 变换：`revealForegroundScale`（默认 fitScale=1 时 0→1；传 fitScale 时 0→fitScale；越界钳制、连续单调）；`revealFitScale` / `revealCenterOffsetYPx`（对称/不对称系统栏：全开 pageTop=statusBar、pageBottom=H−navBar；约 95%/92.5%）；`revealForegroundAlpha` 恒 1；`revealForegroundScrimAlpha`（0→0、.25→.10、.5→.20、.75→.30、1→.40；越界钳在 [0,.40]；连续单调、1:1 跟 fraction、NaN/Inf 安全）；`RevealForegroundOriginY = 0.5`；`revealForegroundOriginX` 的 4 种 side/RTL 组合；`revealPageShadowPx`（0→0、拖动首帧即 >0、.5→6dp、1/越界→12dp、NaN 安全）。
+- 变换：`revealForegroundScale`（默认 fitScale=1 时 0→1；传 fitScale 时 0→fitScale；越界钳制、连续单调）；`revealFitScale` / `revealSymmetricInsetPx`（对称/不对称系统栏：全开 pageTop=pageBottomGap=max(status, nav)；约 95%/92.5%）；`revealForegroundAlpha` 恒 1；`revealForegroundScrimAlpha`（0→0、.25→.10、.5→.20、.75→.30、1→.40；越界钳在 [0,.40]；连续单调、1:1 跟 fraction、NaN/Inf 安全）；`RevealForegroundOriginY = 0.5`；`revealForegroundOriginX` 的 4 种 side/RTL 组合；`revealPageShadowPx`（0→0、拖动首帧即 >0、.5→6dp、1/越界→12dp、NaN 安全）。
 - 几何：`revealPoseGeometry` 默认 `fitScale=1` 时保持旧全高断言（START/END/RTL 4 组合 × 11 个 fraction：垂直对称、圆角缺口覆盖、遮罩 = 补片在页面包围盒外的部分、f=1 有两条等高遮罩带）；生产传 `fitScale` + 系统栏偏移后 `pageTop = (1−s)·H/2 + offset`、`pageBottom = H − (1−s)·H/2 + offset`，全开对齐系统栏（`fit scale and centre offset ...` 用例）。
 - 大纲宽度：`.40`、比 `.36` 宽 `0.04W`、END 几何使用新宽度、START 抽屉宽度不变。
 - 橡皮筋：区间内恒等、越界初始 ~30%、上限 8%、连续单调、逆函数往返（含饱和尾部 round-trip）、`dragFraction` 无粘滞。
@@ -249,7 +250,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat :android-app:testDebugUnitTest --tests "com.simplechat.app.ui.chat.RevealGeometryTest"
 ```
 
-设备验收：Round 11 最终构建于 2026-12-31 23:37–23:47 跑过全量 **22 套 / 140 PASS**（`artifacts/r11-*.log`，一次通过；Round 10 的 `agentSwitches` 5s 超时记录保留在 `artifacts/r10-agentSwitches-flake.log`）。Round 12/13 的侧滑改动（整页等比缩小、侧边栏去压暗、START 整块底幕、投影连续）**只跑定向设备套件**（见 `artifacts/r12-nav-*.log` / `artifacts/r12-composer.log` 等；本轮按用户要求不再反复跑全量 22 套）。截图证据：`r12-reveal-fixed2.png`（浅色全开：聊天页整页缩小到系统栏之间、底部系统栏整宽同色、无侧边栏压暗）、`r12-reveal-mid2.png`（半开：侧边栏亮度不变、投影已出现）、`r12-reveal-end.png`（右侧对照）；`r12-reveal-scaled.png`、`r12-reveal-inset.png`、`r11-reveal-fullheight.png` 为历史版本；`nav-results.png`（修复前）与 `nav-results-fixed.png`（修复后）记录搜索页横向对齐。`RevealGeometryTest` 41 项全绿。
+设备验收：Round 11 最终构建于 2026-12-31 23:37–23:47 跑过全量 **22 套 / 140 PASS**（`artifacts/r11-*.log`，一次通过；Round 10 的 `agentSwitches` 5s 超时记录保留在 `artifacts/r10-agentSwitches-flake.log`）。Round 12/13 的侧滑改动（整页等比缩小、侧边栏去压暗、START 整块底幕、投影连续）**只跑定向设备套件**（见 `artifacts/r12-nav-*.log` / `artifacts/r12-composer.log` 等；本轮按用户要求不再反复跑全量 22 套）。截图证据：`r12-reveal-fixed2.png`（浅色全开：聊天页整页缩小到系统栏之间、底部系统栏整宽同色、无侧边栏压暗）、`r12-reveal-mid2.png`（半开：侧边栏亮度不变、投影已出现）、`r12-reveal-end.png`（右侧对照）；`r12-reveal-scaled.png`、`r12-reveal-inset.png`、`r11-reveal-fullheight.png` 为历史版本；`nav-results.png`（修复前）与 `nav-results-fixed.png`（修复后）记录搜索页横向对齐。`RevealGeometryTest` 41 项全绿（Round 14 只跑该定向套件 + 模拟器截图 `r14-reveal-equal.png`，按用户要求未反复跑全量；上次全量 JVM 2691 / Rust 885 见 ARCHITECTURE）。
 
 并行代理改主代码时若遇 `compileDebugKotlin` 失败，先确认错误是否来自其他人的文件；等其稳定后重跑即可（不要 clean）。
 
