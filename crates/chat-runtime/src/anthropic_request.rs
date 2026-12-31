@@ -199,30 +199,32 @@ fn effective_system(request: &RequestInput) -> &str {
     }
 }
 
-fn with_tool_system(request: &RequestInput, system: &str, tools: &[Value]) -> String {
+/**
+ * Per-turn tool guidance formerly appended to `system` (G2). It now travels in the
+ * trailing turn note so the system prefix stays byte-stable when the tool set (or
+ * image/search intent) changes between turns. Derivation comes from the actual tools
+ * being sent, not from request flags, so follow-up rounds that drop a tool also drop
+ * its instruction.
+ */
+fn tool_instructions(tools: &[Value]) -> String {
     let mut instructions = Vec::new();
-    if tools
-        .iter()
-        .any(|tool| tool["name"].as_str() == Some(tool_definitions::DEEPSEEK_WEB_SEARCH))
-    {
+    if tools.iter().any(|tool| {
+        tool["name"].as_str() == Some(tool_definitions::DEEPSEEK_WEB_SEARCH)
+            || tool["type"].as_str() == Some(tool_definitions::DEEPSEEK_WEB_SEARCH)
+    }) {
         instructions.push(tool_definitions::SERVER_SEARCH_INSTRUCTION);
     }
-    if request.generate_image_tool {
+    if tools
+        .iter()
+        .any(|tool| tool["name"].as_str() == Some(tool_definitions::GENERATE_IMAGE_NAME))
+    {
         instructions.push(tool_definitions::IMAGE_TOOL_INSTRUCTION);
     }
-    let tool_instructions = instructions
+    instructions
         .into_iter()
         .filter(|text| !text.trim().is_empty())
         .collect::<Vec<_>>()
-        .join("\n\n");
-    let mut parts = Vec::new();
-    if !system.trim().is_empty() {
-        parts.push(system);
-    }
-    if !tool_instructions.is_empty() {
-        parts.push(tool_instructions.as_str());
-    }
-    parts.join("\n\n")
+        .join("\n\n")
 }
 
 fn sampling_plan(request: &RequestInput, server_sampling: bool) -> Option<Value> {
@@ -296,6 +298,7 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
             }
         }
     }
+    let tool_note = tool_instructions(&tools);
     request["tools"] = Value::Array(tools);
 
     let has_follow_up_messages = !input.messages.is_empty();
@@ -320,6 +323,11 @@ fn follow_up(input: FollowUpInput) -> Option<String> {
     }
     if !input.runtime_instruction.trim().is_empty() {
         notes.push(input.runtime_instruction.as_str());
+    }
+    // G2: tool guidance follows the tools actually kept in this follow-up turn and
+    // rides in the trailing user note; `system` is no longer rewritten for it.
+    if !tool_note.is_empty() {
+        notes.push(tool_note.as_str());
     }
     let note = notes.join("\n\n");
     let messages = with_trailing_turn_note(outgoing, &note);
@@ -436,7 +444,11 @@ pub fn plan(input_json: &str) -> Option<String> {
         .iter()
         .any(|tool| tool.get("type").and_then(Value::as_str).is_some())
         || title.is_some();
-    let system = with_tool_system(&request, base_system, &tools);
+    // G2: system is now purely the configured/base prompt. Tool instructions move to
+    // the trailing turn note, so changing search/image tool availability no longer
+    // rewrites the system prefix (cache-friendly) and a dropped tool cannot leave a
+    // stale instruction in system.
+    let system = base_system.to_string();
 
     if request.prompt_caching {
         if let Some(last) = outgoing.last_mut() {
@@ -446,6 +458,10 @@ pub fn plan(input_json: &str) -> Option<String> {
     let mut notes = Vec::new();
     if let Some(note) = reminder_note.as_deref() {
         notes.push(note);
+    }
+    let tool_note = tool_instructions(&tools);
+    if !tool_note.is_empty() {
+        notes.push(tool_note.as_str());
     }
     if !request.turn_context_note.trim().is_empty() {
         notes.push(request.turn_context_note.as_str());

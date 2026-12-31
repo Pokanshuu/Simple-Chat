@@ -96,7 +96,16 @@ fn flash_tools_reminder_role_and_sampling_follow_extension_rules() {
     );
     assert_eq!(
         result["system"],
-        json!(format!("DEFAULT\n\n{}", tool_definitions::SERVER_SEARCH_INSTRUCTION))
+        json!("DEFAULT")
+    );
+    // G2: tool guidance moves from system to the trailing turn note, so changing the
+    // tool set no longer rewrites the cached system prefix.
+    assert_eq!(
+        result["messages"][3]["content"],
+        json!(format!(
+            "See https://example.com/a\n\n{}",
+            tool_definitions::SERVER_SEARCH_INSTRUCTION
+        ))
     );
     let roles: Vec<&str> = result["messages"]
         .as_array()
@@ -338,9 +347,10 @@ fn follow_up_filters_tools_repairs_search_system_and_appends_round_notes() {
     assert_eq!(
         messages[0]["content"],
         json!(format!(
-            "history\n\n{}\n\n{}\n\nRUNTIME",
+            "history\n\n{}\n\n{}\n\nRUNTIME\n\n{}",
             tool_definitions::WEB_TOOL_INSTRUCTION,
-            tool_definitions::IMAGE_ANSWER_INSTRUCTION
+            tool_definitions::IMAGE_ANSWER_INSTRUCTION,
+            tool_definitions::IMAGE_TOOL_INSTRUCTION
         ))
     );
     assert_eq!(messages[1]["role"], json!("assistant"));
@@ -388,4 +398,56 @@ fn follow_up_final_answer_clears_tools_and_title_and_keeps_title_before_first_me
             "simplechat_independent_fetch"
         ]
     );
+}
+
+#[test]
+fn g2_tool_instructions_move_to_tail_while_system_stays_byte_stable() {
+    // No tools: plain default system.
+    let plain = plan_value(input(true));
+    assert_eq!(plain["system"], json!("DEFAULT"));
+    assert_eq!(plain["messages"][0]["content"], json!("Hello"));
+
+    // Search + image tools: system is unchanged; both instructions travel in the tail.
+    let mut with_tools = input(true);
+    with_tools["searchEnabled"] = json!(true);
+    with_tools["thinkingEnabled"] = json!(true);
+    with_tools["generateImageTool"] = json!(true);
+    let tools_result = plan_value(with_tools);
+    assert_eq!(tools_result["system"], json!("DEFAULT"));
+    let tail = tools_result["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap();
+    assert!(tail.ends_with(&format!(
+        "{}\n\n{}",
+        tool_definitions::SERVER_SEARCH_INSTRUCTION,
+        tool_definitions::IMAGE_TOOL_INSTRUCTION
+    )));
+
+    // Follow-up drops the image tool: system is still unchanged, and its instruction
+    // disappears from the tail (this is the stale-instruction bug G2 called out).
+    let mut base_request = tools_result;
+    // In production `followUp` receives the raw base request (without the tail note
+    // that the first plan appended); rebuild that shape here.
+    base_request["messages"] = json!([{"role": "user", "content": "Hello"}]);
+    let mut follow = follow_up_input(base_request, json!([]));
+    follow["offer"] = json!(true);
+    follow["search"] = json!(true);
+    follow["imageOffered"] = json!(false);
+    follow["nativeSearchEnabled"] = json!(true);
+    let followed = plan_value(follow);
+    assert_eq!(followed["system"], json!("DEFAULT"));
+    let follow_tail = followed["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap();
+    assert!(follow_tail.ends_with(tool_definitions::SERVER_SEARCH_INSTRUCTION));
+    assert!(!follow_tail.contains("SimpleChat provides generate_image"));
+    assert!(!follow_tail.contains("The app provides image generation"));
 }

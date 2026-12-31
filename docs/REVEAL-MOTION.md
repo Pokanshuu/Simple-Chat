@@ -225,7 +225,7 @@ $env:JAVA_HOME = 'C:\Program Files\Android\Android Studio\jbr'
 .\gradlew.bat :android-app:testDebugUnitTest --tests "com.simplechat.app.ui.chat.RevealGeometryTest"
 ```
 
-设备验收（Round 7 最终构建，2026-12-31 20:27–20:37）：API29 22 套 / 140 PASS（`artifacts/r7-*.log`）；`r7-reveal-scrim.png` 实测 1080×2160 全开抽屉时，页内白色内容与上下带均变为 `(204,204,204)`（页内 20% 黑色遮罩；带=页面底色+同遮罩，不再出现侧栏底色 `(245,246,248)`），抽屉保持明亮；`r7` 的 `RevealGeometryTest` 38 项全绿，`appearanceMatrix` / `historyShell` / `navigation` 等 22 套全绿。
+设备验收（Round 7 实测 UI + Round 8 最新回归，2026-12-31 20:57–21:06）：API29 22 套 / 140 PASS（`artifacts/r8-*.log`）；`r7-reveal-scrim.png` 实测 1080×2160 全开抽屉时，页内白色内容与上下带均变为 `(204,204,204)`（页内 20% 黑色遮罩；带=页面底色+同遮罩，不再出现侧栏底色 `(245,246,248)`），抽屉保持明亮；`RevealGeometryTest` 38 项全绿，`appearanceMatrix` / `historyShell` / `navigation` 等 22 套全绿。
 
 并行代理改主代码时若遇 `compileDebugKotlin` 失败，先确认错误是否来自其他人的文件；等其稳定后重跑即可（不要 clean）。
 

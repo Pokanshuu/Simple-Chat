@@ -112,7 +112,7 @@
 
 - `cargo test --offline -p chat-runtime --lib chat_presentation` → **44 passed**
 - `cargo test --offline -p chat-core-ffi --lib chat_presentation` → **2 passed**；`cargo test --offline -p chat-core-ffi --lib` → **85 passed**（当前工作区含并行改动，编译/测试通过）
-- `cargo test --offline --workspace` → **830 passed**（本批历史快照；chat-core 133、chat-core-ffi 85 + 8 集成、chat-runtime 604；0 failed）。**当前全量以 [ARCHITECTURE.md](ARCHITECTURE.md) §6 的 870 为准。**
+- `cargo test --offline --workspace` → **830 passed**（本批历史快照；chat-core 133、chat-core-ffi 85 + 8 集成、chat-runtime 604；0 failed）。**当前全量以 [ARCHITECTURE.md](ARCHITECTURE.md) §6 的 871 为准。**
 - `python scripts/check_core_boundaries.py` → `CORE_BOUNDARY_CHECKS_PASSED`
 - `python scripts/check_shared_rule_ownership.py --strict-duplicates` → `SHARED_RULE_OWNERSHIP_CHECKS_PASSED`（0 warning，8/8 探针 clear）；P1-4 的 6 个文件已由 lead 重分类（`ChatPresentationParts1` RUST_WRAPPER；`ChatPresentation`/Parts2-4/`MessageShare` UI_STATE；`MessageListEntry` KEEP_PLATFORM），PENDING 基线收紧至 5/5。
 - lead 已运行：`gen-bindings.sh`（5 个新导出）、`compileDebugKotlin`、全量 JVM、API29 设备回归。

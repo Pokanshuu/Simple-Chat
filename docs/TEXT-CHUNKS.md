@@ -119,7 +119,7 @@ Rust（`cargo test --offline`，2026-12-31）：
   - 旧边界怪癖（§3）逐项锁定；
   - `ChunksSession`：每 13 个 UTF-16 单元取前缀与一次性 `text_chunks` 逐块对拍、封口前缀保留、同文重复 advance 不重报、变短/替换 reset、reset 后再增长、硬切与代理对、空串/首步。
 - `crates/chat-core-ffi/src/text_layout.rs` 内联 **3** 项：FFI 顶层函数契约（旧向量、TTS 自动朗读向量、非法上限 `0/1/-1/i32::MIN`）、对象 `TextChunksSession` 前缀对拍与构造错误、封口/reset 矩阵。
-- 计数（本批历史快照，其他代理仍在并发加测试）：`text_layout` 专项 `chat-runtime` **15 passed**、`chat-core-ffi` **3 passed**；全量当时 **830 passed, 0 failed**；当前全量以 [ARCHITECTURE.md](ARCHITECTURE.md) §6 的 **870 passed** 为准。`python scripts/check_core_boundaries.py` → `CORE_BOUNDARY_CHECKS_PASSED`；`python scripts/check_shared_rule_ownership.py` → `SHARED_RULE_OWNERSHIP_CHECKS_PASSED` 且 `double implementation: 0 warning(s)`（TSV 已由 lead 重分类，PENDING 当前 0/0）。
+- 计数（本批历史快照，其他代理仍在并发加测试）：`text_layout` 专项 `chat-runtime` **15 passed**、`chat-core-ffi` **3 passed**；全量当时 **830 passed, 0 failed**；当前全量以 [ARCHITECTURE.md](ARCHITECTURE.md) §6 的 **871 passed** 为准。`python scripts/check_core_boundaries.py` → `CORE_BOUNDARY_CHECKS_PASSED`；`python scripts/check_shared_rule_ownership.py` → `SHARED_RULE_OWNERSHIP_CHECKS_PASSED` 且 `double implementation: 0 warning(s)`（TSV 已由 lead 重分类，PENDING 当前 0/0）。
 
 Kotlin 测试（保留原断言语义 + 新增 FFI 契约）：
 

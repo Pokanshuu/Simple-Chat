@@ -4,7 +4,7 @@
 >
 > 约定：`P` = 本机 DSH 安装内 `app.asar/dsh/node_modules/@deepseek-ai/`（只读查看）；仓库路径相对仓库根；行号是 2026-12-31 工作树快照（UI 目录有并行改造，行号可能漂移）。标注「推断/未验证」的结论不要当作已证实事实。
 
-> **更新（task-17 及历史投影后续 + Round 7 协议修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序。**仍未经真实 API key 实测**。
+> **更新（task-17 及历史投影后续 + Round 7/8 协议修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G2 已代码修复（§10.7）：** Anthropic 工具说明移出 `system`、按实际 tools 追加到尾部 user note，system 跨轮稳定。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序。**以上均未经真实 API key 实测**。
 
 ## 0. 结论摘要
 
@@ -118,7 +118,7 @@
 | # | 优先级 | 问题 | 证据与影响 |
 |---|---|---|---|
 | G1 | 部分已修 | **冻结契约未绑定路由/模型/协议**（2026-12-31 后续：联网已改 live，见 §10；图片/记忆仍按快照，模型/协议切换不重算其契约）。快照保存 `providerId/modelId/apiStyleId`，但全仓库检索只在序列化/测试里出现，运行期门控只读 `enabledToolIds`；协议、模型、端点、思考强度均可中途改。模型切换还会改 API style（官方 DeepSeek↔第三方/Responses）与搜索路由。 | 快照字段：`AgentSession.kt:38-45`；门控只读 `allows`：`ChatViewModelPartsStream.kt:145-146`、`ChatViewModelPartsContextStats.kt:66-67,332-333`；`apiStyle` 随当前配置：`ChatViewModel.kt:322-326`；模型切换直接改 profile 设置：`ChatViewModelPartsSettings.kt:253-265`；模型行无确认：`InputPanelsParts1.kt:247-254`。影响：同一会话的工具声明/系统提示/缓存前缀可在「已冻结」状态下改变；快照声称可联网但新路由不支持、或快照禁止联网但新路由是自动搜索模型时，UI/行为不一致。 |
-| G2 | 高 | **Anthropic 通道把工具说明拼进 `system`**，且随本轮工具集变化：声明了 `deepseek_web_search` 才追加搜索说明，声明了 `generate_image` 才追加生图说明。与非图片轮相比，图片轮既有工具表变化又有 system 头部变化；follow-up 只移除搜索说明，生图说明在生图工具撤回后仍留在 system。与「system 只放稳定内容」的设计注释相矛盾。 | `crates/chat-runtime/src/anthropic_request.rs:172-197,199-232,254-270,420-436`；对比 `ChatApi.kt:132-145` 的设计注释。影响：官方默认通道（DeepSeek 官方→Anthropic）在图片意图/搜索开关变化时整段缓存前缀失配；「新建对话后一切稳定」并不成立。 |
+| G2 | 已修（代码/单测；真实 key 未实测） | **Anthropic 工具说明移出 `system`、改走尾部 turn note**。`system` 只保留配置/默认提示词，跨轮字节稳定；搜索/生图说明由**实际发送的 tools** 推导（`tool_instructions`），追加到最后一条 user 消息的尾部（初始请求与 follow-up 同理），生图/搜索工具撤回后对应说明随之消失（不再残留）。OpenAI 通道原本就走 `openaiInstructionsPlan` 的尾部插入，本项补齐 Anthropic。 | 官方 Anthropic 兼容文档支持 thinking/tool_use 与 messages 内文本；实现见 §10.7、`crates/chat-runtime/src/anthropic_request.rs`、`anthropic_request_tests.rs`（`g2_tool_instructions_move_to_tail_while_system_stays_byte_stable`）；**未用真实 API key 实测缓存命中变化**。 |
 | G3 | 高 | **图片工具按单轮意图暴露，导致工具表逐轮变化**：`imageToolEnabled` 由 `imageGenerationIntent(question, ...)` 决定；官方 Flash 在图片轮还会把搜索路由从 `FLASH_NATIVE` 切到 `FLASH_BRIDGE`；`generate_image` 仅在图片轮声明。官方文档称修改顶层非延迟工具会改前导提示、可能使缓存失配。 | `TurnToolPolicy.kt:132-146`；`crates/chat-runtime/src/search_route.rs:76-103`；`net/WebToolLoopParts1.kt:43-58`（`imageOffered`）；`ChatViewModelPartsStreamAttempt.kt:328,484`；`ChatApi.kt:110-115,162-167,174-194`。影响：普通提问与生图提问交替、带 URL/不带 URL 交替、图片工具预算耗尽，都可能打断前缀；具体命中损失需用现有 `cacheHitRatio` 实测。 |
 | G4 | 已修（代码/单测；真实 key 未实测） | **OpenAI 兼容通道跨轮回传 `reasoning_content`**。带 `tools` + thinking 的 Chat Completions 请求现在：① 历史 assistant 从**自有非 inherited 思考块**（timeline）或 `reasoning` 字段提取 reasoning_content；② 若任一实际发送的 assistant 缺少可回放 reasoning（旧数据/只带编辑沿用链/不完整历史），本轮**禁用全部工具**并用 banner 说明，不冒险发半套历史；③ 非 thinking、无工具、Responses/Anthropic 路径不发送该字段，保持旧字节。半轮内的 tool loop 仍由 `ChatCompletionsAgentAdapter` 带 reasoning。 | 官方 [Anthropic 兼容说明-工具结果](https://api-docs.deepseek.com/guides/anthropic_api/)（同轮完整 content）与 [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)；实现见 §10.6、`OpenAiReplay.kt`、`ChatViewModelPartsRequest.kt`、`ChatViewModelPartsStreamAttempt.kt`。**未用真实 API key 对 400 场景实测**。 |
 | G5 | 已修（代码/单测；真实 key 未实测） | **Anthropic 同一轮工具续写保留完整 assistant content**：`agentLoop` 现在按流式块序号组装 thinking（含 signature）、text、客户端 `tool_use`；`AnthropicAgentAdapter` 用完整块数组发 assistant 消息，后接配对的 user `tool_result`。服务端 web 工具块（`server_tool_use`/搜索结果）按 DeepSeek Web Tools 多轮语义不回放。 | 官方 [Anthropic API · Returning tool results](https://api-docs.deepseek.com/guides/anthropic_api/)；实现见 §10.6、`WebToolLoopParts1.kt`、`WebToolLoop.kt`。**未用真实 API key 实测**。 |
@@ -255,7 +255,7 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 - **G4 实际触发面**：官方文档要求已确认；本仓库现已回放 `reasoning_content` 并在历史缺失时禁用工具 + 提示。官方 DeepSeek 默认走 Anthropic 通道，显式选 OpenAI 兼容或第三方网关是否严格 400 **仍未用真实 key 实测**。
 - **G5 服务端恢复**：本仓库现已保留完整 assistant content（thinking+signature+text+客户端 tool_use）；是否仍会触发服务端恢复、以及真实 key 下行为 **未实测**。
 - **G6 历史思考是否计费/影响缓存**：文档称历史思考不进入后续上下文，本仓库实际仍把它放在 assistant content 中发送；服务端是否忽略、是否计入输入 token/缓存前缀 **未验证**，以实测为准。
-- **G2/G3 缓存损失幅度**：只做规则推导（前导提示/工具变化 → 可能失配），未跑真实长对话 A/B；需按 §6.6 用 `prompt_cache_hit_tokens` 实测后再决定 always-declare 图片工具、`tool_choice` 降级等优化是否值得。
+- **G2/G3 缓存损失幅度**：G2 已把 Anthropic 工具说明移出 system（§10.7），但 G3 的图片工具逐轮暴露仍会让工具表/前导提示变化；未跑真实长对话 A/B，需按 §6.6 用 `prompt_cache_hit_tokens` 实测后再决定 always-declare 图片工具、`tool_choice` 降级等优化是否值得。
 - **DSH 旧工具回放**：preset 切换后旧工具调用在新 preset 下的实际回放/展示只做了源码与文档核对，未做 UI 实测；`ptc` 是否暴露 `cordis_inspect` 未在 patch 中找到。
 - **官方网页/App 开关**：未找到 chat.deepseek.com/App 的官方技术文档；demo 与官方文档只能作为代理证据；官方 FAQ 为 SPA，未抓到条目。
 - 外部链接与价格均为 **2026-12-31 访问口径**，模型名、价格、缓存规则可能随版本变化；引用时请保留访问日期。
@@ -434,3 +434,29 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 2. **旧数据/编辑链的代价**：历史中只要有任一实际发送的 assistant 缺少可回放 reasoning，OpenAI+thinking 工具就会整轮禁用并提示；这比冒险发半套历史安全，但用户可能看到「联网暂不可用」。下一轮重新评估，若缺失持续存在则需对历史做修复/清理策略（不在本轮）。
 3. **当前轮工具循环内**：`ChatCompletionsAgentAdapter` 仅在某轮 `turn.reasoning` 非空时带 `reasoning_content`；若服务端在 thinking+tools 下返回空 reasoning，下一轮可能仍触发 400。可在后续把「当前轮 reasoning 为空则用空串补齐」纳入真实 key 测试后再定，以免影响非 thinking 网关。
 4. **G5 服务端块**：当前仅保证 thinking/text/客户端工具块；服务端 web 检索/读链块在跨轮仍按 §10.5 只留正文。若官方端点在同轮同时返回服务端工具块 + 客户端工具并要求完整回放，需进一步保留原始块 JSON。
+
+### 10.7 G2 修复：Anthropic 工具说明移出 system、改走尾部 turn note（Round 8）
+
+> 触发：`完成所有任务为ios平台移植打好基础` Round 8。G2 是剩余高优先级协议缺口中最局部、且位于 Rust 共享层的一项；修复后 iOS 直接复用同一 `anthropicRequestPlan` 行为。
+
+**改动（`crates/chat-runtime/src/anthropic_request.rs`）**
+
+- 删除 `with_tool_system`：初始请求的 `system` 现在**只**是 `effective_system`（配置提示词，或官方扩展且配置为空时的 `defaultSystemPrompt`），不再拼接搜索/生图工具说明。
+- 新增 `tool_instructions(tools)`：从**实际发送的 tools** 推导说明——存在 `deepseek_web_search`（按 name 或 type）→ `SERVER_SEARCH_INSTRUCTION`；存在 `generate_image` → `IMAGE_TOOL_INSTRUCTION`。与旧的 `request.generate_image_tool` 判断不同，follow-up 撤回某个工具后，其说明不再残留。
+- 初始 `plan`：`notes` 顺序为 `reminder_note`（若当前不是独立 reminder 消息）→ `tool_note`（搜索/生图说明）→ `turn_context_note`（放最后，时钟/上下文变化只影响尾部）；由 `with_trailing_turn_note` 追加到最后一条 user 消息。`system` 在搜索/图片工具开关变化时字节不变。
+- `follow_up`：`system` 不再因为工具集变化而改写（旧代码只在 `!native_search_enabled` 时剥离旧后缀，属于对旧 base 请求的兼容残留；新 base 请求本身已无该后缀）。工具说明按本轮保留下来的 `tools` 计算，追加到尾部 notes（排在 `WEB_TOOL/IMAGE_ANSWER/runtime_instruction` 之后）。
+- `prompt_caching`：cache breakpoint 仍在 `with_trailing_turn_note` 之前打到最后一条消息；因此尾部工具说明不会改变 system 前缀，也不破坏 cache 前缀的稳定性。
+- 兼容性：旧客户端若仍把 `SERVER_SEARCH_INSTRUCTION` 拼在 `system` 里，follow-up 在 `nativeSearchEnabled=false` 时仍会剥离旧后缀；新客户端则完全没有该后缀，system 恒定。
+
+**测试**
+
+- Rust `anthropic_request`：10 passed。更新 `flash_tools_reminder_role_and_sampling_follow_extension_rules`（system 只含 `DEFAULT`，工具说明在最后 user 消息尾部）与 `follow_up_filters_tools_repairs_search_system_and_appends_round_notes`（保留 `IMAGE_TOOL_INSTRUCTION` 在尾注末尾，工具撤回即消失）；新增 `g2_tool_instructions_move_to_tail_while_system_stays_byte_stable`：无工具 / 搜索+生图两种请求 system 均 `DEFAULT`，后者尾注含两段说明；follow-up 撤回生图后尾部不再含生图说明、system 仍 `DEFAULT`。
+- 全量 Rust：**871 passed**（core 138、runtime 636、core-ffi 97 = 89 单测 + 8 集成）。
+- Kotlin `AnthropicRequestBuilderTest`：两个相关用例改为断言 builder 的 `system` 不再含工具说明、且搜索/图片工具开关变化前后 system 字节一致（原断言“system 里包含说明”与新 G2 行为冲突，属于预期契约更新）。
+- 全量 JVM 与设备 22 套结果见 [ARCHITECTURE.md](ARCHITECTURE.md) §6（本批最终证据）。
+
+**剩余风险**
+
+1. **真实 key 缓存收益未测**：system 不再随工具变化，尾部说明仍会变化；需在官方 DeepSeek Anthropic 通道上跑长对话 A/B（图片/普通提问交替、搜索开关切换）看 `cacheHitRatio` 是否改善。工具说明从 system 移到 user 消息尾部，对模型的遵循程度也需真实回答抽样确认。
+2. **`tool_context` 的统计口径**：`tool_context.rs` 仍按工具声明把 `SERVER_SEARCH_INSTRUCTION`/`IMAGE_TOOL_INSTRUCTION` 计入“工具声明/指令”估算；位置已变、总量不变。若后续要精确区分 system 与尾部 instruction，可再拆分口径（不影响请求）。
+3. **服务端对 system/user 中工具说明的偏好**：DeepSeek 文档未限定工具说明必须在 system；若真实测试发现放尾部后模型工具使用率下降，可改为“按段稳定”的 system（按工具集分段）而非尾部，但需同步更新 iOS 契约。

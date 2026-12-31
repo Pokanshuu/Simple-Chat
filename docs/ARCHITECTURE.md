@@ -1,6 +1,6 @@
 # 架构与边界（2.0.0-r）
 
-> 更新：2026-12-31（PENDING 0：P1/P2 规则全部迁入 Rust，收尾批次 P1-6/P2-1/P1-2 残余已合并；`p13_content.rs` 按域拆分；侧滑改为居中缩小、简洁加号面板改无边框列表、关闭符号同心；iOS 契约对齐 258 导出）。旧迁移台账、W1–W9 计划、Simple_UI/Liquid 方案等历史文档已删除；需要追溯可看 git 历史。
+> 更新：2026-12-31（PENDING 0：P1/P2 规则全部迁入 Rust，收尾批次 P1-6/P2-1/P1-2 残余已合并；`p13_content.rs` 按域拆分；侧滑为居中缩小 + 页内遮罩 + 上下带页面背景；简洁加号面板为无边框无分隔线列表、关闭符号同心；Round 7 修复 G4/G5；Round 8 修复 G2：Anthropic 工具说明移出 system、改走尾部 turn note；iOS 契约对齐 258 导出）。旧迁移台账、W1–W9 计划、Simple_UI/Liquid 方案等历史文档已删除；需要追溯可看 git 历史。
 >
 > 专题文档：[IOS.md](IOS.md) / [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md)（iOS 移植）、[SHARED-RULES.md](SHARED-RULES.md) / [SHARED-RULE-OWNERSHIP.md](SHARED-RULE-OWNERSHIP.md)（共享规则与归属）、[COMPOSER.md](COMPOSER.md)（输入框与加号面板）、[REVEAL-MOTION.md](REVEAL-MOTION.md)（侧滑居中缩小）、[EXPORT-FORMATS.md](EXPORT-FORMATS.md)、[SHARE-RENDER.md](SHARE-RENDER.md)、[ERROR-POLICY.md](ERROR-POLICY.md)、[TURN-POLICY.md](TURN-POLICY.md)、[IMPORT-CONFLICT.md](IMPORT-CONFLICT.md)、[CONTEXT-STATS.md](CONTEXT-STATS.md)、[TITLE-GENERATION.md](TITLE-GENERATION.md)、[TABLET-SETTINGS.md](TABLET-SETTINGS.md)、[SETTINGS-IA.md](SETTINGS-IA.md)、[API-CONFIG-FLOW.md](API-CONFIG-FLOW.md)、[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)；其余见 `docs/`。
 
@@ -31,12 +31,12 @@
 
 Rust **只做共享核心与 host 驱动运行时**；UI、导航、权限、生命周期、数据库、网络传输、密钥库、TTS/通知等全部留在平台层（Kotlin/Swift）。
 
-## 2. Rust crates（实测：188 个 `.rs` / 66,542 非空行）
+## 2. Rust crates（实测：188 个 `.rs` / 66,617 非空行）
 
 | crate | 文件 | 非空行 | 测试 | 职责与约束 |
 | --- | ---: | ---: | ---: | --- |
 | `chat-core` | 9 | 8,244 | 138 | 纯业务核心：领域类型、`message_tree`、token 估算、`model_catalog` 解析、`model_registry`（内置模型表/推导/合并，P0-7）、`error_rules`（P1-2 + 收尾批次压缩失败分类/上限度提取）、`request_budget`（P1-2）、`pricing`（P2-6）等；无时间/IO/网络/线程/随机 |
-| `chat-runtime` | 148 | 47,962 | 635 | host 驱动状态机与协议/领域规则：设置/路由与配置默认命名（P1-5）、会话/消息运行时与新建归一（P2-10）、流式投影与 SSE 负载解析、提示词与请求装配（`prompt_assembly`，P0-5）、工具定义/上下文（P0-6）、回合工具策略/URL（P1-1）、续写/自动朗读/搜索一致性（`continue_policy`/`auto_read`/`search_consistency`，P2-4/P2-7/P2-5）、分享分组/多选删除/消息行（`chat_presentation`，P1-4）、消息索引/大纲（`message_index`，P2-2）、文本/TTS 分块（`text_layout`，P2-3）、预设目录/压缩目标档位（`preset_reconcile`/`compaction_plan`，P2-8/P2-9）、导入冲突计划（`import_policy`，P1-3）、DeepSeek 导入/分享流式解析与计划（`deepseek_archive`，P0-3）、**整会话 Markdown/DeepSeek v3 导出（`export_formats`，P1-6）**、**分享图文本计划/分块（`share_render`，P2-1）**、压缩、备份/同步（含 `own_backup`）、图片/语音规则等；时间/事件/输入由适配层传入 |
+| `chat-runtime` | 148 | 48,037 | 636 | host 驱动状态机与协议/领域规则：设置/路由与配置默认命名（P1-5）、会话/消息运行时与新建归一（P2-10）、流式投影与 SSE 负载解析、提示词与请求装配（`prompt_assembly`，P0-5）、工具定义/上下文（P0-6）、回合工具策略/URL（P1-1）、续写/自动朗读/搜索一致性（`continue_policy`/`auto_read`/`search_consistency`，P2-4/P2-7/P2-5）、分享分组/多选删除/消息行（`chat_presentation`，P1-4）、消息索引/大纲（`message_index`，P2-2）、文本/TTS 分块（`text_layout`，P2-3）、预设目录/压缩目标档位（`preset_reconcile`/`compaction_plan`，P2-8/P2-9）、导入冲突计划（`import_policy`，P1-3）、DeepSeek 导入/分享流式解析与计划（`deepseek_archive`，P0-3）、**整会话 Markdown/DeepSeek v3 导出（`export_formats`，P1-6）**、**分享图文本计划/分块（`share_render`，P2-1）**、压缩、备份/同步（含 `own_backup`）、图片/语音规则、**Anthropic 工具说明尾部化（G2）**等；时间/事件/输入由适配层传入 |
 | `chat-core-ffi` | 29 | 10,330 | 97（89 单测 + 8 集成） | 唯一 UniFFI 出口；`crate-type = ["lib","staticlib","cdylib"]`；Record/Error/对象句柄 + 297 个绑定函数（258 顶层 + 39 对象方法）；旧 `p13_content.rs` 已按域拆成 8 个 FFI 模块（最大 397 行），收尾批次新增 `export_formats.rs`、`share_render.rs` |
 | `uniffi-bindgen` | 2 | 6 | 0 | 绑定生成辅助二进制（`uniffi-bindgen` / `uniffi-bindgen-swift`） |
 
@@ -98,16 +98,17 @@ $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 
 | 项 | 结果 |
 | --- | --- |
-| Rust 全工作区 | **870 单元/集成测试全部通过**（core 138、runtime 635、core-ffi 97=89 单测+8 集成；含 `chat_presentation` 44、`message_index` 36、`text_layout` 15、`preset_reconcile` 9、`compaction_plan` 13、`export_formats` 18、`share_render` 13、`error_rules` 20 等）；`cargo build --locked --release -p chat-core-ffi` 通过（产出 staticlib/cdylib） |
+| Rust 全工作区 | **871 单元/集成测试全部通过**（core 138、runtime 636、core-ffi 97=89 单测+8 集成；含 `chat_presentation` 44、`message_index` 36、`text_layout` 15、`preset_reconcile` 9、`compaction_plan` 13、`export_formats` 18、`share_render` 13、`error_rules` 20 等）；`cargo build --locked --release -p chat-core-ffi` 通过（产出 staticlib/cdylib） |
 | 核心边界 | `CORE_BOUNDARY_CHECKS_PASSED`（核心源码无时钟/IO/env/网络/线程/随机；正常依赖图 90 包，无网络/JNI/异步运行时） |
 | UI/旧路径守卫 | `NATIVE_UI_GUARDS_PASSED`（0 手写 JNI、无 `NativeCore`/`android_bridge`、无 Simple_UI/Liquid、单一 `libchat_core_ffi.so`） |
 | 绑定漂移 | `BINDINGS_UP_TO_DATE`（相对 `5b85d2a`：顶层函数 211→258，+47 导出；record 30→35；对象 9→10、方法 38→39、enum 15→16 含 5 错误 enum；收尾批次新增 `export_formats.rs`/`share_render.rs` 共 10 个导出） |
 | 归属/IOS 契约 | `SHARED_RULE_OWNERSHIP_CHECKS_PASSED`（361 文件：RUST_WRAPPER 84 / KEEP_PLATFORM 188 / UI_STATE 89 / PENDING 0，冻结 0/0，0 双实现告警，8/8 探针 clear）；`IOS_SMOKE_CONTRACT_PASS`（258 顶层/19 分组、10 对象/39 方法、35 record，smoke 5 声明/5 required/5 binding calls） |
 | Android 编译 / APK | `:android-app:compileDebugKotlin`、`:android-app:compileDebugAndroidTestKotlin`、`:android-app:assembleDebug`、`:android-app:assembleDebugAndroidTest` 全部成功 |
 | JVM 全量 | **240 suites / 2689 tests，0 failed / 0 errors / 13 skipped**（含 ChatPresentation 66 项、MessageIndex/Outline、TextChunks/StreamingTextChunks、PresetReconcile、ContextCompaction、Round 7 `OpenAiReplayTest` 7 项 + `AgentLoopResilienceTest` G5 完整 content 用例、`RevealGeometryTest` 38 项等更新；收尾批次新增 `ExportFormatsTest` 及 10 个 FFI 契约测试） |
-| 设备回归 | API29 模拟器（`SimpleChatShareRendering`）**22 套全部通过、140 PASS**（Round 7 最终构建 `r7-*.log`，20:27–20:37；`uniffi`…`agentSwitches`）。说明：该 AVD 默认 ART heap growth limit 16MB，405k 字长文本/多套连续回归会 OOM（基线 `5b85d2a` 同样失败）；本次验收先 `adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，再 `adb shell stop && adb shell start` 重启 framework 使限制生效，随后 22 套全绿。本轮同时修复 `RustFlowRegression` 关库竞态（取消 ViewModel 后等待 Flow 观察者退出再 `db.close()`）；`ripple` 专项见上一批 `artifacts/r5-ripple.log` |
+| 设备回归 | API29 模拟器（`SimpleChatShareRendering`）**22 套全部通过、140 PASS**（Round 8 最终构建 `r8-*.log`，20:57–21:06；`uniffi`…`agentSwitches`）。说明：该 AVD 默认 ART heap growth limit 16MB，405k 字长文本/多套连续回归会 OOM（基线 `5b85d2a` 同样失败）；本次验收先 `adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，再 `adb shell stop && adb shell start` 重启 framework 使限制生效，随后 22 套全绿。本轮同时修复 `RustFlowRegression` 关库竞态（取消 ViewModel 后等待 Flow 观察者退出再 `db.close()`）；`ripple` 专项见上一批 `artifacts/r5-ripple.log` |
 | UI 反馈修正（Round 6–7） | 侧滑前景为**居中缩小**（`originY=0.5`，上下各 5%H，无 `translationY`）；**不再改变前景 alpha**，改为页内 20% 黑色半透明遮罩（`RevealForegroundScrimStrength`）；上下 5%H 带由 `bandBackdrop` 在页面横向范围内重绘成聊天页自身背景/壁纸并叠同强度遮罩，底部不再露侧栏底色；简洁加号面板三个工具入口为**无边框、无底色、无分隔线的纵向列表**（对话设置→思考与模型→上下文信息）；关闭 ✕ 按实测卡片高度与实际圆角半径同心（`gptPlusCornerShiftForHeight`）。JVM `RevealGeometryTest` 38 项、`GptPlusCornerShiftTest` 覆盖；设备 `appearanceMatrix` 断言三行纵向排列且可点；截图 `artifacts/r7-reveal-scrim.png`、`artifacts/r6b-concise-panel.png` |
 | 协议修复 G4/G5（Round 7） | **G4**：OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`（仅自有非 inherited 思考/持久化 reasoning）；任一实际发送 assistant 缺失 → 本轮禁用全部工具 + banner；非 thinking/无工具/Responses/Anthropic 不发该字段。**G5**：Anthropic 同轮工具续写保留 `thinking(+signature) → text → client tool_use` 完整顺序，再发配对 `tool_result`。实现位于 Kotlin 网络层（`OpenAiReplay.kt`、`ChatViewModelPartsRequest.kt`、`ChatViewModelPartsStreamAttempt.kt`、`WebToolLoop*.kt`）；JVM `OpenAiReplayTest` 7 项 + `AgentLoopResilienceTest` 新增 1 项通过。**真实 API key 未实测；Swift 网络层需实现同一契约**（[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md) §10.6） |
+| 协议修复 G2（Round 8） | Rust `anthropic_request.rs`：工具说明移出 `system`，改由实际 tools 推导并追加到最后一条 user 消息尾部；初始 plan 与 follow-up 一致，工具撤回后说明消失；`system` 在搜索/生图工具开关变化时字节稳定（Rust `anthropic_request` 10 项通过，含 `g2_tool_instructions_move_to_tail_while_system_stays_byte_stable`）。iOS 直接复用 `anthropicRequestPlan`；真实 key 缓存命中收益待验（[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md) §10.7） |
 | 导航栏沉浸 | `SystemBars` 改显式 `SystemBarStyle.light/dark(TRANSPARENT)` 并在路由/配置/insets/ON_RESUME/焦点变化重施；API29 三键/手势实测通过：浅/深 × 有/无壁纸 × 平板设置单/双栏/聊天/手机均无 `0xE6FFFFFF` 白带，顶栏全宽/壁纸延伸侧栏/右侧大纲覆盖层无回归（64 张 `artifacts/nav33-*.png`，详见 [TABLET-SETTINGS.md](TABLET-SETTINGS.md) §10） |
 | iOS | 文档/绑定契约/Swift 冒烟样例已对齐；**未在 Mac 编译/验收**（本机 Windows；由用户在公司 Mac 继续） |
 

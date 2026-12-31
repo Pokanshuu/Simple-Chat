@@ -98,7 +98,7 @@ ZIP 条目顺序：`manifest.json` → 每会话 `chat_sessions/<sessionId>.json
 
 - `cargo test --offline -p chat-runtime --lib export_formats` → **18 passed**
 - `cargo test --offline -p chat-core-ffi --lib export_formats` → **2 passed**
-- `cargo test --offline --workspace` → **870 passed**（core 138、core-ffi 89 + 8 集成、runtime 635；0 failed）
+- `cargo test --offline --workspace` → **871 passed**（core 138、core-ffi 89 + 8 集成、runtime 636；0 failed）
 - `python scripts/check_shared_rule_ownership.py` → 待 lead 收尾时确认（P1-6 两文件此时仍 PENDING；详见 §6）
 - 未运行：`gen-bindings.sh` / Gradle / 模拟器（按分工由 lead 统一）。
 

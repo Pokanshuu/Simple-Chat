@@ -128,8 +128,12 @@ class AnthropicRequestBuilderTest {
         assertEquals(listOf(AnthropicTool.ReadUrl), build(listOf(link)).tools)
         assertEquals(listOf(AnthropicTool.WebSearch), build(listOf(plain), search = true).tools)
         assertEquals(listOf(AnthropicTool.ReadUrl, AnthropicTool.WebSearch), build(listOf(link), search = true).tools)
-        assertTrue(build(listOf(plain), search = true).system.contains("Distinguish failed, empty or unattempted search"))
-        assertFalse(build(listOf(plain), search = false).system.contains("Distinguish failed, empty or unattempted search"))
+        // G2: tool guidance is added to the trailing turn note by the Rust plan, not to
+        // system; the system prefix must stay byte-identical with/without search.
+        val withSearch = build(listOf(plain), search = true)
+        val withoutSearch = build(listOf(plain), search = false)
+        assertFalse(withSearch.system.contains("Distinguish failed, empty or unattempted search"))
+        assertEquals(withoutSearch.system, withSearch.system)
     }
 
     @Test
@@ -142,7 +146,10 @@ class AnthropicRequestBuilderTest {
         assertEquals(listOf("generate_image"), request(false, true).tools.map { it.name })
         assertEquals(listOf("deepseek_web_search", "generate_image"), request(true, true).tools.map { it.name })
         assertEquals(listOf("generate_image"), request(true, false).tools.map { it.name })
-        assertTrue(request(true, true).system.contains("Do not claim that an image was generated"))
+        // G2: image guidance moved out of system; it must not leak there and system
+        // stays stable regardless of whether the image tool is present.
+        assertFalse(request(true, true).system.contains("Do not claim that an image was generated"))
+        assertEquals(request(true, false).system, request(true, true).system)
         assertTrue(request(true, true).tools.last().inputSchema.toString().contains("operation"))
     }
 

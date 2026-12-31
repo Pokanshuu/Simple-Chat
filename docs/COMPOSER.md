@@ -72,7 +72,7 @@ internal fun gptPlusCornerShiftForHeight(
 - JVM `GptPlusCornerShiftTest`：空态 / 叠起 / 弹簧超调 / 旧插值边界，以及新 `measuredHeightShift_staysConcentricAtEveryTransitionHeight`（52..400dp 每个高度都落在实际角圆心；含 66dp 过渡帧）。
 - JVM `RevealGeometryTest`：居中缩小（见 §5）。
 - 设备 `appearanceMatrix`：简洁面板的 7 个入口都可点，并新增**三行工具入口必须纵向排列、左缘对齐**的断言（旧横向胶囊布局会直接失败）。
-- 设备回归（最终构建 `r7`，20:27–20:37）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r7-*.log`。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
+- 设备回归（最新构建 `r8`，20:57–21:06；UI 与 `r7` 相同）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r8-*.log`。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
 - 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 669、`RevealScaffold.kt` 1,224，均小于各自现有规模基线）。
 
 ## 5. 与「居中缩小」的衔接
