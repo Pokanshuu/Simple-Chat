@@ -93,7 +93,7 @@ import kotlin.math.tanh
  *   scaleX = scaleY = 1 − [RevealScaleReduction]·p（1.0 → 0.90）；
  *   前景 alpha 恒为 1（不再做不透明变化）；改为在聊天页内叠加半透明遮罩
  *   （浅色主题白色、深色主题黑色——按页面亮度选择），
- *   scrimAlpha = [RevealForegroundScrimStrength]·p（0 → 0.20，由 fraction 逐帧
+ *   scrimAlpha = [RevealForegroundScrimStrength]·p（0 → 0.40，由 fraction 逐帧
  *   驱动、越界钳制），只盖前景页、不盖抽屉/underlay；
  *   没有 translationY。缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END
  *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）：
@@ -198,13 +198,18 @@ internal fun revealCornerOverhangPx(drawerWidthPx: Float, cornerPx: Float, fract
  *  Raised from .36 to .40 so the outline reads wider; the left history drawer is unaffected. */
 internal const val RevealEndFraction = .40f
 
-/** Foreground shrink at a fully revealed drawer: 1 − [RevealScaleReduction] = 90%.
- *  The "sink" is this centered shrink itself: the page shrinks symmetrically about its
- *  vertical centre (5% of H at both top and bottom), with no translationY. */
-internal const val RevealScaleReduction = .10f
+/**
+ * Foreground shrink at a fully revealed drawer. Kept as a named constant for the
+ * geometry helpers/tests, but **0**: Round 11 removed the vertical 90% shrink and
+ * its 5%H top/bottom bands. Any vertical gap exposed either page-coloured bars or
+ * the drawer surface ("上下多出来 / 露馅"); the final design is a full-height sheet
+ * that slides sideways over the drawer, keeping the drawer-side 28dp rounded
+ * corners, 40% scrim, damping and overscroll. No translationY either way.
+ */
+internal const val RevealScaleReduction = 0f
 
 /**
- * Maximum overlay scrim opacity over the chat page at a fully revealed drawer: 20%.
+ * Maximum overlay scrim opacity over the chat page at a fully revealed drawer: 40%.
  * Replaces the old foreground opacity change (alpha used to drop to 0.80). The chat
  * page keeps alpha = 1; the scrim opacity is a pure function of the reveal fraction,
  * so it tracks the drag/spring 1:1 and saturates on overscroll. **Colour is theme
@@ -213,7 +218,7 @@ internal const val RevealScaleReduction = .10f
  * Only the foreground page is covered (the underlay drawer, system bars and IME stay
  * untouched).
  */
-internal const val RevealForegroundScrimStrength = .20f
+internal const val RevealForegroundScrimStrength = .40f
 
 /**
  * Vertical transform origin: the page's **centre** (0.5). Shrinking to 90% keeps the page
@@ -256,7 +261,7 @@ internal fun revealForegroundScale(fraction: Float): Float =
 internal fun revealForegroundAlpha(@Suppress("UNUSED_PARAMETER") fraction: Float): Float = 1f
 
 /**
- * Overlay scrim alpha: 0 at rest → [RevealForegroundScrimStrength] (0.20) when fully
+ * Overlay scrim alpha: 0 at rest → [RevealForegroundScrimStrength] (0.40) when fully
  * open. Pure function of the same clamped progress as the scale, so it is frame-locked
  * to drag/spring and clamps on overscroll. The colour is white for light page colours
  * and black for dark page colours (see `RevealScaffold`).

@@ -1,12 +1,18 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.AgentSessionSnapshot
+import com.simplechat.core.toolContractPlan
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * 工具契约 UX 的纯状态推导（G8 跨对话记忆三重门控 / G12 损坏快照修复）。
  *
- * 这里只有纯函数，不读 Compose、Android、网络或数据库；真实请求、上下文统计与界面
- * 都从同一组判定取结果，避免“开关显示能用、请求却没带记忆”这类漂移。
+ * 规则本身已迁入 Rust `tool_contract`（经 `toolContractPlan` 共享给 Kotlin/Swift）；
+ * 这里只保留 Kotlin 侧的类型、JSON 适配和调用签名，不再保留第二份判定逻辑。
+ * 真实请求、上下文统计与界面都从同一份 plan 取结果，避免“开关显示能用、请求却没带
+ * 记忆”这类漂移。
  *
  * ### 跨对话记忆的唯一真相
  *
@@ -45,9 +51,12 @@ internal enum class MemoryContract {
     INVALID,
 }
 
-/** 契约视角下是否允许跨对话记忆（legacy 与显式允许等效）。 */
+/**
+ * 契约视角下是否允许跨对话记忆（legacy 与显式允许等效）。判定在 Rust
+ * `tool_contract` 中，经 `toolContractPlan` 返回的 `contractAllowsMemory` 读取。
+ */
 internal fun MemoryContract.allowsMemory(): Boolean =
-    this == MemoryContract.LEGACY || this == MemoryContract.ALLOWED
+    runToolContractPlan(ToolContractPlanRequest(contract = name)).contractAllowsMemory
 
 /**
  * 从 `ChatViewModel.agentSession` + `agentSessionInvalid` 推导记忆契约状态。
@@ -56,12 +65,13 @@ internal fun MemoryContract.allowsMemory(): Boolean =
  * fail-closed 快照（`invalid == false`、无工具），会落到 [MemoryContract.DENIED]，
  * 界面在 `switching` 时另有处理，不把它当永久冻结展示。
  */
-internal fun memoryContractOf(snapshot: AgentSessionSnapshot?, invalid: Boolean): MemoryContract = when {
-    invalid -> MemoryContract.INVALID
-    snapshot == null -> MemoryContract.LEGACY
-    snapshot.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY) -> MemoryContract.ALLOWED
-    else -> MemoryContract.DENIED
-}
+internal fun memoryContractOf(snapshot: AgentSessionSnapshot?, invalid: Boolean): MemoryContract =
+    runToolContractPlan(
+        ToolContractPlanRequest(
+            snapshotAllowsMemory = snapshot?.allows(AgentSessionSnapshot.TOOL_CROSS_CHAT_MEMORY),
+            invalid = invalid,
+        ),
+    ).memoryContract()
 
 /**
  * 跨对话记忆的真实准入：三重门控 + 检索上限。请求侧（现取、预取、发送时复用预取）
@@ -72,7 +82,14 @@ internal fun crossChatMemoryAllowed(
     conversationEnabled: Boolean,
     contract: MemoryContract,
     limit: Int = Int.MAX_VALUE,
-): Boolean = contract.allowsMemory() && globalEnabled && conversationEnabled && limit > 0
+): Boolean = runToolContractPlan(
+    ToolContractPlanRequest(
+        contract = contract.name,
+        globalEnabled = globalEnabled,
+        conversationEnabled = conversationEnabled,
+        limit = limit.toLong(),
+    ),
+).memoryAllowed
 
 /**
  * 记忆开关当前置灰 / 不可用的简短原因；可用或加载中为 null。
@@ -113,31 +130,19 @@ internal fun conversationMemoryUiState(
     contract: MemoryContract,
     switching: Boolean = false,
 ): ConversationMemoryUiState {
-    if (switching) {
-        // 读到目标会话前不展示上一会话 / 临时 fail-closed 的结论，也不允许拨动。
-        return ConversationMemoryUiState(
-            visible = true,
-            checked = false,
-            toggleEnabled = false,
-            reason = null,
-        )
-    }
-    val checked = crossChatMemoryAllowed(
-        globalEnabled = globalEnabled,
-        conversationEnabled = conversationEnabled,
-        contract = contract,
-    )
-    val reason = when {
-        contract == MemoryContract.INVALID -> MemoryUnavailableReason.CONTRACT_INVALID
-        contract == MemoryContract.DENIED -> MemoryUnavailableReason.CONTRACT_DENIED
-        !globalEnabled -> MemoryUnavailableReason.GLOBAL_OFF
-        else -> null
-    }
+    val ui = runToolContractPlan(
+        ToolContractPlanRequest(
+            contract = contract.name,
+            globalEnabled = globalEnabled,
+            conversationEnabled = conversationEnabled,
+            switching = switching,
+        ),
+    ).memoryUi
     return ConversationMemoryUiState(
-        visible = true,
-        checked = checked,
-        toggleEnabled = contract.allowsMemory() && globalEnabled,
-        reason = reason,
+        visible = ui.visible,
+        checked = ui.checked,
+        toggleEnabled = ui.toggleEnabled,
+        reason = ui.reason?.let(MemoryUnavailableReason::valueOf),
     )
 }
 
@@ -158,11 +163,17 @@ internal enum class MemoryInjectionPlan {
     RETRIEVE,
 }
 
-internal fun memoryInjectionPlan(allowed: Boolean, hasPrefetched: Boolean): MemoryInjectionPlan = when {
-    !allowed -> MemoryInjectionPlan.SKIP
-    hasPrefetched -> MemoryInjectionPlan.USE_PREFETCHED
-    else -> MemoryInjectionPlan.RETRIEVE
-}
+internal fun memoryInjectionPlan(allowed: Boolean, hasPrefetched: Boolean): MemoryInjectionPlan =
+    MemoryInjectionPlan.valueOf(
+        runToolContractPlan(
+            ToolContractPlanRequest(
+                // The host already evaluated the gates; pass the effective decision so
+                // the shared plan only chooses the injection source.
+                allowed = allowed,
+                hasPrefetched = hasPrefetched,
+            ),
+        ).injectionPlan,
+    )
 
 /**
  * 工具面板里的契约修复入口状态（G12）。
@@ -180,10 +191,16 @@ internal fun toolContractRepairUiState(
     switching: Boolean,
     rebuilding: Boolean,
 ): ToolContractRepairUiState {
-    val visible = invalid && !switching
+    val repair = runToolContractPlan(
+        ToolContractPlanRequest(
+            invalid = invalid,
+            switching = switching,
+            rebuilding = rebuilding,
+        ),
+    ).repair
     return ToolContractRepairUiState(
-        visible = visible,
-        rebuildEnabled = visible && !rebuilding,
+        visible = repair.visible,
+        rebuildEnabled = repair.rebuildEnabled,
     )
 }
 
@@ -201,4 +218,68 @@ internal fun shouldInstallRebuiltContract(
     saved: Boolean,
     targetConversationId: String?,
     currentConversationId: String?,
-): Boolean = saved && (targetConversationId == null || targetConversationId == currentConversationId)
+): Boolean = runToolContractPlan(
+    ToolContractPlanRequest(
+        saved = saved,
+        targetConversationId = targetConversationId,
+        currentConversationId = currentConversationId,
+    ),
+).installRebuilt
+
+// ── Rust `toolContractPlan` JSON adapter ─────────────────────────────────────
+
+private val ToolContractJson = Json {
+    encodeDefaults = true
+    ignoreUnknownKeys = true
+}
+
+@Serializable
+private data class ToolContractPlanRequest(
+    /** Explicit classification; omitted when the plan should classify the snapshot. */
+    val contract: String? = null,
+    val snapshotAllowsMemory: Boolean? = null,
+    val invalid: Boolean = false,
+    val globalEnabled: Boolean = false,
+    val conversationEnabled: Boolean = false,
+    val switching: Boolean = false,
+    val limit: Long? = null,
+    val allowed: Boolean? = null,
+    val hasPrefetched: Boolean = false,
+    val rebuilding: Boolean = false,
+    val saved: Boolean = false,
+    val targetConversationId: String? = null,
+    val currentConversationId: String? = null,
+)
+
+@Serializable
+private data class ToolContractMemoryUiDto(
+    val visible: Boolean,
+    val checked: Boolean,
+    val toggleEnabled: Boolean,
+    val reason: String? = null,
+)
+
+@Serializable
+private data class ToolContractRepairDto(
+    val visible: Boolean,
+    val rebuildEnabled: Boolean,
+)
+
+@Serializable
+private data class ToolContractPlanDto(
+    val memoryContract: String,
+    val contractAllowsMemory: Boolean,
+    val memoryAllowed: Boolean,
+    val memoryUi: ToolContractMemoryUiDto,
+    val injectionPlan: String,
+    val repair: ToolContractRepairDto,
+    val installRebuilt: Boolean,
+) {
+    fun memoryContract(): MemoryContract = MemoryContract.valueOf(memoryContract)
+}
+
+private fun runToolContractPlan(request: ToolContractPlanRequest): ToolContractPlanDto {
+    val raw = toolContractPlan(ToolContractJson.encodeToString(request))
+        ?: error("Native tool contract plan returned null")
+    return ToolContractJson.decodeFromString(raw)
+}

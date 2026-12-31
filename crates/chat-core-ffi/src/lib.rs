@@ -35,6 +35,7 @@ pub mod p13_sync;
 pub mod share_export;
 pub mod share_render;
 pub mod text_layout;
+pub mod tool_contract;
 pub mod turn_policy;
 
 /// Ordered model IDs plus their advertised capabilities.

@@ -1,11 +1,11 @@
 # iOS 开发与集成指南（SwiftUI + UniFFI）
 
 > **状态（2026-12-31 19:50 CST）**：iOS **尚未在 Mac 编译、未在模拟器/真机验收**。本仓库在 Windows 上已完成脚本、Swift 绑定、SwiftUI 样例源码与零依赖静态契约校验；XCFramework 构建、Swift 编译、模拟器/真机运行必须在 macOS + Xcode 上完成。
-> **当前 API 面**：`258` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）= `297` 个可调用导出；另有 `35` 个数据 record、`16` 个 enum（含 `5` 个错误 enum）。Swift 绑定 `bindings/swift/ChatCoreFFI.swift` 于 2026-12-31 收尾批次（P1-6/P2-1/P1-2 残余）后重新生成（只读，不手改）。
+> **当前 API 面**：`259` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）= `298` 个可调用导出；另有 `35` 个数据 record、`16` 个 enum（含 `5` 个错误 enum）。Swift 绑定 `bindings/swift/ChatCoreFFI.swift` 于 Round 11 新增 `toolContractPlan`（G8/G12 共享计划）后重新生成（只读，不手改）。
 > **目标**：在 Mac 上用 SwiftUI 调同一套 Rust 核心（`chat-core-ffi`），不重写业务规则、不手写 C 头文件/JNI。
 > **配套文档**：完整 API 盘点、对象生命周期、Kotlin PENDING 与验收顺序见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md)；冒烟样例见 [ios/SwiftUISmoke/README.md](../ios/SwiftUISmoke/README.md)、[ChatCoreSmokeView.swift](../ios/SwiftUISmoke/ChatCoreSmokeView.swift)。
 
-<!-- ios-ffi-summary: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
+<!-- ios-ffi-summary: top-level=259 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
 <!-- ios-ffi-refs: parseModelListing, contextStatsPlan, contextStatsDerive, contextSystemPresetPlan, tokenWeight, tokenEstimateFromWeight, resolveModelInfo, knownModels, pickerModels, deepseekShareId, toolDefinitionsPlan, SettingsCore, ConversationRuntime, DeepSeekSessionScanner, DeepSeekShareScanner, DeepSeekMessageReader, CompactionBatch, CrossChatMemory, SpeechPcmGate, SpeechPcmWriter, ModelCatalog, ModelInfo, CatalogError, DeepSeekError, RuntimeException, SettingsError, ConversationCheckpoint, SettingsPlan, ModelMetadata, SettingsCore.decode, SettingsCore.plan, SettingsCore.publishStoredSettings, ConversationRuntime.beginTurn, ConversationRuntime.pushStream, DeepSeekSessionScanner.feed, DeepSeekSessionScanner.finish, DeepSeekMessageReader.feed, CompactionBatch.call, CompactionBatch.free -->
 
 ## 1. 前置（macOS）
@@ -30,10 +30,10 @@ python3 --version
 
 Swift 与 Kotlin 绑定均已入库（`bindings/swift/`、`bindings/kotlin/`），**请勿手改**。当前 Swift 绑定实测：
 
-- `258` 个顶层函数（`public func` 声明共 320，剔除 62 个 `FfiConverterType*_lift` / `uniffiEnsureChatCoreFfiInitialized` 等生成辅助）
+- `259` 个顶层函数（`public func` 声明共 321，剔除 62 个 `FfiConverterType*_lift` / `uniffiEnsureChatCoreFfiInitialized` 等生成辅助）
 - `10` 个 `open class` 对象 / `39` 个实例方法 / `11` 个构造入口（8 个 `convenience init`（新增 `TextChunksSession(maxChars:)`）、1 个 `withLimits` 静态工厂、2 个顶层工厂）
 - `35` 个数据 record、`11` 个普通 enum、`5` 个错误 enum（`CatalogError`、`DeepSeekError`、`RuntimeException`、`SettingsError`、`TextLayoutError`）
-- 只读对账（**2026-12-31 收尾批次重新生成绑定后**）：`crates/chat-core-ffi/src/*.rs` 的 `#[uniffi::export]` 顶层函数 258 个与 Swift 绑定 258/258 对应，`#[derive(uniffi::Object)]` 10 个与 `open class` 10/10 对应；P1 批次 19 个 + P2 小规则 8 个 + 并行批次 10 个 + 收尾批次 10 个（3 个 Markdown 导出、4 个 DeepSeek v3 导出、2 个分享图计划、1 个压缩失败分类）导出，`TextChunksSession` 对象、4 个新 record、`TextLayoutError` 均已入库（`BINDINGS_UP_TO_DATE`；入库脚本只解析 Swift 绑定）。
+- 只读对账（**Round 11 新增 `toolContractPlan` 后重新生成绑定**）：`crates/chat-core-ffi/src/*.rs` 的 `#[uniffi::export]` 顶层函数 259 个与 Swift 绑定 259/259 对应，`#[derive(uniffi::Object)]` 10 个与 `open class` 10/10 对应；P1 批次 19 个 + P2 小规则 8 个 + 并行批次 10 个 + 收尾批次 10 个 + Round 11 `toolContractPlan` 1 个导出，`TextChunksSession` 对象、4 个新 record、`TextLayoutError` 均已入库（`BINDINGS_UP_TO_DATE`；入库脚本只解析 Swift 绑定）。
 
 ### 2.1 任意系统（无需 Mac，零依赖）
 
@@ -46,14 +46,14 @@ python scripts/check_ios_smoke_contract.py
 
 ```text
 IOS_SMOKE_CONTRACT_PASS
-binding: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-enums=5
-binding: 320 public func declarations, 62 codegen helpers excluded
+binding: top-level=259 objects=10 object-methods=39 records=35 enums=16 error-enums=5
+binding: 321 public func declarations, 62 codegen helpers excluded
 inventory: ...
 ```
 
 脚本解析 `bindings/swift/ChatCoreFFI.swift`，校验：
 
-1. `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory` 块完整列出全部 258 个顶层函数（按 19 个领域、每组带计数，无缺失/重复/多余）；
+1. `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory` 块完整列出全部 259 个顶层函数（按 19 个领域、每组带计数，无缺失/重复/多余）；
 2. 同文档 `ios-ffi-objects` 块完整列出 10 个对象及其 39 个方法，`ios-ffi-types` 块完整列出 35 record / 11 普通 enum / 5 错误 enum；
 3. 本文、`docs/IOS-PORT-PLAN.md`、`ios/SwiftUISmoke/README.md` 三处 `ios-ffi-summary` 的计数与绑定一致；
 4. 各文档 `ios-ffi-refs` 标记里的顶层函数/对象/类型/`Object.method` 都存在于绑定，且在文档正文中被提到；
@@ -137,12 +137,12 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 ## 5. 当前能力版图（API 领域 / 对象 / 类型）
 
-完整 258 个函数名与 39 个对象方法见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3–2.5；此处是模块级索引。
+完整 259 个函数名与 39 个对象方法见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3–2.5；此处是模块级索引。
 
 | 领域 | 顶层函数数 | 关键导出（示例） | 有状态对象 / 生命周期 |
 | --- | --- | --- | --- |
 | 模型目录与能力解析 | 17 | `parseModelListing`、`resolveModelInfo`、`knownModels`、`pickerModels`、`clampOutputTokens`、`resolveReasoningEffort` | 无（纯函数） |
-| 设置、连接与请求路由 | 41 | `apiStyleResolve`、`settingsModelIdsEncode/Decode`、`settingsUniqueProfileName`、`modelListingPlan`、`webSearchStatePlan`、`agentSessionPlan/Encode/Parse`、`thinking*` | `SettingsCore`：`decode`/`plan`/`publishStoredSettings`/`resetStoredSettings`/`snapshot`/`storedSnapshot`；应用/设置作用域持有，`restoreStoredJson` 恢复 |
+| 设置、连接与请求路由 | 42 | `apiStyleResolve`、`settingsModelIdsEncode/Decode`、`settingsUniqueProfileName`、`modelListingPlan`、`webSearchStatePlan`、`agentSessionPlan/Encode/Parse`、`toolContractPlan`、`thinking*` | `SettingsCore`：`decode`/`plan`/`publishStoredSettings`/`resetStoredSettings`/`snapshot`/`storedSnapshot`；应用/设置作用域持有，`restoreStoredJson` 恢复 |
 | 提示词、消息、时间线与标题 | 34 | `promptPlan`、`promptInstructionsPlan`、`anthropicRequestPlan`、`requestOrderingPlan`、`titlePlan`、`conversationCreatePlan`、`message*`、`timeContext*` | 无（纯函数） |
 | 工具契约与流式事件解析 | 9 | `toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`turnToolPolicyPlan`、`publicUrl`、`webCandidateUrls`、`anthropicStreamDecodePayload`、`decodePayload` | 无（纯函数） |
 | 上下文统计与 token 估算 | 5 | `contextStatsPlan`、`contextStatsDerive`、`contextSystemPresetPlan`、`tokenWeight`、`tokenEstimateFromWeight` | 无（纯函数） |
@@ -160,7 +160,7 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 | 续写 / 自动朗读 / 搜索一致性 | 6 | `continuePolicyCanContinue`、`autoReadReplyIndex`、`searchClaimsIsOff`、`searchDeniesCapability`、`searchHasSuccessfulWebSearch`、`searchIsWithheldAnswer` | 无（纯函数；续写/朗读/搜索守卫只做判定，播放/网络/UI 留宿主） |
 | 消息展示与多选删除 | 5 | `chatShareGroupsResponse`、`chatDeletionMessageIdsResponse`、`chatMessageListEntriesResponse`、`chatSingleMessageGroupsResponse`、`chatShareGroupAvailable` | 无（纯函数；消息/选择态留宿主） |
 | 文本 / TTS 分块 | 2 | `textChunks`、`speechTextChunks` | `TextChunksSession`（`new(maxChars)`/`advance`；非法上限抛 `TextLayoutException.InvalidMaxChars`；close/ARC 释放） |
-| **合计** | **258** | 全量见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3 | 10 对象 / 39 方法；生命周期见 §2.2 |
+| **合计** | **259** | 全量见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3 | 10 对象 / 39 方法；生命周期见 §2.2 |
 
 类型说明：`ModelCatalog` / `ModelInfo` 是模型目录解析结果；`ModelMetadata` 是 `parseModelListing` 的模型元数据；`RemoteModelMetadata` / `ModelCapabilityOverride` 是宿主传入 `resolveModelInfo`/`pickerModels` 的远端/手动覆盖；`ConversationCheckpoint`、`SettingsPlan` 分别是 `ConversationRuntime.checkpoint/load` 与 `SettingsCore.plan` 的 typed 结果；错误为 `CatalogError` / `DeepSeekError` / `RuntimeException` / `SettingsError`。完整类型清单见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.5。
 
@@ -182,11 +182,11 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 > 结论：**P0/P1/P2 规则层都没有 PENDING 文件**（`SHARED_RULE_PENDING = 0`，见 §6.3）。P0-1/P0-2 的宿主输入收集/IO 编排是设计边界，不计入“未迁规则”。仍存的实际风险是 §6.4 的 G4/G5 真实 key 验证/协议边界与 Mac 上尚未开始的编译/验收，而不是“还有 Kotlin 规则没迁”。
 
-### 6.2 Android 22 套设备回归（最新 `r10` 证据）
+### 6.2 Android 22 套设备回归（最新 `r11` 证据）
 
-证据目录：`artifacts/r10-*.log`（2026-12-31 22:26–22:35，由 lead 在 Android API29 模拟器执行；Round 10 最终构建：侧滑主题遮罩（浅色白/深色黑）+ 全宽搜索页横向对齐修复 + 上下文明细占比基准标注与圆角滚动边缘淡出 + G4 Rust promptPlan + G2/G5 协议修复 + 居中缩小/上下带页面背景 + 无边框无分隔线工具列表 + 关闭符号同心；`agentSwitches` 首跑超时、隔离重跑 18 PASS）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
+证据目录：`artifacts/r11-*.log`（2026-12-31 23:37–23:47，由 lead 在 Android API29 模拟器执行；Round 11 最终构建：侧滑全高滑出/无上下带 + 40% 主题遮罩（浅色白/深色黑）+ 经典输入框 28dp 同心圆角/12dp 等宽边距 + 上下文旧摘要排版与统一窗口占比 + 全宽搜索页横向对齐 + G8/G12 Rust `toolContractPlan` + G4 Rust promptPlan + G2/G5 协议修复 + 无边框无分隔线工具列表 + 关闭符号同心）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
 
-| # | 套件（`artifacts/r10-*.log`） | PASS 条数 | 覆盖摘要 |
+| # | 套件（`artifacts/r11-*.log`） | PASS 条数 | 覆盖摘要 |
 | --- | --- | --- | --- |
 | 1 | `agentSwitches` | 18 | 联网/模型/思考 live 切换与请求矩阵 |
 | 2 | `appearanceMatrix` | 5 | 外观矩阵下布局/IME/工具选择与流式中切布局 |
@@ -218,7 +218,7 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 ```text
 $ python scripts/check_shared_rule_ownership.py --strict-duplicates
 manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
+owners: RUST_WRAPPER=85, KEEP_PLATFORM=187, UI_STATE=88, SHARED_RULE_PENDING=0
 RUST_WRAPPER: 84 files verified (... 82 Rust module(s) ... 234 FFI name(s) exist in bindings/kotlin/...)
 relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified ... 0 tracked as SHARED_RULE_PENDING
 pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
@@ -238,8 +238,9 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 - **G5（已修，代码/单测；真实 key 未实测）**：Anthropic 同轮工具续写现在保留 thinking(+signature)、text、客户端 tool_use 的原始顺序，再发配对的 user `tool_result`；服务端 web 工具块不回放。**Swift 网络层需按 TOOLS-CONTEXT §10.6 实现同一契约**。
 - **G2（已修，代码/单测；真实 key 未实测）**：Anthropic 工具说明已移出 `system`、按实际 tools 追加到尾部 user note（Rust 共享层，TOOLS-CONTEXT §10.7）；iOS 原样使用 `promptPlan`/`anthropicRequestPlan` 输出即可，system 在工具集变化时保持稳定。
 - **G3（高，未修）**：图片工具按单轮意图暴露，工具表逐轮变化仍会打断前导提示缓存；iOS 按 `toolPolicyPlan`/`imageIntentPlan` 输出，不承诺缓存命中稳定。
-- **G8/G10/G14（中/高）**：跨对话记忆三重门控不一致、记忆只注入最新 user 且不落库（缓存/成本）、自动压缩不处理轮内工具历史（极端长网页可能超窗）。iOS 不复制 Kotlin 门控/不落库改写；自动压缩后需记录 cache 命中。
-- 已修/按决策处理：G4、G5、G6、G9、G13（部分）、G15；其余 G1/G11/G12 见 `TOOLS-CONTEXT.md`。**结论：iOS 首版仍建议默认官方 Anthropic 通道 + 保守工具开关；G4 已进共享 `promptPlan`、G5 在 Kotlin 网络层给出了协议契约，但必须在真实 key 与 Swift 侧复测后才能宣称工具循环稳定。**
+- **G8/G12（已修，Rust 共享层）**：跨对话记忆的契约分类/三重门控/开关 UI 状态与原因/预取注入计划，以及损坏契约的修复入口/重建安装判定，现在由 Rust `toolContractPlan` 统一输出（`ToolContractUx.kt` 仅剩类型与 JSON 适配）；iOS 直接调用同一导出，不复制 Kotlin 门控。快照本体仍由 `agentSessionPlan/Encode/Parse` 负责。
+- **G10/G14（中/高）**：记忆只注入最新 user 且不落库（缓存/成本）、自动压缩不处理轮内工具历史（极端长网页可能超窗）。iOS 不照搬“不落库”改写；自动压缩后需记录 cache 命中。
+- 已修/按决策处理：G2、G4、G5、G6、G8、G9、G12、G13（部分）、G15；其余 G1/G3/G10/G11/G14 见 `TOOLS-CONTEXT.md`。**结论：iOS 首版仍建议默认官方 Anthropic 通道 + 保守工具开关；G4 已进共享 `promptPlan`、G8/G12 已进共享 `toolContractPlan`、G5 在 Kotlin 网络层给出了协议契约，但必须在真实 key 与 Swift 侧复测后才能宣称工具循环稳定。**
 
 ## 7. iOS 端不可直接复用的 Kotlin / Compose 清单
 
@@ -305,7 +306,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ## 11. 相关文件
 
-- [docs/IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) — iOS 移植计划、258 函数/10 对象全量盘点、对象生命周期、Android 功能映射、PENDING 0、G4/G5、验收顺序与 22 套对等表
+- [docs/IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) — iOS 移植计划、259 函数/10 对象全量盘点、对象生命周期、Android 功能映射、PENDING 0、G2/G4/G5/G8/G12、验收顺序与 22 套对等表
 - [ios/SwiftUISmoke/README.md](../ios/SwiftUISmoke/README.md)、[ios/SwiftUISmoke/ChatCoreSmokeView.swift](../ios/SwiftUISmoke/ChatCoreSmokeView.swift)
 - [bindings/swift/ChatCoreFFI.swift](../bindings/swift/ChatCoreFFI.swift) — 生成 Swift 绑定（只读权威）
 - [scripts/check_ios_smoke_contract.py](../scripts/check_ios_smoke_contract.py)、[scripts/check_shared_rule_ownership.py](../scripts/check_shared_rule_ownership.py)、[scripts/shared-rule-ownership.tsv](../scripts/shared-rule-ownership.tsv)

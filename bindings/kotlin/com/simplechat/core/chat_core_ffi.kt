@@ -1231,6 +1231,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_text_chunks(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_tool_contract_plan(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_func_anthropic_stream_decode_payload(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_anthropic_stream_error_message(
@@ -1999,6 +2001,8 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_func_speech_text_chunks(`text`: RustBuffer.ByValue,`maxChars`: Int,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_text_chunks(`text`: RustBuffer.ByValue,`maxChars`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_tool_contract_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_anthropic_stream_decode_payload(`data`: RustBuffer.ByValue,`acceptImageTool`: Byte,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -2882,6 +2886,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_text_chunks() and 0xFFFF) != 51830) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_tool_contract_plan() and 0xFFFF) != 62682) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_anthropic_stream_decode_payload() and 0xFFFF) != 18274) {
@@ -16485,6 +16492,22 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
         FfiConverterString.lower(`text`),
         FfiConverterInt.lower(`maxChars`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Derive memory admission/UI state, injection plan and contract-repair state.
+         * `None` only for malformed JSON, non-object roots, wrong field types or an
+         * unknown enum value.
+         */ fun `toolContractPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_tool_contract_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }

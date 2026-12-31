@@ -13,7 +13,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,13 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -270,13 +262,11 @@ internal fun ComposerToolPanel(
                 )
             } else {
                 // 经典风格：与改造前一致的单列滚动内容，按页重置滚动位置。
-                val scroll = rememberScrollState()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = targetMaxHeight)
-                        .softScrollEdges(scroll, AppTheme.tokens.shapes.container)
-                        .verticalScroll(scroll)
+                        .verticalScroll(rememberScrollState())
                         .padding(InputPanelContentInset),
                 ) {
                     content(target)
@@ -313,7 +303,6 @@ private fun ConcisePanelPage(
     } else {
         maxHeight
     }
-    val bodyScroll = rememberScrollState()
     Column(Modifier.fillMaxWidth()) {
         if (titleRes != null) {
             ConcisePanelHeader(title = stringResource(titleRes), onBack = onBack)
@@ -322,8 +311,7 @@ private fun ConcisePanelPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = bodyMaxHeight)
-                .softScrollEdges(bodyScroll, AppTheme.tokens.shapes.container)
-                .verticalScroll(bodyScroll)
+                .verticalScroll(rememberScrollState())
                 .padding(
                     start = InputPanelContentInset,
                     end = InputPanelContentInset,
@@ -335,56 +323,6 @@ private fun ConcisePanelPage(
         }
     }
 }
-
-/**
- * Softens scrolling panel content before it reaches the rounded panel edge.
- *
- * The whole input panel is clipped to the 24dp container shape. Without this
- * mask, scrolling the context page under that edge cuts the first/last visible
- * line in half along the corner arc. Fade only while there is content beyond
- * the viewport, so a short page (or the top of a long page) is untouched.
- */
-private fun Modifier.softScrollEdges(state: ScrollState, extent: Dp): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithCache {
-            val fade = extent.toPx().coerceIn(0f, size.height / 2f)
-            val topMask = Brush.verticalGradient(
-                colors = listOf(Color.Black, Color.Transparent),
-                startY = 0f,
-                endY = fade.coerceAtLeast(1f),
-            )
-            val bottomMask = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color.Black),
-                startY = size.height - fade,
-                endY = size.height,
-            )
-            val bandSize = Size(size.width, fade)
-            val bottomTopLeft = Offset(0f, size.height - fade)
-            onDrawWithContent {
-                drawContent()
-                if (fade > 0f) {
-                    val topRamp = (state.value / fade).coerceIn(0f, 1f)
-                    if (topRamp > 0f) {
-                        drawRect(
-                            brush = topMask,
-                            size = bandSize,
-                            alpha = topRamp,
-                            blendMode = BlendMode.DstOut,
-                        )
-                    }
-                    val bottomRamp = ((state.maxValue - state.value) / fade).coerceIn(0f, 1f)
-                    if (bottomRamp > 0f) {
-                        drawRect(
-                            brush = bottomMask,
-                            topLeft = bottomTopLeft,
-                            size = bandSize,
-                            alpha = bottomRamp,
-                            blendMode = BlendMode.DstOut,
-                        )
-                    }
-                }
-            }
-        }
 
 /**
  * 简洁子页统一头部：左侧紧凑图标返回按钮 + 页面标题。

@@ -6,7 +6,5 @@
     <string name="context_stats_session">Conversation</string>
     <string name="context_stats_config">Configuration</string>
     <string name="context_stats_reserved">Reserved &amp; free</string>
-    <string name="context_stats_percent_of_used">% of used</string>
-    <string name="context_stats_percent_of_window">% of window</string>
     <string name="context_stats_cache_hit">Cache hit</string>
 </resources>

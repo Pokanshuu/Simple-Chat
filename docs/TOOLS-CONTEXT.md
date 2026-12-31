@@ -4,7 +4,7 @@
 >
 > 约定：`P` = 本机 DSH 安装内 `app.asar/dsh/node_modules/@deepseek-ai/`（只读查看）；仓库路径相对仓库根；行号是 2026-12-31 工作树快照（UI 目录有并行改造，行号可能漂移）。标注「推断/未验证」的结论不要当作已证实事实。
 
-> **更新（task-17 及历史投影后续 + Round 7/8/9 协议修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G2 已代码修复（§10.7）：** Anthropic 工具说明移出 `system`、按实际 tools 追加到尾部 user note，system 跨轮稳定。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示（G4 的提取/守卫 Round 9 已迁入 Rust `prompt_assembly::plan`，Swift 复用 `promptPlan`）；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序（仍为 Kotlin 网络层，Swift 需实现同一契约）。**以上均未经真实 API key 实测**。
+> **更新（task-17 及历史投影后续 + Round 7/8/9/11 协议与契约修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G2 已代码修复（§10.7）：** Anthropic 工具说明移出 `system`、按实际 tools 追加到尾部 user note，system 跨轮稳定。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示（G4 的提取/守卫 Round 9 已迁入 Rust `prompt_assembly::plan`，Swift 复用 `promptPlan`）；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序（仍为 Kotlin 网络层，Swift 需实现同一契约）。**G8/G12 已代码修复并迁入 Rust `toolContractPlan`（§10.8）：** 跨对话记忆门控/开关 UI/预取注入与损坏契约修复入口由共享计划统一输出。**以上协议项均未经真实 API key 实测**，iOS 尚未在 Mac 编译验收。
 
 ## 0. 结论摘要
 
@@ -124,11 +124,11 @@
 | G5 | 已修（代码/单测；真实 key 未实测） | **Anthropic 同一轮工具续写保留完整 assistant content**：`agentLoop` 现在按流式块序号组装 thinking（含 signature）、text、客户端 `tool_use`；`AnthropicAgentAdapter` 用完整块数组发 assistant 消息，后接配对的 user `tool_result`。服务端 web 工具块（`server_tool_use`/搜索结果）按 DeepSeek Web Tools 多轮语义不回放。 | 官方 [Anthropic API · Returning tool results](https://api-docs.deepseek.com/guides/anthropic_api/)；实现见 §10.6、`WebToolLoopParts1.kt`、`WebToolLoop.kt`。**未用真实 API key 实测**。 |
 | G6 | 已修 | **官方 Flash 扩展路径曾回放历史思考并让思考开关改变历史前缀**。后续历史投影改为纯正文后，历史 thinking 不再回传，思考档位不再改变历史；当前轮续写 `prefix` 仍保留本轮 thinking。 | `crates/chat-runtime/src/anthropic_request.rs`（history 只留 text；prefix 保留 thinking）；见 §10.5；官方 [Web Tools](https://api-docs.deepseek.com/guides/web_tools/)、[chat-demo reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts)。 |
 | G7 | 已按决策处理 | **思考档位可中途修改但无「下一条生效」提示**：滑块直接 `updateSettings` → 写 profile 级设置；本轮的 `options` 在 `startStream` 已快照，所以运行中改只影响下一轮；UI 未说明。用户明确要“无感”，运行中改档下一轮生效属预期行为，故不加提示（§10）。 | `InputPanelsParts1.kt:183-198`；`ChatViewModelPartsSettings.kt:253-265`；`ChatViewModelPartsStream.kt:152`；文案只有「档位越高越慢越贵」(`res/values/strings.xml:677`)。影响：用户以为立即生效；与（legacy 会话）联网开关「吐正文前可重发」的语义也不一致。 |
-| G8 | 高 | **跨对话记忆的三重门控与 UI 不一致**：检索同时要求（快照允许 `cross_chat_memory`）∧（当前全局 `crossChatMemory`）∧（当前会话 `memoryEnabled`）。面板只在全局开时显示会话开关；若快照冻结为「否」（创建时全局关），之后全局打开且会话开关也开，检索仍被快照拒绝；若快照为「是」但全局关，同样不检索。 | `ChatViewModelPartsStreamAttempt.kt:319-322`；`ChatViewModelPartsAttachments.kt:202-207`；`ChatViewModel.kt:189-191`；`ChatScreen.kt:2080-2082`；`ChatDao.kt:51-52`。影响：用户拨动开关却无效；跨会话记忆的「会话级」语义混乱。 |
+| G8 | 已修（**Rust 共享层** + Kotlin 薄适配） | **跨对话记忆三重门控与 UI 一致**：准入 = 契约允许（legacy 视为允许；损坏 fail-closed）∧ 全局开 ∧ 会话开 ∧ limit>0；开关 `checked` 恒等于真实准入，`toggleEnabled` 只在拨动真能改变准入时为 true，每个不可用状态给原因（全局关 / 契约冻结为否 / 契约损坏）；全局关时不再隐藏或给出假可拨开关；预取结果在发送时重新门控。 | Rust `crates/chat-runtime/src/tool_contract.rs` + FFI `toolContractPlan`；Kotlin `ToolContractUx.kt` 仅类型/JSON 适配；覆盖 `ToolContractUxTest` 12 项、`ToolContractRebuildTest` 7 项与 Rust 10 项；见 §10.8。 |
 | G9 | 已修 | **联网开关对新会话被禁用且无任何解释**（§10 已解除快照冻结）：`canToggle = supports && !automatic && !toolsFrozen`；所有新会话都有快照 → 开关永不可拨；`ThinkingPanelContent` 只禁用不解释，`strings.xml` 无「新对话生效/本会话已固定」类文案。结果反而是「用户无法在对话中切换联网」，与需求假设相反，但体验像坏了。 | `crates/chat-runtime/src/web_search_state.rs:36-61`；`ChatViewModelPartsSettings.kt:144-148`；`InputPanelsParts1.kt:139-165`；`ChatScreenParts3.kt:187-192`；`res/values/strings.xml` 检索无相关文案。 |
 | G10 | 中 | **记忆注入只改「最新一条 user」且不落库**：上一轮请求里 `u_n` 前带了记忆，下一轮重建历史时 `u_n` 恢复原文；前缀只能匹配到 `u_n` 之前（连同上一轮时间注记同理）。虽不污染落库内容、不追溯改写，但切换记忆/时间后上一轮交换也要重算，不能靠「记忆放尾部」完全保住上一轮缓存。 | 记忆：`ChatViewModelPartsRequest.kt:150-164,379-385`；Anthropic 同：`:150-164`；时间注记尾插：`net/ChatApi.kt:129-131`。影响：长对话 + 记忆开启时缓存命中低于预期；属成本/性能问题，不是正确性问题。 |
 | G11 | 中 | **生图存在绕过契约的路径**：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`（只经 `imageIntent`，而 `imageIntent` 不受该快照门控）；显式「生图模式」也不受快照门控，且入口只看图片 API 配置，不看快照；会话创建时未含 `image_generation`、之后改模型/开启图片 API 即可出现「面板可用/自动工具不可用」或反向不一致。 | `TurnToolPolicy.kt:132-146`；`ChatViewModelPartsStreamAttempt.kt:151-154`；`ChatScreen.kt:1796,2011-2020`；`ChatViewModelPartsImages.kt`（独立生图路径）。影响：会话契约只覆盖「自动模型工具」，未覆盖「原生直连/显式模式」；需产品明确边界。 |
-| G12 | 中 | **legacy / 损坏快照没有迁移或修复出口**：legacy（旧会话/外部导入）不冻结，联网可逐轮切换；损坏快照永久 fail-closed（工具全关），仅写诊断日志，UI 不提示、不提供重建按钮；快照 v1 无后续版本升级路径。 | `AgentSession.kt:19-27,113-136`；`ChatViewModelPartsConversation.kt:68-82`；`ChatViewModel.kt:181-188`；`externalBackupParsing` 将 `agentSession=null`（`data/import/ExternalBackupParsing.kt:218`）；备份/分叉/导入保留原串：`data/Backup.kt:110-111`、`ChatRepositoryMessages.kt:67-68`、`ChatRepositoryImportSessions.kt:355-360`。影响：旧会话成本/行为与新会话不同；坏数据用户只看到「工具都不能用」。 |
+| G12 | 已修（损坏契约修复；legacy 保持不冻结） | **损坏 / 不支持快照有修复出口**：非空但解析失败 / schema 不认识 → fail-closed，仅损坏态显示「重建工具契约」入口；切换会话或重建中禁用；重建用当前设置经 `agentSessionPlan` 生成新契约，先写库成功且仍在目标会话才装入内存；写库失败保持 fail-closed。legacy（空列 / 旧会话）仍不冻结、不显示损坏提示，也不强制迁移（保持既有语义）；损坏原始串在重建前原样保留便于诊断。 | Rust `tool_contract.rs`（repair/installRebuilt）+ `agentSessionPlan`；Kotlin `ChatViewModelPartsConversation.kt` 的 `rebuildAgentSessionImpl` + `ToolContractUx.kt` 薄适配；见 §10.8。 |
 | G13 | 部分已修 | **legacy 历史与新契约的交叉**（2026-12-31 后续已统一历史只发正文、不再回放 signed `read_link`；切换模型时一次性 `model_switch_context` 造成的头部变化仍在）：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
 | G14 | 中 | **自动压缩不处理轮内工具历史，且会引入头部 system**：自动压缩只在发送前基于消息估算（含工具声明/历史 read_link token）；轮内多步工具结果最多约 12k 字符/次，若本轮把窗口撑满，无轮内压缩/降级兜底；压缩摘要作为 system 插在系统提示之后，必然改变前缀（预期行为但应有提示/命中率观测）。 | `ChatViewModelPartsContextStats.kt:314-365`；`ChatViewModelPartsCompaction.kt:100-127`；`ChatViewModelPartsRequest.kt:345-357`；`net/WebToolLoop.kt:130-134`、`SearchAugmentation.kt:137-152`。影响：极端长网页 + 大历史时可能触发上下文超限；压缩后的首轮费用上升。 |
 | G15 | 已修 | **文案/注释陈旧**（§10 已修正 `ChatViewModel.kt` 头部注释）：`ChatViewModel.kt:68` 仍写「本期不带 tools…无需回传 reasoning_content」，与现行工具/思考逻辑矛盾，易误导后续维护与审计。 | `ChatViewModel.kt:62-69`。 |
@@ -463,3 +463,48 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 1. **真实 key 缓存收益未测**：system 不再随工具变化，尾部说明仍会变化；需在官方 DeepSeek Anthropic 通道上跑长对话 A/B（图片/普通提问交替、搜索开关切换）看 `cacheHitRatio` 是否改善。工具说明从 system 移到 user 消息尾部，对模型的遵循程度也需真实回答抽样确认。
 2. **`tool_context` 的统计口径**：`tool_context.rs` 仍按工具声明把 `SERVER_SEARCH_INSTRUCTION`/`IMAGE_TOOL_INSTRUCTION` 计入“工具声明/指令”估算；位置已变、总量不变。若后续要精确区分 system 与尾部 instruction，可再拆分口径（不影响请求）。
 3. **服务端对 system/user 中工具说明的偏好**：DeepSeek 文档未限定工具说明必须在 system；若真实测试发现放尾部后模型工具使用率下降，可改为“按段稳定”的 system（按工具集分段）而非尾部，但需同步更新 iOS 契约。
+
+### 10.8 G8/G12 修复迁入 Rust 共享层：`toolContractPlan`（Round 11）
+
+> 触发：`完成所有任务为ios平台移植打好基础` Round 11。G8/G12 此前已在 Kotlin `ToolContractUx.kt` 实现并有单测，但文档仍标“未修”，且这套记忆门控/修复 UX 判定在 UI 层，iOS 只能照抄。本轮把纯规则迁入 Rust，iOS 复用同一 JSON 计划。
+
+**边界**
+
+| 位置 | 职责 |
+| --- | --- |
+| `crates/chat-runtime/src/tool_contract.rs` | 唯一规则实现：契约分类（legacy / allowed / denied / invalid）、真实准入（契约允许 ∧ 全局开 ∧ 会话开 ∧ `limit > 0`）、记忆开关 UI（`visible/checked/toggleEnabled/reason`）、预取注入计划（`SKIP/USE_PREFETCHED/RETRIEVE`）、修复入口（仅损坏契约显示，切换/重建中禁用）、重建后是否安装（写库成功且仍在目标会话）。 |
+| `crates/chat-core-ffi/src/tool_contract.rs` | UniFFI 导出 `toolContractPlan(requestJson) -> String?`；仅非法 JSON/非对象/字段类型错误/未知枚举返回 `None`。 |
+| `app/.../ui/chat/ToolContractUx.kt` | 归 `RUST_WRAPPER`：保留 Kotlin 枚举/数据类与调用签名，只做 JSON 适配，无规则副本。 |
+| `ChatViewModelPartsConversation.kt` / `ToolContractRebuildTest` | 宿主负责实际读写 DB、调用 `agentSessionPlan` 生成新契约，并在 `installRebuilt` 为真时替换内存快照；写库失败/已切走保持原状。 |
+
+**请求 / 输出（camelCase）**
+
+请求字段（均可缺省，缺省为 false/null）：
+
+- `contract`: `"LEGACY" | "ALLOWED" | "DENIED" | "INVALID"`（显式分类；缺省时由 `snapshotAllowsMemory` + `invalid` 推导）
+- `snapshotAllowsMemory`: `bool?`（`null` = 无快照/legacy）
+- `invalid`、`globalEnabled`、`conversationEnabled`、`switching`、`hasPrefetched`、`rebuilding`、`saved`
+- `limit`: 检索上限（缺省 `i64::MAX`；`<=0` 拒绝）
+- `allowed`: 可选；宿主已算出门控结果时用于 `injectionPlan`（不改变 `memoryAllowed` 的门控输出）
+- `targetConversationId`、`currentConversationId`: 重建安装判定
+
+输出：`memoryContract`、`contractAllowsMemory`、`memoryAllowed`、`memoryUi{visible,checked,toggleEnabled,reason}`、`injectionPlan`、`repair{visible,rebuildEnabled}`、`installRebuilt`。
+
+**关键不变式**
+
+- `memoryUi.checked` 恒等于真实准入（非 switching 时）；`toggleEnabled` 只在“拨动真能改变准入”时为 true；每个禁用态都有 `GLOBAL_OFF` / `CONTRACT_DENIED` / `CONTRACT_INVALID` 之一；switching 时不展示上一会话结论且不可拨。
+- legacy 与显式允许记忆的合法快照在 UI/准入上完全一致；损坏快照 fail-closed（`INVALID`），不退回 legacy。
+- 预取命中必须按发送时门控重新判定：`allowed=false` 时一律 `SKIP`，旧预取不会注入。
+- 修复入口只在 `invalid && !switching` 时可见；`rebuilding` 时禁用；`installRebuilt` 仅在 `saved` 且（无目标 id 或仍停在目标会话）时为 true。
+
+**测试与证据（本批最终计数以 ARCHITECTURE / 当前运行输出为准）**
+
+- Rust：`tool_contract` 10 项（Rust 单测）+ `chat-core-ffi` 1 项；覆盖所有 gate 组合、切换/重建/安装、非法输入。
+- Kotlin：`ToolContractUxTest` 12 项 + `ToolContractRebuildTest` 7 项（19 项）全部通过；它们现在经 `toolContractPlan` FFI 走 Rust 规则，原断言未放宽。
+- iOS：绑定 259 顶层导出（新增 `toolContractPlan`）；`IOS_SMOKE_CONTRACT_PASS`；Swift 仍未在 Mac 编译。
+
+**边界与遗留**
+
+- 本轮未改 legacy 语义：legacy 仍“不冻结、按当前开关”，不强制迁移为新契约（G12 只提供损坏契约的“重建契约”出口；是否给 legacy 首次打开自动补契约仍属产品决策）。
+- 真实 UI 验证仅 Android（JVM + 设备）；Swift 侧需在 Mac 按 `toolContractPlan` 接入记忆开关与修复入口并复测。
+- G3（图片工具逐轮暴露）、G10（记忆只注入最新 user 且不落库）、G11（显式生图/直连绕过契约）、G14（轮内工具历史无压缩兜底）仍未修；真实 API key 的缓存/工具使用 A/B 仍未做。

@@ -11,9 +11,9 @@ SwiftUI 一次点击跑 5 组**纯函数、无状态、不触网/不读写文件
 | 4 | `deepseekShareId` | DeepSeek 分享链接 → id；`http` 链接被拒绝 |
 | 5 | `toolDefinitionsPlan` | 共享工具契约：wire 名称 / client 工具集 / web 工具定义数量 |
 
-当前绑定快照：`211` 个顶层函数 + `9` 个有状态对象（`38` 个实例方法）；本样例只使用其中 5 个顶层函数，不涉及对象的 `feed`/`finish`/`free` 生命周期。完整盘点和生命周期见 [docs/IOS-PORT-PLAN.md](../../docs/IOS-PORT-PLAN.md)，开发说明见 [docs/IOS.md](../../docs/IOS.md)。
+当前绑定快照：`259` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）；本样例只使用其中 5 个顶层函数，不涉及对象的 `feed`/`finish`/`free` 生命周期。完整盘点和生命周期见 [docs/IOS-PORT-PLAN.md](../../docs/IOS-PORT-PLAN.md)，开发说明见 [docs/IOS.md](../../docs/IOS.md)。
 
-<!-- ios-ffi-summary: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
+<!-- ios-ffi-summary: top-level=259 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
 <!-- ios-ffi-refs: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, ModelCatalog -->
 
 当前状态：**脚本 + 生成绑定 + SwiftUI 源码已完成；Swift 编译、XCFramework 构建与模拟器/真机运行必须在 macOS + Xcode 上完成，尚未验收**。在 Windows/Linux 上可以先跑下面的静态契约检查。
@@ -29,14 +29,14 @@ python scripts/check_ios_smoke_contract.py
 
 ```text
 IOS_SMOKE_CONTRACT_PASS
-binding: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-enums=5
+binding: top-level=259 objects=10 object-methods=39 records=35 enums=16 error-enums=5
 ...
 ```
 
 脚本会解析 `bindings/swift/ChatCoreFFI.swift`，校验：
 
 - 本页的 `ios-ffi-summary` 与绑定计数一致；
-- `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory`（211 个顶层函数，按 15 个领域）、`ios-ffi-objects`（9 对象 / 38 方法）、`ios-ffi-types`（30 record / 11 普通 enum / 4 错误 enum）与绑定完全一致；
+- `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory`（259 个顶层函数，按 19 个领域）、`ios-ffi-objects`（10 对象 / 39 方法）、`ios-ffi-types`（35 record / 11 普通 enum / 5 错误 enum）与绑定完全一致；
 - 各文档 `ios-ffi-refs` 标记里的名称都是存在的 Swift UniFFI 导出/类型/对象方法；
 - `ChatCoreSmokeView.swift` 的 `ios-smoke-contract` 标记列出的 5 个顶层函数都存在且确实被调用，没有未声明的绑定函数调用，并保留 `SWIFT_UNIFFI_SMOKE_PASS` 输出标记。
 

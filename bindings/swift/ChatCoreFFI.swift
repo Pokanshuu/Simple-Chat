@@ -11228,6 +11228,19 @@ public func textChunks(text: String, maxChars: Int32)throws  -> [String]  {
 })
 }
 /**
+ * Derive memory admission/UI state, injection plan and contract-repair state.
+ * `None` only for malformed JSON, non-object roots, wrong field types or an
+ * unknown enum value.
+ */
+public func toolContractPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_contract_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
  * Anthropic-compatible SSE `data` payload decoder (P0-6). The host keeps SSE
  * framing, the `data:` prefix and HTTP; this returns
  * `{"result":"events","events":[...]}`, `{"result":"done"}` (`message_stop` /
@@ -12123,6 +12136,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_text_chunks() != 51830) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_contract_plan() != 62682) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_decode_payload() != 18274) {

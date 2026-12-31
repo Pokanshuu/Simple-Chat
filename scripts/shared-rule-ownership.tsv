@@ -285,7 +285,7 @@ app/src/main/java/com/simplechat/app/ui/chat/ThinkingOverridesController.kt	UI_S
 app/src/main/java/com/simplechat/app/ui/chat/ThinkingOverridesMachine.kt	UI_STATE	-	UI 状态/编排：思考覆盖项状态机；不承载共享业务规则；test: ThinkingOverridesControllerTest；rule-relocation: 原 Rust `chat_ui` UI 状态/展示回迁，留平台（非共享规则，两端 UI 可不同）
 app/src/main/java/com/simplechat/app/ui/chat/TimelinePanel.kt	KEEP_PLATFORM	-	compose-layout: Compose 布局/绘制（TimelinePanel）；test: 无（Compose 布局）
 app/src/main/java/com/simplechat/app/ui/chat/TimelinePanelParts1.kt	KEEP_PLATFORM	-	compose-layout: Compose 布局/绘制（TimelinePanelParts1）；test: 无（Compose 布局）
-app/src/main/java/com/simplechat/app/ui/chat/ToolContractUx.kt	UI_STATE	-	UI 状态/编排：工具契约 UX 纯状态推导（G8 记忆三重门控/G12 损坏快照修复；快照规则由 Rust agentSessionPlan 提供）；不承载共享业务规则；test: ToolContractUxTest, ToolContractRebuildTest
+app/src/main/java/com/simplechat/app/ui/chat/ToolContractUx.kt	RUST_WRAPPER	chat_runtime::tool_contract | toolContractPlan	RUST 规则薄适配：G8 记忆三重门控/G12 损坏快照修复的判定、原因与注入/重建计划全部走 Rust toolContractPlan；Kotlin 只保留类型与 JSON 映射；无 Kotlin 规则 fallback；test: ToolContractUxTest, ToolContractRebuildTest
 app/src/main/java/com/simplechat/app/ui/chat/TopBar.kt	KEEP_PLATFORM	-	compose-layout: Compose 布局/绘制（TopBar）；test: 无（Compose 布局）
 app/src/main/java/com/simplechat/app/ui/chat/TurnToolPolicy.kt	RUST_WRAPPER	chat_runtime::tool_policy, chat_runtime::search_route, chat_runtime::image_route, chat_runtime::image_intent | turnToolPolicyPlan, toolPolicyPlan	RUST 规则薄适配：整轮工具路由组合/自动搜索/生图与读链判定全部走 Rust turnToolPolicyPlan；无 Kotlin 条件副本；test: TurnToolPolicyTest
 app/src/main/java/com/simplechat/app/ui/chat/UserMessageEditing.kt	KEEP_PLATFORM	-	ui-state: 附件/生图入口可见性 UI 策略；test: UserMessageEditingTest

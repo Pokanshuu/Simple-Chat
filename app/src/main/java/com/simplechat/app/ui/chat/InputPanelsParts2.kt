@@ -35,7 +35,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
@@ -77,7 +76,7 @@ fun ContextPanelContent(
 
     Column(modifier = modifier.fillMaxWidth()) {
 
-        // ── 总览：占用、余量、缓存命中 ─────────────────────
+        // ── 占用：标题 + 百分比 / 进度条 / tokens + 展开箭头（旧版排版）────
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -88,88 +87,83 @@ fun ContextPanelContent(
                     stateDescription = if (legendExpanded) collapseLabel else expandLabel
                     role = Role.Button
                 }
-                .padding(vertical = 3.dp),
+                // The row's own clip is 14dp rounded. Keep the original 3dp top
+                // inset; an 8dp bottom inset keeps the bottom token line clear of
+                // the bottom arc without making the header look spaced out.
+                .padding(top = 3.dp, bottom = 8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            PanelSectionTitle(
+                text = stringResource(R.string.stats_context_usage),
+                trailing = {
+                    Text(
+                        text = formatUsagePercent(stats),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accent,
+                    )
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            SegmentedUsageBar(stats)
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.stats_context_usage),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.placeholder,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = formatUsagePercent(stats),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = accent,
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = stringResource(
                             R.string.stats_tokens_estimate,
                             TokenEstimate.format(stats.usedTokens),
                             TokenEstimate.format(stats.windowTokens),
                         ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.placeholder,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (cacheRatio != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.End) {
+                    if (cacheRatio != null) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = stringResource(R.string.context_stats_cache_hit),
+                            text = stringResource(R.string.context_stats_cache_hit) +
+                                " " + formatCacheHitRatio(cacheRatio),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.placeholder,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (stats.ratio >= stats.warningRatio) {
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = formatCacheHitRatio(cacheRatio),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = stringResource(
+                                if (stats.usedTokens >= stats.windowTokens) {
+                                    R.string.context_usage_overflow
+                                } else {
+                                    R.string.context_usage_warning
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (stats.usedTokens >= stats.windowTokens) colors.danger else colors.warning,
+                        )
+                    }
+                    if (stats.compactedTokenSaving > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.stats_compacted_saving,
+                                TokenEstimate.format(stats.compactedTokenSaving),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(8.dp))
                 Icon(
                     imageVector = if (legendExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
                     contentDescription = null,
                     tint = if (legendExpanded) MaterialTheme.colorScheme.primary else colors.placeholder,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SegmentedUsageBar(stats)
-
-            if (stats.ratio >= stats.warningRatio) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(
-                        if (stats.usedTokens >= stats.windowTokens) {
-                            R.string.context_usage_overflow
-                        } else {
-                            R.string.context_usage_warning
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (stats.usedTokens >= stats.windowTokens) colors.danger else colors.warning,
-                )
-            }
-
-            if (stats.compactedTokenSaving > 0) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = stringResource(
-                        R.string.stats_compacted_saving,
-                        TokenEstimate.format(stats.compactedTokenSaving),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 1.dp).size(16.dp),
                 )
             }
         }

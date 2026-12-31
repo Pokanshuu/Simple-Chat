@@ -1838,6 +1838,11 @@ RustBuffer uniffi_chat_core_ffi_fn_func_speech_text_chunks(RustBuffer text, int3
 RustBuffer uniffi_chat_core_ffi_fn_func_text_chunks(RustBuffer text, int32_t max_chars, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_FN_FUNC_TOOL_CONTRACT_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_FN_FUNC_TOOL_CONTRACT_PLAN
+RustBuffer uniffi_chat_core_ffi_fn_func_tool_contract_plan(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_FN_FUNC_ANTHROPIC_STREAM_DECODE_PAYLOAD
 #define UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_FN_FUNC_ANTHROPIC_STREAM_DECODE_PAYLOAD
 RustBuffer uniffi_chat_core_ffi_fn_func_anthropic_stream_decode_payload(RustBuffer data, int8_t accept_image_tool, RustCallStatus *_Nonnull out_status
@@ -3634,6 +3639,12 @@ uint16_t uniffi_chat_core_ffi_checksum_func_speech_text_chunks(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_CHECKSUM_FUNC_TEXT_CHUNKS
 #define UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_CHECKSUM_FUNC_TEXT_CHUNKS
 uint16_t uniffi_chat_core_ffi_checksum_func_text_chunks(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_CHECKSUM_FUNC_TOOL_CONTRACT_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_CHAT_CORE_FFI_CHECKSUM_FUNC_TOOL_CONTRACT_PLAN
+uint16_t uniffi_chat_core_ffi_checksum_func_tool_contract_plan(void
 
 );
 #endif

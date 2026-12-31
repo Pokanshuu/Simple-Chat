@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
  * `ComposerStyle` 的持久化 id 仍是 `"SIMPLE"` / `"CHATGPT"`（只认 `"CHATGPT"`，
  * 其余回落 SIMPLE）；`InputStylePreset` 在 ui/theme/Theme.kt 里改成本地枚举的别名。
  * metrics 数值来自 Simple_UI 生成的 `CoreLiquidDefaults`（与 Simple_UI
- * `PromptComposerPolicyTest` 断言一致）：SIMPLE 16/12/26/160/32/12，
+ * `PromptComposerPolicyTest` 断言一致）：SIMPLE 12/12/26/160/32/12（四边内边距等宽；
+ * 12dp 内边距 + 16dp 按钮半径 = 28dp 外框圆角，经典输入框圆按钮与角同心），
  * CHATGPT 8/4/26/168/44/6。
  */
 
@@ -39,7 +40,7 @@ class ComposerMetrics internal constructor(
     val inset: Int, val vertical: Int, val editorMin: Int, val editorMax: Int, val row: Int, val gap: Int,
 )
 
-private val SimpleMetrics = ComposerMetrics(inset = 16, vertical = 12, editorMin = 26, editorMax = 160, row = 32, gap = 12)
+private val SimpleMetrics = ComposerMetrics(inset = 12, vertical = 12, editorMin = 26, editorMax = 160, row = 32, gap = 12)
 private val GptMetrics = ComposerMetrics(inset = 8, vertical = 4, editorMin = 26, editorMax = 168, row = 44, gap = 6)
 
 /**

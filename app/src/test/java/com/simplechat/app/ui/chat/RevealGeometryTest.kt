@@ -27,7 +27,7 @@ import kotlin.math.pow
  * - underlay parallax  (1 - 0.22) * drawerWidth * (1 - f) of visible travel
  * - foreground scale   1 - 0.10 * clamp(f, 0, 1)  → 90% when fully open
  * - foreground alpha   always 1 (no opacity change)
- * - overlay scrim      0.20 * clamp(f, 0, 1)  → 20% theme scrim over the chat page
+ * - overlay scrim      0.40 * clamp(f, 0, 1)  → 40% theme scrim over the chat page
  *                      (white on light pages, black on dark pages)
  *
  * "Sink" is the visual effect of a centered shrink, not a downward translation: the scale
@@ -150,59 +150,41 @@ class RevealGeometryTest {
     // ── centered shrink ("sink") + fade transform ───────────────────────────────────
 
     @Test
-    fun `foreground shrinks to 90 percent and returns to identity when closed`() {
-        assertNear(.10f, RevealScaleReduction, 0f)
-        // "Sink" is the centered shrink itself: vertical origin is the page's centre
-        // (0.5) and there is no translationY (see the pose tests below).
+    fun `foreground keeps full height and returns to identity when closed`() {
+        // Round 11 removed the vertical shrink and its 5%H bands: the page is a
+        // full-height sheet that only slides sideways over the drawer.
+        assertNear(0f, RevealScaleReduction, 0f)
+        // The vertical origin is still the centre and there is no translationY.
         assertEquals(.5f, RevealForegroundOriginY, 0f)
 
-        // Rest: identity, so closing leaves nothing behind.
-        assertEquals(1f, revealForegroundScale(0f), 0f)
-        // Fully open: 90%.
-        assertEquals(.9f, revealForegroundScale(1f), 1e-6f)
-        // Halfway is halfway (no easing jump at the ends).
-        assertEquals(.95f, revealForegroundScale(.5f), 1e-6f)
-
-        // Continuous and monotonic across the whole sweep.
-        var previousScale = 1f
-        for (i in 1..1000) {
-            val f = i / 1000f
-            val s = revealForegroundScale(f)
-            assertTrue("f=$f scale=$s", s <= previousScale + 1e-6f && s >= .9f - 1e-6f)
-            assertTrue("f=$f step too large", previousScale - s <= .0002f + 1e-6f)
-            previousScale = s
+        for (i in 0..1000) {
+            assertEquals("f=${i / 1000f}", 1f, revealForegroundScale(i / 1000f), 0f)
         }
     }
 
     @Test
-    fun `overscroll saturates the shrink so the page never grows past 100 percent or below 90`() {
-        // Pulling past closed keeps the page at 100%.
-        assertEquals(1f, revealForegroundScale(-.08f), 0f)
-        assertEquals(1f, revealForegroundScale(-2f), 0f)
-        // Pulling past open keeps it at 90%.
-        assertEquals(.9f, revealForegroundScale(1.08f), 0f)
-        assertEquals(.9f, revealForegroundScale(3f), 0f)
-        // Degenerate input never produces a wild transform.
-        assertEquals(1f, revealForegroundScale(Float.NaN), 0f)
-        assertEquals(1f, revealForegroundScale(Float.POSITIVE_INFINITY), 0f)
+    fun `overscroll never changes the full-height page scale`() {
+        for (f in listOf(-.08f, -2f, 1.08f, 3f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            assertEquals("f=$f", 1f, revealForegroundScale(f), 0f)
+        }
     }
 
     @Test
-    fun `foreground alpha stays 1 and scrim overlay follows the reveal fraction to 20 percent`() {
-        assertNear(.20f, RevealForegroundScrimStrength, 0f)
+    fun `foreground alpha stays 1 and scrim overlay follows the reveal fraction to 40 percent`() {
+        assertNear(.40f, RevealForegroundScrimStrength, 0f)
         // No opacity change on the page itself at any fraction.
         for (f in listOf(-2f, -.08f, 0f, .25f, .5f, .75f, 1f, 1.08f, 3f, Float.NaN, Float.POSITIVE_INFINITY)) {
             assertEquals("f=$f page alpha", 1f, revealForegroundAlpha(f), 0f)
         }
-        // Scrim overlay: 0 at rest → 20% fully open, on the same clamped progress as scale.
+        // Scrim overlay: 0 at rest → 40% fully open, on the same clamped progress as scale.
         assertEquals(0f, revealForegroundScrimAlpha(0f), 0f)
-        assertEquals(.05f, revealForegroundScrimAlpha(.25f), 1e-6f)
-        assertEquals(.10f, revealForegroundScrimAlpha(.5f), 1e-6f)
-        assertEquals(.15f, revealForegroundScrimAlpha(.75f), 1e-6f)
-        assertEquals(.20f, revealForegroundScrimAlpha(1f), 1e-6f)
-        // Overscroll is clamped to [0, .20].
-        assertEquals(.20f, revealForegroundScrimAlpha(1.08f), 0f)
-        assertEquals(.20f, revealForegroundScrimAlpha(3f), 0f)
+        assertEquals(.10f, revealForegroundScrimAlpha(.25f), 1e-6f)
+        assertEquals(.20f, revealForegroundScrimAlpha(.5f), 1e-6f)
+        assertEquals(.30f, revealForegroundScrimAlpha(.75f), 1e-6f)
+        assertEquals(.40f, revealForegroundScrimAlpha(1f), 1e-6f)
+        // Overscroll is clamped to [0, .40].
+        assertEquals(.40f, revealForegroundScrimAlpha(1.08f), 0f)
+        assertEquals(.40f, revealForegroundScrimAlpha(3f), 0f)
         assertEquals(0f, revealForegroundScrimAlpha(-.08f), 0f)
         assertEquals(0f, revealForegroundScrimAlpha(-2f), 0f)
         assertEquals(0f, revealForegroundScrimAlpha(Float.NaN), 0f)
@@ -213,9 +195,9 @@ class RevealGeometryTest {
         for (i in 1..1000) {
             val f = i / 1000f
             val a = revealForegroundScrimAlpha(f)
-            assertTrue("f=$f scrim=$a", a >= previous - 1e-7f && a >= 0f && a <= .20f + 1e-7f)
-            assertEquals("f=$f scrim must equal 0.20*f", .20f * f, a, 1e-6f)
-            assertTrue("f=$f step too large", a - previous <= .0002f + 1e-6f)
+            assertTrue("f=$f scrim=$a", a >= previous - 1e-7f && a >= 0f && a <= .40f + 1e-7f)
+            assertEquals("f=$f scrim must equal 0.40*f", .40f * f, a, 1e-6f)
+            assertTrue("f=$f step too large", a - previous <= .0004f + 1e-6f)
             previous = a
         }
     }
@@ -240,7 +222,7 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `pose at full reveal shrinks symmetrically about the vertical centre`() {
+    fun `pose at full reveal is full-height and attached on the drawer edge`() {
         val pose = revealPoseGeometry(
             side = RevealSide.START,
             fraction = 1f,
@@ -252,14 +234,11 @@ class RevealGeometryTest {
         )
         // START LTR: the page's left edge stays exactly at the drawer's right edge.
         assertEquals(drawerWidth, pose.pageLeft, 1e-3f)
-        assertEquals(drawerWidth + .9f * screenWidth, pose.pageRight, 1e-2f)
-        // 90% tall, centred: both edges retreat 5% of H (≈42.6dp on this 852dp screen).
-        // The page is not shifted down; top and bottom gaps are equal and there is no
-        // translationY.
-        assertEquals(.05f * screenHeight, pose.pageTop, 1e-2f)
-        assertEquals(.95f * screenHeight, pose.pageBottom, 1e-2f)
-        assertEquals("top and bottom gaps are symmetric", pose.pageTop, screenHeight - pose.pageBottom, 1e-2f)
-        assertEquals(".9f * H", .9f * screenHeight, pose.pageBottom - pose.pageTop, 1e-2f)
+        assertEquals(drawerWidth + screenWidth, pose.pageRight, 1e-2f)
+        // Full height: no top/bottom bands and no vertical shift.
+        assertEquals(0f, pose.pageTop, 1e-2f)
+        assertEquals(screenHeight, pose.pageBottom, 1e-2f)
+        assertEquals("page covers the full height", screenHeight, pose.pageBottom - pose.pageTop, 1e-2f)
         assertEquals(drawerWidth, pose.stripLeft, 1e-3f)
         assertEquals(drawerWidth + cornerPx, pose.stripRight, 1e-3f)
     }
@@ -269,29 +248,29 @@ class RevealGeometryTest {
         // END LTR: right edge stays at the panel's left edge (W - E); page slides left.
         val endLtr = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, outlineWidth, cornerPx, ltr = true)
         assertEquals(screenWidth - outlineWidth, endLtr.pageRight, 1e-2f)
-        assertEquals(screenWidth - outlineWidth - .9f * screenWidth, endLtr.pageLeft, 1e-2f)
+        assertEquals(screenWidth - outlineWidth - screenWidth, endLtr.pageLeft, 1e-2f)
         assertEquals(screenWidth - outlineWidth - cornerPx, endLtr.stripLeft, 1e-2f)
         assertEquals(screenWidth - outlineWidth, endLtr.stripRight, 1e-2f)
-        assertEquals(.05f * screenHeight, endLtr.pageTop, 1e-2f)
-        assertEquals(.95f * screenHeight, endLtr.pageBottom, 1e-2f)
+        assertEquals(0f, endLtr.pageTop, 1e-2f)
+        assertEquals(screenHeight, endLtr.pageBottom, 1e-2f)
 
         // START RTL: page slides left; right edge stays at W - U; strip sits to its left.
         val startRtl = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = false)
         assertEquals(screenWidth - drawerWidth, startRtl.pageRight, 1e-2f)
-        assertEquals(screenWidth - drawerWidth - .9f * screenWidth, startRtl.pageLeft, 1e-2f)
+        assertEquals(screenWidth - drawerWidth - screenWidth, startRtl.pageLeft, 1e-2f)
         assertEquals(screenWidth - drawerWidth - cornerPx, startRtl.stripLeft, 1e-2f)
         assertEquals(screenWidth - drawerWidth, startRtl.stripRight, 1e-2f)
-        assertEquals(.05f * screenHeight, startRtl.pageTop, 1e-2f)
-        assertEquals(.95f * screenHeight, startRtl.pageBottom, 1e-2f)
+        assertEquals(0f, startRtl.pageTop, 1e-2f)
+        assertEquals(screenHeight, startRtl.pageBottom, 1e-2f)
 
         // END RTL: page slides right; left edge stays at E; strip sits to its right.
         val endRtl = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, outlineWidth, cornerPx, ltr = false)
         assertEquals(outlineWidth, endRtl.pageLeft, 1e-2f)
-        assertEquals(outlineWidth + .9f * screenWidth, endRtl.pageRight, 1e-2f)
+        assertEquals(outlineWidth + screenWidth, endRtl.pageRight, 1e-2f)
         assertEquals(outlineWidth, endRtl.stripLeft, 1e-2f)
         assertEquals(outlineWidth + cornerPx, endRtl.stripRight, 1e-2f)
-        assertEquals(.05f * screenHeight, endRtl.pageTop, 1e-2f)
-        assertEquals(.95f * screenHeight, endRtl.pageBottom, 1e-2f)
+        assertEquals(0f, endRtl.pageTop, 1e-2f)
+        assertEquals(screenHeight, endRtl.pageBottom, 1e-2f)
     }
 
     @Test
@@ -551,24 +530,11 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `at full reveal the strip is masked at both symmetric bands and fills all rounded corners`() {
+    fun `at full reveal there are no top or bottom masks and all rounded corners stay unmasked`() {
         val pose = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = true)
         val rects = revealStripMaskRects(pose, screenHeight)
-        // Centered 90% shrink: one top band and one bottom band of 5% of H each (≈42.6dp on
-        // this 852dp-tall screen) hide the strip behind the root backdrop.
-        assertEquals(2, rects.size)
-        val topBand = rects.single { it.top == 0f }
-        val bottomBand = rects.single { it.bottom == screenHeight }
-        assertEquals(pose.pageTop, topBand.bottom, 1e-3f)
-        assertEquals(pose.pageBottom, bottomBand.top, 1e-3f)
-        assertTrue(topBand.left >= pose.stripLeft && topBand.right <= pose.stripRight)
-        assertTrue(bottomBand.left >= pose.stripLeft && bottomBand.right <= pose.stripRight)
-        assertEquals(
-            "top band and bottom band are symmetric",
-            topBand.bottom - topBand.top,
-            bottomBand.bottom - bottomBand.top,
-            1e-3f,
-        )
+        // Full-height page (Round 11): no vertical gap, so no strip mask bands.
+        assertTrue("no vertical bands: $rects", rects.isEmpty())
         // All four rounded corners live inside [pageTop, pageBottom], so all four cut-outs
         // stay unmasked and the strip still fills them.
         val topCorner = pose.pageLeft + 2f to pose.pageTop + 2f
@@ -581,53 +547,18 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `page band rects cover the top and bottom gaps within the shrunk page span`() {
-        // At rest there is no gap to paint.
-        for (side in RevealSide.values()) {
-            val rest = revealPoseGeometry(side, 0f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = true)
-            assertEquals("side=$side rest", emptyList<Any>(), revealPageBandRects(rest, screenWidth, screenHeight))
-        }
-        // At full reveal (and throughout the sweep) the bands are exactly the page's
-        // horizontal span × the top/bottom gap, never the side seam and never off-screen.
+    fun `full-height reveal has no page band rects at any fraction side or direction`() {
         for (side in RevealSide.values()) {
             for (ltr in listOf(true, false)) {
                 val width = if (side == RevealSide.START) drawerWidth else outlineWidth
-                for (f in listOf(.05f, .25f, .5f, .75f, .9f, .99f, 1f, 1.03f, 1.075f)) {
+                for (f in listOf(0f, .05f, .25f, .5f, .75f, .9f, .99f, 1f, 1.03f, 1.075f)) {
                     val pose = revealPoseGeometry(side, f, screenWidth, screenHeight, width, cornerPx, ltr)
                     val rects = revealPageBandRects(pose, screenWidth, screenHeight)
-                    val left = maxOf(0f, pose.pageLeft)
-                    val right = minOf(screenWidth, pose.pageRight)
                     val label = "side=$side ltr=$ltr f=$f"
-                    if (pose.pageTop > 0f) {
-                        val top = rects.firstOrNull { it.top == 0f }
-                        assertTrue("$label top band exists", top != null)
-                        assertEquals("$label top left", left, top!!.left, 1e-3f)
-                        assertEquals("$label top right", right, top.right, 1e-3f)
-                        assertEquals("$label top bottom", pose.pageTop, top.bottom, 1e-3f)
-                    }
-                    if (pose.pageBottom < screenHeight) {
-                        val bottom = rects.firstOrNull { it.bottom == screenHeight }
-                        assertTrue("$label bottom band exists", bottom != null)
-                        assertEquals("$label bottom left", left, bottom!!.left, 1e-3f)
-                        assertEquals("$label bottom right", right, bottom.right, 1e-3f)
-                        assertEquals("$label bottom top", pose.pageBottom, bottom.top, 1e-3f)
-                    }
-                    for (rect in rects) {
-                        assertTrue("$label rect outside page x-span: $rect", rect.left >= left - 1e-3f && rect.right <= right + 1e-3f)
-                        assertTrue("$label rect outside screen: $rect", rect.top >= 0f && rect.bottom <= screenHeight + 1e-3f)
-                    }
+                    assertTrue("$label bands must be empty: $rects", rects.isEmpty())
                 }
             }
         }
-        // Symmetry at full reveal: equal-height bands, both filling the page's x-span.
-        val pose = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = true)
-        val bands = revealPageBandRects(pose, screenWidth, screenHeight)
-        assertEquals(2, bands.size)
-        assertEquals(bands[0].bottom - bands[0].top, bands[1].bottom - bands[1].top, 1e-2f)
-        assertEquals(drawerWidth, bands[0].left, 1e-2f)
-        // The scaled page extends past the physical screen at full START reveal, so the
-        // band's visible span is clamped to the screen edge (not the off-screen page end).
-        assertEquals(screenWidth, bands[0].right, 1e-2f)
     }
 
     // ── RevealState: rubber band integration + spring convergence ───────────────────
@@ -715,15 +646,15 @@ class RevealGeometryTest {
         assertEquals(1f, state.dragFraction, 0f)
         assertTrue(state.active)
         // Scrim tracks the same spring frame-for-frame: starts at 0.2*0.3 = 0.06,
-        // only grows towards 0.20, saturates at 0.20 during the overshoot, ends at 0.20.
+        // only grows towards 0.40, saturates at 0.40 during the overshoot, ends at 0.40.
         // The page itself stays fully opaque throughout.
         assertTrue("page alpha must stay 1 through the spring", samples.all { revealForegroundAlpha(it) == 1f })
         val scrims = samples.map(::revealForegroundScrimAlpha)
-        assertEquals("scrim must follow the starting fraction", .20f * .3f, scrims.first(), 1e-5f)
-        assertTrue("scrim stays within [0, 0.2]: ${scrims.min()}..${scrims.max()}", scrims.all { it in 0f..(.20f + 1e-6f) })
+        assertEquals("scrim must follow the starting fraction", .40f * .3f, scrims.first(), 1e-5f)
+        assertTrue("scrim stays within [0, 0.4]: ${scrims.min()}..${scrims.max()}", scrims.all { it in 0f..(.40f + 1e-6f) })
         assertTrue("scrim must follow the opening spring without a separate animation", scrims.zipWithNext().all { (a, b) -> b >= a - 1e-6f })
-        assertEquals(.20f, scrims.last(), 0f)
-        assertEquals(.20f, revealForegroundScrimAlpha(state.fraction), 0f)
+        assertEquals(.40f, scrims.last(), 0f)
+        assertEquals(.40f, revealForegroundScrimAlpha(state.fraction), 0f)
         // Further frames do not creep.
         val after = state.settleSamples(clock, 10)
         assertTrue(after.all { it == 1f })
@@ -736,8 +667,8 @@ class RevealGeometryTest {
         state.drag(RevealSide.START, 1.7f)
         val released = state.fraction
         assertTrue("released=$released", released > 1f && released < 1f + RevealOverscrollLimit)
-        // Scrim is clamped on overscroll: already 0.20 before the spring starts; page alpha 1.
-        assertEquals(.20f, revealForegroundScrimAlpha(released), 0f)
+        // Scrim is clamped on overscroll: already 0.40 before the spring starts; page alpha 1.
+        assertEquals(.40f, revealForegroundScrimAlpha(released), 0f)
         assertEquals(1f, revealForegroundAlpha(released), 0f)
 
         state.settle(RevealSide.START, open = true)
@@ -749,7 +680,7 @@ class RevealGeometryTest {
         assertEquals(1f, samples.last(), 0f)
         assertEquals(1f, state.dragFraction, 0f)
         assertEquals(RevealSide.START, state.target)
-        assertEquals(.20f, revealForegroundScrimAlpha(state.fraction), 0f)
+        assertEquals(.40f, revealForegroundScrimAlpha(state.fraction), 0f)
     }
 
     @Test
@@ -773,7 +704,7 @@ class RevealGeometryTest {
         // Scrim follows the closing spring back to 0 (never outside [0, .20]); the page
         // itself stays alpha 1 and the scrim is 0 once closed and the side is cleared.
         val scrims = samples.map(::revealForegroundScrimAlpha)
-        assertTrue("scrim stays within [0, 0.2]: ${scrims.min()}..${scrims.max()}", scrims.all { it in 0f..(.20f + 1e-6f) })
+        assertTrue("scrim stays within [0, 0.4]: ${scrims.min()}..${scrims.max()}", scrims.all { it in 0f..(.40f + 1e-6f) })
         assertTrue("scrim must follow the closing spring without a separate animation", scrims.zipWithNext().all { (a, b) -> b <= a + 1e-6f })
         assertEquals(0f, scrims.last(), 0f)
         assertEquals(0f, revealForegroundScrimAlpha(state.fraction), 0f)
@@ -886,16 +817,16 @@ class RevealGeometryTest {
     fun `phone END still uses the reveal motion and tablet START keeps it too`() {
         // Phone END (endOverlay = false): scale 1→.90, alpha stays 1, overlay scrim 0→.20,
         // page slides towards the start by endFraction × width. scale/scrim use the clamped
-        // p = clamp(fraction, 0, 1) (so f = 1.05 is already at 90% / 20% scrim), while
+        // p = clamp(fraction, 0, 1) (so f = 1.05 is already at 90% / 40% scrim), while
         // translation uses the raw fraction so overscroll still travels past fully open.
         for (f in listOf(.25f, .5f, .75f, 1f, 1.05f)) {
             val p = revealTransformProgress(f)
             assertEquals("f=$f p", f.coerceIn(0f, 1f), p, 0f)
             val motion = revealPageMotion(RevealSide.END, f, endOverlay = false)
             assertTrue("phone END must still transform", motion.transforms)
-            assertEquals(1f - .10f * p, motion.scale, 1e-6f)
+            assertEquals("full-height page keeps scale 1", 1f, motion.scale, 0f)
             assertEquals("foreground alpha must stay 1", 1f, motion.alpha, 0f)
-            assertEquals(.20f * p, motion.scrimAlpha, 1e-6f)
+            assertEquals(.40f * p, motion.scrimAlpha, 1e-6f)
             assertEquals(
                 "LTR phone END slides left",
                 -screenWidth * RevealEndFraction * f,
@@ -914,9 +845,9 @@ class RevealGeometryTest {
             for (f in listOf(.25f, .5f, 1f)) {
                 val motion = revealPageMotion(RevealSide.START, f, endOverlay)
                 assertTrue("START must transform (endOverlay=$endOverlay)", motion.transforms)
-                assertEquals(1f - .10f * f, motion.scale, 1e-6f)
+                assertEquals("full-height page keeps scale 1", 1f, motion.scale, 0f)
                 assertEquals("foreground alpha must stay 1", 1f, motion.alpha, 0f)
-                assertEquals(.20f * f, motion.scrimAlpha, 1e-6f)
+                assertEquals(.40f * f, motion.scrimAlpha, 1e-6f)
                 assertEquals(
                     screenWidth * .78f * f,
                     revealPageTranslationXPx(RevealSide.START, f, endOverlay, screenWidth, .78f, RevealEndFraction, ltr = true),

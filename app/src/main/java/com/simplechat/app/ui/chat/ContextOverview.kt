@@ -34,10 +34,10 @@ import kotlin.math.roundToInt
  * share — grouped into conversation content versus configuration. No cards,
  * no per-row bars: the numbers and the segmented bar carry the comparison.
  *
- * Percentages in the rows are shares of the *used* prompt, matching the
- * reference panel (5.7k of 25k used = 23%); reserves show their share of the
- * model window. Thinking is intentionally absent: this app never sends
- * reasoning back, so it is not part of the context.
+ * Every row percentage is a share of the model window — the same denominator
+ * as the headline — so System 72 tokens reads "<0.1%", not "100% of used".
+ * Thinking is intentionally absent: this app never sends reasoning back, so
+ * it is not part of the context.
  */
 
 @Composable
@@ -59,7 +59,6 @@ internal fun formatUsagePercent(stats: ContextStats): String = when {
 
 @Composable
 internal fun ContextBreakdownDetails(stats: ContextStats) {
-    val total = stats.usedTokens.coerceAtLeast(1)
     val session = stats.usedForGroup(ContextSegmentGroup.SESSION)
     val config = stats.usedForGroup(ContextSegmentGroup.CONFIG)
     val reserved = stats.segments.filter { !it.isUsed && it.tokens > 0 }
@@ -69,8 +68,7 @@ internal fun ContextBreakdownDetails(stats: ContextStats) {
             ContextCompactGroup(
                 title = stringResource(R.string.context_stats_session),
                 segments = session,
-                percentBasis = total,
-                basisNote = stringResource(R.string.context_stats_percent_of_used),
+                percentBasis = stats.windowTokens,
             )
         }
         if (session.isNotEmpty() && config.isNotEmpty()) Spacer(Modifier.size(8.dp))
@@ -78,8 +76,7 @@ internal fun ContextBreakdownDetails(stats: ContextStats) {
             ContextCompactGroup(
                 title = stringResource(R.string.context_stats_config),
                 segments = config,
-                percentBasis = total,
-                basisNote = stringResource(R.string.context_stats_percent_of_used),
+                percentBasis = stats.windowTokens,
             )
         }
         if (reserved.isNotEmpty()) {
@@ -88,7 +85,6 @@ internal fun ContextBreakdownDetails(stats: ContextStats) {
                 title = stringResource(R.string.context_stats_reserved),
                 segments = reserved,
                 percentBasis = stats.windowTokens,
-                basisNote = stringResource(R.string.context_stats_percent_of_window),
                 muted = true,
             )
         }
@@ -100,27 +96,16 @@ private fun ContextCompactGroup(
     title: String,
     segments: List<ContextSegment>,
     percentBasis: Int,
-    basisNote: String,
     muted: Boolean = false,
 ) {
     val colors = LocalChatColors.current
-    // The rows mix two denominators: used categories are shares of the used
-    // prompt (System 72 / 72 used = 100%), while reserves/free are shares of the
-    // model window. Spell the basis out so "System 100%" cannot be read as
-    // "100% of the window" next to the "<1%" usage headline.
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.placeholder,
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = basisNote,
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.placeholder,
-        )
-    }
+    // Every row (used categories, reserves and free space) is a share of the
+    // model window, matching the headline percentage. No mixed denominators.
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.placeholder,
+    )
     Spacer(Modifier.size(2.dp))
     segments.forEach { segment ->
         ContextCompactRow(segment = segment, percentBasis = percentBasis, muted = muted)

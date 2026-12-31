@@ -195,7 +195,10 @@ internal fun InputBar(
     } else {
         0f to 0f
     }
-    val shape = RoundedCornerShape(if (gpt) GptComposerRadius else AppTheme.tokens.shapes.container)
+    // Classic and GPT share the 28dp capsule radius. With 32dp row buttons and
+    // 12dp equal inset on classic (button radius 16 + inset 12 = 28), the gear
+    // and send circles are concentric with the card's bottom corners.
+    val shape = RoundedCornerShape(GptComposerRadius)
     val editorMin = metrics.editorMin.dp
     val editorMax = metrics.editorMax.dp
     val toolbarHeight = metrics.row.dp
@@ -593,7 +596,7 @@ private val EditToolbar = listOf(ToolbarAction.Spacer)
 
 private const val ComposerRevealDelayMs = 40
 
-/** 简洁（GPT）输入框的面板圆角（28dp，与经典的容器圆角区分）。 */
+/** 输入框外框圆角（经典与简洁共用 28dp 胶囊半径）。 */
 private val GptComposerRadius = GptComposerRadiusDp.dp
 
 /** AttachToolbarButton 在简洁风格下的热区边长（与 InputBarParts1 的 44dp 一致）。 */

@@ -1,6 +1,6 @@
 # 输入框：经典 / 简洁风格与加号面板
 
-> 状态：2026-12-31 已按用户最新反馈修正（居中缩小 + 工具列表 + 关闭符号同心）。
+> 状态：2026-12-31 Round 11 已按用户最新反馈修正（经典输入框等宽内边距与圆角同心；上下文摘要恢复旧排版；遮罩加深至 40%）。
 > 代码：`InputBar.kt`、`InputBarParts1.kt`、`InputPanels.kt`、`GptToolPanel.kt`、`RevealScaffold.kt`。
 > 相关：侧滑动效见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；共享规则仍只走 Rust FFI，本页是纯 UI 状态/布局，不进 Rust。
 
@@ -8,6 +8,7 @@
 
 - 输入框风格：`simple` 更名为「经典」，`gpt` 更名为「简洁」。
 - 简洁风格下，输入框的加号要和输入框外框的圆角同圆心。
+- 经典输入框的左右上下内边距要等宽，圆角与内部圆按钮同心（Round 11 用户反馈：「注意左右上下边距没有等宽，圆角没有同心」「这就是经典输入框啊」）。
 - 优化简洁输入框的功能面板布局：去掉顶部横条；去掉「添加」「工具」小标题；工具的三个入口改成列表菜单，顺序仍是 **对话设置 → 思考与模型 → 上下文信息**；进入后的返回键要符合设计规范（不要又靠下又靠右）。
 - 最新反馈（2026-12-31 19:22）：
   1. 「对话界面的下沉是居中缩小不是下移」；
@@ -23,6 +24,12 @@
 ```
 
 空态是 52dp 高的胶囊（圆角 28dp 被高度裁成 26dp），动作行就是内容本身；有文字/附件/编辑/展开时动作行在卡片底部，卡片高度由编辑器撑开（≥94dp 时 28dp 圆角不再被裁）。只有 `+`（或展开后的 `✕`）与发送键，不再把设置/思考/上下文挤在输入栏上。
+
+经典输入框（SIMPLE，Round 11 修正）：
+
+- 外框圆角与简洁共用 **28dp**；卡片内容四边内边距统一为 **12dp**（`SimpleMetrics = 12/12/26/160/32/12`，原为左右 16 / 上下 12）。
+- 工具栏圆按钮 32dp（半径 16dp）放在内边距 12dp 处 → 圆心距卡片边 `12 + 16 = 28dp`，正好等于外框圆角半径；左下设置齿轮、右下发送圆钮均与外框 28dp 圆角**同心**，左右/上下边距等宽。文字占位也随内边距从 16dp 收到 12dp（与原顶部 12dp 对齐）。
+- 经典外框仍用 16dp 屏幕边距（`InputBar` 的 `inset`）；改变的是卡片内边距与圆角，不是屏幕侧边距。
 
 加号面板与其它输入面板共用 `InputPanel` 同一个浮层容器（同一圆角、投影、展开动画、点击外部关闭）：
 
@@ -70,24 +77,24 @@ internal fun gptPlusCornerShiftForHeight(
 ## 4. 测试与设备证据
 
 - JVM `GptPlusCornerShiftTest`：空态 / 叠起 / 弹簧超调 / 旧插值边界，以及新 `measuredHeightShift_staysConcentricAtEveryTransitionHeight`（52..400dp 每个高度都落在实际角圆心；含 66dp 过渡帧）。
-- JVM `RevealGeometryTest`：居中缩小（见 §5）。
+- JVM `RevealGeometryTest`：全高滑出 / 40% 遮罩（见 §5）。
 - 设备 `appearanceMatrix`：简洁面板的 7 个入口都可点，并新增**三行工具入口必须纵向排列、左缘对齐**的断言（旧横向胶囊布局会直接失败）。
-- 设备回归（最新构建 `r10`，22:26–22:35；含 Round 10 侧滑主题遮罩、搜索页横向对齐、上下文面板占比基准与滚动边缘淡出）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r10-*.log`（`agentSwitches` 首跑超时，隔离重跑 18 PASS；首跑日志 `artifacts/r10-agentSwitches-flake.log`）。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
-- 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 669、`RevealScaffold.kt` 1,272、`InputPanels.kt` 509，均小于各自现有规模基线）。
-- 上下文统计面板（Round 10 用户反馈）：明细分组标题右侧标明占比基准（`占已用` / `占窗口`，英文 `% of used` / `% of window`），避免 `System 72 100%` 被误读为占满窗口（72 是当前全部已用，故为已用的 100%；顶部占用率仍是 `<1%` 窗口占比）；滚动内容在经典/简洁两种容器上都套 `softScrollEdges(state, 24dp)`，滚动时在面板 24dp 圆角边缘淡出，不再被圆角弧线硬切首/末行，停在顶部/底部或内容不溢出时不淡出。见 [CONTEXT-STATS.md](CONTEXT-STATS.md) §4。
+- 设备回归（最新构建 `r11`，23:37–23:47；含 Round 11 全高滑出/40% 主题遮罩、经典输入框 28dp 同心圆角 + 12dp 等宽内边距、上下文旧摘要排版 + 窗口占比、搜索页横向对齐、G8/G12 `toolContractPlan`）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r11-*.log`。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
+- 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 672、`RevealScaffold.kt` 1,277、`InputPanels.kt` 447，均小于各自现有规模基线）。
+- 上下文统计面板（Round 11 最终口径）：所有明细行（会话内容/配置/预留与可用）统一按**窗口**算百分比（System 72 → `<0.1%`），不再标 `占已用`；摘要恢复旧排版（标题+右对齐百分比 → 进度条 → tokens + 展开箭头）。用户指出的「圆角裁切」实际是摘要行自身 14dp `clip(panelItemShape())` + clickable hover/ripple 状态层：保留 clip，上下内边距由 3dp 调为 `top = 3dp / bottom = 8dp`，进度条两端避开底弧且顶部不显松；Round 10 的 `softScrollEdges` 淡出已撤回。见 [CONTEXT-STATS.md](CONTEXT-STATS.md) §4。
 
-## 5. 与「居中缩小」的衔接
+## 5. 与侧滑「全高滑出」的衔接
 
-2026-12-31 最新口径下，侧滑打开左历史/手机右侧大纲时前景聊天页是**居中缩小**：
+2026-12-31 Round 11 最终口径下，侧滑打开左历史/手机右侧大纲时前景聊天页是**全高滑出**（用户多次反馈居中缩小留下的上下带始终像多出来/露馅，最终取消垂直缩小）：
 
-- `scale = 1 − 0.10·p`、前景 `alpha = 1`（不再改不透明度）、页内主题遮罩 `scrimAlpha = 0.20·p`（**浅色/白天白色，深色/黑夜黑色**，按页面亮度选择）、`translationY = 0`；
-- `transformOrigin = (originX, 0.5)`，`pageTop = (1−s)·H/2`、`pageBottom = H − (1−s)·H/2`，全开上下各留 5%H（1080×2160 实测页面 `y=110..2051`，上下留白均约 109px）；
-- 顶部/底部两条带先由 `revealStripMaskRects` 盖掉 underlay 补片，再由 `ChatScreen` 传入的 `bandBackdrop` 在页面横向范围内重绘成聊天页背景/壁纸（无壁纸填 `pageColor`），不再露侧栏底色；
+- `RevealScaleReduction = 0f` → `scale = 1`（全高，无上下 5%H 留白）、前景 `alpha = 1`、页内主题遮罩 `scrimAlpha = 0.40·p`（**浅色/白天白色，深色/黑夜黑色**，按页面亮度选择）、`translationY = 0`；
+- `pageTop = 0`、`pageBottom = H`，上下贴屏幕边缘，**没有任何顶/底带**；抽屉侧 28dp 圆角、阴影/1dp rim、阻尼与越界回弹保留；
+- `ChatScreen` 不再传 `bandBackdrop`（并删除 `revealBandBackdrop`）；`bandBackdrop`/`revealPageBandRects` 仅作为可选 API 与旧几何测试保留；
 - 全宽搜索抽屉（`startFraction = 1`）的 START 容器比屏幕宽 28dp；`RevealUnderlay` 只向父级上报屏幕内宽度（`revealUnderlayReportedWidthPx`），修复 Compose 居中超宽子项造成的整页左移 14dp + 右侧露底 14dp（Round 10）。见 [REVEAL-MOTION.md](REVEAL-MOTION.md) §6.2。
-- 详见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；截图 `artifacts/r6b-centered-reveal.png`。
+- 详见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；最终截图 `artifacts/r11-reveal-fullheight.png`（全开抽屉，聊天页全高、无上下带）。
 
 ## 6. iOS 对齐提示
 
-- 这是 UI 布局/动效，不进 Rust；SwiftUI 按同一规格（52dp 胶囊 / 28dp 圆角 / 44dp 命中 / 3+1 动作块 / 48dp 列表行 / 返回头部 / 居中缩小）实现即可。
+- 这是 UI 布局/动效，不进 Rust；SwiftUI 按同一规格（52dp 胶囊 / 28dp 圆角 / 44dp 命中 / 3+1 动作块 / 48dp 列表行 / 返回头部 / 经典 12dp 等宽内边距与同心圆角 / 侧滑全高滑出）实现即可。
 - 简洁面板的工具顺序、子页标题与本地化 key 已由现有字符串锁定（`input_settings` / `input_tool_thinking` / `input_tool_context`）；iOS 不要新增第二套文案 key。
-- 侧滑动效参数（90% 缩放 / alpha 恒 1 / 页内 20% 主题遮罩（浅色白、深色黑） / 阻尼 .76 / 刚度 400 / 越界 .08 / 上下带用页面背景补齐并叠同主题遮罩）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。
+- 侧滑动效参数（全高无缩放 / alpha 恒 1 / 页内 40% 主题遮罩（浅色白、深色黑） / 阻尼 .76 / 刚度 400 / 越界 .08 / 无上下带）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。

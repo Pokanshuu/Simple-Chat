@@ -1248,34 +1248,6 @@ fun ChatScreen(
     val wallpaperCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     var revealWidth by remember { mutableIntStateOf(0) }
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    /*
-     * 居中缩小的顶部/底部 5%H 带：用聊天页自己的背景/壁纸填上，而不是露侧栏底色。
-     * RevealScaffold 只在这些带内、且限页面横向范围调用；不带 Haze/底部渐变副作用。
-     */
-    val revealBandBackdrop: (androidx.compose.ui.graphics.drawscope.DrawScope.(androidx.compose.ui.geometry.Rect) -> Unit)? =
-        remember(wallpaperBitmap, wallpaper, wallpaperFrameWidthPx, wallpaperFrameLeftPx, colors.pageBackground) {
-            val image = wallpaperBitmap
-            { rect ->
-                clipRect(rect.left, rect.top, rect.right, rect.bottom) {
-                    if (image == null) {
-                        drawRect(colors.pageBackground)
-                    } else if (wallpaperFrameWidthPx > 0) {
-                        clipRect {
-                            translate(-wallpaperFrameLeftPx.toFloat(), 0f) {
-                                drawWallpaper(
-                                    image,
-                                    wallpaper,
-                                    colors.pageBackground,
-                                    area = Size(wallpaperFrameWidthPx.toFloat(), size.height),
-                                )
-                            }
-                        }
-                    } else {
-                        drawWallpaper(image, wallpaper, colors.pageBackground)
-                    }
-                }
-            }
-        }
     // Haze 源里壁纸层的对齐起点（ backdrop Box 在 root 的位置，坐标变化只重绘不重组）
     val backdropCoordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val inputTouchBounds = remember(shareSelection.active) { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -1306,7 +1278,6 @@ fun ChatScreen(
         state = reveal,
         pageColor = colors.pageBackground,
         backdropColor = colors.sidebarBackground,
-        bandBackdrop = revealBandBackdrop,
         closeLabel = stringResource(R.string.action_close),
         modifier = modifier.onSizeChanged { revealWidth = it.width },
         startFraction = historyFraction,

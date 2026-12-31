@@ -55,6 +55,7 @@ pub mod settings_theme;
 pub mod text_layout;
 pub mod thinking_display;
 pub mod time_context;
+pub mod tool_contract;
 pub mod tool_definitions;
 pub mod tool_context;
 pub mod tool_policy;
