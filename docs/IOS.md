@@ -286,6 +286,42 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 8. **阶段 7**：22 套 Android 设备回归的 iOS 对等验收（[IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §7 阶段 7），逐项记录 PASS/FAIL/阻断与证据。
 9. **阶段 8**：回填本文件与 README，重新生成绑定并复跑静态契约脚本。
 
+### 9.1 Mac 验收与真实 key 交接清单（Round 25 更新）
+
+Windows 上可完成的共享规则/静态契约已收口（截至 Round 25）；下面三项只能在 Mac 或持有真实 API key 的环境完成，**未完成前不要宣称 iOS 工具循环稳定或缓存收益已验收**。
+
+**A. 静态检查（Windows 已通过，Mac 复核）**
+
+- `python scripts/check_ios_smoke_contract.py` → `IOS_SMOKE_CONTRACT_PASS`；当前摘要：`top-level=259 objects=10 object-methods=39 records=35 enums=16 error-enums=5`，`smoke: 8 declared, 8 required, 8 binding calls (0 undeclared)`。
+- `bash scripts/gen-bindings.sh --check` → `BINDINGS_UP_TO_DATE`；`python scripts/check_shared_rule_ownership.py --strict-duplicates`、`python scripts/check_core_boundaries.py`、`python scripts/check_native_ui_guards.py` 全过。
+- 本轮 Rust/JVM 全量：Rust **887 passed**（core 138 / runtime 651 / core-ffi 98）；JVM **240 suites / 2696 tests，0 failed / 13 skipped**。Android 定向设备：`r21` 31 PASS（agentSwitches 18 / composer 7 / dataIntegrity 1 / appearanceMatrix 5）；`r25` 26 PASS（agentSwitches 18 / composer 7 / dataIntegrity 1，`artifacts/r25-*.log`，含 G14 轮内压缩 + G10 侧存清理的 APK）。
+
+**B. Mac 阶段 1（SwiftUI smoke）**
+
+1. `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`；`bash scripts/build-ios-xcframework.sh`；把 XCFramework 与生成的 `ChatCoreFFI.swift` 加入 target。
+2. 把 `ios/SwiftUISmoke/ChatCoreSmokeView.swift` 加入 target 并展示。点击 **Run core smoke**，必须输出 `SWIFT_UNIFFI_SMOKE_PASS` 与 README §4 的全部行（含 `g11=explicit:true,native:true,denied:false`、`g14=allow:true,remaining:12000,resultChars:6000,maxCalls:3`、`g12=memoryAllowed:true,checked:true,plan:USE_PREFETCHED`、`g10=messages:3,u1Replay:true,u2Current:true`）。
+3. 把 Xcode 版本、模拟器/真机型号、构建日志、输出截图回填本文件与 `ios/SwiftUISmoke/README.md` 状态；若 `precondition` 失败，对照 fixture 先查 Rust 规则是否变更，不要跳过断言。
+
+**C. 真实 API key 协议/缓存验收（双端同测）**
+
+| 项 | 真实验收动作 | 通过判据（记录真值） |
+| --- | --- | --- |
+| G2 | 官方 DeepSeek Anthropic 通道，开/关搜索/生图工具各发多轮 | 工具说明只在尾部 user note；`system` 字节稳定；记录每轮 `cacheHitTokens`/`promptTokens` |
+| G4 | OpenAI Chat Completions + thinking + tools，构造缺 reasoning 与完整 reasoning 历史 | 完整时回放 `reasoning_content`；缺失时本轮禁工具并提示；不出现 400 |
+| G5 | Anthropic 同轮多步工具（thinking+signature+text+tool_use+tool_result） | 服务端接受完整顺序，工具续写不丢思考/签名；不出现 400 |
+| G3 | 官方 Flash 交替“文本轮/生图意图轮”，开着图片工具 | 两轮 `tools` / `searchRoute` 不因意图变化（同为 `FLASH_BRIDGE` 且声明 `generate_image`）；记录 `cacheHitRatio` |
+| G10 | 长对话 + 开启跨对话记忆；抓取每轮实际发送的 `messages` | 历史 user 的 memory 前缀跨轮字节一致；新 user 只用当前记忆；记录相邻轮 `cacheHitTokens`/`usageCacheHitRatio`（A/B 对比关闭记忆或旧行为） |
+| G11 | 契约含/不含 `image_generation` × 显式模式/重试/原生 Gemini 图片轮 | 契约不允许时入口隐藏、`generateImage` 拒绝并显示契约文案；原生直连不发图片请求；契约允许时三条路径正常 |
+| G14 | 小窗口 + 多轮长网页/工具调用（或人为压小窗口）；观察 transcript | `allowTools` 在安全线撤回；`resultCharBudget`/`maxToolCallsThisRound`/`turnResultCharBudget` 生效；`tool_history_compacted` 出现且配对合法；无上下文超限 400；记录压缩前后 `usageCacheHitRatio` |
+| G1 相关 | 会话中途切模型/协议后发送 | 图片入口按“契约 ∧ 实时路由”重新判定；记忆按冻结位；web 按 live；记录用户可见行为与缓存影响，不把它当权限绕过 |
+
+**D. 明确仍未做（Round 25 状态）**
+
+- 模型化轮内摘要（当前 G14 是**确定性**截断压缩：保留最近 2 条结果，更早结果截为 excerpt+marker；不调用模型生成摘要）。
+- 真实 API key 的缓存/工具使用 A/B（G2/G3/G10/G14 缓存收益）。
+- Mac 编译、Swift smoke 实跑、真机/模拟器 22 套对等验收。
+- 单条消息删除不单独清 memory replay 侧存（随会话删除/全量清空/导入替换清理）；侧存不进出备份，重装后回退旧行为。
+
 ## 10. 排障
 
 | 现象 | 处理 |

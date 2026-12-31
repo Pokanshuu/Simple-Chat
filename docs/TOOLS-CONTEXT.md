@@ -569,7 +569,7 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 **边界 / 未验**
 
-- **设备验证（Round 21）**：含 G10/G11 的 APK 在 API29 模拟器定向跑 `agentSwitches` 18 + `composer` 7 + `dataIntegrity` 1 + `appearanceMatrix` 5 = **31 PASS**（`artifacts/r21-*.log`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`）；未跑设备全量。
+- **设备验证（Round 21 / Round 25）**：Round 21 含 G10/G11 的 APK 定向 `agentSwitches` 18 + `composer` 7 + `dataIntegrity` 1 + `appearanceMatrix` 5 = **31 PASS**（`artifacts/r21-*.log`）；Round 25 含 G14 轮内压缩 + G10 侧存清理的 APK 定向 `agentSwitches` 18 + `composer` 7 + `dataIntegrity` 1 = **26 PASS**（`artifacts/r25-*.log`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`）；未跑设备全量。
 - 已冻结快照不含 `image_generation` 时，本会话显式/重试/自动/直连均不可用，需新开对话启用；legacy 无快照会话维持旧行为（允许）。
 - 新增文案中文 `本对话未启用图片生成，需新开对话启用` / 英文 `Image generation is off for this chat; start a new chat to use it`。
 - 真机 UI（入口隐藏、banner、重试按钮）与真实 API key 未实测；iOS 需调同一 op，并在显式模式、重试、原生直连三处使用（`allowExplicit` / `allowNativeDirect`）。
