@@ -27,7 +27,9 @@ import com.simplechat.app.ui.chat.UiMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 // 本文件是 ChatRepository 的公开门面：成员签名与行为保持不变，实现见同包
 // ChatRepositoryParts/（含共享的顶层常量与预设对账逻辑）。
@@ -362,6 +364,31 @@ class ChatRepository(internal val db: AppDatabase, internal val context: Context
     ): String = importDeepSeekShareImpl(stream, onProgress)
 }
 
+/** Storage backend for [MemoryReplayStore] (SharedPreferences in the app, a map in JVM tests). */
+internal interface MemoryReplayStorage {
+    fun get(key: String): String?
+    fun put(key: String, value: String)
+    fun remove(key: String)
+    fun clear()
+}
+
+private class SharedPreferencesMemoryReplayStorage(context: Context) : MemoryReplayStorage {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    override fun get(key: String): String? = prefs.getString(key, null)
+    override fun put(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
+    }
+    override fun remove(key: String) {
+        prefs.edit().remove(key).apply()
+    }
+    override fun clear() {
+        prefs.edit().clear().apply()
+    }
+    private companion object {
+        const val PREFS_NAME = "memory_replay_v1"
+    }
+}
+
 /**
  * G10 memory-replay sidecar.
  *
@@ -370,25 +397,21 @@ class ChatRepository(internal val db: AppDatabase, internal val context: Context
  * and the backup/export formats: if this cache is lost (reinstall/backup restore) the
  * app simply falls back to the old behaviour (only the latest user gets memory).
  * Reads are served from an in-memory cache; writes are synchronous to that cache and
- * persisted with `apply()`.
+ * persisted with `apply()`. JSON is encoded with kotlinx.serialization so the class
+ * is testable on the JVM with a fake [MemoryReplayStorage].
  */
-internal class MemoryReplayStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+internal class MemoryReplayStore internal constructor(private val storage: MemoryReplayStorage) {
+    constructor(context: Context) : this(SharedPreferencesMemoryReplayStorage(context))
+
     private val cache = mutableMapOf<String, Map<String, String>>()
 
     @Synchronized
     fun load(conversationId: String): Map<String, String> {
         if (conversationId.isBlank()) return emptyMap()
         cache[conversationId]?.let { return it }
-        val raw = prefs.getString(conversationId, null) ?: return emptyMap()
+        val raw = storage.get(conversationId) ?: return emptyMap()
         val parsed = runCatching {
-            val obj = JSONObject(raw)
-            buildMap {
-                obj.keys().forEach { key ->
-                    val text = obj.optString(key)
-                    if (text.isNotBlank()) put(key, text)
-                }
-            }
+            json.decodeFromString(STRING_MAP_SERIALIZER, raw).filterValues { it.isNotBlank() }
         }.getOrDefault(emptyMap())
         cache[conversationId] = parsed
         return parsed
@@ -401,26 +424,25 @@ internal class MemoryReplayStore(context: Context) {
         if (existing[messageId] == memoryText) return
         val updated = existing + (messageId to memoryText)
         cache[conversationId] = updated
-        val obj = JSONObject()
-        updated.forEach { (key, value) -> obj.put(key, value) }
-        prefs.edit().putString(conversationId, obj.toString()).apply()
+        storage.put(conversationId, json.encodeToString(STRING_MAP_SERIALIZER, updated))
     }
 
     @Synchronized
     fun clear(conversationId: String) {
         if (conversationId.isBlank()) return
         cache.remove(conversationId)
-        prefs.edit().remove(conversationId).apply()
+        storage.remove(conversationId)
     }
 
     /** Drop every saved memory-replay entry (used when all conversations are erased). */
     @Synchronized
     fun clearAll() {
         cache.clear()
-        prefs.edit().clear().apply()
+        storage.clear()
     }
 
     private companion object {
-        const val PREFS_NAME = "memory_replay_v1"
+        val STRING_MAP_SERIALIZER = MapSerializer(String.serializer(), String.serializer())
+        val json = Json { ignoreUnknownKeys = true }
     }
 }

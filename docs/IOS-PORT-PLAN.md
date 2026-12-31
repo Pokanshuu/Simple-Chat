@@ -610,7 +610,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ### 阶段 7：22 套设备回归的 iOS 对等验收
 
-Android 侧最新全量证据：`artifacts/r11-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 23:37–23:47，Round 11 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行；22 套一次通过）。Round 12–13（G14 工具预算、侧滑整页等比缩放/侧边栏去压暗/START 整块底幕/投影连续）只跑定向套件 `navigation` 22 + `composer` 7 + `appearanceMatrix` 5 = **34 PASS**（`artifacts/r12-navigation.log`、`r12-composer.log`、`r12-appearanceMatrix.log`）；全量 JVM 240 suites / 2696 tests（`artifacts/r23-jvm-full.log`）、Rust 887 passed（`artifacts/r23-rust-full.log`；Round 12 时为 2691/885）；Round 15 定向 `tool_policy` 19 项与 `TurnToolPolicyTest`；Round 16/17/19/23 重跑或定向验证 G11/G14（Round 19/20/23 全量 JVM 2696 / Rust 887），未跑设备全量。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
+Android 侧最新全量证据：`artifacts/r11-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 23:37–23:47，Round 11 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行；22 套一次通过）。Round 12–13（G14 工具预算、侧滑整页等比缩放/侧边栏去压暗/START 整块底幕/投影连续）只跑定向套件 `navigation` 22 + `composer` 7 + `appearanceMatrix` 5 = **34 PASS**（`artifacts/r12-navigation.log`、`r12-composer.log`、`r12-appearanceMatrix.log`）；全量 JVM 241 suites / 2699 tests（`artifacts/r26-jvm-full.log`）、Rust 887 passed（`artifacts/r23-rust-full.log`；Round 12 时为 2691/885）；Round 15 定向 `tool_policy` 19 项与 `TurnToolPolicyTest`；Round 16/17/19/23/26 重跑或定向验证 G11/G14/G10（Round 23/26 全量 JVM 2699 / Rust 887）；Round 21/25 用最新 APK 定向设备回归（31 / 26 PASS，`artifacts/r21-*.log` / `r25-*.log`），未跑设备全量。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
 
 | # | Android `final` 套件 | 覆盖 | iOS 对等验收（建议） |
 | --- | --- | --- | --- |
