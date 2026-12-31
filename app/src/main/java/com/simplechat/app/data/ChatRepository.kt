@@ -413,6 +413,13 @@ internal class MemoryReplayStore(context: Context) {
         prefs.edit().remove(conversationId).apply()
     }
 
+    /** Drop every saved memory-replay entry (used when all conversations are erased). */
+    @Synchronized
+    fun clearAll() {
+        cache.clear()
+        prefs.edit().clear().apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "memory_replay_v1"
     }

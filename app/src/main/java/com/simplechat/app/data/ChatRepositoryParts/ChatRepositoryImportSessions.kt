@@ -379,6 +379,7 @@ internal fun BackupConversation.applyImportPlan(
  */
 private suspend fun ChatRepository.applyImportDelete(delete: ImportPlanDelete) {
     conversations.delete(delete.id) // 消息 / 预设挂载 / 摘要靠外键级联
+    memoryReplay.clear(delete.id) // G10: replaced/removed conversation drops its memory replay too
     when (delete.draft) {
         "clear" -> drafts.clearAll(listOf(delete.id))
         "keep" -> Unit

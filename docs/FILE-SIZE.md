@@ -1,8 +1,8 @@
 # 文件行数台账（>500 行）
 
-- 更新：2026-12-31（Round 12–20：G14 轮内工具预算进 Rust `toolPolicyPlan`；侧滑整页等比缩小 + START 整块底幕 + 侧边栏去压暗 + 连续投影；`RootScreen` 抽 `rememberHistoryRevealLayers`、`RevealScaffold`/`ChatScreen` 清理与接线后重测）。
+- 更新：2026-12-31（Round 12–24：G14 轮内工具预算进 Rust `toolPolicyPlan`；侧滑整页等比缩小 + START 整块底幕 + 侧边栏去压暗 + 连续投影；`RootScreen` 抽 `rememberHistoryRevealLayers`、`RevealScaffold`/`ChatScreen` 清理与接线后重测）。
 - 口径：`app/src/main/java` 的 `.kt`；per-file 行数 = 文件总行数，全局行数 = 非空行。UniFFI 生成绑定不计入手写 500 行门槛。
-- 实测：Kotlin main **483 文件 / 96,883 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
+- 实测：Kotlin main **483 文件 / 96,894 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
 
 | 行数 | 文件 |
 | ---: | --- |

@@ -389,6 +389,7 @@ internal suspend fun ChatRepository.deleteAllConversationsImpl() {
     }
     withContext(Dispatchers.IO) { compactionCheckpoints.clear() }
     withContext(Dispatchers.IO) { File(context.filesDir, "file-api-cache").deleteRecursively() }
+    memoryReplay.clearAll()
 }
 
 internal suspend fun ChatRepository.conversationCountImpl(): Int = conversations.count()

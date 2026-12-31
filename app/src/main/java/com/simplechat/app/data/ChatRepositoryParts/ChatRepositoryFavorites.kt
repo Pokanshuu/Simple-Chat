@@ -259,6 +259,9 @@ internal suspend fun ChatRepository.deleteConversationsImpl(ids: List<String>) {
         }
     }
     ids.forEach { deleteCompactionCheckpoint(it) }
+    // G10: drop cached memory-replay texts together with the conversations (privacy:
+    // deleted chats must not leave injected memory behind in app-private prefs).
+    ids.forEach { memoryReplay.clear(it) }
 }
 
 internal suspend fun ChatRepository.touchConversationImpl(id: String) = conversations.touch(id, System.currentTimeMillis())
