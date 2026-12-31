@@ -3,19 +3,11 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.data.StoredSettings
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.core.toolPolicyPlan
-import com.simplechat.app.data.nativeImageAdapter
+import com.simplechat.core.turnToolPolicyPlan
 import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.ApiStyle
-import com.simplechat.app.net.DEEPSEEK_FLASH
 import com.simplechat.app.net.ImageGenerationIntent
-import com.simplechat.app.net.ProviderKind
-import com.simplechat.app.net.effectiveModelId
-import com.simplechat.app.net.imageGenerationIntent
-import com.simplechat.app.net.isOfficialDeepSeekEndpoint
-import com.simplechat.app.net.isOfficialOpenAiEndpoint
-import com.simplechat.app.net.publicPage
-import com.simplechat.app.net.usesAutomaticOpenAiSearch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -108,65 +100,64 @@ internal data class TurnToolPolicy(
 /**
  * 解析一轮的共享工具政策。唯一允许出现路由/工具准入条件的地方。
  *
- * 参数取发送前的设置快照；纯函数、可单测。当前模型能力、端点协议、官方域判断、图片意图、
- * 是否允许客户端工具都会在这里一次算清。
+ * P1-1：全部组合规则（provider 默认 base、模型别名、原生适配器、图片路由、图片意图、
+ * 自动搜索、工具准入、搜索路由、官方域/Flash 判定、URL 识别与最多 6 个可读页）都在
+ * Rust `chat_runtime::tool_policy::turn_tool_policy_plan`；这里只收集发送前的路由快照、
+ * 问题与 intent 并映射 FFI 结果，不再保留第二套条件或 fallback。
  */
-internal fun resolveTurnToolPolicy(
+internal fun resolveTurnToolPolicyPlan(
     settings: ConversationSettings,
     route: StoredSettings,
     apiStyle: ApiStyle,
     intent: TurnIntentContext,
 ): TurnToolPolicy {
-    val provider = runCatching { ProviderKind.valueOf(route.providerId) }.getOrDefault(ProviderKind.DEEPSEEK)
-    val baseUrl = route.baseUrl.ifBlank { provider.defaultBaseUrl }
-    val wireModelId = effectiveModelId(baseUrl, settings.model.id)
-    val resolvedRoute = route.copy(baseUrl = baseUrl, modelId = wireModelId)
-    val nativeAdapter = resolvedRoute.nativeImageAdapter(wireModelId)
-    val imageRouteAvailable = if (resolvedRoute.imageGenApi.enabled) {
-        resolvedRoute.imageGenApi.modelId.isNotBlank()
-    } else {
-        nativeAdapter != null
+    val request = buildJsonObject {
+        put("providerId", route.providerId)
+        put("baseUrl", route.baseUrl)
+        // 与旧实现一致：wire model 取当前会话模型 id（可能是旧别名），不是 route.modelId。
+        put("modelId", settings.model.id)
+        put("apiStyle", apiStyle.name)
+        put("apiStyleId", route.apiStyleId)
+        put("imageGenApi", buildJsonObject {
+            put("enabled", route.imageGenApi.enabled)
+            put("modelId", route.imageGenApi.modelId)
+            put("nativeResponsesEnabled", route.imageGenApi.nativeResponsesEnabled)
+        })
+        put("searchApi", buildJsonObject {
+            put("enabled", route.searchApi.enabled)
+            put("reuseChatKey", route.searchApi.reuseChatKey)
+            put("baseUrl", route.searchApi.baseUrl)
+            put("searchPath", route.searchApi.searchPath)
+        })
+        // 只送“是否存在”，密钥本身不过 FFI。
+        put("chatKeyPresent", route.apiKey.isNotBlank())
+        put("encryptedKeyPresent", route.searchApi.apiKeyEncrypted.isNotBlank())
+        put("question", intent.question)
+        put("hasAttachedImages", intent.hasAttachedImages)
+        put("hasPreviousGeneratedImage", intent.hasPreviousGeneratedImage)
+        put("allowClientTools", intent.allowClientTools)
+        put("imageGenerationAllowed", intent.imageGenerationAllowed)
     }
-    val imageIntent = if (intent.allowClientTools) {
-        imageGenerationIntent(intent.question, intent.hasAttachedImages || intent.hasPreviousGeneratedImage)
-    } else {
-        ImageGenerationIntent.NONE
-    }
-    val wantsImage = imageIntent == ImageGenerationIntent.CREATE || imageIntent == ImageGenerationIntent.EDIT
-    val nativeGeminiTurn = wantsImage && !resolvedRoute.imageGenApi.enabled && nativeAdapter == "GEMINI"
-    // 联网是 live 控制：自动搜索只看当前模型/协议路由，不读会话冻结快照。
-    // 自动搜索路由本身会用服务端联网，生图工具在自动搜索轮不暴露（避免工具表冲突）。
-    val automaticSearch = isOfficialOpenAiEndpoint(baseUrl) && usesAutomaticOpenAiSearch(wireModelId, apiStyle)
-    val imageToolEnabled = imageRouteAvailable && !nativeGeminiTurn && !automaticSearch &&
-        intent.allowClientTools && intent.imageGenerationAllowed
-    val searchRoute = AgentSearchRoute.resolve(
-        baseUrl, wireModelId, apiStyle, imageToolEnabled, resolvedRoute.hasConfiguredSearchApi,
-    )
-    val officialDeepSeek = isOfficialDeepSeekEndpoint(baseUrl)
+    val plan = turnToolPolicyPlan(request.toString())
+        ?: error("Native turn tool policy returned null")
     return TurnToolPolicy(
-        apiStyle = apiStyle,
-        baseUrl = baseUrl,
-        wireModelId = wireModelId,
-        resolvedRoute = resolvedRoute,
-        imageIntent = imageIntent,
-        nativeImageAdapter = nativeAdapter,
-        imageRouteAvailable = imageRouteAvailable,
-        nativeGeminiTurn = nativeGeminiTurn,
-        automaticSearch = automaticSearch,
-        imageToolEnabled = imageToolEnabled,
-        searchRoute = searchRoute,
-        officialDeepSeek = officialDeepSeek,
-        officialFlash = resolvedRoute.officialFlash,
-        flashExtensions = officialDeepSeek && wireModelId == DEEPSEEK_FLASH,
-        hasUrl = HttpLink.containsMatchIn(intent.question),
-        readablePageUrls = readablePageUrls(intent.question),
-        allowClientSession = intent.allowClientTools,
+        apiStyle = ApiStyle.valueOf(plan.apiStyle),
+        baseUrl = plan.baseUrl,
+        wireModelId = plan.wireModelId,
+        // 纯字段映射：旧实现为 route.copy(baseUrl = baseUrl, modelId = wireModelId)。
+        resolvedRoute = route.copy(baseUrl = plan.baseUrl, modelId = plan.wireModelId),
+        imageIntent = ImageGenerationIntent.valueOf(plan.imageIntent),
+        nativeImageAdapter = plan.nativeImageAdapter,
+        imageRouteAvailable = plan.imageRouteAvailable,
+        nativeGeminiTurn = plan.nativeGeminiTurn,
+        automaticSearch = plan.automaticSearch,
+        imageToolEnabled = plan.imageToolEnabled,
+        searchRoute = AgentSearchRoute.valueOf(plan.searchRoute),
+        officialDeepSeek = plan.officialDeepseek,
+        officialFlash = plan.officialFlash,
+        flashExtensions = plan.flashExtensions,
+        hasUrl = plan.hasUrl,
+        readablePageUrls = plan.readablePageUrls.toSet(),
+        allowClientSession = plan.allowClientSession,
     )
 }
-
-/** 与 `startStream` 里 `pageUrls` 相同：最多前 6 个链接、只接受标准公共页地址。 */
-private fun readablePageUrls(question: String): Set<String> =
-    HttpLink.findAll(question)
-        .take(6)
-        .mapNotNull { publicPage(it.value.trimEnd('.', ',', '。', '，', ')', '）')) }
-        .toSet()

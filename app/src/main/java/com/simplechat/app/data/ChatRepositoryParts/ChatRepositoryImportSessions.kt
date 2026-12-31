@@ -8,8 +8,12 @@ import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.data.import.ImportSession
 import com.simplechat.app.data.import.ImportSessionSource
+import com.simplechat.core.planSessionImport
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 
 // ChatRepository 的「流式导入落库：批量写消息、会话规划、压缩摘要」实现（internal 扩展函数；公开入口见 ChatRepository.kt）。
 
@@ -210,7 +214,7 @@ internal suspend fun ChatRepository.writeStreamedSession(
     val prepared = prepareConversation(session.header, mode, titles, protectedIds)
         ?: return StreamedOutcome(skipped = true, targetId = session.header.id)
     val conversation = prepared.conversation
-    val remapId = prepared.remapId
+    val remapPrefix = prepared.remapPrefix
 
     // 会话内重复 ID 显式失败，全局 ID 冲突由 ABORT 插入保护。
     val existing = messages.idsFor(conversation.id).toHashSet()
@@ -235,15 +239,8 @@ internal suspend fun ChatRepository.writeStreamedSession(
 
     session.forEachMessage { raw ->
         received++
-        val message = if (remapId == null) {
-            raw
-        } else {
-            raw.copy(
-                id = remapId(raw.id),
-                parentId = if (raw.parentId.isBlank()) "" else remapId(raw.parentId),
-                versionGroup = raw.versionGroup?.let { if (it.isBlank()) "" else remapId(it) },
-            )
-        }
+        // Rust 计划给出重映射前缀（`<newId>#`）；空白 id（根 parentId 等）保持空串。
+        val message = if (remapPrefix == null) raw else raw.withImportRemap(remapPrefix)
         check(existing.add(message.id)) { "Duplicate imported message: ${message.id}" }
         val chars = message.content.length.toLong() + (message.reasoning?.length ?: 0) +
             message.attachments.sumOf { it.data.length.toLong() }
@@ -278,7 +275,14 @@ internal suspend fun ChatRepository.writeStreamedSession(
 }
 
 /**
- * 导入一条会话的"外壳"：按策略判重 / 改名 / 换 id，写会话行。返回 null 表示应跳过。
+ * 导入一条会话的"外壳"：把 DB 事实交给 Rust `planSessionImport` 得到会话级决策
+ * （跳过 / 覆盖 / 改名 / 同步原地替换 / 拒绝），再按计划执行删除、清理与写入。
+ * 返回 null 表示应跳过（MERGE 已存在）。
+ *
+ * 四种 mode 的判重/合并、标题唯一化与副本编号、新 id、ID 重映射、以及草稿/收藏/
+ * 附件引用/压缩检查点的清理决定全部在 Rust `p13_content::import_policy`。这里只做
+ * 宿主该做的事：查询 DB 事实、生成 UUID、读取本地化副本后缀、按计划执行 DB 动作。
+ * 没有第二套规则或 fallback。
  *
  * 抽出来是因为两条链路（常规备份的分批事务、DeepSeek 的逐条流式）都要它 ——
  * 各写一遍的话，"同名怎么处理"迟早会在其中一条上分叉。
@@ -289,61 +293,44 @@ internal suspend fun ChatRepository.prepareConversation(
     titles: MutableSet<String>,
     protectedIds: Set<String> = emptySet(),
 ): PreparedConversation? {
-    var conversation = raw
-    var remapId: ((String) -> String)? = null
-
-    when (mode) {
-        ImportMode.MERGE -> {
-            // 增量：按 id 去重。已存在就跳过，本地改动一律不动
-            if (conversations.findExistingId(conversation.id) != null) return null
+    // DB 事实（live 查询，含回收站行）：与旧 findExistingId / findIdByTitle 完全一致。
+    // findIdByTitle 只在 REPLACE_SAME 且 id 未撞时查询（保持旧的短路查询行为）。
+    val existingId = conversations.findExistingId(raw.id)
+    val titleClashId = if (mode == ImportMode.REPLACE_SAME && existingId == null) {
+        conversations.findIdByTitle(raw.title)
+    } else null
+    val request = ImportSessionPlanRequest(
+        mode = mode.name,
+        source = ImportPlanSource(
+            id = raw.id,
+            title = raw.title,
+            compactions = raw.compactions.map { ImportPlanRef(it.id, it.throughMessageId) },
+        ),
+        existingId = existingId,
+        titleClashId = titleClashId,
+        protectedIds = protectedIds.toList(),
+        takenTitles = titles.toList(),
+        newIdToken = UUID.randomUUID().toString(),
+        copySuffix = Res.get(R.string.conversation_fork_suffix),
+        copySuffixN = Res.get(R.string.conversation_fork_suffix_n),
+    )
+    val plan = planSessionImport(apiProfileJson.encodeToString(request))
+        ?.let { raw ->
+            runCatching { apiProfileJson.decodeFromString<ImportSessionPlan>(raw) }.getOrNull()
         }
-
-        ImportMode.REPLACE_SAME -> {
-            // 同名 = 同一条会话：先删旧的（消息 / 预设挂载 / 摘要靠外键级联）
-            val clash = conversations.findExistingId(conversation.id)
-                ?: conversations.findIdByTitle(conversation.title)
-            check(conversation.id !in protectedIds) { "Duplicate source conversation id: ${conversation.id}" }
-            if (clash != null && clash !in protectedIds) {
-                deleteConversationRecords(clash)
-                titles.remove(conversation.title)
-            }
-        }
-
-        ImportMode.RENAME -> {
-            // 标题或 id 撞了就改名 + 换 id：一条都不能覆盖，两条并存
-            val clash = conversation.title in titles ||
-                conversations.findExistingId(conversation.id) != null
-            if (clash) {
-                val title = uniqueCopyTitle(
-                    title = conversation.title,
-                    taken = titles,
-                    suffix = Res.get(R.string.conversation_fork_suffix),
-                    suffixN = { n -> Res.get(R.string.conversation_fork_suffix_n, n) },
-                )
-                val newId = "${conversation.id}~${UUID.randomUUID()}"
-                conversation = conversation.copy(title = title).withFreshIds(newId)
-                // 与 withFreshIds 的 id 规则保持一致（消息 id 与父子引用一起换）
-                remapId = { old -> if (old.isBlank()) "" else "$newId#$old" }
-            }
-        }
-
-        ImportMode.SYNC_APPLY -> {
-            // 同步：只按 id 定位，同一条会话用远端分片原地替换。
-            // 消息 id 保持不变 → 跨设备收藏/引用还能对得上。
-            val existing = conversations.findExistingId(conversation.id)
-            if (existing != null && existing !in protectedIds) {
-                // 消息 / 预设挂载 / 压缩摘要靠外键级联；附件引用表不级联，手动清。
-                conversations.delete(existing)
-                attachmentRefs.clearAll(listOf(existing))
-                deleteCompactionCheckpoint(existing)
-                // 草稿故意保留：用户可能正在这个会话里写东西，同步不该把它清掉。
-                // 收藏也不 detach：消息 id 未变，重新写入后指针仍然有效。
-                titles.remove(conversation.title)
-            }
-        }
+        ?: error("planSessionImport returned null")
+    when (plan.action) {
+        // 增量：按 id 去重。已存在就跳过，本地改动一律不动。
+        "SKIP" -> return null
+        // 旧 REPLACE_SAME 的 check(...) / uniqueCopyTitle 的 error(...)：消息由 Rust 给。
+        "REJECT" -> error(plan.message ?: "Import session rejected")
+        "INSERT", "REPLACE", "RENAME", "SYNC_APPLY" -> Unit
+        else -> error("Unexpected import session action: ${plan.action}")
     }
-
-    titles += conversation.title
+    plan.delete?.let { delete -> applyImportDelete(delete) }
+    titles += plan.titlesAdded
+    val remap = plan.remap
+    val conversation = raw.applyImportPlan(plan.targetId, plan.title, remap)
     conversations.upsert(
         ConversationEntity(
             id = conversation.id,
@@ -360,20 +347,82 @@ internal suspend fun ChatRepository.prepareConversation(
             agentSession = conversation.agentSession,
         ),
     )
-    return PreparedConversation(conversation, remapId)
+    return PreparedConversation(conversation, remap?.prefix)
+}
+
+/**
+ * 把 Rust 计划应用到会话头：只换 id / 标题，并在改名时按计划的 `remap.compactions`
+ * 重映射压缩摘要引用；消息正文、时间、附件等其他字段一律原样保留（流式消息由
+ * [prepareConversation] 返回的 `remapPrefix` 在写入时换 id）。
+ */
+internal fun BackupConversation.applyImportPlan(
+    targetId: String,
+    title: String,
+    remap: ImportPlanRemap?,
+): BackupConversation = copy(
+    id = targetId,
+    title = title,
+    compactions = remap?.compactions?.let { remapped ->
+        check(remapped.size == compactions.size) { "Import compaction remap size mismatch" }
+        compactions.zip(remapped) { old, fresh ->
+            old.copy(id = fresh.id, throughMessageId = fresh.throughMessageId)
+        }
+    } ?: compactions,
+)
+
+/**
+ * 执行 Rust 计划给出的"删旧"决定（`delete`）。
+ *
+ * 该删哪些附属记录、哪些必须保留（SYNC_APPLY 的草稿/收藏）由计划里的
+ * `draft` / `favorites` / `attachmentRefs` / `compactionCheckpoint` 明确给出；
+ * 这里只按值执行，遇到计划外的值直接失败，绝不猜测或静默保留。
+ */
+private suspend fun ChatRepository.applyImportDelete(delete: ImportPlanDelete) {
+    conversations.delete(delete.id) // 消息 / 预设挂载 / 摘要靠外键级联
+    when (delete.draft) {
+        "clear" -> drafts.clearAll(listOf(delete.id))
+        "keep" -> Unit
+        else -> error("Unexpected draft cleanup: ${delete.draft}")
+    }
+    when (delete.favorites) {
+        "detach" -> favorites.detachConversations(listOf(delete.id))
+        "keep" -> Unit
+        else -> error("Unexpected favorites cleanup: ${delete.favorites}")
+    }
+    when (delete.attachmentRefs) {
+        "clear" -> attachmentRefs.clearAll(listOf(delete.id))
+        "keep" -> Unit
+        else -> error("Unexpected attachmentRefs cleanup: ${delete.attachmentRefs}")
+    }
+    when (delete.compactionCheckpoint) {
+        "delete" -> deleteCompactionCheckpoint(delete.id)
+        "keep" -> Unit
+        else -> error("Unexpected compactionCheckpoint cleanup: ${delete.compactionCheckpoint}")
+    }
 }
 
 internal class PreparedConversation(
     val conversation: BackupConversation,
-    /** 消息 id 重映射（同名新命名时会换 id）；为 null 表示不需要改。 */
-    val remapId: ((String) -> String)?,
+    /** 流式消息 id 的重映射前缀（`<newId>#`）；为 null 表示不需要改。空白 id 保持空串。 */
+    val remapPrefix: String?,
+)
+
+/**
+ * 把 Rust 计划给出的改名重映射前缀应用到一条流式消息：id / parentId / versionGroup
+ * 统一换成 `<newId>#<old>`；空白 id 保持空串（根 parentId 不能变成指向不存在消息的
+ * `newId#`）。前缀本身由 Rust 计划决定，这里只做字符串套用。
+ */
+internal fun BackupMessage.withImportRemap(remapPrefix: String): BackupMessage = copy(
+    id = if (id.isBlank()) "" else remapPrefix + id,
+    parentId = if (parentId.isBlank()) "" else remapPrefix + parentId,
+    versionGroup = versionGroup?.let { if (it.isBlank()) "" else remapPrefix + it },
 )
 
 /**
  * 写入随会话恢复的压缩摘要。
  *
- * 「同名新命名」时 [BackupConversation.withFreshIds] 已经把摘要 id、边界和消息一起换过，
- * 这里不再二次重映射。只保留边界真的落地、正文非空且不超上限的摘要。
+ * 「同名新命名」时 [prepareConversation] 已按 Rust 计划的 `remap.compactions`
+ * 把摘要 id 与边界换过，这里不再二次重映射。只保留边界真的落地、正文非空且不超上限的摘要。
  */
 internal suspend fun ChatRepository.writeCompactions(conversation: BackupConversation, messageIds: Set<String>) {
     conversation.compactions.restorable(messageIds).forEach { compaction ->
@@ -381,16 +430,60 @@ internal suspend fun ChatRepository.writeCompactions(conversation: BackupConvers
     }
 }
 
-/**
- * 删掉一条会话及其附属记录 —— 「覆盖同名」用。
- *
- * 消息 / 预设挂载 / 压缩摘要有外键级联，会跟着走；**草稿不会**，
- * 所以要手动清：留着就是一条指向已不存在会话的死数据。
- */
-internal suspend fun ChatRepository.deleteConversationRecords(id: String) {
-    conversations.delete(id)
-    drafts.clearAll(listOf(id))
-    // 会话没了，指向它的收藏要断链（否则会一直显示「可定位原文」但定位落空）。
-    favorites.detachConversations(listOf(id))
-    deleteCompactionCheckpoint(id)
-}
+// ── 导入冲突/合并计划（Rust `planSessionImport` 的 JSON 契约） ─────────────
+//
+// 规则在 Rust `p13_content::import_policy`；这些 DTO 只负责编码请求/解码计划。
+// 字段名与 `crates/chat-core-ffi/src/import_policy.rs` 的文档一致。
+
+@Serializable
+internal data class ImportPlanRef(
+    val id: String,
+    val throughMessageId: String,
+)
+
+@Serializable
+private data class ImportPlanSource(
+    val id: String,
+    val title: String,
+    val compactions: List<ImportPlanRef> = emptyList(),
+)
+
+@Serializable
+private data class ImportSessionPlanRequest(
+    val mode: String,
+    val source: ImportPlanSource,
+    val existingId: String? = null,
+    val titleClashId: String? = null,
+    val protectedIds: List<String> = emptyList(),
+    val takenTitles: List<String> = emptyList(),
+    val newIdToken: String,
+    val copySuffix: String,
+    val copySuffixN: String,
+)
+
+@Serializable
+internal data class ImportPlanDelete(
+    val id: String,
+    val draft: String,
+    val favorites: String,
+    val attachmentRefs: String,
+    val compactionCheckpoint: String,
+)
+
+@Serializable
+internal data class ImportPlanRemap(
+    val prefix: String,
+    val compactions: List<ImportPlanRef> = emptyList(),
+)
+
+@Serializable
+private data class ImportSessionPlan(
+    val action: String,
+    val targetId: String,
+    val title: String,
+    val delete: ImportPlanDelete? = null,
+    val remap: ImportPlanRemap? = null,
+    val titlesAdded: List<String> = emptyList(),
+    val code: String? = null,
+    val message: String? = null,
+)

@@ -5,9 +5,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub mod error_rules;
 pub mod model_catalog;
 pub mod model_registry;
+pub mod pricing;
 pub mod reply_accumulator;
+pub mod request_budget;
 pub mod share_export;
 
 /// Sentinel `parent_id` used by root messages. Matches Kotlin's

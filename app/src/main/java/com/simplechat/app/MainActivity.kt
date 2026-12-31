@@ -9,7 +9,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,6 +26,7 @@ import com.simplechat.app.ui.RootScreen
 import com.simplechat.app.ui.common.LocalUseSimpleCatIcon
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.ApplySystemBarAppearance
+import com.simplechat.app.ui.theme.applyInitialSystemBarAppearance
 import com.simplechat.app.ui.theme.LocalAssistantFontFamily
 import com.simplechat.app.ui.theme.LocalUserFontFamily
 import com.simplechat.app.ui.theme.LocalFloatingBaseOpacity
@@ -53,7 +53,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // 与 ApplySystemBarAppearance 同一套透明样式：一开始就关掉导航栏对比度兜底，
+        // 不在 onCreate 先用 enableEdgeToEdge() 默认 auto 样式打开、再等首帧关掉。
+        applyInitialSystemBarAppearance(this)
 
         // 诊断日志的第一条：从进程启动起算，排查时能看出"这一场"是什么时候开始的
         com.simplechat.app.data.Diagnostics.log(

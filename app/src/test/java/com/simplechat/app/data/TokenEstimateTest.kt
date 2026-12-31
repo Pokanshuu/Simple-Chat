@@ -1,5 +1,6 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.tokenWeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +56,21 @@ class TokenEstimateTest {
         val joined = TokenEstimate.ofAll(*Array(10) { "aaaa" })
 
         assertTrue("十段 4 字符合计应约 10 token，实际 $joined", joined in 9..11)
+    }
+
+    @Test
+    fun `long text weight matches a single Rust call across chunks and surrogate pairs`() {
+        // 第二个 chunk 的边界正好落在 emoji 的代理对中间（16_384 = 高代理下标 + 1），
+        // 分块器必须回退一个 UTF-16 单元，否则 Rust 收到的不是合法 UTF-8。
+        val text = "a".repeat(16_383) + "😀" + "中文".repeat(20_000) + "z"
+        assertEquals(tokenWeight(text), TokenEstimate.weight(text))
+    }
+
+    @Test
+    fun `long cjk text weight is additive across chunks`() {
+        val text = "的".repeat(40_000)
+        assertEquals(8L * 40_000, TokenEstimate.weight(text))
+        assertEquals(tokenWeight(text), TokenEstimate.weight(text))
     }
 
     @Test

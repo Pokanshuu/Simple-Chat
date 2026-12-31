@@ -805,6 +805,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_deepseek_share_id(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_plan_session_import(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_func_clamp_output_tokens(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_claude_adaptive_model(
@@ -836,6 +838,36 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_func_resolve_model_info(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_resolve_reasoning_effort(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_abbreviate_provider_message(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_can_retry_without_attachments_and_tools(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_compose_provider_error_text(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_http_error_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_http_status_category(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_is_cleartext_refusal(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_is_empty_messages_rejection(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_is_raw_network_error(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_provider_hint(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_server_error_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_pricing_cost(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_request_budget_content_tokens(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_request_budget_estimate(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_request_budget_estimate_anthropic(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_request_budget_verdict(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_own_backup_archive_plan(
     ): Int
@@ -1155,6 +1187,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_share_plain_text(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_public_url(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_turn_tool_policy_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_web_candidate_urls(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_append_message(
@@ -1468,6 +1506,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_deepseek_share_id(`link`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_plan_session_import(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_clamp_output_tokens(`requested`: RustBuffer.ByValue,`maxOutputTokens`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_claude_adaptive_model(`modelId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
@@ -1499,6 +1539,36 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_func_resolve_model_info(`providerKind`: RustBuffer.ByValue,`modelId`: RustBuffer.ByValue,`contextWindows`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`overrides`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_resolve_reasoning_effort(`requested`: RustBuffer.ByValue,`effortLevels`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_net_abbreviate_provider_message(`message`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_net_can_retry_without_attachments_and_tools(`code`: RustBuffer.ByValue,`serverMessage`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_net_compose_provider_error_text(`statusHint`: RustBuffer.ByValue,`providerHint`: RustBuffer.ByValue,`rawDetail`: RustBuffer.ByValue,`separator`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_net_http_error_plan(`code`: Int,`serverMessage`: RustBuffer.ByValue,`largeRequest`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_net_http_status_category(`code`: Int,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_net_is_cleartext_refusal(`message`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_net_is_empty_messages_rejection(`message`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_net_is_raw_network_error(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_net_provider_hint(`serverMessage`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_net_server_error_plan(`serverMessage`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_pricing_cost(`promptTokens`: Int,`completionTokens`: Int,`cacheHitTokens`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Double
+    external fun uniffi_chat_core_ffi_fn_func_request_budget_content_tokens(`contentJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_request_budget_estimate(`payloadJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_request_budget_estimate_anthropic(`payloadJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_request_budget_verdict(`inputTokens`: Long,`maxTokens`: RustBuffer.ByValue,`contextWindow`: RustBuffer.ByValue,`maxOutputTokens`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_own_backup_archive_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -1818,6 +1888,12 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_share_plain_text(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_public_url(`raw`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_turn_tool_policy_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_web_candidate_urls(`text`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
     external fun ffi_chat_core_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun ffi_chat_core_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer,
@@ -2045,6 +2121,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_share_id() and 0xFFFF) != 57316) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_plan_session_import() and 0xFFFF) != 24293) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_func_clamp_output_tokens() and 0xFFFF) != 7155) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2091,6 +2170,51 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_resolve_reasoning_effort() and 0xFFFF) != 63198) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_abbreviate_provider_message() and 0xFFFF) != 45967) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_can_retry_without_attachments_and_tools() and 0xFFFF) != 43128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_compose_provider_error_text() and 0xFFFF) != 55355) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_http_error_plan() and 0xFFFF) != 22011) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_http_status_category() and 0xFFFF) != 30093) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_is_cleartext_refusal() and 0xFFFF) != 36066) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_is_empty_messages_rejection() and 0xFFFF) != 36149) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_is_raw_network_error() and 0xFFFF) != 42251) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_provider_hint() and 0xFFFF) != 7855) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_server_error_plan() and 0xFFFF) != 34497) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_pricing_cost() and 0xFFFF) != 25750) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_request_budget_content_tokens() and 0xFFFF) != 32496) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_request_budget_estimate() and 0xFFFF) != 46187) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_request_budget_estimate_anthropic() and 0xFFFF) != 31979) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_request_budget_verdict() and 0xFFFF) != 27743) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_own_backup_archive_plan() and 0xFFFF) != 2117) {
@@ -2568,6 +2692,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_share_plain_text() and 0xFFFF) != 44515) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_public_url() and 0xFFFF) != 27155) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_turn_tool_policy_plan() and 0xFFFF) != 26030) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_web_candidate_urls() and 0xFFFF) != 30202) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() and 0xFFFF) != 38781) {
@@ -8080,6 +8213,120 @@ public object FfiConverterTypeTurnSummary: FfiConverterRustBuffer<TurnSummary> {
 
 
 /**
+ * Every rule-derived field of `TurnToolPolicy`.
+ */
+data class TurnToolPolicyPlan (
+    var `apiStyle`: kotlin.String
+    ,
+    var `baseUrl`: kotlin.String
+    ,
+    var `wireModelId`: kotlin.String
+    ,
+    var `imageIntent`: kotlin.String
+    ,
+    var `nativeImageAdapter`: kotlin.String?
+    ,
+    var `imageRouteAvailable`: kotlin.Boolean
+    ,
+    var `nativeGeminiTurn`: kotlin.Boolean
+    ,
+    var `automaticSearch`: kotlin.Boolean
+    ,
+    var `imageToolEnabled`: kotlin.Boolean
+    ,
+    var `searchRoute`: kotlin.String
+    ,
+    var `officialDeepseek`: kotlin.Boolean
+    ,
+    var `officialFlash`: kotlin.Boolean
+    ,
+    var `flashExtensions`: kotlin.Boolean
+    ,
+    var `hasUrl`: kotlin.Boolean
+    ,
+    /**
+     * At most six canonical public pages, first-occurrence order, deduped.
+     */
+    var `readablePageUrls`: List<kotlin.String>
+    ,
+    var `allowClientSession`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTurnToolPolicyPlan: FfiConverterRustBuffer<TurnToolPolicyPlan> {
+    override fun read(buf: ByteBuffer): TurnToolPolicyPlan {
+        return TurnToolPolicyPlan(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TurnToolPolicyPlan) = (
+            FfiConverterString.allocationSize(value.`apiStyle`) +
+            FfiConverterString.allocationSize(value.`baseUrl`) +
+            FfiConverterString.allocationSize(value.`wireModelId`) +
+            FfiConverterString.allocationSize(value.`imageIntent`) +
+            FfiConverterOptionalString.allocationSize(value.`nativeImageAdapter`) +
+            FfiConverterBoolean.allocationSize(value.`imageRouteAvailable`) +
+            FfiConverterBoolean.allocationSize(value.`nativeGeminiTurn`) +
+            FfiConverterBoolean.allocationSize(value.`automaticSearch`) +
+            FfiConverterBoolean.allocationSize(value.`imageToolEnabled`) +
+            FfiConverterString.allocationSize(value.`searchRoute`) +
+            FfiConverterBoolean.allocationSize(value.`officialDeepseek`) +
+            FfiConverterBoolean.allocationSize(value.`officialFlash`) +
+            FfiConverterBoolean.allocationSize(value.`flashExtensions`) +
+            FfiConverterBoolean.allocationSize(value.`hasUrl`) +
+            FfiConverterSequenceString.allocationSize(value.`readablePageUrls`) +
+            FfiConverterBoolean.allocationSize(value.`allowClientSession`)
+    )
+
+    override fun write(value: TurnToolPolicyPlan, buf: ByteBuffer) {
+            FfiConverterString.write(value.`apiStyle`, buf)
+            FfiConverterString.write(value.`baseUrl`, buf)
+            FfiConverterString.write(value.`wireModelId`, buf)
+            FfiConverterString.write(value.`imageIntent`, buf)
+            FfiConverterOptionalString.write(value.`nativeImageAdapter`, buf)
+            FfiConverterBoolean.write(value.`imageRouteAvailable`, buf)
+            FfiConverterBoolean.write(value.`nativeGeminiTurn`, buf)
+            FfiConverterBoolean.write(value.`automaticSearch`, buf)
+            FfiConverterBoolean.write(value.`imageToolEnabled`, buf)
+            FfiConverterString.write(value.`searchRoute`, buf)
+            FfiConverterBoolean.write(value.`officialDeepseek`, buf)
+            FfiConverterBoolean.write(value.`officialFlash`, buf)
+            FfiConverterBoolean.write(value.`flashExtensions`, buf)
+            FfiConverterBoolean.write(value.`hasUrl`, buf)
+            FfiConverterSequenceString.write(value.`readablePageUrls`, buf)
+            FfiConverterBoolean.write(value.`allowClientSession`, buf)
+    }
+}
+
+
+
+/**
  * Token usage accumulated for a turn.
  */
 data class TurnUsage (
@@ -10725,6 +10972,38 @@ public object FfiConverterOptionalTypeTurnSeed: FfiConverterRustBuffer<TurnSeed?
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeTurnToolPolicyPlan: FfiConverterRustBuffer<TurnToolPolicyPlan?> {
+    override fun read(buf: ByteBuffer): TurnToolPolicyPlan? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTurnToolPolicyPlan.read(buf)
+    }
+
+    override fun allocationSize(value: TurnToolPolicyPlan?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTurnToolPolicyPlan.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TurnToolPolicyPlan?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTurnToolPolicyPlan.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTurnUsage: FfiConverterRustBuffer<TurnUsage?> {
     override fun read(buf: ByteBuffer): TurnUsage? {
         if (buf.get().toInt() == 0) {
@@ -11807,6 +12086,63 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
 
         /**
+         * Plan one imported conversation.
+         *
+         * Request JSON:
+         * `{mode, source:{id,title,compactions?:[{id,throughMessageId}]},
+         * existingId?, titleClashId?, protectedIds?, takenTitles?, newIdToken,
+         * copySuffix, copySuffixN}`.
+         *
+         * * `mode`: `MERGE` / `REPLACE_SAME` / `RENAME` / `SYNC_APPLY`.
+         * * `existingId`: live `findExistingId(source.id)` result (or `null`).
+         * * `titleClashId`: live `findIdByTitle(source.title)` result (or `null`);
+         * only consulted by `REPLACE_SAME` when `existingId` is absent.
+         * * `protectedIds`: ids already imported in this run (never deleted).
+         * * `takenTitles`: running set of occupied titles (existing titles + titles
+         * claimed by earlier sessions).
+         * * `newIdToken`: host UUID text; a renamed copy becomes
+         * `<source.id>~<newIdToken>`.
+         * * `copySuffix` / `copySuffixN`: localized copy suffixes;
+         * `copySuffixN` carries `%1$d` (or `%d`).
+         *
+         * Response JSON:
+         * `{action, targetId, title, delete, remap, titlesAdded, code, message}`.
+         *
+         * * `action`: `SKIP` | `INSERT` | `REPLACE` | `RENAME` | `SYNC_APPLY` |
+         * `REJECT`.
+         * * `delete`: `null` or
+         * `{id, draft:"clear"|"keep", favorites:"detach"|"keep",
+         * attachmentRefs:"clear"|"keep", compactionCheckpoint:"delete"|"keep"}`.
+         * `REPLACE` clears the draft, detaches favorites, deletes the compaction
+         * checkpoint and keeps attachment refs; `SYNC_APPLY` keeps draft and
+         * favorites, clears attachment refs and deletes the checkpoint.
+         * * `remap`: `null` or `{prefix:"<targetId>#", compactions:[{id,
+         * throughMessageId}]}` for `RENAME`; streamed message ids rewrite to
+         * `prefix + old` (blank stays blank), summary ids/boundaries are already
+         * remapped.
+         * * `titlesAdded`: titles to add to the host's running `takenTitles` (final
+         * title only; empty for `SKIP` / `REJECT`).
+         * * `code` / `message`: set only for `REJECT`:
+         * `DUPLICATE_SOURCE_ID` → `Duplicate source conversation id: <id>` (old
+         * `check(...)` failure) or `TITLE_EXHAUSTED` →
+         * `backupUniqueCopyTitle returned null` (old `error(...)`).
+         *
+         * Returns `None` for malformed JSON, missing required fields, wrong field
+         * types or an unknown mode. A valid request always produces a plan, including
+         * `REJECT`.
+         */ fun `planSessionImport`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_plan_session_import(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
          * Clamp a requested output-token budget to a model's advertised maximum.
          * Non-positive requests yield `None`; a positive request without a known
          * maximum passes through unchanged.
@@ -12057,6 +12393,271 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
         FfiConverterOptionalString.lower(`requested`),
         FfiConverterOptionalSequenceString.lower(`effortLevels`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `abbreviateProviderMessage`: over 300 UTF-16 code units, cut without
+         * splitting a surrogate pair, Kotlin `trimEnd()`, append `…`.
+         */ fun `netAbbreviateProviderMessage`(`message`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_abbreviate_provider_message(
+
+
+        FfiConverterString.lower(`message`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `canRetryWithoutAttachmentsAndTools`: only 4xx except 401/403/408/429,
+         * non-blank message without credential/quota/context/model-missing wording,
+         * mentioning an optional feature or (`413`) payload-too-large. When `true`,
+         * the stream attempt may drop attachments/tools and retry once.
+         */ fun `netCanRetryWithoutAttachmentsAndTools`(`code`: kotlin.Int?, `serverMessage`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_can_retry_without_attachments_and_tools(
+
+
+        FfiConverterOptionalInt.lower(`code`),
+        FfiConverterOptionalString.lower(`serverMessage`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `composeProviderErrorText`: join non-blank, distinct `statusHint` and
+         * `providerHint` with `separator`, then append `rawDetail` verbatim (no
+         * separator). Blank hints are ignored; `providerHint` may be blank.
+         */ fun `netComposeProviderErrorText`(`statusHint`: kotlin.String?, `providerHint`: kotlin.String, `rawDetail`: kotlin.String?, `separator`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_compose_provider_error_text(
+
+
+        FfiConverterOptionalString.lower(`statusHint`),
+        FfiConverterString.lower(`providerHint`),
+        FfiConverterOptionalString.lower(`rawDetail`),
+        FfiConverterString.lower(`separator`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `httpErrorText(code, serverMessage, largeRequest)` decision tree as a
+         * JSON plan: `{kind, code, status?, provider?, raw?, rawAbbreviated?}`.
+         * Kinds: `unauthorized`, `parameterDetail`, `providerHint`, `statusOrRaw`,
+         * `largeRequest`. `raw` is the trimmed server message; `rawAbbreviated` is
+         * its 300-unit display form. The host resolves resources and renders.
+         */ fun `netHttpErrorPlan`(`code`: kotlin.Int, `serverMessage`: kotlin.String?, `largeRequest`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_http_error_plan(
+
+
+        FfiConverterInt.lower(`code`),
+        FfiConverterOptionalString.lower(`serverMessage`),
+        FfiConverterBoolean.lower(`largeRequest`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Category for `httpStatusRes(code)`: `"badRequest"` (400/422), `"timeout"`
+         * (408), `"unsupportedFile"` (415), `"fileExpired"` (410), `"unauthorized"`
+         * (401), `"paymentRequired"` (402), `"forbidden"` (403), `"notFound"` (404),
+         * `"tooLarge"` (413), `"rateLimited"` (429) or `"serverBusy"` (500–599).
+         * `None` for other statuses (host falls back to server text / status
+         * fallback). The host maps each code to its localized resource.
+         */ fun `netHttpStatusCategory`(`code`: kotlin.Int): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_http_status_category(
+
+
+        FfiConverterInt.lower(`code`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `isCleartextRefusal(message)`: case-insensitive `"cleartext"` +
+         * `"not permitted"` substring pair (OkHttp's blocked plain-HTTP message).
+         * The host still decides that an `IOException` carries this kind.
+         */ fun `netIsCleartextRefusal`(`message`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_is_cleartext_refusal(
+
+
+        FfiConverterOptionalString.lower(`message`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `isEmptyMessagesRejection`: case-insensitive substring
+         * `"messages: at least one message is required"` (no trim).
+         */ fun `netIsEmptyMessagesRejection`(`message`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_is_empty_messages_rejection(
+
+
+        FfiConverterOptionalString.lower(`message`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `isRawNetworkError`: trimmed/lowercased text contains a definite
+         * OkHttp/socket/TLS fragment (for translating legacy persisted errors).
+         */ fun `netIsRawNetworkError`(`text`: kotlin.String?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_is_raw_network_error(
+
+
+        FfiConverterOptionalString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Category for `providerHintRes(serverMessage)` after trim + lowercase and
+         * the first-match-wins keyword table: `"contentRisk"`,
+         * `"deepseekFlashFeature"`, `"fileExpired"`, `"fileFormat"`, `"badRequest"`,
+         * `"unauthorized"`, `"providerAuth"`, `"noChannel"`, `"modelNotFound"`,
+         * `"quota"`, `"rateLimit"`, `"tooLarge"`, `"contextLength"` or
+         * `"emptyMessages"`. `None` when nothing matches (or the message is blank).
+         */ fun `netProviderHint`(`serverMessage`: kotlin.String?): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_provider_hint(
+
+
+        FfiConverterOptionalString.lower(`serverMessage`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `serverErrorText(serverMessage)` decision tree as the same JSON plan
+         * shape (`code` is 0): kinds `network` (blank), `raw` (unknown text returned
+         * unchanged), `unauthorized`, `providerHint`.
+         */ fun `netServerErrorPlan`(`serverMessage`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_server_error_plan(
+
+
+        FfiConverterOptionalString.lower(`serverMessage`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `Pricing.cost(promptTokens, completionTokens, cacheHitTokens)` in CNY:
+         * cache-hit input ¥0.50 / cache-miss input ¥2.00 / output ¥8.00 per million
+         * tokens. Negative counts clamp to zero; `cacheHitTokens` clamps to
+         * `0..=promptTokens`; `None` counts all prompt tokens as cache-miss. The
+         * host keeps `Pricing.format`.
+         */ fun `pricingCost`(`promptTokens`: kotlin.Int, `completionTokens`: kotlin.Int, `cacheHitTokens`: kotlin.Int?): kotlin.Double {
+            return FfiConverterDouble.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_pricing_cost(
+
+
+        FfiConverterInt.lower(`promptTokens`),
+        FfiConverterInt.lower(`completionTokens`),
+        FfiConverterOptionalInt.lower(`cacheHitTokens`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `contentTokens(JsonElement)` for one JSON element: primitive text
+         * tokens, array sum, image/image_url object → 1024, other objects → values
+         * except `type`/`signature`. `None` for malformed JSON.
+         */ fun `requestBudgetContentTokens`(`contentJson`: kotlin.String): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_request_budget_content_tokens(
+
+
+        FfiConverterString.lower(`contentJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `estimatedInputTokens(messages)`: wire
+         * `{"messages":[{"content":<JsonElement>,"toolCalls":[<JsonElement>...]?,
+         * "reasoningContent":"..."?}]}` → total tokens. `None` for malformed wire
+         * input (the host wrapper raises; there is no Kotlin fallback).
+         */ fun `requestBudgetEstimate`(`payloadJson`: kotlin.String): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_request_budget_estimate(
+
+
+        FfiConverterString.lower(`payloadJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `estimatedInputTokens(AnthropicRequest)`: wire
+         * `{"system":"...","messages":[{"content":<JsonElement>}]}` →
+         * `TokenEstimate.of(system) + sum(8 + contentTokens(content))`.
+         */ fun `requestBudgetEstimateAnthropic`(`payloadJson`: kotlin.String): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_request_budget_estimate_anthropic(
+
+
+        FfiConverterString.lower(`payloadJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Old `validateRequestBudget` as a JSON verdict:
+         * `{allowed, inputTokens, outputTokens?, contextWindow?}`. With no/zero/
+         * negative window the check is skipped (`allowed: true`, both optional fields
+         * omitted). Otherwise `outputTokens = maxTokens (if > 0) else
+         * min(4096, window / 8, maxOutputTokens ?: Int.MAX_VALUE)` and
+         * `allowed = inputTokens + outputTokens <= window`. The host throws
+         * `AppTextException(error_context_budget, input, output, window)` when
+         * `!allowed`.
+         */ fun `requestBudgetVerdict`(`inputTokens`: kotlin.Long, `maxTokens`: kotlin.Int?, `contextWindow`: kotlin.Int?, `maxOutputTokens`: kotlin.Int?): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_request_budget_verdict(
+
+
+        FfiConverterLong.lower(`inputTokens`),
+        FfiConverterOptionalInt.lower(`maxTokens`),
+        FfiConverterOptionalInt.lower(`contextWindow`),
+        FfiConverterOptionalInt.lower(`maxOutputTokens`),_status)
 }
     )
     }
@@ -14612,6 +15213,55 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
 
         FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Canonicalize one public page URL (`SearchAugmentation.publicPage`).
+         *
+         * Exported as `publicUrl` so the Kotlin production source no longer mentions
+         * the retired `publicPage` helper (the ownership double-implementation probe
+         * keeps the old symbol out of `app/src/main`).
+         */ fun `publicUrl`(`raw`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_public_url(
+
+
+        FfiConverterString.lower(`raw`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Compose one turn's shared tool/request policy from the host's route
+         * snapshot, explicit protocol, question and intent flags. `None` only for a
+         * malformed request or an unknown `apiStyle`.
+         */ fun `turnToolPolicyPlan`(`requestJson`: kotlin.String): TurnToolPolicyPlan? {
+            return FfiConverterOptionalTypeTurnToolPolicyPlan.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_turn_tool_policy_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * First six public URLs in free text for `SearchAugmentation.registerLinks`
+         * (`explicitWebLink` + trailing `.,。，` trim), deduped in first-seen order.
+         */ fun `webCandidateUrls`(`text`: kotlin.String): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_web_candidate_urls(
+
+
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

@@ -12,7 +12,9 @@ use chat_core::model_catalog as core_catalog;
 pub mod conversation_rules;
 pub mod conversation_runtime;
 pub mod deepseek_archive;
+pub mod import_policy;
 pub mod model_registry;
+pub mod net_policy;
 pub mod own_backup;
 pub mod settings;
 pub mod p13_states;
@@ -20,6 +22,7 @@ pub mod p13_voice;
 pub mod p13_content;
 pub mod p13_sync;
 pub mod share_export;
+pub mod turn_policy;
 
 /// Ordered model IDs plus their advertised capabilities.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

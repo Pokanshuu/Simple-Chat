@@ -92,21 +92,14 @@ RUST_CRATE_DIRS = {
 # Adding a genuinely new PENDING file requires an explicit, justified edit of
 # this block in the same PR (the lead owns it); never raise it from CI.
 # ---------------------------------------------------------------------------
-PENDING_BUDGET = 32
+PENDING_BUDGET = 24
 
 PENDING_BASELINE = frozenset(
     {
-        "app/src/main/java/com/simplechat/app/data/Backup.kt",
         "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryConversations.kt",
         "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryExport.kt",
-        "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryImportSessions.kt",
         "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryShared.kt",
-        "app/src/main/java/com/simplechat/app/data/ConversationTitle.kt",
-        "app/src/main/java/com/simplechat/app/data/Pricing.kt",
         "app/src/main/java/com/simplechat/app/data/archive/DeepSeekArchive.kt",
-        "app/src/main/java/com/simplechat/app/net/NetworkErrors.kt",
-        "app/src/main/java/com/simplechat/app/net/RequestBudget.kt",
-        "app/src/main/java/com/simplechat/app/net/SearchAugmentation.kt",
         "app/src/main/java/com/simplechat/app/net/SearchConsistency.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/AutoReadAloud.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt",
@@ -126,7 +119,6 @@ PENDING_BASELINE = frozenset(
         "app/src/main/java/com/simplechat/app/ui/chat/SpeechChunks.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/TextChunks.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/TextLayoutCore.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/TurnToolPolicy.kt",
         "app/src/main/java/com/simplechat/app/ui/settings/SettingsProfileNames.kt",
     }
 )

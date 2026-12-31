@@ -2,8 +2,8 @@
 
 Rust 共享核心 + 原生前端：Android 使用 Kotlin + Compose，iOS 使用 SwiftUI + UniFFI 生成的 Swift 绑定。
 
-- Android 已通过构建、全量 JVM 与 API29 设备回归；iOS 资产已就绪但**尚未编译/验收**，继续开发请直接看 [docs/IOS.md](docs/IOS.md)。
-- 架构、边界与验证证据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；文件规模见 [docs/FILE-SIZE.md](docs/FILE-SIZE.md)。专题文档：设置信息架构 [docs/SETTINGS-IA.md](docs/SETTINGS-IA.md)、API 配置动线 [docs/API-CONFIG-FLOW.md](docs/API-CONFIG-FLOW.md)、上下文统计口径 [docs/CONTEXT-STATS.md](docs/CONTEXT-STATS.md)、工具开关与上下文稳定性 [docs/TOOLS-CONTEXT.md](docs/TOOLS-CONTEXT.md)、高频控制实时生效 [docs/LIVE-CONTROLS.md](docs/LIVE-CONTROLS.md)、共享规则归属审计 [docs/SHARED-RULES.md](docs/SHARED-RULES.md)、复制对话 [docs/DUPLICATE-CONVERSATION.md](docs/DUPLICATE-CONVERSATION.md)、Chatbox 导入 [docs/CHATBOX-BACKUP.md](docs/CHATBOX-BACKUP.md)、侧滑动效 [docs/REVEAL-MOTION.md](docs/REVEAL-MOTION.md)。
+- Android 已通过构建、全量 JVM（237 suites / 2655 tests）与 API29 22 套设备回归；iOS 资产（230 顶层导出 / 31 record、文档、Swift 冒烟样例与契约脚本）已就绪但**尚未在 Mac 编译/验收**，继续开发请直接看 [docs/IOS.md](docs/IOS.md) 与 [docs/IOS-PORT-PLAN.md](docs/IOS-PORT-PLAN.md)。
+- 架构、边界与验证证据见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；文件规模见 [docs/FILE-SIZE.md](docs/FILE-SIZE.md)。专题文档：iOS 移植 [docs/IOS-PORT-PLAN.md](docs/IOS-PORT-PLAN.md)、共享规则归属 [docs/SHARED-RULES.md](docs/SHARED-RULES.md) / [docs/SHARED-RULE-OWNERSHIP.md](docs/SHARED-RULE-OWNERSHIP.md)、错误/预算策略 [docs/ERROR-POLICY.md](docs/ERROR-POLICY.md)、回合工具策略 [docs/TURN-POLICY.md](docs/TURN-POLICY.md)、导入冲突 [docs/IMPORT-CONFLICT.md](docs/IMPORT-CONFLICT.md)、标题生成 [docs/TITLE-GENERATION.md](docs/TITLE-GENERATION.md)、平板设置与导航栏 [docs/TABLET-SETTINGS.md](docs/TABLET-SETTINGS.md)、设置信息架构 [docs/SETTINGS-IA.md](docs/SETTINGS-IA.md)、API 配置动线 [docs/API-CONFIG-FLOW.md](docs/API-CONFIG-FLOW.md)、上下文统计口径 [docs/CONTEXT-STATS.md](docs/CONTEXT-STATS.md)、工具开关与上下文稳定性 [docs/TOOLS-CONTEXT.md](docs/TOOLS-CONTEXT.md)、高频控制实时生效 [docs/LIVE-CONTROLS.md](docs/LIVE-CONTROLS.md)、自有备份 [docs/OWN-BACKUP.md](docs/OWN-BACKUP.md)、模型目录 [docs/MODEL-CATALOG.md](docs/MODEL-CATALOG.md)、DeepSeek 导入 [docs/DEEPSEEK-IMPORT.md](docs/DEEPSEEK-IMPORT.md)、工具契约 UX [docs/TOOLS-CONTRACT-UX.md](docs/TOOLS-CONTRACT-UX.md)、复制对话 [docs/DUPLICATE-CONVERSATION.md](docs/DUPLICATE-CONVERSATION.md)、Chatbox 导入 [docs/CHATBOX-BACKUP.md](docs/CHATBOX-BACKUP.md)、侧滑动效 [docs/REVEAL-MOTION.md](docs/REVEAL-MOTION.md)。
 
 ## 目录
 
@@ -16,9 +16,9 @@ Rust 共享核心 + 原生前端：Android 使用 Kotlin + Compose，iOS 使用 
 | `bindings/kotlin` / `bindings/swift` | UniFFI 生成并入库的绑定（勿手改） |
 | `app/`、`android-app/` | Android Kotlin + Compose 应用与 Gradle 工程 |
 | `ios/` | SwiftUI 冒烟样例与接入说明 |
-| `scripts/` | 绑定生成、XCFramework 构建、核心边界与 UI 守卫、图标导入 |
+| `scripts/` | 绑定生成、XCFramework 构建、核心边界/UI/共享规则归属/iOS 契约检查、图标导入 |
 | `artwork/` | 图标 SVG 源与 Lucide 许可 |
-| `docs/` | 架构、iOS 开发、文件规模，以及设置/API/上下文/工具/共享规则归属/复制对话/Chatbox 导入/侧滑动效等专题文档 |
+| `docs/` | 架构、iOS 移植计划、文件规模，以及错误/预算、回合策略、导入冲突、标题生成、平板设置/导航栏、设置/API/上下文/工具/共享规则归属/备份/导入/复制对话/侧滑动效等专题文档 |
 
 ## 快速开始（Android / Windows 或 macOS）
 
@@ -38,6 +38,8 @@ macOS/Linux 把 `$env:JAVA_HOME=...` 换成 `export JAVA_HOME=...`，把 `.\grad
 
 - 绑定漂移检查：`bash scripts/gen-bindings.sh --check`（Git Bash / macOS）
 - 核心纯度/边界：`python scripts/check_core_boundaries.py`、`python scripts/check_native_ui_guards.py`
+- 共享规则归属（当前 0 双实现告警）：`python scripts/check_shared_rule_ownership.py --strict-duplicates`；自测 `python scripts/tests/test_check_shared_rule_ownership.py`
+- iOS 静态契约：`python scripts/check_ios_smoke_contract.py`（无需 Mac）
 - iOS：安装 Xcode 与 Apple targets 后见 [docs/IOS.md](docs/IOS.md)
 
 ## 架构约束

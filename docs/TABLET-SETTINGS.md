@@ -348,7 +348,8 @@ lead 在模拟器统一验收，结论：**平板悬浮设置通过**（单栏 R
   Activity 重建会清空（重建发生在保存中的概率极低）；`serviceBack` 重建后由服务页
   `DisposableEffect` 重新注册。
 - **状态栏图标对比度**：浮层模式下系统栏背后是压暗后的聊天/壁纸（与聊天页一致，
-  `ApplySystemBarAppearance` 未改）；面板本身已让出安全区，不会被系统栏遮挡。
+  `ApplySystemBarAppearance` 统一按 App 深浅重施）；面板本身已让出安全区，不会被系统栏遮挡。
+  底部导航栏叠出的浅色对比度带属于另一条链路（`DecorView` 的对比度兜底），根因与修复见 §10。
 - **底栏渐隐蒙版**：平板/宽屏下 `historyBody()` 多了一层 Offscreen 合成层，只在滚动内容
   这一层；行在底栏附近由不透明渐隐到透明，不再出现白带。`footerClearance` 变化（底栏
   测量/系统导航栏 inset/多选态）会触发重组重算蒙版高度。手机窄抽屉不启用（原渐变）。
@@ -381,3 +382,211 @@ lead 在模拟器统一验收，结论：**平板悬浮设置通过**（单栏 R
 - 未改：`SettingsPage` 枚举与 `parent` 表、`SettingsNavController`/`SettingsNavStateMachine`、
   `SettingsScreenDialogs`、`ChatScreen`/`RevealScaffold`/底部渐隐、`ServiceApiDialog` 保存逻辑、
   `strings.xml` / `values-en/strings.xml`（新文案只进独立 `strings_tablet_settings.xml`）。
+
+## 10. 系统导航栏沉浸修复（底部对比度带）
+
+### 10.1 现象与实测
+
+用户反馈「为什么导航栏没有沉浸」。复核既有模拟器截图（API 29、三键导航、2160×1600 @320dpi）
+可见：**浅色主题 + 壁纸**时，底部系统导航栏区域出现一条全宽浅色带（约 242,242,244）；
+同一时刻面板外侧、侧栏下方也被同一条带覆盖。对照样本：
+
+| 截图 | 条件 | 底部 y≈1596 像素 | 判断 |
+|---|---|---|---|
+| `artifacts/tablet-settings-wide-narrow.png` | 浅色 + 壁纸 + 平板双栏设置浮层 | 244（左）/ 242（中）/ 239（右） | **有白带** |
+| `artifacts/tablet-wide3.png` | 浅色 + 壁纸 + 聊天页 | 254 / 250 / 246 | **有白带** |
+| `artifacts/tablet-wide-wall2.png` | 浅色 + 壁纸 + 聊天页（较早一帧） | 壁纸原色 204/207/232 | 无 |
+| `artifacts/tablet-settings-single.png` | 浅色 + 壁纸 + 单栏浮层（竖屏） | 壁纸原色 120/120/136 | 无 |
+| `artifacts/nav-baseline-light.png` | 浅色 + 无壁纸 + 平板设置浮层 | 148（压暗聊天 127 × (1−0.42)） | 无（透明透出聊天） |
+| `artifacts/tablet-dark-settings.png` | 深色 + 平板设置浮层 | 7 | 无 |
+
+关键观察：
+
+- 带子正好占底部 96px = 48dp（三键导航栏高度），上沿在 y=1503/1504 是一条硬边
+  （`tablet-settings-wide-narrow.png` 在 y=1502 是压暗后的内容、y=1504 起变成 242~244），
+  不是设置面板/圆角/阴影/渐变（那些不会给出全宽 48dp 的恒定高度）。
+- **不是浮层铺底**：带子全宽覆盖面板外侧（x=100 处底层压暗聊天 131 → 244），
+  面板根本身为透明、`SettingsFloatingPanel` 没有全屏底色；聊天页同样会出带（`tablet-wide3.png`），
+  与是否打开设置无关。
+- **颜色可反推**：把带宽内像素与紧邻上方（同一 x）的底层颜色做 `out = a*255 + (1−a)*under`：
+  - x=900：under≈(122,115,133) → 0.902×255 + 0.098×122 ≈ 242；
+  - x=2100：under≈(96,127,110) → R ≈ 230 + 9.4 = 239；
+  - x=100：under≈(131,136,138) → R ≈ 243~244。
+  即 **90.2% 白（`0xE6FFFFFF`）** 叠在压暗后的壁纸/聊天上，不是主题表面色、也不是我们的 scrim
+  （我们的整屏 scrim 是纯黑 42%）。
+- 有壁纸时才明显：无壁纸时整页白底被 42% 黑压成 148，若带子存在会变成 ≈244，但实测为 148 →
+  那一刻对比度兜底是**关**的；深色同理（7）。说明这是一条**间歇性竞态**，只在某些时序下
+  `isNavigationBarContrastEnforced` 又变成 true。
+
+### 10.2 根因（framework / AndroidX 字节码核对）
+
+反编译模拟器镜像（`system-images/android-29/default/x86_64` 的 `framework.jar` + `framework-res.apk`）
+与工程实际依赖 `androidx.activity:activity:1.13.0`：
+
+1. **带子由 App 进程里的 `DecorView` 画**：
+   `DecorView.calculateNavigationBarColor()` 在
+   `mEnsureNavigationBarContrastWhenTransparent && resources.getBoolean(config_navBarNeedsScrim)`
+   且 `mNavigationBarColor` alpha=0、`SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR` 置位时返回
+   `0xE6FFFFFF`（`SCRIM_LIGHT`，AOSP 原文注释 “90% white”）；否则返回 `mNavigationBarColor`（透明）。
+   本镜像 `config_navBarNeedsScrim = true`。`PhoneWindow.setNavigationBarContrastEnforced(false)`
+   会立刻把字段写 false 并 `DecorView.updateColorViews()` 重算/隐藏该 color view。
+   `DecorView` 只在 `PhoneWindow.installDecor()`（读主题默认值；targetSdk≥29 默认 true）
+   或 `setNavigationBarContrastEnforced(true)` 时把这个字段设 true。
+2. **AndroidX 把兜底打开**：`EdgeToEdgeApi29.setUp`（API 29–34；API 35 的 `EdgeToEdgeApi35`
+   同样按 `nightMode` 设置）执行
+   `window.isNavigationBarContrastEnforced = (navigationBarStyle.nightMode == 0)`。
+   `SystemBarStyle.auto(...)` 的 `nightMode` 就是 0（`MODE_NIGHT_AUTO`），所以每次
+   `enableEdgeToEdge(默认或 auto 样式)` 都会**先打开**兜底；`SystemBarStyle.light/dark(...)`
+   的 nightMode 分别是 1/2，AndroidX 自己就会写 false。
+3. **旧实现依赖调用顺序**：`SystemBars.kt` 原来用 `auto(TRANSPARENT, TRANSPARENT, detectDarkMode)`
+   调 `enableEdgeToEdge`，随后再手写 `window.isNavigationBarContrastEnforced = false`。
+   单次调用结束时确实是 false，但这依赖「`enableEdgeToEdge` 之后必跑我们的 false」且之后
+   没有窗口重排/重建/重入把它改回 true；`onCreate` 里还有一次默认 `enableEdgeToEdge()`。
+   只要在配置/尺寸变化（清单声明了 `configChanges`，Activity 不重建）、窗口重新获焦、
+   重建首帧等时机有一次重排落在「auto 打开兜底」与「手写 false」之间/之后，浅色三键就会停在
+   90% 白带；深色兜底为 `0x801B1B1B`，叠在暗底上几乎不可见；无壁纸时是否出现取决于时序，
+   所以样本里有时无、有时有。
+4. **结论**：这是 **系统/AndroidX 对比度兜底的时序问题**，不是平板设置浮层、insets 或壁纸层
+   把底铺成了浅色；`RootScreen` 的浮层/scrim、`SettingsTabletPanel` 的透明外壳本身无需改视觉。
+
+### 10.3 修复
+
+`SystemBars.kt`：
+
+- 样式改为显式主题：`SystemBarStyle.light(TRANSPARENT, TRANSPARENT)` /
+  `SystemBarStyle.dark(TRANSPARENT)`（`transparentBar(dark)`）。AndroidX 自己就不会打开
+  导航栏对比度兜底；系统栏颜色仍全透明、图标明暗仍跟 App 深浅。API <29 继续保留
+  `LegacyLightScrim/LegacyDarkScrim` 的导航栏遮罩，但同样按 App 深浅显式选 `light()/dark()`。
+- 保留显式 `isStatusBarContrastEnforced = false`、`isNavigationBarContrastEnforced = false`
+  与 `navigationBarDividerColor = TRANSPARENT`（不再依赖调用顺序）。
+- 重施时机从「重组 + ON_RESUME」扩展为：
+  - `SideEffect`：主题/重组变化；
+  - `LaunchedEffect(configuration, 导航栏 insets)`：旋转 / `wm size` / 密度 / 分屏 /
+    三键↔手势 / 导航栏显隐（故意只看 `WindowInsets.navigationBars`，不看会随 IME 动画
+    逐帧变化的 `safeDrawing`）；
+  - `ON_RESUME` 与 `decorView.post` 一帧兜底（保留原机制）；
+  - `ViewTreeObserver.OnWindowFocusChangeListener`：全屏 Dialog / 系统面板 / IME 收起、
+    窗口重新拿回焦点后再校一次；
+  - 新增 `ReassertSystemBarAppearance(key)`：`RootScreen` 在 `route to settingsMode`
+    变化（平板单栏/双栏、打开/关闭设置浮层、收藏页）时补一次；`LaunchedEffect` 只在 key
+    变化时跑，不随聊天流式更新每帧调用；
+  - 新增 `applyInitialSystemBarAppearance(activity)`：`MainActivity.onCreate` 在 `setContent`
+    之前就用同一套显式透明样式（替换默认 `enableEdgeToEdge()`），从窗口创建到首帧不再有
+    「auto 打开兜底、随后才关」的空档；初始深浅先跟系统 `uiMode`，首帧组合后由
+    `ApplySystemBarAppearance` 按 App 主题校准。
+- 布局侧不变：聊天/设置浮层/scrim 仍铺满到屏幕底部；设置面板继续用
+  `safeDrawing + imePadding` 让出安全区。`SettingsTabletPanel.kt` 未改。
+
+### 10.4 验收矩阵与判据
+
+设备：API 29 模拟器、三键导航（再切手势导航验证一次）；`wm size 2160x1600`、`wm density 320`。
+浅 / 深 × 有壁纸 / 无壁纸 × {聊天、平板设置单栏（600–839dp）、双栏（≥840dp）、手机全屏设置}，
+每个状态截图读取底部 48dp 区域：
+
+- 期望：**没有任何 48dp 全宽恒定浅/深色带**；底部像素必须等于其正上方底层在该处的颜色
+  （透出壁纸 / 透出压暗后的聊天 / 深色下为深色底），上沿 y≈1504 前后连续（与壁纸/压暗内容
+  的渐变一致），不出现 `0xE6FFFFFF` 合成值；导航栏图标仍按 App 深浅反色。
+- 另外验证：顶栏全宽、壁纸延伸进常驻侧栏、右侧大纲覆盖层、返回后热重排（HOME 再回来）、
+  旋转 / `wm size` 变化、三键↔手势切换、打开关闭键盘后底部仍无带。
+- 实测环境：`emulator-5554`（API 29，`com.simplechat.rust` P1 包，含本修复）、`adb root`；
+  横屏 `wm size 2160x1600` + `wm density 320`（1080×800dp → 双栏），竖屏 `1600x2160@320`
+  （800×1080dp → 单栏），手机 `wm size reset; wm density reset`（物理 1080×2160@440，393dp）。
+  壁纸用 `/sdcard/Pictures/wallpaper-test.png`（与 7:09 出问题的截图同一张粉紫圆环壁纸），
+  在 App 的「外观 → 主题、字体与壁纸」里通过系统相册选择并保存；无壁纸 = 在编辑器
+  「壁纸选项 → 移除壁纸」后保存。三键导航为默认；手势导航用
+  `cmd overlay enable com.android.internal.systemui.navbar.gestural`，验完
+  `cmd overlay disable` 回到三键（最终 `cmd overlay list` 仅 `threebutton` 为 `[x]`）。
+  每张截图用 PIL 取 `screencap` 原始 2160×1600 / 1600×2160 / 1080×2160 的底部 96px
+  （三键，48dp）或底部手势区，与紧邻上方同一 x 的底层颜色比较。截图均在 `artifacts/nav33-*.png`。
+
+#### 修复前后 A/B（同一底层、同一时刻的像素）
+
+旧带子用 7:09 的既有截图（旧构建），新图为本轮实测：
+
+| 位置 | 旧：`tablet-settings-wide-narrow.png`（浅+壁纸+双栏设置） | 新：`nav33-tablet-two-light-wall-settings.png`（同状态） |
+|---|---|---|
+| y=1500, x=100 | (115,127,131) | (115,127,131) |
+| y=1500, x=900 | (122,116,132) | (122,116,132) |
+| y=1500, x=2100 | (96,127,110) | (96,127,110) |
+| **y=1504**（带内首行） | x=100 **(243,244,244)**；x=900 **(242,242,243)**；x=2100 **(239,242,241)** | x=100 (116,128,131)；x=900 (122,116,133)；x=2100 (96,127,110) |
+| y=1598, x=900 | (242,242,244) | (128,122,142) |
+| y=1598, x=2100 | (239,243,241) | (96,131,111) |
+
+→ 同一帧、同一底层颜色：旧构建在 y=1504 起整段被 `0xE6FFFFFF` 盖成 242~244；
+修复后 y=1504 直接延续 y=1500 的压暗壁纸，y=1598 只随壁纸渐变变化（本轮场景+壁纸/内容
+与旧截图略有 1–3 像素的自然差异，底层一致）。
+
+#### 修复后实测（全部无白带）
+
+判据：底部导航栏区域每个采样点的颜色与紧邻上方（壁纸/压暗聊天）连续，无 48dp 全宽恒定浅带；
+下表为各状态底部末行（三键 y=1598 横屏 / y=2158 竖屏手机）代表性读数：
+
+| 主题 | 壁纸 | 界面 | 截图 | 底部读数（示例） | 结果 |
+|---|---|---|---|---|---|
+| 浅 | 有 | 平板双栏设置 | `nav33-tablet-two-light-wall-settings.png` | y=1504→1598：x=900 (122,116,133)→(128,122,142)；x=2100 (96,127,110)→(96,131,111)；x=100 为壁纸 (142,107,125) | 透壁纸，无带 |
+| 浅 | 有 | 平板聊天 | `nav33-tablet-two-light-wall-chat.png` | y=1598：x=100 (245,185,216)，x=900 (220,210,245)，x=2100 (166,225,191)；与 y=1500 (198,218,225)/(210,199,228)/(166,219,190) 连续 | 透壁纸，无带 |
+| 浅 | 有 | 平板单栏设置（1600×2160） | `nav33-tablet-single-light-wall-settings.png` | y=2158：x=300 (131,125,143)，x=900 (120,120,136)，x=1500 (102,123,122)；y=2060→2158 连续 | 透壁纸，无带 |
+| 浅 | 有 | 平板单栏聊天 | `nav33-tablet-single-light-wall-chat.png` | y=2158：x=900 (206,207,235)，x=600 (221,244,247)，与 y=2064 (197,195,220)/(208,199,229) 连续 | 透壁纸，无带 |
+| 浅 | 有 | 手机聊天 | `nav33-phone-light-wall-chat.png` | y=2158：x=400 (217,209,241)，x=900 (192,208,224)；与 y=2064 (214,206,236)/(190,202,217) 连续 | 透壁纸，无带 |
+| 浅 | 有 | 手机全屏设置（Appearance） | `nav33-phone-compact-light-wall-settings.png` | y=2064..2158 均为 (245,246,248)（设置页自身不透明底），整页无带 | 页面铺到底，无带 |
+| 浅 | 有 | 手势导航 · 平板聊天 | `nav33-gesture-light-wall-chat.png` | y=1598：x=900 (217,207,241)，x=2100 (166,225,191)；底部仅手势横条 | 透壁纸，无带 |
+| 浅 | 有 | 手势导航 · 平板双栏设置 | `nav33-gesture-light-wall-settings.png` | y=1598：x=900 (126,120,140)，x=2100 (96,131,111)；面板外壁纸延续 | 透壁纸，无带 |
+| 浅 | 有 | 三键恢复后设置（切换后复测） | `nav33-restored-threebutton-settings.png` | y=1504→1598：x=900 (122,116,133)→(128,122,142) | 无带 |
+| 浅 | 无 | 平板双栏设置 | `nav33-tablet-two-light-nowall-settings.png` | y=1504..1598：x=1300 (141,141,141)→(148,148,148)，x=1700 同；为压暗聊天 148 | 透聊天，无带 |
+| 浅 | 无 | 平板聊天 | `nav33-tablet-two-light-nowall-chat.png` | y=1500 (242,242,242) → y=1598 (255,255,255) 页底渐变 | 透页底，无带 |
+| 浅 | 无 | 手机聊天 | `nav33-phone-light-nowall-chat.png` | y=2040 (246,246,246) → y=2158 (255,255,255) | 透页底，无带 |
+| 浅 | 无 | 手机全屏设置 | `nav33-phone-light-nowall.png` | y=2064..2158 均 (245,246,248) | 无带 |
+| 深 | 有 | 平板双栏设置 | `nav33-tablet-two-dark-wall-settings.png` | y=1504→1598：x=900 (28,23,37)→(29,24,40)；x=2100 (5,28,15)→(5,31,16) | 透壁纸，无带 |
+| 深 | 有 | 平板聊天 | `nav33-tablet-two-dark-wall-chat.png` | y=1598：x=900 (64,54,89)，x=2100 (10,69,35)；与 y=1500 (62,51,81)/(10,63,34) 连续 | 透壁纸，无带 |
+| 深 | 有 | 平板单栏设置 | `nav33-tablet-single-dark-wall-settings.png` | y=2158：x=600 (29,40,41)，x=900 (23,23,36)；y=2060→2158 连续 | 透壁纸，无带 |
+| 深 | 有 | 平板单栏聊天 | `nav33-tablet-single-dark-wall-chat.png` | y=2158：x=900 (51,51,79)，与 y=2064 (49,47,71) 连续 | 透壁纸，无带 |
+| 深 | 有 | 手机聊天 / 设置 | `nav33-phone-dark-wall-chat.png` / `nav33-phone-compact-dark-wall-settings.png` | 聊天 y=2158：x=540 (55,52,82)，x=900 (36,52,68)；设置 y=2064..2158 均 (21,21,23) | 无带 |
+| 深 | 无 | 平板双栏设置 | `nav33-tablet-two-dark-nowall-settings.png` | y=1504..1598：x=1300 (6,6,7)→(7,7,7)，x=1700 同 | 透暗底，无带 |
+| 深 | 无 | 平板聊天 | `nav33-tablet-two-dark-nowall-chat.png` | y=1500 (14,14,15) → y=1598 (15,15,16) | 无带 |
+| 深 | 无 | 手机聊天 / 设置 | `nav33-phone-dark-nowall-chat.png` / `nav33-phone-compact-dark-nowall-settings.png` | 聊天 y=2158 均 (15,15,16)；设置 y=2064..2158 均 (21,21,23) | 无带 |
+
+结论：本轮 20+ 张截图、四个主题/壁纸组合在平板双栏、平板单栏、平板聊天、手机聊天/全屏设置、
+三键/手势、旋转/改尺寸（2160×1600 ↔ 1600×2160 ↔ 1080×2160）后均**未见 `0xE6FFFFFF` 白带
+或 `0x801B1B1B` 暗带**；导航栏区域要么是压暗后的壁纸/聊天（平板浮层/聊天），要么是页面自身底色
+（手机全屏设置/无壁纸聊天，连续铺到底），图标明暗随 App 主题反色。
+
+#### 顶栏 / 壁纸侧栏 / 大纲覆盖层 / 生命周期复核
+
+- **顶栏全宽**：`nav33-tablet-two-light-wall-chat.png` 中顶栏横跨聊天区全宽（菜单在聊天区左缘、
+  朗读/新对话在屏幕右缘），与修复前 `tablet-wide3.png` 一致；未被导航栏/壁纸改动影响。
+- **壁纸延伸侧栏**：`nav33-tablet-two-light-wall-settings.png`、`nav33-tablet-two-light-wall-chat.png`
+  中壁纸在常驻侧栏与聊天区连续；两栏设置浮层外、面板下沿至屏幕底部也是同一张压暗壁纸，
+  侧栏底部（x=100..300）与聊天区（x=600..2100）在 y=1504 后保持各自壁纸色，无卡边/替换。
+- **右侧大纲覆盖层**：`nav33-tablet-light-wall-outline.png`（浅+壁纸，从页面中部右滑打开）：
+  右侧面板覆盖聊天区（x≈1490..2160，白 (245,246,248) 铺到底）、聊天区压暗（x=900,y=1400 为
+  (168,168,168)）、左侧常驻侧栏与壁纸保持原亮度（x=300,y=1598 为 (218,229,238)）；
+  y=1504 前后连续，底部无带。
+- **HOME → 重新前台（ON_RESUME）**：`nav33-after-resume-light-wall.png`（大纲保持打开）底部
+  与离开前一致，无带；点掉大纲后 `nav33-after-tap-outside.png` y=1598 x=900 (220,210,245)。
+- **旋转 / `wm size` 改动**：每次切换尺寸后 ≥1.2s 截的图（单栏↔双栏、平板↔手机）均无带，
+  `wm size reset; wm density reset` 后恢复 1080×2160@440、仅三键 overlay 启用，App 回到
+  浅色无壁纸聊天，底行 255（`nav33-restored-app.png`）。
+
+未覆盖/限制：
+
+- 未单独恢复旧 APK 做「旧构建现网复现」（旧带子用 7:09 既有截图 A/B；旧构建当时的
+  `SystemBars` 与当前相同，见 §10.2）；本轮验证的是修复后包在同等状态与更多时序下的结果。
+- 「打开关闭键盘」未作为独立截图项（lead 收尾要求不再扩展矩阵）；本轮已覆盖焦点/尺寸/导航模式
+  变化时 `resume`/config/insets/focus 四类重施路径。平板单栏的「无壁纸」未单列截图
+  （与双栏无壁纸共用同一 `ApplySystemBarAppearance`/`ReassertSystemBarAppearance` 路径）。
+- 以上均为模拟器 API 29 三键/手势实测；OEM（MIUI/HyperOS 等）三键自绘底色的极端情况见 §10.5。
+
+### 10.5 风险与降级
+
+- 显式 `light()/dark()` 只改变了 AndroidX 选择兜底的 `nightMode`，颜色与图标明暗跟原来
+  （auto + App 深浅）一致；API 26–28 的 legacy 遮罩行为保持不变。
+- 新增的重施都是幂等的窗口属性写入（非绘制路径）；焦点/insets 回调只在真正变化时触发，
+  `LaunchedEffect` 只在 key 变化时触发。若某厂商 ROM 在窗口重排时无视
+  `isNavigationBarContrastEnforced=false` 仍自绘三键导航底色，则 App 侧已无法覆盖该层
+  （DecorView 的 color view 在内容之上）；降级方案是保留系统栏底色为与页面一致的实色，
+  或隐藏导航栏（`WindowInsetsControllerCompat.hide(navigationBars)` + 边缘滑动唤出），
+  但这会改变系统导航交互，不作为默认实现。
+- 本轮设备验证（§10.4）未出现残余白带；旧带子的竞态性质仍在：若未来某处代码/依赖再次调用
+  默认 `enableEdgeToEdge()`（auto 样式）且紧接着的窗口重排落在我们的重施之后，仍可能重现，
+  因此保持「`SystemBars.kt` 是唯一系统栏入口」的约定；新增入口需走
+  `applyInitialSystemBarAppearance` / `ApplySystemBarAppearance` / `ReassertSystemBarAppearance`。

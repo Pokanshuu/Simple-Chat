@@ -301,7 +301,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
     } else null
     val fetchThroughFlash: (suspend (String) -> AgentToolOutcome)? = if (!textOnly && route.officialFlash && imageToolEnabled &&
         webSession == null && pageUrls.isNotEmpty()) { raw ->
-        val url = com.simplechat.app.net.publicPage(raw)?.takeIf { it in pageUrls }
+        val url = com.simplechat.core.publicUrl(raw)?.takeIf { it in pageUrls }
         if (url == null) AgentToolOutcome(AgentToolStatus.BLOCKED, "Only public URLs supplied in the current request can be read.")
         else lookupThroughFlash(url, fetch = true)
     } else null

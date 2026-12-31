@@ -64,7 +64,7 @@ internal fun estimateToolContext(
         allowClientTools = true,
         imageGenerationAllowed = imageGenerationAllowed,
     )
-    val policy = resolveTurnToolPolicy(settings, route, apiStyle, intent)
+    val policy = resolveTurnToolPolicyPlan(settings, route, apiStyle, intent)
     val runtime = policy.runtimeState(webSwitchOn = webSwitchOn, textOnly = false)
     val request = buildJsonObject {
         put("op", "estimate")

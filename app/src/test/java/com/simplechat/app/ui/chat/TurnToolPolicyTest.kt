@@ -8,9 +8,11 @@ import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ImageGenerationIntent
 import com.simplechat.app.net.ModelCatalog
 import com.simplechat.app.net.ProviderKind
+import com.simplechat.core.turnToolPolicyPlan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,7 +30,7 @@ class TurnToolPolicyTest {
             providerId = "DEEPSEEK", baseUrl = "https://api.deepseek.com",
             modelId = "deepseek-flash", apiKey = "sk-test",
         )
-        val policy = resolveTurnToolPolicy(
+        val policy = resolveTurnToolPolicyPlan(
             settings(ProviderKind.DEEPSEEK, "deepseek-flash"), route, ApiStyle.ANTHROPIC, intent("你好"),
         )
 
@@ -59,7 +61,7 @@ class TurnToolPolicyTest {
             apiKey = "sk-test",
             searchApi = ServiceApiConfig(enabled = true, reuseChatKey = true, baseUrl = "https://gateway.example/v1"),
         )
-        val policy = resolveTurnToolPolicy(
+        val policy = resolveTurnToolPolicyPlan(
             settings(ProviderKind.CUSTOM, "custom-model"), route, ApiStyle.ANTHROPIC, intent("你好"),
         )
 
@@ -83,7 +85,7 @@ class TurnToolPolicyTest {
             apiKey = "sk-test",
             searchApi = ServiceApiConfig(enabled = true, reuseChatKey = true, baseUrl = "https://gateway.example/v1"),
         )
-        val policy = resolveTurnToolPolicy(
+        val policy = resolveTurnToolPolicyPlan(
             settings(ProviderKind.CUSTOM, "custom-model"), route, ApiStyle.ANTHROPIC,
             intent("你好", allow = false),
         )
@@ -104,7 +106,7 @@ class TurnToolPolicyTest {
         )
         val settings = settings(ProviderKind.CUSTOM, "gemini-2.5-flash-image")
 
-        val imageTurn = resolveTurnToolPolicy(
+        val imageTurn = resolveTurnToolPolicyPlan(
             settings, route, ApiStyle.ANTHROPIC, intent("帮我生成一张图片"),
         )
         assertNotNull(imageTurn.nativeImageAdapter)
@@ -116,7 +118,7 @@ class TurnToolPolicyTest {
         assertTrue(imageTurn.runtimeState(webSwitchOn = false, textOnly = false).imageConfigured)
         assertFalse(imageTurn.runtimeState(webSwitchOn = false, textOnly = false).imageExposed)
 
-        val textTurn = resolveTurnToolPolicy(settings, route, ApiStyle.ANTHROPIC, intent("你好"))
+        val textTurn = resolveTurnToolPolicyPlan(settings, route, ApiStyle.ANTHROPIC, intent("你好"))
         assertEquals(ImageGenerationIntent.NONE, textTurn.imageIntent)
         assertFalse(textTurn.nativeGeminiTurn)
         assertTrue("普通文本轮可以由模型自主决定是否调用生图函数", textTurn.imageToolEnabled)
@@ -129,7 +131,7 @@ class TurnToolPolicyTest {
             providerId = "CUSTOM", baseUrl = "https://gateway.example/v1", modelId = "custom-model", apiKey = "sk-test",
             imageGenApi = ImageGenConfig(enabled = true, modelId = "image-model", apiKeyEncrypted = "x"),
         )
-        val policy = resolveTurnToolPolicy(
+        val policy = resolveTurnToolPolicyPlan(
             settings(ProviderKind.CUSTOM, "custom-model"), route, ApiStyle.OPENAI, intent("你好"),
         )
 
@@ -145,9 +147,9 @@ class TurnToolPolicyTest {
             apiKey = "sk-test", imageGenApi = ImageGenConfig(enabled = true, modelId = "image-model", apiKeyEncrypted = "x"),
         )
         val settings = settings(ProviderKind.CUSTOM, "custom-model")
-        val allowed = resolveTurnToolPolicy(settings, route, ApiStyle.OPENAI, TurnIntentContext("你好", false, false))
+        val allowed = resolveTurnToolPolicyPlan(settings, route, ApiStyle.OPENAI, TurnIntentContext("你好", false, false))
         assertTrue(allowed.imageToolEnabled)
-        val frozenOut = resolveTurnToolPolicy(
+        val frozenOut = resolveTurnToolPolicyPlan(
             settings, route, ApiStyle.OPENAI,
             TurnIntentContext("你好", false, false, imageGenerationAllowed = false),
         )
@@ -161,12 +163,12 @@ class TurnToolPolicyTest {
             apiKey = "sk-test",
         )
         val settings = settings(ProviderKind.CUSTOM, "gpt-5-search-api")
-        val automatic = resolveTurnToolPolicy(settings, route, ApiStyle.OPENAI, TurnIntentContext("你好", false, false))
+        val automatic = resolveTurnToolPolicyPlan(settings, route, ApiStyle.OPENAI, TurnIntentContext("你好", false, false))
         assertTrue(automatic.automaticSearch)
         assertTrue(automatic.runtimeState(webSwitchOn = false, textOnly = false).automaticSearchEnabled)
 
         // 同一模型换到 Responses 协议后不再是自动搜索路由；下一条立即按新路由计算。
-        val responses = resolveTurnToolPolicy(
+        val responses = resolveTurnToolPolicyPlan(
             settings, route, ApiStyle.OPENAI_RESPONSES, TurnIntentContext("你好", false, false),
         )
         assertFalse(responses.automaticSearch)
@@ -177,7 +179,7 @@ class TurnToolPolicyTest {
             providerId = "CUSTOM", baseUrl = "https://api.openai.com/v1", modelId = "gpt-5.4",
             apiKey = "sk-test",
         )
-        val manual = resolveTurnToolPolicy(
+        val manual = resolveTurnToolPolicyPlan(
             settings(ProviderKind.CUSTOM, "gpt-5.4"), manualRoute, ApiStyle.OPENAI_RESPONSES,
             TurnIntentContext("你好", false, false),
         )
@@ -185,5 +187,113 @@ class TurnToolPolicyTest {
         assertEquals(AgentSearchRoute.RESPONSES_NATIVE, manual.searchRoute)
         assertTrue(manual.runtimeState(webSwitchOn = true, textOnly = false).nativeSearchEnabled)
         assertFalse(manual.runtimeState(webSwitchOn = false, textOnly = false).nativeSearchEnabled)
+    }
+
+    @Test
+    fun `官方 Flash 的图片工具与独立搜索组合矩阵由 FFI 统一给出`() {
+        val flashSettings = settings(ProviderKind.DEEPSEEK, "deepseek-flash")
+        val baseRoute = StoredSettings(
+            providerId = "DEEPSEEK", baseUrl = "https://api.deepseek.com",
+            modelId = "deepseek-flash", apiKey = "sk-test",
+            imageGenApi = ImageGenConfig(enabled = true, modelId = "image-model"),
+        )
+        val bridge = resolveTurnToolPolicyPlan(
+            flashSettings, baseRoute, ApiStyle.ANTHROPIC, TurnIntentContext("你好", false, false),
+        )
+        assertEquals(AgentSearchRoute.FLASH_BRIDGE, bridge.searchRoute)
+        assertTrue(bridge.imageRouteAvailable)
+        assertTrue(bridge.imageToolEnabled)
+        assertTrue(bridge.officialFlash)
+
+        // 独立搜索配置可用时，图片工具保留，搜索路由改为 INDEPENDENT。
+        val independentRoute = baseRoute.copy(
+            searchApi = ServiceApiConfig(
+                enabled = true, reuseChatKey = true, baseUrl = "https://api.deepseek.com",
+            ),
+        )
+        val independent = resolveTurnToolPolicyPlan(
+            flashSettings, independentRoute, ApiStyle.ANTHROPIC, TurnIntentContext("你好", false, false),
+        )
+        assertEquals(AgentSearchRoute.INDEPENDENT, independent.searchRoute)
+        assertTrue(independent.imageToolEnabled)
+
+        // 冻结快照不允许生图工具时回到 FLASH_NATIVE。
+        val frozen = resolveTurnToolPolicyPlan(
+            flashSettings, baseRoute, ApiStyle.ANTHROPIC,
+            TurnIntentContext("你好", false, false, imageGenerationAllowed = false),
+        )
+        assertFalse(frozen.imageToolEnabled)
+        assertEquals(AgentSearchRoute.FLASH_NATIVE, frozen.searchRoute)
+        assertTrue(frozen.officialFlash)
+    }
+
+    @Test
+    fun `readablePageUrls 经 FFI 保留前 6 个、尾标点裁剪、去重与 hasUrl 语义`() {
+        val route = StoredSettings(
+            providerId = "CUSTOM", baseUrl = "https://gateway.example/v1",
+            modelId = "custom-model", apiKey = "sk-test",
+        )
+        val custom = settings(ProviderKind.CUSTOM, "custom-model")
+        val question = "https://a.example.com/1). https://b.example.com/2）。 " +
+            "https://c.example.com/3， https://d.example.com/4. " +
+            "https://e.example.com/5) https://f.example.com/6） https://g.example.com/7"
+        val policy = resolveTurnToolPolicyPlan(custom, route, ApiStyle.ANTHROPIC, intent(question))
+        assertTrue(policy.hasUrl)
+        assertEquals(
+            listOf(
+                "https://a.example.com/1",
+                "https://b.example.com/2",
+                "https://c.example.com/3",
+                "https://d.example.com/4",
+                "https://e.example.com/5",
+                "https://f.example.com/6",
+            ),
+            policy.readablePageUrls.toList(),
+        )
+
+        // 前 6 个全部无效时，第 7 个也不会被提升；hasUrl 仍由正则命中。
+        val invalidFirst = List(6) { "https://localhost/$it" }.joinToString(" ") +
+            " https://good.example.com/x"
+        val filtered = resolveTurnToolPolicyPlan(custom, route, ApiStyle.ANTHROPIC, intent(invalidFirst))
+        assertTrue(filtered.hasUrl)
+        assertTrue(filtered.readablePageUrls.isEmpty())
+
+        // 规范化后相同的链接只保留首次出现（fragment 被去掉、host 小写）。
+        val deduped = resolveTurnToolPolicyPlan(
+            custom, route, ApiStyle.ANTHROPIC,
+            intent("https://A.example.com/x#one https://a.example.com/x#two https://A.example.com/x"),
+        )
+        assertEquals(listOf("https://a.example.com/x"), deduped.readablePageUrls.toList())
+    }
+
+    @Test
+    fun `turnToolPolicyPlan FFI 输出完整字段并对非法请求返回 null`() {
+        val plan = requireNotNull(
+            turnToolPolicyPlan(
+                """{"providerId":"DEEPSEEK","baseUrl":"","modelId":"deepseek-v4.1-flash","apiStyle":"ANTHROPIC","apiStyleId":"AUTO","question":"看 https://Example.COM/a). 和 https://localhost/x"}""",
+            ),
+        )
+        assertEquals("ANTHROPIC", plan.apiStyle)
+        assertEquals("https://api.deepseek.com", plan.baseUrl)
+        assertEquals("deepseek-flash", plan.wireModelId)
+        assertEquals("NONE", plan.imageIntent)
+        assertNull(plan.nativeImageAdapter)
+        assertFalse(plan.imageRouteAvailable)
+        assertFalse(plan.nativeGeminiTurn)
+        assertFalse(plan.automaticSearch)
+        assertFalse(plan.imageToolEnabled)
+        assertEquals("FLASH_NATIVE", plan.searchRoute)
+        assertTrue(plan.officialDeepseek)
+        assertTrue(plan.officialFlash)
+        assertTrue(plan.flashExtensions)
+        assertTrue(plan.hasUrl)
+        assertEquals(listOf("https://example.com/a"), plan.readablePageUrls)
+        assertTrue(plan.allowClientSession)
+
+        // 缺省 intent 字段按旧数据类默认（允许客户端工具）；非法 apiStyle/JSON 一律拒绝。
+        val defaults = requireNotNull(turnToolPolicyPlan("""{"apiStyle":"ANTHROPIC"}"""))
+        assertTrue(defaults.allowClientSession)
+        assertNull(turnToolPolicyPlan("""{"apiStyle":"BOGUS"}"""))
+        assertNull(turnToolPolicyPlan("not json"))
     }
 }

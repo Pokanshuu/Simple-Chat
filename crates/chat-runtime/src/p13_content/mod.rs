@@ -41,6 +41,7 @@ pub mod favorite_content;
 pub mod image_listing;
 pub mod image_request;
 pub mod image_response;
+pub mod import_policy;
 pub mod message_tree_query;
 pub mod message_trash;
 pub mod own_backup;

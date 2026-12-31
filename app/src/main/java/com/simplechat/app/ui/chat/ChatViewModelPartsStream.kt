@@ -133,7 +133,7 @@ internal fun ChatViewModel.startStreamImpl(
     val explicitReference = mentionsRecentGeneratedImage(latestQuestion)
     val previousImage = latestUser?.let { recentGeneratedImage(messages, it.id, explicitReference) }
     val attachedImages = latestUser?.attachments.orEmpty().filter { it.isImage }
-    val toolPolicy = resolveTurnToolPolicy(
+    val toolPolicy = resolveTurnToolPolicyPlan(
         settings = settings,
         route = stored,
         apiStyle = apiStyle,

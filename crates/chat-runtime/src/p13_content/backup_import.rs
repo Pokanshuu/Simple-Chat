@@ -28,11 +28,18 @@ pub struct FreshCompactionRef {
     pub through_message_id: String,
 }
 
+/// Prefix applied to every non-blank id when a conversation is re-keyed:
+/// `<newId>#`. Shared by the batch reference helpers below and by the P1-3
+/// import plan's streaming remap (`import_policy::RemapPlan::prefix`).
+pub fn remap_prefix(new_id: &str) -> String {
+    format!("{new_id}#")
+}
+
 fn remap(new_id: &str, old: &str) -> String {
     if old.trim().is_empty() {
         String::new()
     } else {
-        format!("{new_id}#{old}")
+        format!("{}{}", remap_prefix(new_id), old)
     }
 }
 

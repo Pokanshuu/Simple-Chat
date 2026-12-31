@@ -109,6 +109,7 @@ import com.simplechat.app.ui.onboarding.OnboardingScreen
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.GlassForeground
+import com.simplechat.app.ui.theme.ReassertSystemBarAppearance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 
@@ -245,6 +246,12 @@ internal fun ChatRootContent(
         ShellRoute.ImageSettings -> Route.IMAGE_SETTINGS
         ShellRoute.ApiSettings -> Route.API_SETTINGS
     }
+    /*
+     * 路由 / 平板浮层形态切换时再校一次系统栏透明：浮层常驻挂载、只改 alpha，
+     * 不一定会触发 insets / resume / 重组里的系统栏重施（见 SystemBars.kt）。
+     * LaunchedEffect 只在 key 真正变化时跑一次，不随聊天流式更新每帧调用。
+     */
+    ReassertSystemBarAppearance(key = route to settingsMode)
     val searchMode = shellState.searchMode
     val pinnedGroupExpanded = shellState.pinnedGroupExpanded
     val readingSearchResult = shellState.readingSearchResult

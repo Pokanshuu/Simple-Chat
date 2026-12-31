@@ -24,8 +24,29 @@ object TokenEstimate {
     // The UTF-16 weighting rule lives in Rust (`chat-runtime::p13_content::token_weight`)
     // and is reached through the generated UniFFI binding; there is no Kotlin fallback.
     internal fun weight(text: String): Long {
-        return tokenWeight(text).also { check(it >= 0) }
+        // The rule itself stays in Rust: per-UTF-16-unit weights are additive, so long
+        // strings can be sent in code-point-aligned chunks. That caps the transient UTF-8
+        // buffer allocated by UniFFI's string converter (a single multi-MB passage used to
+        // OOM on small-heap devices during context stats/auto-compaction).
+        if (text.length <= WEIGHT_CHUNK) {
+            return tokenWeight(text).also { check(it >= 0) }
+        }
+        var total = 0L
+        var start = 0
+        while (start < text.length) {
+            var end = minOf(start + WEIGHT_CHUNK, text.length)
+            if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) {
+                end -= 1
+            }
+            val part = tokenWeight(text.substring(start, end))
+            check(part >= 0)
+            total += part
+            start = end
+        }
+        return total
     }
+
+    private const val WEIGHT_CHUNK = 16_384
 
     // Rounding (including the "non-zero weight => at least 1" floor) is a shared
     // rule in Rust (`chat-runtime::p13_content::context_stats::from_weight`);

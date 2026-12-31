@@ -3,10 +3,11 @@ package com.simplechat.app.net
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.StoredSettings
+import com.simplechat.core.publicUrl
+import com.simplechat.core.webCandidateUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal data class SearchAugmentation(
     val blocks: List<ReplyBlock> = emptyList(),
@@ -15,18 +16,6 @@ internal data class SearchAugmentation(
         if (reasoning.isNotEmpty()) add(ReplyBlock.Thinking(reasoning, startedAt = startedAt, endedAt = endedAt))
         if (answer.isNotEmpty()) add(ReplyBlock.Text(answer))
     }
-}
-
-
-private val explicitWebLink = Regex("https?://[^\\s<>\"）)]+", RegexOption.IGNORE_CASE)
-
-internal fun publicPage(raw: String): String? {
-    val url = raw.takeIf { it.length <= 2048 }?.toHttpUrlOrNull() ?: return null
-    val host = url.host.trimEnd('.')
-    if (url.username.isNotEmpty() || url.password.isNotEmpty() || '.' !in host || ':' in host ||
-        host.substringAfterLast('.').none { it in 'a'..'z' } ||
-        host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".onion")) return null
-    return url.newBuilder().fragment(null).build().toString()
 }
 
 
@@ -45,9 +34,10 @@ internal class WebResearchSession(
     private val candidates = linkedMapOf<String, String>()
     private val searched = linkedSetOf<String>()
     private val fetched = linkedSetOf<String>()
+    // URL 识别/规范化/最多 6 个候选的规则在 Rust `tool_policy::web_candidate_urls`；
+    // 这里只登记候选（网络抓取与重试仍留在 Kotlin）。
     private fun registerLinks(text: String) {
-        explicitWebLink.findAll(text).take(6).mapNotNull { publicPage(it.value.trimEnd('.', ',', '。', '，')) }
-            .forEach { candidates.putIfAbsent(it, "Link supplied by the user") }
+        webCandidateUrls(text).forEach { candidates.putIfAbsent(it, "Link supplied by the user") }
     }
     init {
         registerLinks(question)
@@ -86,7 +76,7 @@ internal class WebResearchSession(
             val found = results.take(config.count).mapNotNull { item ->
                 val result = item as? JsonObject ?: return@mapNotNull null
                 fun field(name: String) = (result[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                val url = publicPage(field("url")) ?: return@mapNotNull null
+                val url = publicUrl(field("url")) ?: return@mapNotNull null
                 WebSource(url, field("title").take(300), field("site_name").take(200), field("site_icon").take(2048),
                     field("snippet").take(500), field("date").take(80)).also {
                     if (sources.size < 30 || url in sources) addSource(it,
@@ -119,7 +109,7 @@ internal class WebResearchSession(
                 (blocks.lastOrNull() as? ReplyBlock.SearchResult)?.results.orEmpty().map { it.url }
             }
             IndependentFetchName -> {
-                val url = publicPage(value)?.takeIf { it in candidates }
+                val url = publicUrl(value)?.takeIf { it in candidates }
                     ?: return AgentToolOutcome(AgentToolStatus.BLOCKED, "Only public URLs provided by the user or returned by search can be read.")
                 fetch(url)
                 listOf(url)

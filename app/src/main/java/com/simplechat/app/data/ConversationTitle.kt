@@ -26,14 +26,6 @@ const val TITLE_MAX_CHARS = 20
  */
 fun titleSystemPrompt(): String = Res.get(R.string.prompt_title_system)
 
-/**
- * 各语言的**兜底标题**。
- *
- * 判"标题有没有被人改过"时两种都要认：会话可能建于中文界面、
- * 之后切到英文界面（或反过来），认不出来的后果是 AI 生成的标题永远盖不上去。
- */
-val AUTO_TITLES = setOf("新对话", "New chat")
-
 /** 这个标题还只是兜底值吗？是 → AI 生成的结果可以覆盖上去。 */
 fun isAutoTitle(title: String): Boolean = titleIsAuto(title)
 

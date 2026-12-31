@@ -1,5 +1,7 @@
 package com.simplechat.app.data
 
+import com.simplechat.core.pricingCost
+
 /**
  * 费用估算。
  *
@@ -8,27 +10,23 @@ package com.simplechat.app.data
  *
  * **只是估算**：换厂商、官方调价、或网关另计费时都会偏。UI 上必须写明，
  * 不能让用户以为这是账单金额。
+ *
+ * ### 职责边界（P2-6，见 docs/ERROR-POLICY.md）
+ *
+ * 单价、负值/缓存命中钳制与 [cost] 公式都在 Rust `chat-core::pricing`
+ * （经 `pricingCost` FFI）；这里只做薄适配。[format] 是平台展示格式，留 Kotlin。
  */
 object Pricing {
-
-    const val INPUT_CACHE_HIT_PER_MILLION = 0.50
-    const val INPUT_CACHE_MISS_PER_MILLION = 2.00
-    const val OUTPUT_PER_MILLION = 8.00
 
     /**
      * 用量的估算费用（元）。
      *
      * [cacheHitTokens] 为 null（服务端没报缓存字段）时全部输入按未命中价算 ——
-     * 宁可估高，也不假装知道哪部分命中了。
+     * 宁可估高，也不假装知道哪部分命中了。负的 token 数按 0 处理；缓存命中数
+     * 钳制在 `0..promptTokens`。规则与单测在 Rust `chat-core::pricing::cost`。
      */
-    fun cost(promptTokens: Int, completionTokens: Int, cacheHitTokens: Int?): Double {
-        val prompt = promptTokens.coerceAtLeast(0)
-        val hit = (cacheHitTokens ?: 0).coerceIn(0, prompt)
-        val miss = prompt - hit
-        return hit / 1_000_000.0 * INPUT_CACHE_HIT_PER_MILLION +
-            miss / 1_000_000.0 * INPUT_CACHE_MISS_PER_MILLION +
-            completionTokens.coerceAtLeast(0) / 1_000_000.0 * OUTPUT_PER_MILLION
-    }
+    fun cost(promptTokens: Int, completionTokens: Int, cacheHitTokens: Int?): Double =
+        pricingCost(promptTokens, completionTokens, cacheHitTokens)
 
     /** 金额文案：不足一分钱时多给两位小数，免得一堆 ¥0.00。 */
     fun format(yuan: Double): String =

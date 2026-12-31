@@ -43,7 +43,7 @@ internal class FileApiTextCache(private val context: Context, private val api: S
                 }
                 return Attachment(Attachment.Kind.TEXT, name, "text/plain", "", fileId = id, fileEndpoint = endpoint, fileAccount = account,
                     originalTextChars = content.length,
-                    originalBytes = content.toByteArray(Charsets.UTF_8).size.toLong())
+                    originalBytes = utf8ByteLength(content))
             }
             val prepared = attachments.map { attachment ->
                 if (attachment.kind == Attachment.Kind.TEXT && attachment.fileId == null && attachment.data.length >= config.longTextChars)
@@ -59,7 +59,47 @@ internal class FileApiTextCache(private val context: Context, private val api: S
     companion object {
         const val LONG_TEXT_CHARS = 16_000
         private const val CACHE_TTL_MS = 24L * 60 * 60 * 1000
-        fun fingerprint(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        /**
+         * SHA-256 over UTF-8 without materialising the entire byte array.
+         *
+         * Long user text can be hundreds of KB / a few MB; allocating `value.toByteArray()`
+         * at once is the difference between fitting and OOM on small-heap devices. Chunk on
+         * code-point boundaries so a surrogate pair is never split between updates.
+         */
+        fun fingerprint(value: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var start = 0
+            val chunk = 8 * 1024
+            while (start < value.length) {
+                var end = minOf(value.length, start + chunk)
+                if (end < value.length && value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) end--
+                if (end == start) end = minOf(value.length, start + 2)
+                digest.update(value.substring(start, end).toByteArray(Charsets.UTF_8))
+                start = end
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        /** UTF-8 byte count matching [String.toByteArray] without allocating the byte array. */
+        private fun utf8ByteLength(value: String): Long {
+            var index = 0
+            var bytes = 0L
+            while (index < value.length) {
+                val char = value[index]
+                bytes += when {
+                    char.code < 0x80 -> 1
+                    char.code < 0x800 -> 2
+                    char.isHighSurrogate() && index + 1 < value.length && value[index + 1].isLowSurrogate() -> {
+                        index++
+                        4
+                    }
+                    // Java/Kotlin's UTF-8 encoder replaces a lone surrogate with '?' (1 byte).
+                    char.isSurrogate() -> 1
+                    else -> 3
+                }
+                index++
+            }
+            return bytes
+        }
     }
 }

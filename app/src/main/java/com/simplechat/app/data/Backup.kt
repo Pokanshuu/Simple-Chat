@@ -4,13 +4,9 @@ import com.simplechat.app.db.CompactionEntity
 import com.simplechat.app.db.ConversationEntity
 import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
-import com.simplechat.core.backupFreshCompactionRefs
-import com.simplechat.core.backupFreshMessageRefs
-import com.simplechat.core.backupUniqueCopyTitle
 import com.simplechat.core.ownBackupRestorableCompactions
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
@@ -299,8 +295,14 @@ internal fun List<BackupCompaction>.restorable(messageIds: Set<String>): List<Ba
 /**
  * 导入策略。
  *
- * 三种**都只影响会话**：预设一律按 id 覆盖，从不清理 —— 那是用户长期积累的资产，
+ * 四种**都只影响会话**：预设一律按 id 覆盖，从不清理 —— 那是用户长期积累的资产，
  * 不该因为恢复一份备份就被删掉。
+ *
+ * 会话级冲突/合并决策（跳过、按 id/标题删除、改名换 id、同步原地替换、保护本次
+ * 已导入的会话、清理草稿/收藏/附件引用/压缩检查点）都在 Rust
+ * `p13_content::import_policy`，经 `planSessionImport` 导出；宿主只查询 DB 事实并
+ * 执行返回的计划（见 [ChatRepository.prepareConversation] 与 docs/IMPORT-CONFLICT.md）。
+ * 这里保留枚举只为 UI / 同步编排与 FFI 传 `mode.name`。
  */
 enum class ImportMode {
     /** 增量：本机已有这个会话（按 id 判定）就跳过，只补新数据。多设备汇总用。 */
@@ -328,67 +330,6 @@ enum class ImportMode {
      * 两条不同会话在同步里绝不能被当成同一条删掉。
      */
     SYNC_APPLY,
-}
-
-/**
- * 给导入 / 分叉出来的会话起一个不撞名的副本标题。纯函数，有单测。
- *
- * 顺序：原名 → 原名（副本）→ 原名（副本 2）→ …
- * 后缀文案由调用方给（[suffix] / [suffixN]），因为它要随界面语言变。
- */
-internal fun uniqueCopyTitle(
-    title: String,
-    taken: Set<String>,
-    suffix: String,
-    suffixN: (Int) -> String,
-): String {
-    // 本地化文案由调用方给；候选顺序（原名 → 副本 → 副本 2…）与撞名跳过在 Rust。
-    val candidates = buildList {
-        add(title)
-        add(title + suffix)
-        for (n in 2..taken.size + 2) add(title + suffixN(n))
-    }
-    return backupUniqueCopyTitle(
-        backupJson.encodeToString(candidates),
-        backupJson.encodeToString(taken.toList()),
-    ) ?: error("backupUniqueCopyTitle returned null")
-}
-
-@Serializable
-private data class FreshMessageRefDto(val id: String, val parentId: String, val versionGroup: String? = null)
-
-@Serializable
-private data class FreshCompactionRefDto(val id: String, val throughMessageId: String)
-
-/**
- * 换掉会话与**全部消息**的 id，父子引用同步重映射。
- *
- * 同名副本必须换 id：不换的话 `upsert` 会把原会话覆盖掉 —— 那正好变成"覆盖同名"，
- * 而用户选的是"两条都留着"。消息同理，主键是全局的。
- */
-internal fun BackupConversation.withFreshIds(newId: String): BackupConversation {
-    val freshMessages = backupFreshMessageRefs(
-        newId,
-        backupJson.encodeToString(messages.map { FreshMessageRefDto(it.id, it.parentId, it.versionGroup) }),
-    )?.let { backupJson.decodeFromString<List<FreshMessageRefDto>>(it) }
-        ?: error("backupFreshMessageRefs returned null")
-    val freshCompactions = backupFreshCompactionRefs(
-        newId,
-        backupJson.encodeToString(compactions.map { FreshCompactionRefDto(it.id, it.throughMessageId) }),
-    )?.let { backupJson.decodeFromString<List<FreshCompactionRefDto>>(it) }
-        ?: error("backupFreshCompactionRefs returned null")
-    return copy(
-        id = newId,
-        messages = messages.zip(freshMessages) { old, fresh ->
-            old.copy(id = fresh.id, parentId = fresh.parentId, versionGroup = fresh.versionGroup)
-        },
-        compactions = compactions.zip(freshCompactions) { old, fresh ->
-            old.copy(
-                id = fresh.id,
-                throughMessageId = fresh.throughMessageId,
-            )
-        },
-    )
 }
 
 /** 导入结果见 [ImportReport]（对账模型：声明数 / 导入数 / 失败原因）。 */

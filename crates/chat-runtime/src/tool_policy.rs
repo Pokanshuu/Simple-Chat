@@ -1,12 +1,419 @@
 //! Tool-runtime policy and live tool-history token accounting (Round 191).
 //!
-//! Kotlin keeps the request/settings resolution and JSON-to-string extraction,
-//! but Rust owns the runtime gate derivation (`runtimeState`) and the token
-//! accounting for the current turn's transient tool history.
+//! Rust owns the runtime gate derivation (`runtimeState`), the token accounting
+//! for the current turn's transient tool history, the whole-turn tool/request
+//! route composition (P1-1 `resolve_turn_tool_policy` / `turn_tool_policy_plan`)
+//! and the public-page URL rules (`public_page`, `readable_page_urls`,
+//! `web_candidate_urls`). Kotlin keeps only JSON-to-string extraction and the
+//! `TurnToolPolicy` DTO mapping.
 
 use chat_core::estimate_tokens;
+use chat_core::model_registry::{provider_default_base_url, ProviderKind, DEEPSEEK_FLASH};
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::json;
+use std::sync::OnceLock;
+use url::Url;
+
+use crate::agent_session_plan::{official_flash, search_api_configured};
+use crate::image_intent::{image_generation_intent, Intent};
+use crate::image_route::native_image_adapter;
+use crate::search_route::{resolve_search_route, uses_automatic_open_ai_search};
+use crate::settings_routing::{
+    effective_model_id, is_official_deepseek_endpoint, is_official_openai_endpoint, ApiStyle,
+};
+
+// ---------------------------------------------------------------------------
+// Public-page URL rules (P1-1)
+// ---------------------------------------------------------------------------
+
+/// `HttpLink` from `TurnToolPolicy.kt` / `AnthropicRequestBuilderParts1.kt`:
+/// `Regex("https?://[^\\s<>]+", IGNORE_CASE)`. Kotlin's `IGNORE_CASE` only
+/// folds ASCII and Java's default `\s` is ASCII-only, so the scheme is matched
+/// with explicit ASCII classes and whitespace is spelled out (`\s` in Rust
+/// would also split on Unicode whitespace such as NBSP).
+fn http_link() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(r"[hH][tT][tT][pP][sS]?://[^ \t\n\x0B\f\r<>]+")
+            .expect("valid http link regex")
+    })
+}
+
+/// `explicitWebLink` from `SearchAugmentation.kt`: it additionally excludes
+/// `"` and full-width `）` from a candidate token.
+fn explicit_web_link() -> &'static Regex {
+    static CELL: OnceLock<Regex> = OnceLock::new();
+    CELL.get_or_init(|| {
+        Regex::new(r#"[hH][tT][tT][pP][sS]?://[^ \t\n\x0B\f\r<>"）)]+"#)
+            .expect("valid explicit web link regex")
+    })
+}
+
+const READABLE_URL_TRAILING: [char; 6] = ['.', ',', '。', '，', ')', '）'];
+const WEB_CANDIDATE_TRAILING: [char; 4] = ['.', ',', '。', '，'];
+
+/// `SearchAugmentation.publicPage`: only http/https, no credentials, a dotted
+/// host whose final label contains an ASCII lowercase letter, never a
+/// `.localhost` / `.local` / `.internal` / `.onion` host, at most 2048 UTF-16
+/// code units, and the fragment removed. The rest of the URL is normalized
+/// like OkHttp's `HttpUrl` (scheme/host case, IDN punycode, default ports,
+/// path/query percent-encoding and dot-segment removal).
+pub fn public_page(raw: &str) -> Option<String> {
+    // Kotlin `String.length` counts UTF-16 code units, not scalar values.
+    if raw.encode_utf16().count() > 2048 {
+        return None;
+    }
+    // OkHttp trims only these ASCII whitespace characters at the two ends; the
+    // `url` crate would also trim every C0 control, turning e.g. a leading
+    // vertical tab or NUL into an accepted URL where OkHttp returns null.
+    let trimmed = raw.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C'));
+    if let Some(first) = trimmed.chars().next() {
+        if first.is_control() || first.is_whitespace() {
+            return None;
+        }
+    }
+    // OkHttp removes tab/LF/CR/FF inside the path and query, but rejects them
+    // in the scheme/authority. The `url` crate strips tab/LF/CR everywhere (so
+    // an invalid authority would be silently accepted) and encodes FF.
+    let authority_end = okhttp_authority_end(trimmed);
+    if trimmed[..authority_end]
+        .chars()
+        .any(|c| matches!(c, '\t' | '\n' | '\r' | '\x0C'))
+    {
+        return None;
+    }
+    let mut prepared: String = trimmed.chars().filter(|c| *c != '\x0C').collect();
+    // The `url` crate strips trailing C0 controls, whereas OkHttp percent-
+    // encodes trailing control characters that are part of the path. Protect
+    // them by encoding only the trailing ones before parsing.
+    let mut trailing_controls: Vec<char> = Vec::new();
+    while let Some(last) = prepared.chars().last() {
+        if (last as u32) < 0x20 {
+            prepared.pop();
+            trailing_controls.push(last);
+        } else {
+            break;
+        }
+    }
+    for control in trailing_controls.iter().rev() {
+        prepared.push_str(&format!("%{:02X}", *control as u32));
+    }
+    let mut url = Url::parse(&prepared).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    // OkHttp rejects port 0 (valid range is 1..=65535); the `url` crate parses
+    // it, so keep the same acceptance boundary.
+    if url.port() == Some(0) {
+        return None;
+    }
+    let raw_host = url.host_str()?;
+    // OkHttp rejects empty labels before any single trailing root dot
+    // (`example.com..`, `a..b`); the `url` crate accepts trailing double dots.
+    if raw_host.starts_with('.') || raw_host.contains("..") {
+        return None;
+    }
+    let host = raw_host.trim_end_matches('.');
+    if !url.username().is_empty()
+        || url.password().is_some_and(|password| !password.is_empty())
+        || !host.contains('.')
+        || host.contains(':')
+    {
+        return None;
+    }
+    let last_label = host.rsplit_once('.')?.1;
+    if !last_label.bytes().any(|byte| byte.is_ascii_lowercase()) {
+        return None;
+    }
+    if host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host.ends_with(".onion")
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    let rendered = url.to_string();
+    Some(encode_path_pipes(&rendered))
+}
+
+/// Byte index just past the scheme + authority prefix (for control validation).
+fn okhttp_authority_end(input: &str) -> usize {
+    let bytes = input.as_bytes();
+    let mut index = input.find(':').map(|colon| colon + 1).unwrap_or(0);
+    while index < bytes.len() && matches!(bytes[index], b'/' | b'\\') {
+        index += 1;
+    }
+    while index < bytes.len() && !matches!(bytes[index], b'/' | b'\\' | b'?' | b'#') {
+        index += 1;
+    }
+    index
+}
+
+/// OkHttp percent-encodes `|` in the path (`%7C`) while leaving it literal in
+/// the query; the `url` crate leaves it literal in both.
+fn encode_path_pipes(rendered: &str) -> String {
+    let Some(scheme_sep) = rendered.find("://") else {
+        return rendered.to_string();
+    };
+    let authority_start = scheme_sep + 3;
+    let path_end = rendered[authority_start..]
+        .find(['?', '#'])
+        .map(|offset| authority_start + offset)
+        .unwrap_or(rendered.len());
+    let Some(path_start) = rendered[authority_start..path_end]
+        .find('/')
+        .map(|offset| authority_start + offset)
+    else {
+        return rendered.to_string();
+    };
+    let path = &rendered[path_start..path_end];
+    if !path.contains('|') {
+        return rendered.to_string();
+    }
+    format!(
+        "{}{}{}",
+        &rendered[..path_start],
+        path.replace('|', "%7C"),
+        &rendered[path_end..]
+    )
+}
+
+/// `TurnToolPolicy.kt` `readablePageUrls`: only the first six regex matches are
+/// considered (before validity filtering), each trailing punctuation character
+/// is trimmed, then `public_page` decides; first occurrence order is kept.
+pub fn readable_page_urls(question: &str) -> Vec<String> {
+    collect_public_pages(http_link().find_iter(question).take(6), &READABLE_URL_TRAILING)
+}
+
+/// `SearchAugmentation.registerLinks`: first six `explicitWebLink` matches
+/// (again before filtering), trailing `.,。，` trimmed and `public_page` applied.
+pub fn web_candidate_urls(text: &str) -> Vec<String> {
+    collect_public_pages(
+        explicit_web_link().find_iter(text).take(6),
+        &WEB_CANDIDATE_TRAILING,
+    )
+}
+
+fn collect_public_pages<'a>(
+    matches: impl Iterator<Item = regex::Match<'a>>,
+    trailing: &[char],
+) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
+    for found in matches {
+        let raw = found.as_str().trim_end_matches(trailing);
+        if let Some(url) = public_page(raw) {
+            if !urls.contains(&url) {
+                urls.push(url);
+            }
+        }
+    }
+    urls
+}
+
+// ---------------------------------------------------------------------------
+// Whole-turn tool/request route composition (P1-1)
+// ---------------------------------------------------------------------------
+
+fn default_true() -> bool {
+    true
+}
+
+/// Image-generation settings subset used by `resolveTurnToolPolicy`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ImageGenApiInput {
+    pub enabled: bool,
+    pub model_id: String,
+    pub native_responses_enabled: bool,
+}
+
+/// Search-API settings subset (credentials are reduced to presence booleans by
+/// the host, so encrypted keys never cross the FFI boundary).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SearchApiInput {
+    pub enabled: bool,
+    pub reuse_chat_key: bool,
+    pub base_url: String,
+    pub search_path: String,
+}
+
+impl Default for SearchApiInput {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            reuse_chat_key: true,
+            base_url: String::new(),
+            search_path: "/v1/tools/search".to_string(),
+        }
+    }
+}
+
+/// Host-supplied inputs for one turn's shared tool/request policy.
+///
+/// `model_id` is `ConversationSettings.model.id` (pre-alias); the route's
+/// stored model id is not read, matching the old Kotlin composition.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TurnPolicyInput {
+    pub provider_id: String,
+    pub base_url: String,
+    pub model_id: String,
+    pub api_style: String,
+    pub api_style_id: String,
+    pub image_gen_api: ImageGenApiInput,
+    pub search_api: SearchApiInput,
+    pub chat_key_present: bool,
+    pub encrypted_key_present: bool,
+    pub question: String,
+    pub has_attached_images: bool,
+    pub has_previous_generated_image: bool,
+    #[serde(default = "default_true")]
+    pub allow_client_tools: bool,
+    #[serde(default = "default_true")]
+    pub image_generation_allowed: bool,
+}
+
+impl Default for TurnPolicyInput {
+    fn default() -> Self {
+        Self {
+            provider_id: String::new(),
+            base_url: String::new(),
+            model_id: String::new(),
+            api_style: String::new(),
+            api_style_id: "AUTO".to_string(),
+            image_gen_api: ImageGenApiInput::default(),
+            search_api: SearchApiInput::default(),
+            chat_key_present: false,
+            encrypted_key_present: false,
+            question: String::new(),
+            has_attached_images: false,
+            has_previous_generated_image: false,
+            allow_client_tools: true,
+            image_generation_allowed: true,
+        }
+    }
+}
+
+/// Every rule-derived field of the old Kotlin `TurnToolPolicy`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnPolicyPlan {
+    pub api_style: String,
+    pub base_url: String,
+    pub wire_model_id: String,
+    pub image_intent: String,
+    pub native_image_adapter: Option<String>,
+    pub image_route_available: bool,
+    pub native_gemini_turn: bool,
+    pub automatic_search: bool,
+    pub image_tool_enabled: bool,
+    pub search_route: String,
+    pub official_deepseek: bool,
+    pub official_flash: bool,
+    pub flash_extensions: bool,
+    pub has_url: bool,
+    pub readable_page_urls: Vec<String>,
+    pub allow_client_session: bool,
+}
+
+/// Compose one turn's tool/request policy. Returns `None` only for an invalid
+/// explicit `apiStyle`; every other input has the old Kotlin defaults.
+pub fn resolve_turn_tool_policy(input: &TurnPolicyInput) -> Option<TurnPolicyPlan> {
+    let api_style = ApiStyle::from_id(&input.api_style)?;
+    // Kotlin: `runCatching { ProviderKind.valueOf(providerId) }.getOrDefault(DEEPSEEK)`.
+    let provider = match input.provider_id.as_str() {
+        "DEEPSEEK" => ProviderKind::Deepseek,
+        "OPENCODE_GO" => ProviderKind::OpenCodeGo,
+        "CUSTOM" => ProviderKind::Custom,
+        _ => ProviderKind::Deepseek,
+    };
+    let base_url = if input.base_url.trim().is_empty() {
+        provider_default_base_url(provider).to_string()
+    } else {
+        input.base_url.clone()
+    };
+    let wire_model_id = effective_model_id(&base_url, &input.model_id);
+    // `resolvedRoute.nativeImageAdapter(wireModelId)` re-resolves the protocol
+    // from the route's stored `apiStyleId` (not the explicit `apiStyle` arg).
+    let resolved_api_style = ApiStyle::resolve(provider.as_str(), &input.api_style_id, &base_url);
+    let native_adapter = native_image_adapter(
+        input.image_gen_api.native_responses_enabled,
+        input.image_gen_api.enabled,
+        &wire_model_id,
+        resolved_api_style.as_str(),
+    );
+    let image_route_available = if input.image_gen_api.enabled {
+        !input.image_gen_api.model_id.trim().is_empty()
+    } else {
+        native_adapter.is_some()
+    };
+    let allow_client_tools = input.allow_client_tools;
+    let intent = if allow_client_tools {
+        image_generation_intent(
+            &input.question,
+            input.has_attached_images || input.has_previous_generated_image,
+        )
+    } else {
+        Intent::None
+    };
+    let wants_image = matches!(intent, Intent::Create | Intent::Edit);
+    let native_gemini_turn =
+        wants_image && !input.image_gen_api.enabled && native_adapter.as_deref() == Some("GEMINI");
+    let automatic_search = is_official_openai_endpoint(&base_url)
+        && uses_automatic_open_ai_search(&wire_model_id, api_style.as_str());
+    let image_tool_enabled = image_route_available
+        && !native_gemini_turn
+        && !automatic_search
+        && allow_client_tools
+        && input.image_generation_allowed;
+    let has_configured_search_api = search_api_configured(
+        input.search_api.enabled,
+        input.search_api.reuse_chat_key,
+        input.chat_key_present,
+        input.encrypted_key_present,
+        &base_url,
+        &input.search_api.base_url,
+        &input.search_api.search_path,
+    );
+    let search_route = resolve_search_route(
+        &base_url,
+        &wire_model_id,
+        api_style.as_str(),
+        image_tool_enabled,
+        has_configured_search_api,
+    );
+    let official_deepseek = is_official_deepseek_endpoint(&base_url);
+    let official_flash = official_flash(&base_url, &wire_model_id);
+    let flash_extensions = official_deepseek && wire_model_id == DEEPSEEK_FLASH;
+    let has_url = http_link().is_match(&input.question);
+    let readable_page_urls = readable_page_urls(&input.question);
+    Some(TurnPolicyPlan {
+        api_style: api_style.as_str().to_string(),
+        base_url,
+        wire_model_id,
+        image_intent: intent.as_str().to_string(),
+        native_image_adapter: native_adapter,
+        image_route_available,
+        native_gemini_turn,
+        automatic_search,
+        image_tool_enabled,
+        search_route: search_route.as_str().to_string(),
+        official_deepseek,
+        official_flash,
+        flash_extensions,
+        has_url,
+        readable_page_urls,
+        allow_client_session: allow_client_tools,
+    })
+}
+
+/// JSON entry point: decode a host request and compose the whole-turn policy.
+pub fn turn_tool_policy_plan(request_json: &str) -> Option<TurnPolicyPlan> {
+    let input: TurnPolicyInput = serde_json::from_str(request_json).ok()?;
+    resolve_turn_tool_policy(&input)
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -257,3 +664,7 @@ mod tests {
         assert!(tokens > 0);
     }
 }
+
+#[cfg(test)]
+#[path = "turn_policy_tests.rs"]
+mod turn_policy_tests;

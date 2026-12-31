@@ -1,11 +1,26 @@
 package com.simplechat.app.net
 
 import com.simplechat.app.R
+import com.simplechat.core.netAbbreviateProviderMessage
+import com.simplechat.core.netCanRetryWithoutAttachmentsAndTools
+import com.simplechat.core.netComposeProviderErrorText
+import com.simplechat.core.netHttpErrorPlan
+import com.simplechat.core.netHttpStatusCategory
+import com.simplechat.core.netIsCleartextRefusal
+import com.simplechat.core.netIsEmptyMessagesRejection
+import com.simplechat.core.netIsRawNetworkError
+import com.simplechat.core.netProviderHint
+import com.simplechat.core.netServerErrorPlan
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,12 +37,30 @@ import org.junit.Test
  * 另一类上屏原文是**服务商自报**的失败（`No available channel for model ...`、
  * `Authentication Fails (governor)`），由 [providerHintRes] 按关键字翻译。
  *
+ * P1-2 后规则本体在 Rust：状态码 → 类别、关键词表与优先级、4xx 降级重试判定、
+ * 截断/合并、`httpErrorText`/`serverErrorText` 分支计划全部来自
+ * `chat-core::error_rules`（FFI `netPolicy`）；本文件里的函数只做异常 → 类别、
+ * 类别 → 资源 ID 与按当前语言渲染计划。下面的用例既保留原断言语义（经薄适配走
+ * FFI），也直接断言 FFI 契约（类别码、计划 JSON、重试矩阵、截断/合并）。
+ *
  * ⚠️ [httpErrorText] 本身要 `Res.get(...)` 取当前语言文案，纯 JVM 单测里没有
  * Android Resources（见 `data/AppText.kt` 的说明），所以拆出资源之外的两块
  * [composeProviderErrorText]（拼接 / 去重）与 [abbreviateProviderMessage]（300 字截断）
  * 单独钉住；关键字 → 资源 ID 的映射由 [providerHintRes] 的用例覆盖。
  */
 class NetworkErrorsTest {
+
+    private val planJson = Json { ignoreUnknownKeys = true }
+
+    private fun httpPlan(code: Int, message: String?, large: Boolean = false): JsonObject =
+        planJson.parseToJsonElement(netHttpErrorPlan(code, message, large)).jsonObject
+
+    private fun serverPlan(message: String?): JsonObject =
+        planJson.parseToJsonElement(netServerErrorPlan(message)).jsonObject
+
+    private fun JsonObject.optText(key: String): String? = this[key]?.jsonPrimitive?.content
+
+    private fun JsonObject.optInt(key: String): Int? = this[key]?.jsonPrimitive?.int
 
     @Test fun `long input and payload errors have actionable context hints`() {
         for (message in listOf("prompt is too long: 150000 tokens", "input too long", "上下文长度超过限制", "input token limit exceeded")) {
@@ -318,5 +351,313 @@ class NetworkErrorsTest {
         assertFalse(isRawNetworkError("这张图片不支持"))
         assertFalse(isRawNetworkError(""))
         assertFalse(isRawNetworkError(null))
+    }
+
+    // ── FFI 契约：类别表 / 重试矩阵 / 文案计划 / 截断合并（Rust 规则本体）──────
+
+    @Test
+    fun `ffi http status categories are the single source for httpStatusRes`() {
+        val categories = listOf(
+            400 to "badRequest",
+            422 to "badRequest",
+            408 to "timeout",
+            415 to "unsupportedFile",
+            410 to "fileExpired",
+            401 to "unauthorized",
+            402 to "paymentRequired",
+            403 to "forbidden",
+            404 to "notFound",
+            413 to "tooLarge",
+            429 to "rateLimited",
+            500 to "serverBusy",
+            503 to "serverBusy",
+            599 to "serverBusy",
+        )
+        for ((code, category) in categories) {
+            assertEquals("code $code", category, netHttpStatusCategory(code))
+        }
+        assertEquals(R.string.error_http_bad_request, httpStatusRes(400))
+        assertEquals(R.string.error_http_bad_request, httpStatusRes(422))
+        assertEquals(R.string.error_network_timeout, httpStatusRes(408))
+        assertEquals(R.string.service_file_format, httpStatusRes(415))
+        assertEquals(R.string.service_file_expired, httpStatusRes(410))
+        assertEquals(R.string.error_server_busy, httpStatusRes(599))
+        // Uncategorised statuses fall back to raw / status fallback text.
+        assertNull(netHttpStatusCategory(418))
+        assertNull(netHttpStatusCategory(499))
+        assertNull(netHttpStatusCategory(600))
+        assertNull(httpStatusRes(499))
+        assertNull(httpStatusRes(600))
+    }
+
+    @Test
+    fun `ffi provider hint categories drive the resource mapping`() {
+        data class Case(val message: String, val category: String, val resource: Int)
+        val cases = listOf(
+            Case("Content Exists Risk", "contentRisk", R.string.error_provider_content_risk),
+            Case(
+                "The server-side tool calls (deepseek_web_search, deepseek_read_url) and the title generation feature are unavailable for model deepseek-v4-pro. Please use deepseek-flash instead.",
+                "deepseekFlashFeature",
+                R.string.error_deepseek_flash_feature,
+            ),
+            Case("File does not exist", "fileExpired", R.string.service_file_expired),
+            Case("password-protected document", "fileFormat", R.string.service_file_format),
+            Case("invalid purpose parameter", "badRequest", R.string.error_http_bad_request),
+            Case("invalid api key", "unauthorized", R.string.error_http_unauthorized),
+            Case("Authentication Fails (governor)", "providerAuth", R.string.error_provider_auth),
+            Case("No available channel for model deepseek-flash", "noChannel", R.string.error_provider_no_channel),
+            Case("model not found", "modelNotFound", R.string.error_provider_model_not_found),
+            Case("insufficient_quota", "quota", R.string.error_provider_quota),
+            Case("Too many requests", "rateLimit", R.string.error_provider_rate_limit),
+            Case("request body too large", "tooLarge", R.string.error_http_too_large),
+            Case("prompt is too long", "contextLength", R.string.error_provider_context_length),
+            Case("messages: at least one message is required", "emptyMessages", R.string.error_provider_empty_messages),
+        )
+        for (case in cases) {
+            assertEquals(case.message, case.category, netProviderHint(case.message))
+            assertEquals(case.message, case.resource, providerHintRes(case.message))
+        }
+        // Priority is Rust-owned: content risk > key/auth > channel > model >
+        // quota > rate > payload > context > empty messages > bad request.
+        assertEquals("contentRisk", netProviderHint("Content Exists Risk: invalid api key"))
+        assertEquals("unauthorized", netProviderHint("unknown model: invalid api key"))
+        assertEquals("providerAuth", netProviderHint("Authentication Fails because quota exceeded"))
+        assertEquals("noChannel", netProviderHint("No available channel and model not found"))
+        assertEquals("modelNotFound", netProviderHint("model not found: insufficient quota"))
+        assertEquals("quota", netProviderHint("quota exceeded and too many requests"))
+        assertEquals("rateLimit", netProviderHint("rate limit reached and payload too large"))
+        assertEquals("tooLarge", netProviderHint("payload too large and context length exceeded"))
+        assertEquals("contextLength", netProviderHint("context length exceeded: invalid_request_error"))
+        assertEquals(
+            "emptyMessages",
+            netProviderHint("invalid_request_error: messages: at least one message is required"),
+        )
+        assertEquals("badRequest", netProviderHint("purpose: invalid_request_error"))
+        assertNull(providerHintRes("Please write a poem about balance"))
+        assertNull(netProviderHint("   "))
+        assertNull(netProviderHint(null))
+    }
+
+    @Test
+    fun `ffi retry policy covers the 4xx matrix and fatal vetoes`() {
+        val cases: List<Triple<Int?, String?, Boolean>> = listOf(
+            Triple(400, "Content Exists Risk", true),
+            Triple(422, "deepseek_web_search is unavailable", true),
+            Triple(413, "request body too large", true),
+            Triple(400, "content moderation rejected", true),
+            Triple(400, "server-side tool calls are unavailable", true),
+            Triple(400, "tool is not supported", true),
+            Triple(400, "unsupported tool", true),
+            Triple(400, "file_id is stale", true),
+            Triple(400, "files api rejected", true),
+            Triple(400, "unsupported image", true),
+            Triple(400, "images are not supported", true),
+            Triple(400, "file format", true),
+            Triple(400, "unsupported file", true),
+            Triple(400, "payload too large", true),
+            Triple(400, "request body too large", true),
+            Triple(400, "request_too_large", true),
+            Triple(499, "unsupported tool", true),
+            Triple(401, "invalid api key", false),
+            Triple(401, "Content Exists Risk", false),
+            Triple(403, "Content Exists Risk", false),
+            Triple(408, "Content Exists Risk", false),
+            Triple(429, "Content Exists Risk", false),
+            Triple(500, "Content Exists Risk", false),
+            Triple(503, "upstream unavailable", false),
+            Triple(399, "unsupported tool", false),
+            Triple(600, "unsupported tool", false),
+            Triple(null, "Content Exists Risk", false),
+            Triple(400, "invalid api key while using unsupported tool", false),
+            Triple(400, "Authentication Fails: unsupported image", false),
+            Triple(400, "insufficient quota: file format", false),
+            Triple(400, "context length exceeded while using file_id", false),
+            Triple(400, "unknown model with server-side tool calls", false),
+            Triple(413, "too big for us", false),
+            Triple(400, null, false),
+            Triple(400, "", false),
+            Triple(400, "   ", false),
+        )
+        for ((code, message, expected) in cases) {
+            val label = "$code / $message"
+            assertEquals(label, expected, netCanRetryWithoutAttachmentsAndTools(code, message))
+            assertEquals(label, expected, canRetryWithoutAttachmentsAndTools(code, message))
+        }
+    }
+
+    @Test
+    fun `ffi http error plans select the old httpErrorText branches`() {
+        // 401 or invalid-key hint → unauthorized, no raw.
+        httpPlan(401, "whatever").let { plan ->
+            assertEquals("unauthorized", plan.optText("kind"))
+            assertEquals(401, plan.optInt("code"))
+            assertNull(plan["raw"])
+            assertNull(plan["status"])
+            assertNull(plan["provider"])
+        }
+        httpPlan(400, "invalid api key").let { plan ->
+            assertEquals("unauthorized", plan.optText("kind"))
+            assertEquals(400, plan.optInt("code"))
+        }
+        // No provider hint + 400/422 + raw → parameter detail.
+        httpPlan(400, "bad request body").let { plan ->
+            assertEquals("parameterDetail", plan.optText("kind"))
+            assertEquals(400, plan.optInt("code"))
+            assertEquals("bad request body", plan.optText("raw"))
+            assertEquals("bad request body", plan.optText("rawAbbreviated"))
+            assertNull(plan["status"])
+            assertNull(plan["provider"])
+        }
+        httpPlan(422, "bad request body", large = true).let { plan ->
+            assertEquals("parameterDetail", plan.optText("kind"))
+            assertEquals(422, plan.optInt("code"))
+        }
+        // Provider hint: badRequest status is omitted; other statuses stay.
+        httpPlan(422, "context length exceeded").let { plan ->
+            assertEquals("providerHint", plan.optText("kind"))
+            assertNull(plan["status"])
+            assertEquals("contextLength", plan.optText("provider"))
+            assertEquals("context length exceeded", plan.optText("raw"))
+        }
+        httpPlan(403, "No available channel for model deepseek-flash").let { plan ->
+            assertEquals("providerHint", plan.optText("kind"))
+            assertEquals("forbidden", plan.optText("status"))
+            assertEquals("noChannel", plan.optText("provider"))
+            assertEquals("No available channel for model deepseek-flash", plan.optText("raw"))
+            assertEquals(
+                "No available channel for model deepseek-flash",
+                plan.optText("rawAbbreviated"),
+            )
+        }
+        httpPlan(400, "purpose").let { plan ->
+            assertEquals("providerHint", plan.optText("kind"))
+            assertNull(plan["status"])
+            assertEquals("badRequest", plan.optText("provider"))
+        }
+        // 400/422 without raw → status fallback; unknown status → raw or fallback.
+        httpPlan(400, null).let { plan ->
+            assertEquals("statusOrRaw", plan.optText("kind"))
+            assertEquals("badRequest", plan.optText("status"))
+            assertNull(plan["raw"])
+        }
+        httpPlan(400, "   ").let { plan ->
+            assertEquals("statusOrRaw", plan.optText("kind"))
+            assertEquals("badRequest", plan.optText("status"))
+            assertNull(plan["raw"])
+        }
+        httpPlan(418, "  teapot  ").let { plan ->
+            assertEquals("statusOrRaw", plan.optText("kind"))
+            assertNull(plan["status"])
+            assertEquals("teapot", plan.optText("raw"))
+            assertEquals("teapot", plan.optText("rawAbbreviated"))
+        }
+        httpPlan(503, null, large = true).let { plan ->
+            assertEquals("largeRequest", plan.optText("kind"))
+            assertEquals("serverBusy", plan.optText("status"))
+            assertNull(plan["raw"])
+        }
+        httpPlan(500, "upstream broken", large = true).let { plan ->
+            assertEquals("largeRequest", plan.optText("kind"))
+            assertEquals("serverBusy", plan.optText("status"))
+            assertEquals("upstream broken", plan.optText("raw"))
+        }
+        // A provider hint wins over the large-request wrapper.
+        httpPlan(500, "no available channel", large = true).let { plan ->
+            assertEquals("providerHint", plan.optText("kind"))
+            assertEquals("serverBusy", plan.optText("status"))
+            assertEquals("noChannel", plan.optText("provider"))
+        }
+        // Long raw: full text for equality checks, 300-unit form for display.
+        val longRaw = "x".repeat(301)
+        httpPlan(400, longRaw).let { plan ->
+            assertEquals(longRaw, plan.optText("raw"))
+            assertEquals("x".repeat(300) + "…", plan.optText("rawAbbreviated"))
+        }
+        // Surrogate pair at the cut is never split.
+        httpPlan(400, "a".repeat(299) + "\uD83D\uDE00").let { plan ->
+            assertEquals("a".repeat(299) + "…", plan.optText("rawAbbreviated"))
+        }
+    }
+
+    @Test
+    fun `ffi server error plans select the old serverErrorText branches`() {
+        serverPlan(null).let { plan ->
+            assertEquals("network", plan.optText("kind"))
+            assertEquals(0, plan.optInt("code"))
+            assertNull(plan["raw"])
+        }
+        serverPlan(" \t\u00A0 ").let { plan ->
+            assertEquals("network", plan.optText("kind"))
+            assertNull(plan["raw"])
+        }
+        serverPlan("  odd upstream text  ").let { plan ->
+            assertEquals("raw", plan.optText("kind"))
+            assertEquals("odd upstream text", plan.optText("raw"))
+            assertEquals("odd upstream text", plan.optText("rawAbbreviated"))
+        }
+        serverPlan("invalid api key").let { plan ->
+            assertEquals("unauthorized", plan.optText("kind"))
+            assertEquals("invalid api key", plan.optText("raw"))
+        }
+        serverPlan("No available channel for model deepseek-flash").let { plan ->
+            assertEquals("providerHint", plan.optText("kind"))
+            assertNull(plan["status"])
+            assertEquals("noChannel", plan.optText("provider"))
+            assertEquals("No available channel for model deepseek-flash", plan.optText("raw"))
+        }
+        // Unknown long text stays complete in `raw` (host returns it unchanged).
+        val longRaw = "z".repeat(301)
+        serverPlan(longRaw).let { plan ->
+            assertEquals(longRaw, plan.optText("raw"))
+            assertEquals("z".repeat(300) + "…", plan.optText("rawAbbreviated"))
+        }
+    }
+
+    @Test
+    fun `ffi abbreviation composition and raw predicates are the shared rules`() {
+        assertEquals("model not found", netAbbreviateProviderMessage("model not found"))
+        assertEquals("x".repeat(300) + "…", netAbbreviateProviderMessage("x".repeat(301)))
+        assertEquals("a".repeat(299) + "…", netAbbreviateProviderMessage("a".repeat(299) + "\uD83D\uDE00"))
+        // Kotlin trimEnd after the cut (NBSP trims, U+0085 does not).
+        assertEquals("a".repeat(299) + "…", netAbbreviateProviderMessage("a".repeat(299) + "\u00A0b"))
+        assertEquals("a".repeat(299) + "\u0085…", netAbbreviateProviderMessage("a".repeat(299) + "\u0085b"))
+
+        assertEquals(
+            "HTTP 401：服务商鉴权失败：请检查 Key（服务端原文：Authentication Fails (governor)）",
+            netComposeProviderErrorText(
+                "HTTP 401",
+                "服务商鉴权失败：请检查 Key",
+                "（服务端原文：Authentication Fails (governor)）",
+                "：",
+            ),
+        )
+        assertEquals(
+            "请求太频繁，请稍后再试",
+            netComposeProviderErrorText(
+                "请求太频繁，请稍后再试",
+                "请求太频繁，请稍后再试",
+                null,
+                "：",
+            ),
+        )
+        assertEquals(
+            "服务商没有这个模型（服务端原文：model not found）",
+            netComposeProviderErrorText(
+                "   ",
+                "服务商没有这个模型",
+                "（服务端原文：model not found）",
+                "：",
+            ),
+        )
+
+        assertTrue(netIsRawNetworkError("stream was reset: INTERNAL_ERROR"))
+        assertFalse(netIsRawNetworkError("No available channel for model deepseek-flash"))
+        assertFalse(netIsRawNetworkError(null))
+        assertTrue(netIsCleartextRefusal("CLEARTEXT communication to 127.0.0.1 not permitted by network security policy"))
+        assertFalse(netIsCleartextRefusal("stream was reset: INTERNAL_ERROR"))
+        assertFalse(netIsCleartextRefusal(null))
+        assertTrue(netIsEmptyMessagesRejection("Messages: At Least One Message Is Required"))
+        assertFalse(netIsEmptyMessagesRejection("model not found"))
+        assertFalse(netIsEmptyMessagesRejection(null))
     }
 }

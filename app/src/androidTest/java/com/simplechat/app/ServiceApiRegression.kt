@@ -58,9 +58,17 @@ internal object ServiceApiRegression {
                 val request = chain.request()
                 check(request.header("Authorization") == "Bearer file-fixture")
                 val buffer = Buffer(); request.body!!.writeTo(buffer)
-                val body = buffer.readUtf8()
-                check(body.indexOf("name=\"purpose\"") < body.indexOf("name=\"file\""))
-                check(body.contains("user_data") && body.contains("首段") && body.contains("尾段"))
+                // The long-text fixture is multi-MB and this instrumentation runs with a
+                // 16 MB Java heap. Decoding the whole multipart body into one String made the
+                // assertion itself OOM; the markers live at the head/tail, so stream only
+                // those slices and keep the same ordering/content checks.
+                val headLength = minOf(buffer.size, 4_096L).toInt()
+                val head = buffer.readByteArray(headLength.toLong()).toString(Charsets.UTF_8)
+                val tailLength = minOf(buffer.size, 4_096L).toInt()
+                buffer.skip(buffer.size - tailLength)
+                val tail = buffer.readByteArray(tailLength.toLong()).toString(Charsets.UTF_8)
+                check(head.indexOf("name=\"purpose\"") < head.indexOf("name=\"file\""))
+                check(head.contains("user_data") && head.contains("首段") && tail.contains("尾段"))
                 val number = uploads.incrementAndGet()
                 Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                     .body("{\"id\":\"file-api-$number\"}".toResponseBody("application/json".toMediaType())).build()
