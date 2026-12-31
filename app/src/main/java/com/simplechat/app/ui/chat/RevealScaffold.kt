@@ -785,14 +785,14 @@ fun RevealScaffold(
     start: (@Composable () -> Unit)? = null,
     end: (@Composable () -> Unit)? = null,
     /**
-     * Full-screen surface painted behind the START reveal's underlay and page.
-     * The host passes the drawer's own plate (base colour + wallpaper + footer
-     * fade) so the system-bar bands and overscroll gaps show the same drawer
-     * surface as the drawer itself — one continuous background layer, like the
-     * official client. Null keeps the scaffold's plain backdrop. Drawn only
-     * while [RevealState.side] is START (read in the draw phase).
+     * Full-screen static layer composed behind the START reveal's underlay and
+     * page. The host passes the drawer's own plate (wallpaper source + the same
+     * glass/tint + footer fade) so the system-bar bands and overscroll gaps show
+     * the same surface as the drawer for any wallpaper/theme. Composed once but
+     * drawn only while [RevealState.side] is START (checked in the draw phase,
+     * no recomposition per frame). Null keeps the scaffold's plain backdrop.
      */
-    startBackdrop: (DrawScope.(Size) -> Unit)? = null,
+    startBackdrop: (@Composable () -> Unit)? = null,
     /**
      * Colour revealed behind the foreground's rounded corners and any underlay
      * gap. Sidebars pass their own subtle surface tone: the page stays clipped
@@ -941,10 +941,10 @@ fun RevealScaffold(
         },
     ) {
         if (startBackdrop != null) {
-            val paintBackdrop = startBackdrop
-            Box(Modifier.matchParentSize().drawBehind {
-                if (state.side == RevealSide.START) paintBackdrop(this, size)
-            })
+            val backdropContent = startBackdrop
+            Box(Modifier.matchParentSize().drawWithContent {
+                if (state.side == RevealSide.START) drawContent()
+            }) { backdropContent() }
         }
         val endWidth = maxWidth * endPart()
         val paneWidthPx = with(LocalDensity.current) { maxWidth.toPx() }

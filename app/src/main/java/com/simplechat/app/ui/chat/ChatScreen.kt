@@ -83,7 +83,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -194,12 +193,14 @@ fun ChatScreen(
     historyFraction: () -> Float = { .78f },
     historyUnderlay: (@Composable () -> Unit)? = null,
     /**
-     * Full-screen drawer surface behind the START reveal (same plate as the
-     * drawer: base colour, wallpaper, footer fade). Passed through to
-     * [RevealScaffold]'s `startBackdrop` so the resized page's system-bar bands
-     * and overscroll gaps show one continuous drawer background.
+     * Full-screen static drawer plate behind the START reveal (wallpaper source +
+     * the same glass/tint as the drawer + footer fade). Passed to
+     * [RevealScaffold]'s `startBackdrop` so the system-bar bands and overscroll
+     * gaps show the same surface as the drawer for any wallpaper/theme, while
+     * the expensive blur is computed once on a static layer instead of on the
+     * moving underlay every frame.
      */
-    historyBackdrop: (DrawScope.(Size) -> Unit)? = null,
+    historyBackdrop: (@Composable () -> Unit)? = null,
     /**
      * 宽屏时的壁纸参考坐标系（px，0 = 不启用）：
      * 壁纸按整个窗口适配，[wallpaperFrameLeftPx] 是本区左边缘在窗口里的位置。

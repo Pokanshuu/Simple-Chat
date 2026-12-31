@@ -715,14 +715,17 @@ internal fun ChatRootContent(
 
 /**
  * START reveal 的两层共享表面（见 RootScreen 调用点）：
- * - [underlay]：抽屉内容（按 `base + 28dp overhang` 的槽位布局），含圆角补片；
- * - [backdrop]：同一块抽屉表面（底色 + 壁纸 + 底栏渐变）铺满整个聊天区宽度，
- *   由 `RevealScaffold.startBackdrop` 画在 underlay 与缩放后的聊天页后面。
- * 两者共用同一组颜色/壁纸/底栏渐变参数，避免抽屉底部与根背景之间出现色差。
+ * - [underlay]：抽屉内容（列表/搜索/底栏，按 `base + 28dp overhang` 的槽位布局），
+ *   背景透明，叠在 [backdrop] 之上并随视差平移；
+ * - [backdrop]：整块抽屉表面（壁纸源 + 与抽屉相同的玻璃/壁纸 tint + 手机窄屏底栏
+ *   渐变）**静态**铺满整个聊天区，由 `RevealScaffold.startBackdrop` 画在 underlay
+ *   与缩放后的聊天页后面（只在 START 揭示时绘制）。全屏共用同一块静态玻璃：
+ *   - 任意壁纸/主题下，系统栏带与抽屉表面一致，不会露出未压暗的原始壁纸；
+ *   - Haze 模糊只在静态底幕上计算，不再跟随移动的 underlay 每帧重算（左抽屉卡顿）。
  */
 private data class HistoryRevealLayers(
     val underlay: @Composable () -> Unit,
-    val backdrop: (DrawScope.(Size) -> Unit),
+    val backdrop: @Composable () -> Unit,
 )
 
 @Composable
@@ -744,19 +747,15 @@ private fun rememberHistoryRevealLayers(
     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
     val bitmap = rememberWallpaperBitmap(wallpaper)
     val source = rememberBackdropSource(sidebarBlur && bitmap != null)
-    // 圆角缺口补片里复刻抽屉的底栏渐变：高度 = footerClearance + 28dp，
-    // 普通态 footerClearance = 导航栏 + FooterActionSize + 2*FooterGap。
-    // 多选态 SelectionActionBar 比普通底栏高 29dp（自身 77dp + 上下
-    // footerGap，再扣普通态的 FooterActionSize + 2*FooterGap），
-    // footerClearance 随之变高。与 HistoryDrawerContent 的底栏渐变
-    // 属于同一视觉层，改底栏几何时需同步。
+    // 底栏渐变高度与 HistoryDrawerContent.footerFadeHeight 对齐：footerClearance + 28dp；
+    // 普通态 = 导航栏 + FooterActionSize + 2*FooterGap，多选态再 +29dp。
     val selectionMode = historyViewModel.selectionMode
     val footerFadeHeight = with(LocalDensity.current) {
         (FooterActionSize + FooterGap * 2 + 28.dp
             + if (selectionMode) 29.dp else 0.dp).toPx()
     } + WindowInsets.navigationBars.getBottom(LocalDensity.current)
     // 搜索页/全宽搜索抽屉没有底栏渐变（HistoryDrawerContent 用
-    // AnimatedVisibility 淡出它）；补片/整屏背景里的渐变要同进同出。
+    // AnimatedVisibility 淡出它）；整屏底幕上的渐变要同进同出。
     val footerFade = animateFloatAsState(
         targetValue = if (searchMode) 0f else 1f,
         animationSpec = tween(MotionDurationMs, easing = MotionEasing),
@@ -765,82 +764,58 @@ private fun rememberHistoryRevealLayers(
     val underlay: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val contentWidth = (maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp)
-            val tabletWallpaperSidebar = configuration.screenWidthDp >= 600 && bitmap != null
-            Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
-                drawRect(colors.pageBackground)
-                bitmap?.let { drawSidebarWallpaper(it, wallpaper, colors.pageBackground) }
-            })
-            // 补片：与抽屉相同的玻璃（含壁纸源/亚克力）与底栏渐变，仅画在
-            // 朝向前景的一侧；RTL 时 Box 的 start/end 已自动镜像。
-            Box(Modifier.align(Alignment.CenterEnd).width(RevealUnderlayOverhang).fillMaxHeight()
-                .then(
-                    if (tabletWallpaperSidebar) {
-                        Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
-                    } else {
-                        Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
-                    },
-                )
-                .drawBehind {
-                    // 平板（宽 ≥600dp）抽屉：底栏渐隐已由 HistoryDrawerContent 的内容
-                    // alpha 蒙版负责（行淡出、露出壁纸/玻璃）；补片不再叠 card 渐变。
-                    if (configuration.screenWidthDp < 600) {
-                        val top = size.height - footerFadeHeight
-                        if (top < size.height) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        colors.card.copy(alpha = .94f * footerFade.value),
-                                    ),
-                                    startY = top,
-                                    endY = size.height,
-                                ),
-                                topLeft = Offset(0f, top),
-                                size = Size(size.width, size.height - top),
-                            )
-                        }
-                    }
-                })
             Box(Modifier.align(Alignment.CenterStart).width(contentWidth).fillMaxHeight()) {
                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
                     CompositionLocalProvider(LocalBackdropSource provides source) {
-                        drawer(false) {
-                            Box(
-                                Modifier.matchParentSize().then(
-                                    if (tabletWallpaperSidebar) {
-                                        Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
-                                    } else {
-                                        Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
-                                    },
-                                ),
-                            )
-                        }
+                        // 背景板已由全屏静态 backdrop 提供；这里只画抽屉内容，
+                        // 空 backdrop 让 HistoryDrawerContent 自己的背景保持透明。
+                        drawer(false) {}
                     }
                 }
             }
         }
     }
-    val backdrop: DrawScope.(Size) -> Unit = { size ->
-        // Same drawer surface as the underlay, continued across the full chat width.
-        val drawerWidthPx = (size.width * drawerFraction().coerceIn(0f, 1f)).coerceAtLeast(0f)
-        drawRect(colors.sidebarBackground)
-        bitmap?.let {
-            drawSidebarWallpaper(it, wallpaper, colors.sidebarBackground, baseWidthPx = drawerWidthPx)
-        }
-        val top = size.height - footerFadeHeight
-        if (top < size.height) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        colors.card.copy(alpha = .94f * footerFade.value),
-                    ),
-                    startY = top,
-                    endY = size.height,
-                ),
-                topLeft = Offset(0f, top),
-                size = Size(size.width, size.height - top),
-            )
+    val backdrop: @Composable () -> Unit = {
+        val tabletWallpaperSidebar = configuration.screenWidthDp >= 600 && bitmap != null
+        Box(Modifier.fillMaxSize()) {
+            // 1) 壁纸源：沿用按抽屉宽适配的映射，并延续到整屏宽度（Haze 的源）。
+            Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
+                drawRect(colors.pageBackground)
+                bitmap?.let {
+                    val baseWidth = size.width * drawerFraction().coerceIn(0f, 1f)
+                    drawSidebarWallpaper(it, wallpaper, colors.pageBackground, baseWidthPx = baseWidth)
+                }
+            })
+            // 2) 与抽屉完全相同的表面层：玻璃（Haze/亚克力 + tint）或平板壁纸 tint。
+            Box(Modifier.matchParentSize().then(
+                if (tabletWallpaperSidebar) {
+                    Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                } else {
+                    Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
+                },
+            ))
+            // 3) 手机窄屏底栏渐变：抽屉内容在自己宽度内已画一份；底幕只补抽屉
+            //    右缘之外的那段，两块同一公式在 x=抽屉宽处自然衔接（不重复叠加）。
+            if (configuration.screenWidthDp < 600) {
+                Box(Modifier.matchParentSize().drawBehind {
+                    val top = size.height - footerFadeHeight
+                    val baseWidth = size.width * drawerFraction().coerceIn(0f, 1f)
+                    if (top < size.height && baseWidth < size.width) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    colors.card.copy(alpha = .94f * footerFade.value),
+                                ),
+                                startY = top,
+                                endY = size.height,
+                            ),
+                            topLeft = Offset(baseWidth, top),
+                            size = Size(size.width - baseWidth, size.height - top),
+                        )
+                    }
+                })
+            }
         }
     }
     return HistoryRevealLayers(underlay = underlay, backdrop = backdrop)
