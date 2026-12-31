@@ -1,6 +1,6 @@
 # 输入框：经典 / 简洁风格与加号面板
 
-> 状态：2026-12-31 Round 11 已按用户最新反馈修正（经典输入框等宽内边距与圆角同心；上下文摘要恢复旧排版；遮罩加深至 40%）。
+> 状态：2026-12-31 Round 11 已按用户最新反馈修正（经典输入框等宽内边距与圆角同心；上下文摘要恢复旧排版）；Round 12–13 侧滑最终为**整页等比缩小到系统栏之间**（`revealFitScale` + `revealCenterOffsetYPx`），并完成 **侧边栏去压暗**、**START 整块抽屉底幕铺满全屏**（修左抽屉底部色差）与**投影从拖动第一帧连续出现**（0→12dp）。
 > 代码：`InputBar.kt`、`InputBarParts1.kt`、`InputPanels.kt`、`GptToolPanel.kt`、`RevealScaffold.kt`。
 > 相关：侧滑动效见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；共享规则仍只走 Rust FFI，本页是纯 UI 状态/布局，不进 Rust。
 
@@ -77,24 +77,26 @@ internal fun gptPlusCornerShiftForHeight(
 ## 4. 测试与设备证据
 
 - JVM `GptPlusCornerShiftTest`：空态 / 叠起 / 弹簧超调 / 旧插值边界，以及新 `measuredHeightShift_staysConcentricAtEveryTransitionHeight`（52..400dp 每个高度都落在实际角圆心；含 66dp 过渡帧）。
-- JVM `RevealGeometryTest`：全高滑出 / 40% 遮罩（见 §5）。
+- JVM `RevealGeometryTest`（41 项）：整页 fit-scale 与系统栏对齐、无侧边栏压暗（`RevealShade` 已删）、投影随进度连续（`revealPageShadowPx`）、40% 页内遮罩、默认 fitScale=1 旧几何（见 §5）。本轮定向 `RevealGeometryTest` 全绿。
 - 设备 `appearanceMatrix`：简洁面板的 7 个入口都可点，并新增**三行工具入口必须纵向排列、左缘对齐**的断言（旧横向胶囊布局会直接失败）。
-- 设备回归（最新构建 `r11`，23:37–23:47；含 Round 11 全高滑出/40% 主题遮罩、经典输入框 28dp 同心圆角 + 12dp 等宽内边距、上下文旧摘要排版 + 窗口占比、搜索页横向对齐、G8/G12 `toolContractPlan`）：全量 **22 套 / 140 PASS**（其中 `composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7），每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r11-*.log`。上一轮 UI 定向套件见 `artifacts/r6b-*.log`。
+- 设备回归：Round 11 最终构建全量 **22 套 / 140 PASS**（`artifacts/r11-*.log`，23:37–23:47）。Round 12–13 侧滑/投影/底幕改动按用户要求只跑定向套件：`navigation` 22 PASS、`composer` 7 PASS、`appearanceMatrix` 5 PASS（`artifacts/r12-navigation.log`、`r12-composer.log`、`r12-appearanceMatrix.log`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`）；`androidTest` APK 已随 `ChatScreen.historyBackdrop` 参数重建安装。
 - 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 672、`RevealScaffold.kt` 1,277、`InputPanels.kt` 447，均小于各自现有规模基线）。
 - 上下文统计面板（Round 11 最终口径）：所有明细行（会话内容/配置/预留与可用）统一按**窗口**算百分比（System 72 → `<0.1%`），不再标 `占已用`；摘要恢复旧排版（标题+右对齐百分比 → 进度条 → tokens + 展开箭头）。用户指出的「圆角裁切」实际是摘要行自身 14dp `clip(panelItemShape())` + clickable hover/ripple 状态层：保留 clip，上下内边距由 3dp 调为 `top = 3dp / bottom = 8dp`，进度条两端避开底弧且顶部不显松；Round 10 的 `softScrollEdges` 淡出已撤回。见 [CONTEXT-STATS.md](CONTEXT-STATS.md) §4。
 
-## 5. 与侧滑「全高滑出」的衔接
+## 5. 与侧滑「整页等比缩小」的衔接
 
-2026-12-31 Round 11 最终口径下，侧滑打开左历史/手机右侧大纲时前景聊天页是**全高滑出**（用户多次反馈居中缩小留下的上下带始终像多出来/露馅，最终取消垂直缩小）：
+2026-12-31 Round 12–13 最终口径下，侧滑打开左历史/手机右侧大纲时前景聊天页是**整页等比缩小 + 平移**（官方客户端模型：底层抽屉整块底色，上层聊天页整体缩小/平移）：
 
-- `RevealScaleReduction = 0f` → `scale = 1`（全高，无上下 5%H 留白）、前景 `alpha = 1`、页内主题遮罩 `scrimAlpha = 0.40·p`（**浅色/白天白色，深色/黑夜黑色**，按页面亮度选择）、`translationY = 0`；
-- `pageTop = 0`、`pageBottom = H`，上下贴屏幕边缘，**没有任何顶/底带**；抽屉侧 28dp 圆角、阴影/1dp rim、阻尼与越界回弹保留；
-- `ChatScreen` 不再传 `bandBackdrop`（并删除 `revealBandBackdrop`）；`bandBackdrop`/`revealPageBandRects` 仅作为可选 API 与旧几何测试保留；
+- `RevealScaleReduction = 0f` 仅作纯函数默认回退；生产 `cardFitScale = revealFitScale(H, statusBar, navBar) = (H − status − nav)/H`（约 0.91–0.95，按设备系统栏），`scale = 1 − (1 − cardFitScale)·p`（整页含内容等比缩小）、`translationY = (statusBar − navBar)/2·p`（`revealCenterOffsetYPx`）、`originY = 0.5`、前景 `alpha = 1`、页内主题遮罩 `scrimAlpha = 0.40·p`（**浅色/白天白色，深色/黑夜黑色**，按页面亮度选择）；
+- 全开时 `pageTop = statusBar`、`pageBottom = H − navBar`，圆角落在状态栏/导航栏边界；**没有裁剪**（不是原尺寸裁上下）、没有 5%H 带；`ChatScreen.historyBackdrop`（`RootScreen.rememberHistoryRevealLayers` 提供）经 `RevealScaffold.startBackdrop` 把抽屉表面（底色+壁纸+底栏渐变）铺满全屏，系统栏后/页面底部是与抽屉同色的整块底幕（修左侧抽屉底部 x≈920 竖向色差）；
+- 侧边栏本身不叠压暗罩（Round 13 删除 `RevealShade = .30f` 及 underlay/END 补片上的 `drawWithContent` 黑罩）：抽屉/大纲拖动、回弹、全开全程保持原亮度；
+- 前景页投影随进度连续增长：`revealPageShadowPx(fraction, 12dp)`，从第一帧拖动就出现、全开/越界为 12dp，不再在 `fraction > .995` 突然弹出；
+- `ChatScreen` 不传 `bandBackdrop`（`bandBackdrop`/`revealPageBandRects` 仅作为 Round 7–10 的可选 API 与旧几何测试保留）；
 - 全宽搜索抽屉（`startFraction = 1`）的 START 容器比屏幕宽 28dp；`RevealUnderlay` 只向父级上报屏幕内宽度（`revealUnderlayReportedWidthPx`），修复 Compose 居中超宽子项造成的整页左移 14dp + 右侧露底 14dp（Round 10）。见 [REVEAL-MOTION.md](REVEAL-MOTION.md) §6.2。
-- 详见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；最终截图 `artifacts/r11-reveal-fullheight.png`（全开抽屉，聊天页全高、无上下带）。
+- 详见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；最终截图 `artifacts/r12-reveal-fixed2.png`（左侧全开：整页缩小、底部/顶部整宽同色、无侧边栏压暗）、`artifacts/r12-reveal-mid2.png`（半开：侧边栏不压暗、投影已出现）、`artifacts/r12-reveal-end.png`（右侧对照）。`r12-reveal-inset.png`（原尺寸裁剪）与 `r11-reveal-fullheight.png`（全高贴边）为历史。
 
 ## 6. iOS 对齐提示
 
-- 这是 UI 布局/动效，不进 Rust；SwiftUI 按同一规格（52dp 胶囊 / 28dp 圆角 / 44dp 命中 / 3+1 动作块 / 48dp 列表行 / 返回头部 / 经典 12dp 等宽内边距与同心圆角 / 侧滑全高滑出）实现即可。
+- 这是 UI 布局/动效，不进 Rust；SwiftUI 按同一规格（52dp 胶囊 / 28dp 圆角 / 44dp 命中 / 3+1 动作块 / 48dp 列表行 / 返回头部 / 经典 12dp 等宽内边距与同心圆角 / 侧滑整页等比缩小到系统栏之间 + 侧边栏不压暗 + 投影连续 + 整块抽屉底幕）实现即可。
 - 简洁面板的工具顺序、子页标题与本地化 key 已由现有字符串锁定（`input_settings` / `input_tool_thinking` / `input_tool_context`）；iOS 不要新增第二套文案 key。
-- 侧滑动效参数（全高无缩放 / alpha 恒 1 / 页内 40% 主题遮罩（浅色白、深色黑） / 阻尼 .76 / 刚度 400 / 越界 .08 / 无上下带）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。
+- 侧滑动效参数（整页 fitScale≈0.95 收缩到系统栏之间 / 纵向偏移 `(status−nav)/2·p` / alpha 恒 1 / 页内 40% 主题遮罩（浅色白、深色黑） / 侧边栏无压暗 / START 整屏抽屉底幕 / 投影 0→12dp 连续 / 阻尼 .76 / 刚度 400 / 越界 .08）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。

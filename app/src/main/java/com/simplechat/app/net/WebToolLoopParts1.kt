@@ -30,6 +30,12 @@ internal fun agentLoop(
     onSearchAnswerRetry: (() -> Unit)? = null,
     onSearchAnswerUnresolved: (() -> Unit)? = null,
     observe: (Int, String) -> Unit = { _, _ -> },
+    /**
+     * G14: after each round the host re-evaluates the in-turn context budget.
+     * Returning false withdraws every tool for the remaining rounds (the model
+     * answers with the evidence already collected). Default allows everything.
+     */
+    budgetAllowsTools: (WebToolHistory) -> Boolean = { true },
     request: (WebToolHistory, Boolean, ((Int, JsonObject) -> Unit)?) -> Flow<StreamEvent>,
 ): Flow<StreamEvent> = flow {
     val policy = AgentHarnessPolicy()
@@ -41,7 +47,16 @@ internal fun agentLoop(
         history.round = round
         if (round == policy.maxRounds) history.phase = AgentRoundPhase.FINAL_ANSWER
         val state = runtime()
-        val canOfferTools = round < policy.maxRounds && !history.textOnlyAnswer
+        val budgetAllows = budgetAllowsTools(history)
+        if (!budgetAllows) {
+            history.transcript.add(AgentTranscriptEvent(
+                kind = AgentTranscriptKind.STATE_CHANGE,
+                round = round,
+                status = "context_budget",
+                detail = "Tools withheld: in-turn context budget reserve reached",
+            ))
+        }
+        val canOfferTools = round < policy.maxRounds && !history.textOnlyAnswer && budgetAllows
         val runtimeHarness = AgentHarness(state.capabilities, policy)
         val offerWeb = canOfferTools && runtimeHarness.canOfferWeb(webRounds)
         history.imageOffered = canOfferTools && runtimeHarness.canOfferImage(if (history.imageHandled) 1 else 0)

@@ -4,7 +4,7 @@
 >
 > 约定：`P` = 本机 DSH 安装内 `app.asar/dsh/node_modules/@deepseek-ai/`（只读查看）；仓库路径相对仓库根；行号是 2026-12-31 工作树快照（UI 目录有并行改造，行号可能漂移）。标注「推断/未验证」的结论不要当作已证实事实。
 
-> **更新（task-17 及历史投影后续 + Round 7/8/9/11 协议与契约修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G2 已代码修复（§10.7）：** Anthropic 工具说明移出 `system`、按实际 tools 追加到尾部 user note，system 跨轮稳定。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示（G4 的提取/守卫 Round 9 已迁入 Rust `prompt_assembly::plan`，Swift 复用 `promptPlan`）；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序（仍为 Kotlin 网络层，Swift 需实现同一契约）。**G8/G12 已代码修复并迁入 Rust `toolContractPlan`（§10.8）：** 跨对话记忆门控/开关 UI/预取注入与损坏契约修复入口由共享计划统一输出。**以上协议项均未经真实 API key 实测**，iOS 尚未在 Mac 编译验收。
+> **更新（task-17 及历史投影后续 + Round 7/8/9/11/12 协议与契约修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G2 已代码修复（§10.7）：** Anthropic 工具说明移出 `system`、按实际 tools 追加到尾部 user note，system 跨轮稳定。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示（G4 的提取/守卫 Round 9 已迁入 Rust `prompt_assembly::plan`，Swift 复用 `promptPlan`）；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序（仍为 Kotlin 网络层，Swift 需实现同一契约）。**G8/G12 已代码修复并迁入 Rust `toolContractPlan`（§10.8）：** 跨对话记忆门控/开关 UI/预取注入与损坏契约修复入口由共享计划统一输出。**G14 已部分修复（§10.9，Round 12）：** 轮内工具预算闸门 `toolPolicyPlan` op `toolTurnBudget` 每轮按 `window − used − liveToolHistory` 与 10% 安全预留（下限 1024）决定是否继续暴露工具；拒绝时本轮后续撤回全部工具并记 `context_budget`；逐条工具结果截断/轮内压缩仍未做。**以上协议项均未经真实 API key 实测**，iOS 尚未在 Mac 编译验收。
 
 ## 0. 结论摘要
 
@@ -130,7 +130,7 @@
 | G11 | 中 | **生图存在绕过契约的路径**：`nativeGeminiTurn` 直接生图不检查 `imageGenerationAllowed`（只经 `imageIntent`，而 `imageIntent` 不受该快照门控）；显式「生图模式」也不受快照门控，且入口只看图片 API 配置，不看快照；会话创建时未含 `image_generation`、之后改模型/开启图片 API 即可出现「面板可用/自动工具不可用」或反向不一致。 | `TurnToolPolicy.kt:132-146`；`ChatViewModelPartsStreamAttempt.kt:151-154`；`ChatScreen.kt:1796,2011-2020`；`ChatViewModelPartsImages.kt`（独立生图路径）。影响：会话契约只覆盖「自动模型工具」，未覆盖「原生直连/显式模式」；需产品明确边界。 |
 | G12 | 已修（损坏契约修复；legacy 保持不冻结） | **损坏 / 不支持快照有修复出口**：非空但解析失败 / schema 不认识 → fail-closed，仅损坏态显示「重建工具契约」入口；切换会话或重建中禁用；重建用当前设置经 `agentSessionPlan` 生成新契约，先写库成功且仍在目标会话才装入内存；写库失败保持 fail-closed。legacy（空列 / 旧会话）仍不冻结、不显示损坏提示，也不强制迁移（保持既有语义）；损坏原始串在重建前原样保留便于诊断。 | Rust `tool_contract.rs`（repair/installRebuilt）+ `agentSessionPlan`；Kotlin `ChatViewModelPartsConversation.kt` 的 `rebuildAgentSessionImpl` + `ToolContractUx.kt` 薄适配；见 §10.8。 |
 | G13 | 部分已修 | **legacy 历史与新契约的交叉**（2026-12-31 后续已统一历史只发正文、不再回放 signed `read_link`；切换模型时一次性 `model_switch_context` 造成的头部变化仍在）：legacy 会话无快照，联网开关可变；Anthropic 官方 Flash 下旧的带签名 `read_link` 会继续回放（官方允许，即便本轮未声明工具），但若模型切到非 Flash/非官方域，历史签名块不再回放/计数；切模型时头部还会插入一次性 `model_switch_context`，下轮又消失，等于连续两次头部变化。 | `anthropic_content.rs:289-320`；`ChatViewModelPartsContextStats.kt:367-372`；`ChatViewModelPartsRequest.kt:334-338`；`crates/chat-runtime/src/request_ordering.rs:108-123`。影响：升级/切模型后命中率下降、旧工具证据在下轮消失；需要向用户解释或主动分段。 |
-| G14 | 中 | **自动压缩不处理轮内工具历史，且会引入头部 system**：自动压缩只在发送前基于消息估算（含工具声明/历史 read_link token）；轮内多步工具结果最多约 12k 字符/次，若本轮把窗口撑满，无轮内压缩/降级兜底；压缩摘要作为 system 插在系统提示之后，必然改变前缀（预期行为但应有提示/命中率观测）。 | `ChatViewModelPartsContextStats.kt:314-365`；`ChatViewModelPartsCompaction.kt:100-127`；`ChatViewModelPartsRequest.kt:345-357`；`net/WebToolLoop.kt:130-134`、`SearchAugmentation.kt:137-152`。影响：极端长网页 + 大历史时可能触发上下文超限；压缩后的首轮费用上升。 |
+| G14 | 部分已修（**轮内工具预算闸门**已进 Rust 共享层；逐条工具结果截断/轮内压缩仍未做） | **自动压缩不处理轮内工具历史，且会引入头部 system**：自动压缩只在发送前基于消息估算；轮内多步工具结果仍按每次最多约 12k 字符进入历史。Round 12 新增共享 `toolTurnBudget`（`toolPolicyPlan` 新 op）：每轮开始前按 `window − used − liveToolHistory` 判断，剩余 ≤ `max(10% window, 1024)` 时**本轮后续不再提供任何工具**（含网页/生图），模型用已有证据收尾，并在 transcript 记 `context_budget`。仍不截断单次工具结果、不做轮内摘要；压缩摘要作为 system 插在系统提示之后，必然改变前缀（预期行为但应有提示/命中率观测）。 | `crates/chat-runtime/src/tool_policy.rs`（`tool_turn_budget`）；Kotlin `TurnToolPolicy.kt` 的 `toolTurnBudgetAllowsTools` + `WebToolLoopParts1.kt` 的 `budgetAllowsTools` 回调 + `ChatViewModelPartsStreamAttempt.kt` 传入 `contextStats.windowTokens/usedTokens` 与 `liveToolHistoryTokens(history)`；`ChatViewModelPartsContextStats.kt`、`ChatViewModelPartsCompaction.kt`、`SearchAugmentation.kt` 仍在宿主侧。影响：极端长网页 + 大历史时可能触发上下文超限；压缩后的首轮费用上升。见 §10.9。 |
 | G15 | 已修 | **文案/注释陈旧**（§10 已修正 `ChatViewModel.kt` 头部注释）：`ChatViewModel.kt:68` 仍写「本期不带 tools…无需回传 reasoning_content」，与现行工具/思考逻辑矛盾，易误导后续维护与审计。 | `ChatViewModel.kt:62-69`。 |
 
 ## 5. 策略选项与对比
@@ -507,4 +507,35 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 - 本轮未改 legacy 语义：legacy 仍“不冻结、按当前开关”，不强制迁移为新契约（G12 只提供损坏契约的“重建契约”出口；是否给 legacy 首次打开自动补契约仍属产品决策）。
 - 真实 UI 验证仅 Android（JVM + 设备）；Swift 侧需在 Mac 按 `toolContractPlan` 接入记忆开关与修复入口并复测。
-- G3（图片工具逐轮暴露）、G10（记忆只注入最新 user 且不落库）、G11（显式生图/直连绕过契约）、G14（轮内工具历史无压缩兜底）仍未修；真实 API key 的缓存/工具使用 A/B 仍未做。
+- G3（图片工具逐轮暴露）、G10（记忆只注入最新 user 且不落库）、G11（显式生图/直连绕过契约）仍未修；G14 已部分修复（Round 12 轮内工具预算闸门进 Rust `toolPolicyPlan` op `toolTurnBudget`，逐条工具结果截断/轮内压缩兜底仍未做）；真实 API key 的缓存/工具使用 A/B 仍未做。
+
+### 10.9 G14 轮内工具预算闸门（Round 12，Rust 共享；G14 部分修复）
+
+> 触发：`完成所有任务为ios平台移植打好基础` Round 12。G14 原始问题是“自动压缩只在发送前、轮内多步工具历史可能把窗口撑满”。本轮先补**轮内预算闸门**：不新增 FFI 导出，复用现有 `toolPolicyPlan` 的 `op = "toolTurnBudget"`，Kotlin/Swift 共用同一规则。
+
+**Rust 规则（`crates/chat-runtime/src/tool_policy.rs`）**
+
+输入字段：`op: "toolTurnBudget"`、`windowTokens`、`usedTokens`、`liveToolHistoryTokens`（均 `i64`，缺省 0）。
+
+- `windowTokens <= 0`（宿主不知道窗口）→ `knownWindow=false`、`allowTools=true`，保持旧行为；
+- 否则 `reserveTokens = max(windowTokens / 10, 1024)`；`usedTokens = max(used,0) + max(live,0)`；`remainingTokens = max(window − used, 0)`；`allowTools = remainingTokens > reserveTokens`；`safetyTriggered = !allowTools`。
+- 含义：已用（发送前估算）加本轮已累积工具历史后，若剩余空间不足以覆盖 10% 窗口（至少 1024 token）的安全余量，下一轮不再声明工具；模型只能基于已有证据回答。
+
+**Kotlin 接线**
+
+- `TurnToolPolicy.kt` 新增 `toolTurnBudgetAllowsTools(windowTokens, usedTokens, liveToolHistoryTokens)`（解析 `allowTools`）。
+- `agentLoop` 新增可选 `budgetAllowsTools: (WebToolHistory) -> Boolean = { true }`：每轮进入时调用，结果与 `round < maxRounds`、`!textOnlyAnswer` 共同决定 `canOfferTools`；预算拒绝时所有工具（网页/读链/搜索/生图/自动搜索）本轮撤回，并在 transcript 记 `STATE_CHANGE status=context_budget`。
+- `ChatViewModelPartsStreamAttempt` 用 `host.contextStats.windowTokens` / `usedTokens` 作为窗口与发送前已用，用现有 `liveToolHistoryTokens(history)` 作为轮内工具历史，传给 `agentLoop`；Anthropic 扩展路径与通用路径都接同一回调。
+
+**测试**
+
+- Rust `tool_policy` 19 项（新增 `tool_turn_budget_allows_tools_until_the_safety_reserve_is_reached`：未知/负窗口兼容、100k 窗口 10% 预留、等于/略高于边界、超窗钳 0、8k 小窗口 1024 下限）。
+- Kotlin `TurnToolPolicyTest` 新增 G14 FFI 契约用例（同样边界经 `toolPolicyPlan` 往返）。
+- 全量 Rust / JVM / 设备计数见 [ARCHITECTURE.md](ARCHITECTURE.md) §6。
+
+**边界 / 仍未做**
+
+- 只做“何时停止继续给工具”的预算闸门；**没有**按剩余预算动态缩短单次工具结果（`SearchAugmentation.kt` 仍固定每次最多 12k 字符），也**没有**强制模型立即收尾（若预算拒绝但模型不产出文本，循环仍会走到 `maxRounds`）。
+- `usedTokens` 是发送前本地估算（`ContextStats.usedTokens`），`liveToolHistoryTokens` 是当前轮临时工具历史；两者都不含本轮模型输出 token，10% 预留是对输出/下一轮输入的近似保护，不是硬保证。
+- iOS 需在每轮调用同一 `toolPolicyPlan` op，传入相同窗口/估算/临时历史，并在 `allowTools=false` 时撤回全部工具；真实长网页 + 大历史场景仍需真实 key 验收。
+- G14 其余部分（逐条结果截断/轮内压缩兜底/压缩后 cache 观测）仍未修；G3、G10、G11 仍未修。

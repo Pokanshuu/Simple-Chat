@@ -170,6 +170,48 @@ class RevealGeometryTest {
     }
 
     @Test
+    fun `fit scale and centre offset place the uniformly scaled page between the system bars`() {
+        val h = 2400f
+        // Symmetric 24dp-ish bars: 60px top and bottom -> 95% uniform shrink.
+        val symmetric = revealFitScale(h, statusBarPx = 60f, navigationBarPx = 60f)
+        assertEquals(.95f, symmetric, 1e-4f)
+        assertEquals(60f, (h - h * symmetric) / 2f + revealCenterOffsetYPx(60f, 60f, 1f), 1e-3f)
+        assertEquals(h - 60f, (h + h * symmetric) / 2f + revealCenterOffsetYPx(60f, 60f, 1f), 1e-3f)
+
+        // Asymmetric bars (3-button nav): the offset keeps top=status, bottom=H-nav.
+        val asymmetric = revealFitScale(h, statusBarPx = 60f, navigationBarPx = 120f)
+        assertEquals(.925f, asymmetric, 1e-4f)
+        val offset = revealCenterOffsetYPx(60f, 120f, 1f)
+        assertEquals(-30f, offset, 1e-3f)
+        assertEquals(60f, (h - h * asymmetric) / 2f + offset, 1e-3f)
+        assertEquals(h - 120f, (h + h * asymmetric) / 2f + offset, 1e-3f)
+
+        // At rest the page is identity; offset ramps with progress and clamps on overscroll.
+        assertEquals(1f, revealForegroundScale(0f, asymmetric), 0f)
+        assertEquals(0f, revealCenterOffsetYPx(60f, 120f, 0f), 0f)
+        assertEquals(-30f, revealCenterOffsetYPx(60f, 120f, 1.08f), 1e-4f)
+        // Unknown/zero height never produces a wild shrink.
+        assertEquals(1f, revealFitScale(0f, 60f, 120f), 0f)
+    }
+
+    @Test
+    fun `page shadow grows from the first dragged frame instead of popping in at the end`() {
+        val full = 33f // 12dp on the 2.75x test density
+        // At rest and when clamped closed there is no shadow.
+        assertEquals(0f, revealPageShadowPx(0f, full), 0f)
+        assertEquals(0f, revealPageShadowPx(-.08f, full), 0f)
+        assertEquals(0f, revealPageShadowPx(Float.NaN, full), 0f)
+        // Present immediately once the reveal starts (the old code returned 0 until > .995).
+        assertTrue(revealPageShadowPx(.01f, full) > 0f)
+        assertTrue(revealPageShadowPx(.25f, full) > revealPageShadowPx(.1f, full))
+        assertEquals(full * .5f, revealPageShadowPx(.5f, full), 1e-4f)
+        // Fully open and overscroll clamp to the full 12dp elevation.
+        assertEquals(full, revealPageShadowPx(1f, full), 0f)
+        assertEquals(full, revealPageShadowPx(1.08f, full), 0f)
+        assertEquals(0f, revealPageShadowPx(1f, 0f), 0f)
+    }
+
+    @Test
     fun `foreground alpha stays 1 and scrim overlay follows the reveal fraction to 40 percent`() {
         assertNear(.40f, RevealForegroundScrimStrength, 0f)
         // No opacity change on the page itself at any fraction.

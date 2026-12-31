@@ -450,6 +450,12 @@ struct ToolPolicyRequest {
     chat: Vec<ChatHistoryMessage>,
     messages: Vec<AnthropicHistoryMessage>,
     responses: Vec<String>,
+    /// G14: context window and host-side estimates for the in-turn tool budget.
+    /// `windowTokens <= 0` means the host does not know the window; tools stay
+    /// allowed (same as before this rule existed).
+    window_tokens: i64,
+    used_tokens: i64,
+    live_tool_history_tokens: i64,
 }
 
 fn runtime_state(request: &ToolPolicyRequest) -> Option<serde_json::Value> {
@@ -520,12 +526,46 @@ fn live_history_tokens(request: &ToolPolicyRequest) -> i64 {
     tokens
 }
 
+/// G14: decide whether the next agent round may still offer tools. The safety
+/// reserve is 10% of the window (at least 1024 tokens); once `window - used -
+/// liveToolHistory` is at or below that reserve, tools are withdrawn and the
+/// model must answer with what it already has. Unknown/non-positive windows
+/// keep the historical "allow" behaviour.
+fn tool_turn_budget(request: &ToolPolicyRequest) -> serde_json::Value {
+    let used = request.used_tokens.max(0);
+    let live = request.live_tool_history_tokens.max(0);
+    let total = used.saturating_add(live);
+    if request.window_tokens <= 0 {
+        return json!({
+            "knownWindow": false,
+            "allowTools": true,
+            "remainingTokens": 0,
+            "reserveTokens": 0,
+            "usedTokens": total,
+            "safetyTriggered": false,
+        });
+    }
+    let window = request.window_tokens;
+    let reserve = (window / 10).max(1024);
+    let remaining = (window - total).max(0);
+    let allow = remaining > reserve;
+    json!({
+        "knownWindow": true,
+        "allowTools": allow,
+        "remainingTokens": remaining,
+        "reserveTokens": reserve,
+        "usedTokens": total,
+        "safetyTriggered": !allow,
+    })
+}
+
 /// Run a tool-policy operation and return compact JSON.
 pub fn plan(input_json: &str) -> Option<String> {
     let request: ToolPolicyRequest = serde_json::from_str(input_json).ok()?;
     let value = match request.op.as_str() {
         "runtimeState" => runtime_state(&request)?,
         "liveToolHistoryTokens" => json!({ "tokens": live_history_tokens(&request) }),
+        "toolTurnBudget" => tool_turn_budget(&request),
         _ => return None,
     };
     serde_json::to_string(&value).ok()
@@ -662,6 +702,73 @@ mod tests {
             + 6;
         assert_eq!(tokens, expected);
         assert!(tokens > 0);
+    }
+
+    fn budget(fields: serde_json::Value) -> serde_json::Value {
+        let mut request = json!({"op": "toolTurnBudget"});
+        if let Some(object) = fields.as_object() {
+            for (key, value) in object {
+                request[key] = value.clone();
+            }
+        }
+        serde_json::from_str(&plan(&request.to_string()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn tool_turn_budget_allows_tools_until_the_safety_reserve_is_reached() {
+        // Unknown window: preserve the historical behaviour (tools allowed).
+        let unknown = budget(json!({"windowTokens": 0, "usedTokens": 900, "liveToolHistoryTokens": 50}));
+        assert_eq!(unknown["knownWindow"], json!(false));
+        assert_eq!(unknown["allowTools"], json!(true));
+        assert_eq!(unknown["safetyTriggered"], json!(false));
+        let negative = budget(json!({"windowTokens": -1}));
+        assert_eq!(negative["allowTools"], json!(true));
+
+        // 10% reserve: 100k window -> 10k reserve.
+        let healthy = budget(json!({
+            "windowTokens": 100_000, "usedTokens": 50_000, "liveToolHistoryTokens": 20_000
+        }));
+        assert_eq!(healthy["knownWindow"], json!(true));
+        assert_eq!(healthy["reserveTokens"], json!(10_000));
+        assert_eq!(healthy["usedTokens"], json!(70_000));
+        assert_eq!(healthy["remainingTokens"], json!(30_000));
+        assert_eq!(healthy["allowTools"], json!(true));
+        assert_eq!(healthy["safetyTriggered"], json!(false));
+
+        // Exactly at the reserve -> tools withheld.
+        let boundary = budget(json!({
+            "windowTokens": 100_000, "usedTokens": 85_000, "liveToolHistoryTokens": 5_000
+        }));
+        assert_eq!(boundary["remainingTokens"], json!(10_000));
+        assert_eq!(boundary["allowTools"], json!(false));
+        assert_eq!(boundary["safetyTriggered"], json!(true));
+
+        // Just above it -> still allowed.
+        let above = budget(json!({
+            "windowTokens": 100_000, "usedTokens": 84_999, "liveToolHistoryTokens": 5_000
+        }));
+        assert_eq!(above["remainingTokens"], json!(10_001));
+        assert_eq!(above["allowTools"], json!(true));
+
+        // Over the window clamps remaining at 0 and never underflows.
+        let over = budget(json!({
+            "windowTokens": 100_000, "usedTokens": 120_000, "liveToolHistoryTokens": 5_000
+        }));
+        assert_eq!(over["remainingTokens"], json!(0));
+        assert_eq!(over["allowTools"], json!(false));
+
+        // Small windows use the 1024-token floor for the reserve.
+        let small = budget(json!({
+            "windowTokens": 8_000, "usedTokens": 6_000, "liveToolHistoryTokens": 1_000
+        }));
+        assert_eq!(small["reserveTokens"], json!(1_024));
+        assert_eq!(small["remainingTokens"], json!(1_000));
+        assert_eq!(small["allowTools"], json!(false));
+        let small_ok = budget(json!({
+            "windowTokens": 8_000, "usedTokens": 6_000, "liveToolHistoryTokens": 500
+        }));
+        assert_eq!(small_ok["remainingTokens"], json!(1_500));
+        assert_eq!(small_ok["allowTools"], json!(true));
     }
 }
 

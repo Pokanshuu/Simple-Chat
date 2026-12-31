@@ -184,7 +184,7 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 ### 6.2 Android 22 套设备回归（最新 `r11` 证据）
 
-证据目录：`artifacts/r11-*.log`（2026-12-31 23:37–23:47，由 lead 在 Android API29 模拟器执行；Round 11 最终构建：侧滑全高滑出/无上下带 + 40% 主题遮罩（浅色白/深色黑）+ 经典输入框 28dp 同心圆角/12dp 等宽边距 + 上下文旧摘要排版与统一窗口占比 + 全宽搜索页横向对齐 + G8/G12 Rust `toolContractPlan` + G4 Rust promptPlan + G2/G5 协议修复 + 无边框无分隔线工具列表 + 关闭符号同心）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
+证据目录：`artifacts/r11-*.log`（2026-12-31 23:37–23:47，由 lead 在 Android API29 模拟器执行；Round 11 最终构建：侧滑全高滑出/无上下带 + 40% 主题遮罩（浅色白/深色黑）+ 经典输入框 28dp 同心圆角/12dp 等宽边距 + 上下文旧摘要排版与统一窗口占比 + 全宽搜索页横向对齐 + G8/G12 Rust `toolContractPlan` + G4 Rust promptPlan + G2/G5 协议修复 + 无边框无分隔线工具列表 + 关闭符号同心）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。**Round 12–13**（G14 轮内工具预算、侧滑整页等比缩到系统栏之间、侧边栏去压暗、START 整块底幕、投影连续）按用户要求只跑定向设备套件：`navigation` 22 PASS、`composer` 7 PASS、`appearanceMatrix` 5 PASS（`artifacts/r12-navigation.log`、`r12-composer.log`、`r12-appearanceMatrix.log`，共 **34 PASS**，每份末尾 `ALL DEVICE REGRESSIONS PASSED`）；全量 JVM **240 suites / 2691 tests，0 failed / 13 skipped**（`artifacts/r12-jvm-final.log`）；Rust **885 passed**（`artifacts/r12-rust-full.log`）。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
 
 | # | 套件（`artifacts/r11-*.log`） | PASS 条数 | 覆盖摘要 |
 | --- | --- | --- | --- |
@@ -239,8 +239,8 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 - **G2（已修，代码/单测；真实 key 未实测）**：Anthropic 工具说明已移出 `system`、按实际 tools 追加到尾部 user note（Rust 共享层，TOOLS-CONTEXT §10.7）；iOS 原样使用 `promptPlan`/`anthropicRequestPlan` 输出即可，system 在工具集变化时保持稳定。
 - **G3（高，未修）**：图片工具按单轮意图暴露，工具表逐轮变化仍会打断前导提示缓存；iOS 按 `toolPolicyPlan`/`imageIntentPlan` 输出，不承诺缓存命中稳定。
 - **G8/G12（已修，Rust 共享层）**：跨对话记忆的契约分类/三重门控/开关 UI 状态与原因/预取注入计划，以及损坏契约的修复入口/重建安装判定，现在由 Rust `toolContractPlan` 统一输出（`ToolContractUx.kt` 仅剩类型与 JSON 适配）；iOS 直接调用同一导出，不复制 Kotlin 门控。快照本体仍由 `agentSessionPlan/Encode/Parse` 负责。
-- **G10/G14（中/高）**：记忆只注入最新 user 且不落库（缓存/成本）、自动压缩不处理轮内工具历史（极端长网页可能超窗）。iOS 不照搬“不落库”改写；自动压缩后需记录 cache 命中。
-- 已修/按决策处理：G2、G4、G5、G6、G8、G9、G12、G13（部分）、G15；其余 G1/G3/G10/G11/G14 见 `TOOLS-CONTEXT.md`。**结论：iOS 首版仍建议默认官方 Anthropic 通道 + 保守工具开关；G4 已进共享 `promptPlan`、G8/G12 已进共享 `toolContractPlan`、G5 在 Kotlin 网络层给出了协议契约，但必须在真实 key 与 Swift 侧复测后才能宣称工具循环稳定。**
+- **G10/G14（中/高）**：记忆只注入最新 user 且不落库（缓存/成本）、自动压缩不处理轮内工具历史（极端长网页可能超窗）。**G14 已部分修复（Round 12）**：Rust `toolPolicyPlan` 新增 `op="toolTurnBudget"`，每轮按 `windowTokens`/`usedTokens`/`liveToolHistoryTokens` 计算 `remainingTokens` 与 10% 安全预留（下限 1024）；`allowTools=false` 时本轮后续不再声明任何工具，模型用已有证据收尾。iOS 每轮调用同一 op 并撤回工具；单次工具结果截断/轮内压缩仍未做。iOS 不照搬“不落库”改写；自动压缩后需记录 cache 命中。
+- 已修/按决策处理：G2、G4、G5、G6、G8、G9、G12、G13（部分）、G14（部分，轮内预算闸门）、G15；其余 G1/G3/G10/G11 见 `TOOLS-CONTEXT.md`。**结论：iOS 首版仍建议默认官方 Anthropic 通道 + 保守工具开关；G4 已进共享 `promptPlan`、G8/G12 已进共享 `toolContractPlan`、G14 预算闸门已进共享 `toolPolicyPlan`，G5 在 Kotlin 网络层给出了协议契约，但必须在真实 key 与 Swift 侧复测后才能宣称工具循环稳定。**
 
 ## 7. iOS 端不可直接复用的 Kotlin / Compose 清单
 

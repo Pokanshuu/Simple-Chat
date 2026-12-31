@@ -296,4 +296,18 @@ class TurnToolPolicyTest {
         assertNull(turnToolPolicyPlan("""{"apiStyle":"BOGUS"}"""))
         assertNull(turnToolPolicyPlan("not json"))
     }
+
+    @Test
+    fun `G14 轮内工具预算在窗口安全线处停止工具且未知窗口保持兼容`() {
+        // 50k used + 20k live, 10% reserve of 100k = 10k -> 30k remaining, allowed.
+        assertTrue(toolTurnBudgetAllowsTools(windowTokens = 100_000, usedTokens = 50_000, liveToolHistoryTokens = 20_000))
+        // 85k + 5k leaves exactly the 10k reserve -> tools withheld.
+        assertFalse(toolTurnBudgetAllowsTools(windowTokens = 100_000, usedTokens = 85_000, liveToolHistoryTokens = 5_000))
+        assertTrue(toolTurnBudgetAllowsTools(windowTokens = 100_000, usedTokens = 84_999, liveToolHistoryTokens = 5_000))
+        // Small window: reserve floor is 1024 tokens.
+        assertFalse(toolTurnBudgetAllowsTools(windowTokens = 8_000, usedTokens = 6_000, liveToolHistoryTokens = 1_000))
+        assertTrue(toolTurnBudgetAllowsTools(windowTokens = 8_000, usedTokens = 6_000, liveToolHistoryTokens = 500))
+        // Unknown window keeps the historical allow (host cannot compute a budget).
+        assertTrue(toolTurnBudgetAllowsTools(windowTokens = 0, usedTokens = 999_999, liveToolHistoryTokens = 999_999))
+    }
 }

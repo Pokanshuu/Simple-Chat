@@ -161,3 +161,29 @@ internal fun resolveTurnToolPolicyPlan(
         allowClientSession = plan.allowClientSession,
     )
 }
+
+/**
+ * G14 in-turn tool budget (shared rule in Rust `tool_policy::plan` op
+ * `toolTurnBudget`): before each agent round, decide whether tools may still be
+ * offered given the model window, the pre-turn prompt estimate and the live
+ * tool history already accumulated in this turn. The Rust rule reserves 10% of
+ * the window (at least 1024 tokens) for the next model answer; an unknown
+ * window (<= 0) preserves the old "allow" behaviour. Swift calls the same
+ * `toolPolicyPlan` op — no new FFI export.
+ */
+internal fun toolTurnBudgetAllowsTools(
+    windowTokens: Int,
+    usedTokens: Int,
+    liveToolHistoryTokens: Int,
+): Boolean {
+    val request = buildJsonObject {
+        put("op", "toolTurnBudget")
+        put("windowTokens", windowTokens)
+        put("usedTokens", usedTokens)
+        put("liveToolHistoryTokens", liveToolHistoryTokens)
+    }
+    val raw = toolPolicyPlan(request.toString())
+        ?: error("Native tool budget plan returned null")
+    return apiProfileJson.parseToJsonElement(raw).jsonObject
+        .getValue("allowTools").jsonPrimitive.boolean
+}

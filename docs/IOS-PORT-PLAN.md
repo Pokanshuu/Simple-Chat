@@ -537,7 +537,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 | **G3**（高）图片工具按单轮意图暴露，工具表逐轮变化 | `generate_image` 仅在图片轮声明；官方 Flash 在图片轮还会切搜索路由；修改顶层工具会改前导提示导致缓存失配 | iOS 按 `toolPolicyPlan`/`imageIntentPlan` 结果发，不自行拼工具表；观测 `cacheHitRatio` 而非承诺命中率 |
 | **G8**（已修，**Rust 共享层**）跨对话记忆三重门控与 UI 不一致 | Rust `toolContract` 统一输出：契约分类（legacy/允许/冻结/损坏）、真实准入（契约 ∧ 全局 ∧ 会话 ∧ limit>0）、开关 UI 的 `checked`/`toggleEnabled`/原因、预取注入计划（发送时重新门控）。Kotlin `ToolContractUx.kt` 只剩类型与 JSON 适配；旧行为“全局关时不显示、拨动无效”已由 Rust 规则纠正 | iOS 直接调用 **`toolContractPlan`**：请求带 `snapshotAllowsMemory`（无快照为 null）/`invalid`/`globalEnabled`/`conversationEnabled`/`limit` 等，按返回的 `memoryContract`/`memoryAllowed`/`memoryUi`/`injectionPlan` 渲染与检索；不要在 Swift 重写门控或菜单可见性。详见 `TOOLS-CONTEXT.md` §10.8 |
 | **G10**（中）记忆注入只改最新一条 user 且不落库 | 上一轮请求的 `u_n` 前带记忆，下一轮重建即恢复原文；切换记忆/时间会使上一轮交换也要重算 | 作为缓存/成本问题接受；iOS 复用 `promptPlan` 的 `memoryMessageId`/`memoryPrefix` 输出，不要落库改写 |
-| **G14**（中）自动压缩不处理轮内工具历史 | 压缩只在发送前基于消息估算；轮内多步工具结果无轮内压缩/降级兜底，极长网页 + 大历史可能超窗；压缩摘要作为 system 插入头部，必然改前缀 | iOS 自动压缩按 `contextStatsPlan`/`compactionPlan` 做发送前压缩；轮内工具需自行限制单次网页大小/次数并在超限时降级；记录压缩后首轮 cache 命中 |
+| **G14**（部分已修，Round 12）轮内工具历史/预算 | 压缩只在发送前基于消息估算；单次工具结果仍最多约 12k 字符、无轮内压缩。Round 12 增加共享 **`toolPolicyPlan` op `toolTurnBudget`**：每轮传入 `windowTokens`/`usedTokens`/`liveToolHistoryTokens`，`allowTools=false` 时本轮后续不再声明任何工具（10% window 安全预留，下限 1024；未知窗口保持 allow）。Kotlin `agentLoop` 已接 `budgetAllowsTools` 回调并在拒绝时记 transcript `context_budget` | iOS 每轮调用同一 op 并撤回工具；未修部分（单次结果截断/轮内压缩、压缩后 cache 观测）仍需宿主限制单次网页大小/次数；真实长网页 + 大历史需真实 key 验收。详见 `TOOLS-CONTEXT.md` §10.9 |
 | G6 / G9 / G13 / G15 | 已修/按决策处理/部分已修（历史只投影正文、联网 live 开关、legacy 交叉、文案陈旧）；细节见 `TOOLS-CONTEXT.md` §10 | 可直接按现行 FFI/文档实现；不要恢复旧行为 |
 | **G12**（已修，**Rust 共享层** + 宿主）损坏快照无修复出口 | Rust `toolContractPlan` 输出 `repair.visible`/`rebuildEnabled` 与 `installRebuilt`：仅损坏契约显示修复入口；切换会话或重建中禁用；写库失败/已切走不装内存，写库成功且仍在目标会话才替换；legacy 不显示修复入口。Kotlin 已接“重建工具契约”按钮与 `rebuildAgentSessionImpl` | iOS 按 `toolContractPlan` 的 `repair` 显示/禁用“重建契约”按钮，重建后同样只在 `installRebuilt=true` 时替换内存快照，并继续用 `agentSessionPlan` 生成新契约；legacy 首次打开是否补契约仍按产品决策，不要显示损坏提示 |
 | G1 / G11 | 部分已修/中：冻结契约与 live 路由边界、绕过契约的原生生图/显式生图 | iOS 新会话应统一走 `agentSessionPlan` 的冻结契约与 live 控制边界；生图路径需产品明确（显式模式不受快照门控） |
@@ -610,7 +610,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ### 阶段 7：22 套设备回归的 iOS 对等验收
 
-Android 侧最新证据：`artifacts/r11-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 23:37–23:47，Round 11 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行；本轮 22 套一次通过）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
+Android 侧最新全量证据：`artifacts/r11-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 23:37–23:47，Round 11 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行；22 套一次通过）。Round 12–13（G14 工具预算、侧滑整页等比缩放/侧边栏去压暗/START 整块底幕/投影连续）只跑定向套件 `navigation` 22 + `composer` 7 + `appearanceMatrix` 5 = **34 PASS**（`artifacts/r12-navigation.log`、`r12-composer.log`、`r12-appearanceMatrix.log`）；全量 JVM 240 suites / 2691 tests（`artifacts/r12-jvm-final.log`）、Rust 885 passed（`artifacts/r12-rust-full.log`）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
 
 | # | Android `final` 套件 | 覆盖 | iOS 对等验收（建议） |
 | --- | --- | --- | --- |

@@ -83,6 +83,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -192,6 +193,13 @@ fun ChatScreen(
     reveal: RevealState = rememberRevealState(),
     historyFraction: () -> Float = { .78f },
     historyUnderlay: (@Composable () -> Unit)? = null,
+    /**
+     * Full-screen drawer surface behind the START reveal (same plate as the
+     * drawer: base colour, wallpaper, footer fade). Passed through to
+     * [RevealScaffold]'s `startBackdrop` so the resized page's system-bar bands
+     * and overscroll gaps show one continuous drawer background.
+     */
+    historyBackdrop: (DrawScope.(Size) -> Unit)? = null,
     /**
      * 宽屏时的壁纸参考坐标系（px，0 = 不启用）：
      * 壁纸按整个窗口适配，[wallpaperFrameLeftPx] 是本区左边缘在窗口里的位置。
@@ -1292,6 +1300,7 @@ fun ChatScreen(
             dismissInput()
         },
         start = historyUnderlay,
+        startBackdrop = historyBackdrop,
         end = {
             ChatMessageIndexPanel(
                 entries = messageIndexEntries,

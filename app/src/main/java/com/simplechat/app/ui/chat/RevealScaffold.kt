@@ -9,10 +9,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,7 +74,7 @@ import kotlin.math.tanh
  * B4 回迁：Simple_UI `RevealScaffold.kt` 的 **Simple 路径**（不搬 Liquid 光学）。
  *
  * 保留的历史资产（不要简化掉）：
- * - 前景页平移 + 圆角裁剪 + 静止时的 12dp 投影 / 拖动中的 1dp 轮廓线；
+ * - 前景页整页缩放/平移 + 圆角裁剪 + 从拖动第一帧随进度增长的 12dp 投影 / 1dp 轮廓线；
  * - 16dp 边缘让位（不抢 Android 系统返回手势）、每帧 consume、800dp fling 阈值、
  *   `.25` 开合阈值、拖到一半松手取消时回到原状态；
  * - 两层 underlay 预热：首帧后再等两帧挂载，避免首次打开时 100–200ms 的组合卡顿；
@@ -88,18 +91,21 @@ import kotlin.math.tanh
  * 自己把背景（壁纸/玻璃/底栏渐变）画满这 28dp、内容仍按抽屉原宽度布局；END 槽位的
  * 底部板由 [RevealEndCornerBackdrop] 复刻。见 [revealCornerOverhangPx] 的几何证明。
  *
- * 手势动效（用户第 3 项）：
- * - 前景「居中缩小 + 半透明遮罩」：p = clamp(fraction, 0, 1)；
- *   scaleX = scaleY = 1 − [RevealScaleReduction]·p（1.0 → 0.90）；
- *   前景 alpha 恒为 1（不再做不透明变化）；改为在聊天页内叠加半透明遮罩
+ * 手势动效（用户第 3 项 + Round 12 官方客户端口径）：
+ * - 前景「整页等比缩小 + 半透明遮罩」：p = clamp(fraction, 0, 1)；
+ *   scaleX = scaleY = 1 − (1 − fitScale)·p，其中
+ *   fitScale = (H − statusBar − navigationBar) / H（约 0.95，见 [revealFitScale]）。
+ *   整页**含内容一起缩小**，不是把原尺寸页面裁掉上下；
+ *   前景 alpha 恒为 1；改为在聊天页内叠加半透明遮罩
  *   （浅色主题白色、深色主题黑色——按页面亮度选择），
  *   scrimAlpha = [RevealForegroundScrimStrength]·p（0 → 0.40，由 fraction 逐帧
  *   驱动、越界钳制），只盖前景页、不盖抽屉/underlay；
- *   没有 translationY。缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END
- *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）：
- *   全开时页面向中心收到 90%，上下各留 5%H 的页面背景带（左/右仍贴侧栏），形成
- *   「居中缩小」的下沉感，而不是整页向下平移；横向贴边让页面不从侧栏脱开，圆角
- *   缺口仍由补片无缝填充。收起后回到 100%、alpha 1、零位移。
+ *   缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END 物理终点，RTL 镜像，
+ *   见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）；再用
+ *   translationY = (statusBar − navigationBar)/2 · p（[revealCenterOffsetYPx]）把缩放后
+ *   的页面中心对齐到系统栏之间：全开时 pageTop = statusBar、pageBottom = H − navigationBar，
+ *   圆角正好落在系统栏边界，上下露出的只有系统栏区域（显示整块抽屉背景，含状态栏/
+ *   导航栏后面），没有 5%H 带、也不裁剪内容。收起后回到 100%、alpha 1、零位移。
  *   遮罩画在前景页内部（内容与壁纸之上、hairline 之下），不影响 underlay 抽屉、
  *   系统导航/状态栏图标与输入法窗口。
  * - 越界阻尼：fraction 在 [0,1] 内等于手指行程；越过 0/1 时按
@@ -111,12 +117,12 @@ import kotlin.math.tanh
  *   fraction 被精确写成 0 或 1，并同步 dragFraction（[revealRubberBandInverse]），
  *   不会泄漏到下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、
  *   800dp fling、取消手势回到起始状态）。
- * - 居中缩小会在地平线上下各露出 5%H 的带（上下对称，没有整页下移），越界拖开时
- *   还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应透过圆角缺口
- *   可见；[revealPoseGeometry] / [revealStripMaskRects] 先算出补片落在页面包围盒之外的
- *   条带（顶部带、底部带、越界侧缝）并用根背景色遮掉，避免壁纸/玻璃漏出窄条。
- *   随后 `bandBackdrop` 在页面 x 范围内把顶部/底部两条带重画成聊天页自己的背景/壁纸
- *   （调用方传入；未传时保留根背景色），这样居中缩小不会在底部/顶部露出侧栏底色。
+ * - 整页缩小后页面上下缩到系统栏边界之间（露出的是系统栏区域，后面是抽屉背景），
+ *   越界拖开时还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应
+ *   透过圆角缺口可见；[revealPoseGeometry] / [revealStripMaskRects] 按同一 fitScale
+ *   与系统栏偏移，算出补片落在页面包围盒之外的条带（上下系统栏区、越界侧缝）并用根
+ *   背景色遮掉，避免壁纸/玻璃漏出窄条。`bandBackdrop` 是 Round 7–10 的兼容参数
+ *   （当前生产不传）；传入时按同一几何在页面 x 范围内把上下条带重画成聊天页背景。
  *
  * 右侧「对话大纲」（MessageIndex）的默认宽度为 [RevealEndFraction]（0.40）；左侧历史
  * 抽屉仍由 `startFraction` 决定（通常 0.78，搜索展开到 1）。
@@ -199,12 +205,14 @@ internal fun revealCornerOverhangPx(drawerWidthPx: Float, cornerPx: Float, fract
 internal const val RevealEndFraction = .40f
 
 /**
- * Foreground shrink at a fully revealed drawer. Kept as a named constant for the
- * geometry helpers/tests, but **0**: Round 11 removed the vertical 90% shrink and
- * its 5%H top/bottom bands. Any vertical gap exposed either page-coloured bars or
- * the drawer surface ("上下多出来 / 露馅"); the final design is a full-height sheet
- * that slides sideways over the drawer, keeping the drawer-side 28dp rounded
- * corners, 40% scrim, damping and overscroll. No translationY either way.
+ * Legacy fixed scale reduction. Kept for the pure geometry defaults/tests, but
+ * **0**: the production reveal does not use a hard-coded shrink. Instead the
+ * whole chat page is uniformly scaled to fit between the system bars —
+ * [revealFitScale] = (H − statusBar − navigationBar) / H, roughly 0.95 — and
+ * shifted by [revealCenterOffsetYPx] so the scaled card ends exactly at the
+ * status-bar and navigation-bar boundaries. That matches the official client
+ * (content shrinks with the page; no 5%H bands, no clipping). The drawer-side
+ * 28dp rounded corners, 40% scrim, damping and overscroll stay unchanged.
  */
 internal const val RevealScaleReduction = 0f
 
@@ -221,9 +229,9 @@ internal const val RevealScaleReduction = 0f
 internal const val RevealForegroundScrimStrength = .40f
 
 /**
- * Vertical transform origin: the page's **centre** (0.5). Shrinking to 90% keeps the page
- * centred and pulls both the top and bottom edges in by 5% of the height, which is the
- * user's intended "sink = centered shrink, not a downward shift". `translationY` stays 0.
+ * Vertical transform origin: the page's **centre** (0.5). The page shrinks around
+ * its centre, then [revealCenterOffsetYPx] shifts it by (statusBar − navBar)/2 · p
+ * so the uniformly scaled page sits exactly between the status and navigation bars.
  */
 internal const val RevealForegroundOriginY = .5f
 
@@ -243,15 +251,45 @@ internal const val RevealOverscrollLimit = .08f
 
 /**
  * Progress in [0,1] that drives scale/sink. Overscroll (fraction < 0 or > 1) saturates
- * here, so the page never grows past 100% at the closed end, never shrinks below 90%
- * at the open end, and the transform is continuous across 0 and 1.
+ * here, so the page never grows past 100% at the closed end, never shrinks below
+ * `fitScale` at the open end, and the transform is continuous across 0 and 1.
  */
 internal fun revealTransformProgress(fraction: Float): Float =
     if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
 
-/** Foreground scale: 1 at rest → 1 − [RevealScaleReduction] (0.90) when fully open. */
-internal fun revealForegroundScale(fraction: Float): Float =
-    1f - RevealScaleReduction * revealTransformProgress(fraction)
+/**
+ * Uniform scale that fits the whole page between the status bar and the
+ * navigation bar: `(H − statusBar − navigationBar) / H`. This makes the reveal
+ * a real shrink (content included, like the official client) instead of
+ * clipping the full-size page; the top/bottom gaps are only the system bars.
+ */
+internal fun revealFitScale(screenHeightPx: Float, statusBarPx: Float, navigationBarPx: Float): Float {
+    if (!screenHeightPx.isFinite() || screenHeightPx <= 0f) return 1f
+    val inset = statusBarPx.coerceAtLeast(0f) + navigationBarPx.coerceAtLeast(0f)
+    return ((screenHeightPx - inset) / screenHeightPx).coerceIn(0f, 1f)
+}
+
+/**
+ * Vertical offset that keeps the uniformly scaled page exactly between the
+ * system bars: centre the scaled page (scale about originY = 0.5), then shift
+ * by `(statusBar − navigationBar) / 2 · p`. At p = 1 the page top equals the
+ * status-bar height and the bottom equals H − navigation-bar height.
+ */
+internal fun revealCenterOffsetYPx(statusBarPx: Float, navigationBarPx: Float, fraction: Float): Float =
+    ((statusBarPx.coerceAtLeast(0f) - navigationBarPx.coerceAtLeast(0f)) / 2f) * revealTransformProgress(fraction)
+
+/**
+ * Foreground scale: 1 at rest → [fitScale] when fully open. Defaults to the
+ * legacy fixed shrink (1 − [RevealScaleReduction]); the app passes the
+ * system-bar fit scale computed by [revealFitScale].
+ */
+internal fun revealForegroundScale(
+    fraction: Float,
+    fitScale: Float = 1f - RevealScaleReduction,
+): Float {
+    val target = if (fitScale.isFinite()) fitScale.coerceIn(0f, 1f) else 1f - RevealScaleReduction
+    return 1f - (1f - target) * revealTransformProgress(fraction)
+}
 
 /**
  * Foreground alpha: always 1. The current requirement is a **scrim overlay** instead
@@ -366,9 +404,10 @@ internal fun revealReleaseOpen(
  * strip for one reveal frame. Pure so tests can verify the strip is only exposed at
  * the page's rounded corners under the shrink/sink transform.
  *
- * Foreground: slide by ±drawerWidth·fraction, then scale about the drawer-adjacent edge
- * and the **vertical centre** (no translationY). At 90% the page top and bottom each
- * retreat by 5% of the height, so the shrink is centred rather than a downward shift.
+ * Foreground: slide by ±drawerWidth·fraction, then scale uniformly about the
+ * drawer-adjacent edge and the **vertical centre**; [revealCenterOffsetYPx] shifts the
+ * scaled page so its top/bottom land on the status/navigation bar boundaries.
+ * With the default `fitScale = 1` (legacy/tests) the page stays full height.
  * Strip: the one-corner overhang of the underlay, shifted by that underlay's own parallax
  * ([RevealParallax]).
  */
@@ -390,18 +429,22 @@ internal fun revealPoseGeometry(
     cornerPx: Float,
     ltr: Boolean,
     parallax: Float = RevealParallax,
+    fitScale: Float = 1f - RevealScaleReduction,
+    statusBarPx: Float = 0f,
+    navigationBarPx: Float = 0f,
 ): RevealPoseGeometry {
     val f = if (fraction.isFinite()) fraction else 0f
-    val scale = revealForegroundScale(f)
+    val scale = revealForegroundScale(f, fitScale)
     val travel = drawerWidthPx * f
     val scaledWidth = scale * screenWidth
     val pageLeft = when (side) {
         RevealSide.START -> if (ltr) travel else screenWidth - travel - scaledWidth
         RevealSide.END -> if (ltr) screenWidth - travel - scaledWidth else travel
     }
-    // Centered vertical anchor: both edges retreat symmetrically as the page shrinks
-    // (0 → 5%H top and 0 → 5%H bottom at full reveal); no downward translation.
+    // Centered shrink about originY = .5, then the system-bar centre offset keeps the
+    // scaled page exactly between the status and navigation bars.
     val verticalInset = screenHeight * (1f - scale) * .5f
+    val centerOffset = revealCenterOffsetYPx(statusBarPx, navigationBarPx, f)
     val retreat = parallax * drawerWidthPx * (1f - f)
     val stripLeft = when (side) {
         RevealSide.START -> if (ltr) drawerWidthPx - retreat else screenWidth - drawerWidthPx - cornerPx + retreat
@@ -410,8 +453,8 @@ internal fun revealPoseGeometry(
     return RevealPoseGeometry(
         pageLeft = pageLeft,
         pageRight = pageLeft + scaledWidth,
-        pageTop = verticalInset,
-        pageBottom = screenHeight - verticalInset,
+        pageTop = verticalInset + centerOffset,
+        pageBottom = screenHeight - verticalInset + centerOffset,
         stripLeft = stripLeft,
         stripRight = stripLeft + cornerPx,
     )
@@ -476,7 +519,8 @@ internal const val RevealOverlayEndMinWidthDp = 600
 
 /**
  * Pure layout decision for the END outline: true on tablets / wide windows (≥ 600dp),
- * false on phones (where END keeps the .90 scale / .80 alpha / centered-shrink reveal).
+ * false on phones (where END uses the same fit-scale whole-page shrink + theme scrim
+ * + side slide as START).
  * ChatScreen passes `LocalConfiguration.current.screenWidthDp` (window width), so in the
  * wide layout — where ChatScreen occupies only the chat pane next to the persistent left
  * sidebar — the decision is still made from the window, exactly like RootScreen's
@@ -501,6 +545,20 @@ internal val RevealEndOverlayCornerRadius = RevealCornerRadius
 
 /** Single-layer elevation shadow of the overlay outline panel. */
 internal val RevealEndOverlayShadow = 12.dp
+
+/**
+ * Foreground page shadow at full reveal. The elevation grows linearly with the
+ * reveal progress ([revealPageShadowPx]) so the sheet carries a shadow from the
+ * first dragged frame instead of popping one in at fraction > .995 (user report:
+ * "投影是最后突然出现的，不是一开始就有的").
+ */
+internal val RevealPageShadow = 12.dp
+
+/** Page shadow (px) for [fraction]: 0 at rest → [fullPx] at fully open, clamped on overscroll. */
+internal fun revealPageShadowPx(fraction: Float, fullPx: Float): Float {
+    if (!fullPx.isFinite() || fullPx <= 0f) return 0f
+    return fullPx * revealTransformProgress(fraction)
+}
 
 /**
  * Paint order inside the scaffold. The stationary chat page, START underlay and phone END
@@ -530,13 +588,18 @@ internal data class RevealPageMotion(
     val scrimAlpha: Float = 0f,
 )
 
-internal fun revealPageMotion(side: RevealSide?, fraction: Float, endOverlay: Boolean): RevealPageMotion {
+internal fun revealPageMotion(
+    side: RevealSide?,
+    fraction: Float,
+    endOverlay: Boolean,
+    fitScale: Float = 1f - RevealScaleReduction,
+): RevealPageMotion {
     val transforms = revealTransformsPage(side, endOverlay)
     val active = if (transforms) fraction else 0f
     return RevealPageMotion(
         transforms = transforms,
         fraction = active,
-        scale = revealForegroundScale(active),
+        scale = revealForegroundScale(active, fitScale),
         alpha = revealForegroundAlpha(active),
         scrimAlpha = revealForegroundScrimAlpha(active),
     )
@@ -712,8 +775,8 @@ fun RevealScaffold(
      * [revealEndOverlayForWindowWidth]): true keeps the chat page completely stationary
      * (scale 1, alpha 1, no translation, no rounded clip) and slides the outline panel in
      * as a higher overlay with a scrim limited to this scaffold's chat area. False keeps
-     * the phone reveal motion (.90 scale, .80 alpha, centered shrink). START is never
-     * affected by this flag.
+     * the phone reveal motion (fit scale between system bars, alpha 1, theme scrim).
+     * START is never affected by this flag.
      */
     endOverlay: Boolean = false,
     canStart: Boolean = true,
@@ -723,6 +786,15 @@ fun RevealScaffold(
     onDragCaptured: () -> Unit = {},
     start: (@Composable () -> Unit)? = null,
     end: (@Composable () -> Unit)? = null,
+    /**
+     * Full-screen surface painted behind the START reveal's underlay and page.
+     * The host passes the drawer's own plate (base colour + wallpaper + footer
+     * fade) so the system-bar bands and overscroll gaps show the same drawer
+     * surface as the drawer itself — one continuous background layer, like the
+     * official client. Null keeps the scaffold's plain backdrop. Drawn only
+     * while [RevealState.side] is START (read in the draw phase).
+     */
+    startBackdrop: (DrawScope.(Size) -> Unit)? = null,
     /**
      * Colour revealed behind the foreground's rounded corners and any underlay
      * gap. Sidebars pass their own subtle surface tone: the page stays clipped
@@ -754,6 +826,12 @@ fun RevealScaffold(
     val revealShape = remember { RoundedCornerShape(corner) }
     // Pixels the underlay container adds toward the foreground for its corner backdrop.
     val overhangPx = with(LocalDensity.current) { RevealUnderlayOverhang.roundToPx().toFloat() }
+    // System bars stay visible around the revealed card (official-client look):
+    // the chat page is inset by the real status/navigation bar heights while the
+    // drawer background continues behind them.
+    val density = LocalDensity.current
+    val statusBarInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val navigationBarInsetPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     // The foreground sheet is the only element that owns the corner: a soft
     // drop shadow plus a hairline rim follows its rounded contour over the
     // square sidebar, so the corner stays readable on both light and dark
@@ -864,8 +942,21 @@ fun RevealScaffold(
             }
         },
     ) {
+        if (startBackdrop != null) {
+            val paintBackdrop = startBackdrop
+            Box(Modifier.matchParentSize().drawBehind {
+                if (state.side == RevealSide.START) paintBackdrop(this, size)
+            })
+        }
         val endWidth = maxWidth * endPart()
         val paneWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        // Uniform whole-page shrink that fits between the status and navigation
+        // bars (official client). The content scales with the card — no clipping.
+        val cardFitScale = revealFitScale(
+            screenHeightPx = with(LocalDensity.current) { maxHeight.toPx() },
+            statusBarPx = statusBarInsetPx,
+            navigationBarPx = navigationBarInsetPx,
+        )
         // Tablet overlay: END is drawn above the foreground (see the overlay block after the
         // foreground), so none of the phone-reveal END pieces (corner strip, underlay, mask)
         // belong to this frame's content. START and phone END keep them.
@@ -907,16 +998,23 @@ fun RevealScaffold(
                 Modifier.align(Alignment.CenterEnd).width(endWidth).fillMaxHeight(), end)
         }
         /*
-         * 圆角补片只应透过前景的圆角缺口可见。前景居中缩小会在顶部/底部各留出 5%H 的
-         * 页面包围盒之外的条带（底部贴底，没有底部留白），越界拖开抽屉时还会在页面与
-         * 抽屉之间露出接缝；补片若出现在这些地方，看起来像侧栏壁纸/玻璃多出一条窄带。
-         * 这里把这些条带用根背景色盖回去：页面包围盒内部（圆角缺口所在的区域，含贴底
-         * 的两个下圆角）不动，补片照常透出。下面只在绘制阶段读 fraction，拖动/回弹不会
-         * 让 scaffold 重组；`state.side` 的读取方式与上面 underlay 的挂载条件一致。
+         * 圆角补片只应透过前景的圆角缺口可见。整页等比缩小后页面包围盒缩到系统栏
+         * 边界之间；越界拖开抽屉时还会在页面与抽屉之间露缝。补片若出现在页面包围盒
+         * 之外，会像侧栏壁纸/玻璃多出一条窄带。这里把这些条带用根背景色盖回去：
+         * 页面包围盒内部（圆角缺口所在的区域）不动，补片照常透出。START 传入
+         * startBackdrop 时，整块抽屉表面已铺满全屏（含系统栏区与底栏渐变），补片与
+         * 底幕是同一表面，因此跳过遮盖（否则会在系统栏区留下根背景色的灰带）。
+         * 下面只在绘制阶段读 fraction/side，拖动/回弹不会让 scaffold 重组。
          */
         if (state.side != null && !overlayEndActive) {
             Box(Modifier.matchParentSize().drawBehind {
                 val side = state.side ?: return@drawBehind
+                // With the shared START drawer surface painted behind the page
+                // (startBackdrop), the 28dp corner patch is the same drawer
+                // surface as that backdrop — including the footer fade. Masking
+                // it with the root backdrop colour would put a grey seam back
+                // into the system-bar band, so only the END path keeps the mask.
+                if (startBackdrop != null && side == RevealSide.START) return@drawBehind
                 val drawerWidthPx = (size.width * if (side == RevealSide.START) startPart() else endPart())
                     .roundToInt().toFloat()
                 val pose = revealPoseGeometry(
@@ -927,6 +1025,9 @@ fun RevealScaffold(
                     drawerWidthPx = drawerWidthPx,
                     cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
                     ltr = sign > 0f,
+                    fitScale = cardFitScale,
+                    statusBarPx = statusBarInsetPx,
+                    navigationBarPx = navigationBarInsetPx,
                 )
                 for (rect in revealStripMaskRects(pose, size.height)) {
                     drawRect(backdropColor, Offset(rect.left, rect.top), Size(rect.width, rect.height))
@@ -934,11 +1035,10 @@ fun RevealScaffold(
             })
         }
         /*
-         * Centered shrink leaves 5%H top/bottom bands. After the strip mask hides any
-         * underlay wallpaper strip, repaint those bands (within the page's horizontal
-         * span) with the chat page's own background/wallpaper so the bottom never
-         * "leaks" the sidebar/root colour. Drawn above the mask and below the
-         * foreground; side seams are deliberately not painted here.
+         * Compatibility band painter from Round 7–10 (when the page shrank by 10% and
+         * left 5%H bands). The final reveal fits the whole page between the system
+         * bars and the drawer surface covers the bands via startBackdrop, so the app
+         * no longer passes bandBackdrop. Kept as optional API / legacy geometry tests.
          */
         if (bandBackdrop != null && state.side != null && !overlayEndActive) {
             val paintBands = bandBackdrop
@@ -954,6 +1054,9 @@ fun RevealScaffold(
                     drawerWidthPx = drawerWidthPx,
                     cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
                     ltr = sign > 0f,
+                    fitScale = cardFitScale,
+                    statusBarPx = statusBarInsetPx,
+                    navigationBarPx = navigationBarInsetPx,
                 )
                 val bandScrim = revealForegroundScrimAlpha(state.fraction)
                 for (rect in revealPageBandRects(pose, size.width, size.height)) {
@@ -975,10 +1078,11 @@ fun RevealScaffold(
             // Pure page motion: identity when END is presented as a tablet overlay (or when
             // no reveal is active) — the chat page must not scale, dim, shift, round off or
             // lose its hairline/shadow in that mode. START and phone END keep the reveal
-            // motion (scale 1→.90, alpha 1→.80, centered shrink, drawer-adjacent pivot).
+            // motion (whole-page fit scale + system-bar centre offset, alpha 1, theme
+            // scrim, drawer-adjacent pivot).
             // Keeping this pure function shared with the tests also means a lingering
             // fraction can never leave the closed page shrunk/sunk/offset.
-            val motion = revealPageMotion(side, state.fraction, endOverlay)
+            val motion = revealPageMotion(side, state.fraction, endOverlay, fitScale = cardFitScale)
             val fraction = motion.fraction
             transformOrigin = TransformOrigin(
                 if (motion.transforms && side != null) revealForegroundOriginX(side, ltr = sign > 0f) else .5f,
@@ -1000,16 +1104,20 @@ fun RevealScaffold(
                 endFraction = endPart(),
                 ltr = sign > 0f,
             )
+            // Whole-page shrink about originY=.5 then shift so the scaled card sits
+            // exactly between the status bar and the navigation bar.
+            translationY = if (motion.transforms) {
+                revealCenterOffsetYPx(statusBarInsetPx, navigationBarInsetPx, state.fraction)
+            } else {
+                0f
+            }
             if (motion.transforms && fraction > 0f) {
                 // Retain the foreground outline during the drag rather than tessellating it every frame.
                 shape = revealShape
                 clip = true
-                // A/B on API29: full-screen shadow during the whole spring added
-                // ~4-8ms to TOTAL p50/p90. Keep the cheap hairline rim while
-                // moving and only lift the settled sheet, so the rounded corner
-                // stays readable in both motion and rest without paying for a
-                // full-screen shadow on every reveal frame.
-                shadowElevation = if (fraction > .995f) 12.dp.toPx() else 0f
+                // Shadow is present from the first dragged frame and grows with
+                // progress (0 → 12dp); it must never pop in only at the end.
+                shadowElevation = revealPageShadowPx(fraction, RevealPageShadow.toPx())
                 ambientShadowColor = sheetAmbient
                 spotShadowColor = sheetSpot
             } else {
@@ -1018,7 +1126,7 @@ fun RevealScaffold(
             }
         }.background(pageColor).drawWithContent {
             drawContent()
-            val motion = revealPageMotion(state.side, state.fraction, endOverlay)
+            val motion = revealPageMotion(state.side, state.fraction, endOverlay, fitScale = cardFitScale)
             if (motion.transforms && motion.fraction > 0f) {
                 // Theme-aware scrim overlay instead of reducing foreground alpha. Inside
                 // the clipped sheet, so it follows the scaled/rounded page and never
@@ -1206,10 +1314,10 @@ private fun RevealEndOverlayPanel(
 }
 
 // The foreground travels one drawer width. The underlay starts a little
-// farther behind it and travels only a fraction of that distance. Shade stays
-// above the underlay's rendered content.
+// farther behind it and travels only a fraction of that distance. No shade is
+// drawn above the underlay: the sidebar keeps its own colours while sliding
+// (user request — it must not darken/brighten as the reveal progresses).
 private const val RevealParallax = .22f
-private const val RevealShade = .30f
 
 /**
  * Fills the strip behind the foreground's rounded corner on the END side.
@@ -1217,7 +1325,7 @@ private const val RevealShade = .30f
  * The END underlay keeps its normal layout width (the message index panel is not
  * resized), so the corner cut-out sits just outside it. This strip mirrors the
  * panel's own plate — page colour plus the same sidebar glass, with no blur source —
- * and rides the end underlay's parallax and drag shade, so the corner reveals the
+ * and rides the end underlay's parallax (with no dimming shade), so the corner reveals the
  * panel surface instead of the scaffold backdrop even when the panel is translucent.
  * (At the default opaque panel opacity both are the sidebar colour already, so this
  * is a no-op visually; it matters once opacity/acrylic is lowered.)
@@ -1242,10 +1350,6 @@ private fun RevealEndCornerBackdrop(
             (panelWidth.toPx() + size.width) * 2f
         }
         alpha = if (showing) 1f else 0f
-    }.drawWithContent {
-        drawContent()
-        val shade = if (state.side == RevealSide.END) RevealShade * (1f - state.fraction) else 0f
-        if (shade > 0f) drawRect(Color.Black.copy(alpha = shade))
     }.background(pageColor)
         .floatingGlassBackground(backdropColor, InterfaceControl.MESSAGE_INDEX, source = null))
 }
@@ -1266,10 +1370,6 @@ private fun RevealUnderlay(
             val baseWidth = revealUnderlayParallaxBasePx(size.width, parallaxInsetPx)
             translationX = -sideSign * if (showing) baseWidth * RevealParallax * (1f - state.fraction) else size.width * 2f
             alpha = if (showing) 1f else 0f
-        }.drawWithContent {
-            drawContent()
-            val shade = if (state.side == side) RevealShade * (1f - state.fraction) else 0f
-            if (shade > 0f) drawRect(Color.Black.copy(alpha = shade))
         }) {
             content()
         }

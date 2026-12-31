@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import com.simplechat.app.net.ImageToolCall
 import com.simplechat.app.net.WebResearchSession
+import com.simplechat.app.net.WebToolHistory
 import com.simplechat.app.net.AgentRuntimeState
 import com.simplechat.app.net.mayOfferTools
 import com.simplechat.app.net.shouldRestartForSearchSwitch
@@ -308,6 +309,21 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
     } else null
     // 与统计侧共用同一份工具政策；只在每轮读取实时开关和本次是否 textOnly。
     fun runtimeState(): AgentRuntimeState = toolPolicy.runtimeState(host.liveSearchSwitchImpl(route.activeApiProfileId), textOnly)
+    /*
+     * G14: in-turn tool budget. `contextStats.usedTokens` is the prompt estimate
+     * before this turn; `liveToolHistoryTokens(history)` is the tool history
+     * accumulated inside this turn. Rust decides whether another round may
+     * still offer tools (10% window reserve) — iOS uses the same toolPolicyPlan op.
+     */
+    val toolBudgetWindowTokens = host.contextStats.windowTokens
+    val toolBudgetBaseTokens = host.contextStats.usedTokens
+    val budgetAllowsTools: (WebToolHistory) -> Boolean = { history ->
+        toolTurnBudgetAllowsTools(
+            windowTokens = toolBudgetWindowTokens,
+            usedTokens = toolBudgetBaseTokens,
+            liveToolHistoryTokens = liveToolHistoryTokens(history),
+        )
+    }
     fun resolveSearchAnswerFailure() {
         discardStaleSearchAnswer()
         failure = Res.get(R.string.search_answer_unresolved)
@@ -350,6 +366,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             webSession, selectedApiStyle, runImageTool, searchThroughFlash, fetchThroughFlash,
             runtime = ::runtimeState, onSearchAnswerRetry = { discardStaleSearchAnswer() },
             onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
+            budgetAllowsTools = budgetAllowsTools,
         ) { history, offer, _ ->
             activeHistory = history
             host.contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
@@ -488,6 +505,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             webSession, selectedApiStyle, runImageTool, searchThroughFlash, fetchThroughFlash,
             runtime = loopRuntime, onSearchAnswerRetry = { discardStaleSearchAnswer() },
             onSearchAnswerUnresolved = ::resolveSearchAnswerFailure, observe = ::agentLog,
+            budgetAllowsTools = budgetAllowsTools,
         ) { history, offer, onOutput ->
             activeHistory = history
             host.contextUsageTracker.recordLiveToolHistory(generation, liveToolHistoryTokens(history))
