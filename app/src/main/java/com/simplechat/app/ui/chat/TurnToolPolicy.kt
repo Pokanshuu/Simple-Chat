@@ -225,7 +225,8 @@ internal fun imageAdmissionPlan(
  * tool history already accumulated in this turn. The Rust rule reserves 10% of
  * the window (at least 1024 tokens) for the next model answer; an unknown
  * window (<= 0) preserves the old "allow" behaviour. It also returns
- * `resultCharBudget` (2000..12000 chars) for capping the next tool result.
+ * `resultCharBudget` (2000..12000 chars) for capping the next tool result and
+ * `maxToolCallsThisRound` (0..4) for limiting how many tool calls run this round.
  * Swift calls the same `toolPolicyPlan` op — no new FFI export.
  */
 internal fun toolTurnBudget(
@@ -245,6 +246,7 @@ internal fun toolTurnBudget(
     return ToolTurnBudget(
         allowTools = plan.getValue("allowTools").jsonPrimitive.boolean,
         resultCharBudget = plan.getValue("resultCharBudget").jsonPrimitive.int,
+        maxToolCallsThisRound = plan.getValue("maxToolCallsThisRound").jsonPrimitive.int,
     )
 }
 

@@ -155,10 +155,14 @@ internal data class AgentHarnessPolicy(
  * - [allowTools] false withdraws every tool for the rest of the turn;
  * - [resultCharBudget] caps the evidence text of each tool result in this round
  *   (host-side trim; 2000..12000 chars, 12000 when the window is unknown).
+ * - [maxToolCallsThisRound] caps how many tool calls may execute in this round
+ *   (0 when tools are withheld, 1..4 as the remaining budget tightens; 4 when
+ *   the window is unknown).
  */
 internal data class ToolTurnBudget(
     val allowTools: Boolean = true,
     val resultCharBudget: Int = DefaultToolResultCharBudget,
+    val maxToolCallsThisRound: Int = 4,
 )
 
 internal enum class AgentTranscriptKind {

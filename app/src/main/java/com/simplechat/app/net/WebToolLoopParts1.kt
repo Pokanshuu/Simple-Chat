@@ -51,6 +51,9 @@ internal fun agentLoop(
         val budget = turnBudget(history)
         val budgetAllows = budget.allowTools
         session?.resultCharBudget = budget.resultCharBudget
+        // G14: the shared rule also caps how many tool calls may run this round
+        // under a tight window (never above the harness policy).
+        val maxCallsThisRound = minOf(policy.maxToolCallsPerRound, budget.maxToolCallsThisRound.coerceAtLeast(0))
         if (!budgetAllows) {
             history.transcript.add(AgentTranscriptEvent(
                 kind = AgentTranscriptKind.STATE_CHANGE,
@@ -287,11 +290,11 @@ internal fun agentLoop(
                         "Tool arguments exceeded the limit and were truncated; no action was taken.",
                     )
                 }
-                executedThisRound >= harness.policy.maxToolCallsPerRound -> {
+                executedThisRound >= maxCallsThisRound -> {
                     notExecuted += index
                     AgentToolExecutionResult(
                         harness.toolId(call.name), AgentToolStatus.BUDGET_EXCEEDED,
-                        "Too many tool calls in one round; this call was not executed.",
+                        "Too many tool calls in one round for the remaining context budget; this call was not executed.",
                     )
                 }
                 else -> {

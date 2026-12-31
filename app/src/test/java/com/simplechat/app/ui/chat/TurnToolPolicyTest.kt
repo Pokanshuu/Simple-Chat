@@ -317,6 +317,15 @@ class TurnToolPolicyTest {
         assertEquals(12_000, toolTurnBudget(0, 999_999, 999_999).resultCharBudget)
         assertEquals(2_000, toolTurnBudget(100_000, 85_000, 5_000).resultCharBudget)
         assertEquals(6_000, toolTurnBudget(100_000, 85_000, 3_000).resultCharBudget)
+
+        // G14 round call cap: unknown/healthy -> policy default 4; at the reserve
+        // (tools withheld) -> 0; just above -> 1; 6k-char budget -> 3; small window -> 1.
+        assertEquals(4, toolTurnBudget(0, 999_999, 999_999).maxToolCallsThisRound)
+        assertEquals(4, toolTurnBudget(100_000, 50_000, 20_000).maxToolCallsThisRound)
+        assertEquals(0, toolTurnBudget(100_000, 85_000, 5_000).maxToolCallsThisRound)
+        assertEquals(1, toolTurnBudget(100_000, 84_999, 5_000).maxToolCallsThisRound)
+        assertEquals(3, toolTurnBudget(100_000, 85_000, 3_000).maxToolCallsThisRound)
+        assertEquals(1, toolTurnBudget(8_000, 6_000, 500).maxToolCallsThisRound)
     }
 
     @Test

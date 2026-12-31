@@ -1,8 +1,8 @@
 # 文件行数台账（>500 行）
 
-- 更新：2026-12-31（Round 12–16：G14 轮内工具预算进 Rust `toolPolicyPlan`；侧滑整页等比缩小 + START 整块底幕 + 侧边栏去压暗 + 连续投影；`RootScreen` 抽 `rememberHistoryRevealLayers`、`RevealScaffold`/`ChatScreen` 清理与接线后重测）。
+- 更新：2026-12-31（Round 12–17：G14 轮内工具预算进 Rust `toolPolicyPlan`；侧滑整页等比缩小 + START 整块底幕 + 侧边栏去压暗 + 连续投影；`RootScreen` 抽 `rememberHistoryRevealLayers`、`RevealScaffold`/`ChatScreen` 清理与接线后重测）。
 - 口径：`app/src/main/java` 的 `.kt`；per-file 行数 = 文件总行数，全局行数 = 非空行。UniFFI 生成绑定不计入手写 500 行门槛。
-- 实测：Kotlin main **483 文件 / 96,639 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
+- 实测：Kotlin main **483 文件 / 96,648 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
 
 | 行数 | 文件 |
 | ---: | --- |
@@ -33,17 +33,17 @@
 
 ## Rust 侧（参考，不设 500 行硬门槛）
 
-`crates/` 共 **191 个 `.rs` 文件 / 67,538 行（非空）**：
+`crates/` 共 **191 个 `.rs` 文件 / 67,566 行（非空）**：
 
 | crate | `.rs` 文件 | 非空行 | 测试（`cargo test --offline`） |
 | --- | ---: | ---: | ---: |
 | `chat-core` | 9 | 8,244 | 138 |
-| `chat-runtime` | 150 | 48,924 | 650 |
+| `chat-runtime` | 150 | 48,952 | 650 |
 | `chat-core-ffi` | 30 | 10,364 | 98（90 单测 + 8 集成） |
 | `uniffi-bindgen` | 2 | 6 | 0 |
-| **合计** | **191** | **67,538** | **886** |
+| **合计** | **191** | **67,566** | **886** |
 
-- Rust 新增/扩展（Round 11）：`chat-runtime::tool_contract`（G8/G12 共享计划，10 单测）+ `chat-core-ffi::tool_contract`（`toolContractPlan`，1 单测）；Round 12：`chat-runtime::tool_policy` 增 `toolTurnBudget`（G14 轮内工具预算，复用 `toolPolicyPlan` op，不新增 FFI 导出；`tool_policy` 19 单测）；Round 15 同一 op 增加 `resultCharBudget`（单次工具结果字符预算，19 项；定向 19 passed）；Round 16 新增 `imageAdmission`（G11 生图准入，+1 测试 → `tool_policy` 20 项）并更新 Gemini frozen 断言；runtime 649→650；全工作区 **886 passed**（core 138、runtime 650、core-ffi 98，`artifacts/r16-rust-full.log`）。
+- Rust 新增/扩展（Round 11）：`chat-runtime::tool_contract`（G8/G12 共享计划，10 单测）+ `chat-core-ffi::tool_contract`（`toolContractPlan`，1 单测）；Round 12：`chat-runtime::tool_policy` 增 `toolTurnBudget`（G14 轮内工具预算，复用 `toolPolicyPlan` op，不新增 FFI 导出；`tool_policy` 19 单测）；Round 15 同一 op 增加 `resultCharBudget`（单次工具结果字符预算，19 项；定向 19 passed）；Round 16 新增 `imageAdmission`（G11 生图准入，+1 测试 → `tool_policy` 20 项）并更新 Gemini frozen 断言；Round 17 同一 `toolTurnBudget` 增加 `maxToolCallsThisRound`（未新增测试函数，仍 20 项；定向 20 passed）；runtime 649→650；全工作区 **886 passed**（core 138、runtime 650、core-ffi 98，`artifacts/r16-rust-full.log`）。
 - 更早批次：P1 批次 `error_rules`/`request_budget`/`pricing`、`tool_policy::turn_tool_policy_plan`、`p13_content::import_policy`；P2 小规则批次 `continue_policy`/`search_consistency`/`auto_read`、`settings_profiles::unique_profile_name`、`conversation_title::create_plan`；并行批次 `chat_presentation`、`message_index`、`text_layout`、`preset_reconcile`/`preset_catalog`、`compaction_plan` 新 op；收尾批次 `p13_content::export_formats`（18 单测）、`p13_content::share_render`（13 单测）、`error_rules` 压缩失败分类（+5 单测）。
 - `chat-core-ffi` 的旧 `p13_content.rs`（1818 行）已按域拆为 8 个 `*_ffi.rs` 模块（最大 `content_ffi.rs` 397 行），53 个旧导出逐一保留；收尾批次再新增 `export_formats.rs`、`share_render.rs`；详见 [ARCHITECTURE.md](ARCHITECTURE.md) §2。
 - 已删除未接入的旧 crate：`chat-net`、`chat-storage`、`chat-markdown`（所需纯规则已复制进 `chat-runtime`）。根 workspace 同时移除未使用的 `anyhow`/`tokio`/`reqwest`/`futures-util`/`jni` 依赖，`Cargo.lock` 删除 852 行。
