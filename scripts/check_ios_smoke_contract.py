@@ -62,6 +62,7 @@ REQUIRED_SMOKE_APIS = (
     "toolDefinitionsPlan",
     "toolPolicyPlan",
     "toolContractPlan",
+    "promptPlan",
 )
 
 SUMMARY_KEYS = (

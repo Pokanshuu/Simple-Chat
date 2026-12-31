@@ -10,11 +10,12 @@ import SwiftUI
 /// The smoke is offline and file-free: it only calls pure, synchronous FFI
 /// entry points (model listing, context stats, model registry, DeepSeek share
 /// id, tool definitions, shared tool policy ops for G11 image admission and
-/// G14/G17 turn budget, and the G8/G12 tool-contract plan).
+/// G14/G17 turn budget, the G8/G12 tool-contract plan, and G10 memory replay
+/// through `promptPlan`).
 /// `scripts/check_ios_smoke_contract.py` keeps this list and
 /// `docs/IOS-PORT-PLAN.md` in sync with the generated Swift binding.
 struct ChatCoreSmokeView: View {
-    // ios-smoke-contract: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, toolPolicyPlan, toolContractPlan
+    // ios-smoke-contract: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, toolPolicyPlan, toolContractPlan, promptPlan
     @State private var output = "Tap to run the shared Rust core smoke"
 
     private let listing = """
@@ -190,6 +191,19 @@ struct ChatCoreSmokeView: View {
             precondition((contract?["memoryUi"] as? [String: Any])?["checked"] as? Bool == true, "toolContractPlan memoryUi.checked")
             precondition(contract?["injectionPlan"] as? String == "USE_PREFETCHED", "toolContractPlan injectionPlan")
 
+            // 9. G10 memory replay through promptPlan: the historical user u1
+            //    replays M1 (stable prefix), the latest u2 takes the current M2.
+            let promptRequest = """
+            {"protocol":"OPENAI","memoryText":"M2","memoryHistory":[{"messageId":"u1","text":"M1"}],"messages":[{"id":"u1","role":"user","content":"first","sendable":true,"hasAttachments":false},{"id":"a1","role":"assistant","content":"answer","sendable":true,"hasAttachments":false},{"id":"u2","role":"user","content":"second","sendable":true,"hasAttachments":false}]}
+            """
+            let prompt = jsonObject(promptPlan(requestJson: promptRequest))
+            let promptMessages = prompt?["messages"] as? [[String: Any]] ?? []
+            precondition(promptMessages.count == 3, "promptPlan messages count")
+            precondition(promptMessages[0]["text"] as? String == "M1\n\nfirst", "promptPlan history memory replay")
+            precondition(promptMessages[2]["text"] as? String == "M2\n\nsecond", "promptPlan latest memory")
+            precondition(prompt?["memoryMessageId"] as? String == "u2", "promptPlan memoryMessageId")
+            precondition(prompt?["memoryPrefix"] as? String == "M2\n\n", "promptPlan memoryPrefix")
+
             output = """
             SWIFT_UNIFFI_SMOKE_PASS
             ids=[\(catalog.ids.joined(separator: ", "))]
@@ -202,6 +216,7 @@ struct ChatCoreSmokeView: View {
             g11=explicit:\(admission?["allowExplicit"] as? Bool ?? false),native:\(admission?["allowNativeDirect"] as? Bool ?? false),denied:\(denied?["allowExplicit"] as? Bool ?? true)
             g14=allow:\(budget?["allowTools"] as? Bool ?? false),remaining:\(budget?["remainingTokens"] as? Int ?? 0),resultChars:\(budget?["resultCharBudget"] as? Int ?? 0),maxCalls:\(budget?["maxToolCallsThisRound"] as? Int ?? 0)
             g12=memoryAllowed:\(contract?["memoryAllowed"] as? Bool ?? false),checked:\((contract?["memoryUi"] as? [String: Any])?["checked"] as? Bool ?? false),plan:\(contract?["injectionPlan"] as? String ?? "nil")
+            g10=messages:\(promptMessages.count),u1Replay:\(promptMessages.count > 0 && (promptMessages[0]["text"] as? String) == "M1\n\nfirst"),u2Current:\(promptMessages.count > 2 && (promptMessages[2]["text"] as? String) == "M2\n\nsecond")
             """
         } catch let error as CatalogError {
             output = "CatalogError: \(error)"
