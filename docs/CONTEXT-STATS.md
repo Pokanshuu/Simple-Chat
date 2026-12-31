@@ -8,7 +8,7 @@
 
 本 App **当前** 的请求构造只发送 `message.content`（`reasoning` 只用于本地展示与「累计思考时长」），所以按现有行为，思考不会进入下一轮输入，上下文统计也就**没有**「思考」桶。界面上也不再放解释句——统计只列实际计入的类别。
 
-> 协议注意：OpenAI 兼容 + `tools` + thinking 时，官方要求历史轮次回传 `reasoning_content`，否则可能 400（本仓库 G4）。Round 7 已在 Kotlin Chat Completions 适配层回放历史 reasoning（缺失则本轮禁用工具并提示，见 TOOLS-CONTEXT §10.6）；目前**未在真实 key 下实测**，也尚未把「仅统计实际回传的思考」纳入统计口径。iOS 若实现 G4，需同步决定该口径。
+> 协议注意：OpenAI 兼容 + `tools` + thinking 时，官方要求历史轮次回传 `reasoning_content`，否则可能 400（本仓库 G4）。Round 9 已把历史 reasoning 提取与缺失守卫迁入 Rust `prompt_assembly::plan`（Kotlin/Chat Completions 与 Swift 共用 `promptPlan`；缺失则本轮禁用工具并提示，见 TOOLS-CONTEXT §10.6）；目前**未在真实 key 下实测**，也尚未把「仅统计实际回传的思考」纳入统计口径。
 
 ## 2. 分类与分组
 

@@ -341,7 +341,7 @@ Kotlin 测试改动原则：保留原断言语义（原方法不改断言；经�
 - `Pricing.kt`：`format` 展示；`ChatModels.usageCost`、`InputPanelsParts2`、`SettingsScreenParts16` 调用点不变。
 - 传输层重试矩阵未迁：`AnthropicApi.isRetryableStatus`（429/500/502/503/504/529）与 `SseClient` 的 `code == 429 || code >= 500`、首字前重发编排。
 - 压缩摘要流收集（编排边界，留宿主）：`ui/chat/CompactionResponse.kt::collectCompactionSummary` 消费 `Flow<StreamEvent>`、`maxChars` 缓冲上限、结束原因→TRUNCATED/TRANSIENT/PERMANENT/EMPTY、`trim`/空、`Done`/日志回调仍在 Kotlin；错误事件的失败分类与输入上限已走 Rust `error_rules::compaction_failure`（FFI `netCompactionFailurePlan`）。收尾批次后该文件已由 lead 重分类为 `RUST_WRAPPER`（`chat_core::error_rules | netCompactionFailurePlan`），PENDING 基线已收紧到 0/0。
-- 共享清单：`scripts/shared-rule-ownership.tsv` 的 `Pricing.kt`、`NetworkErrors.kt`、`RequestBudget.kt` 均由 lead 改为 `RUST_WRAPPER`；当前 361 文件为 RUST_WRAPPER 84 / KEEP_PLATFORM 188 / UI_STATE 89 / PENDING 0，双实现探针 8/8 clear。`ChatViewModelPartsStreamAttempt.kt` 的重试判定经薄适配进入 Rust，但该文件仍是 UI/orchestration（其 `publicPage`→`publicUrl` 改动属 P1-1）。
+- 共享清单：`scripts/shared-rule-ownership.tsv` 的 `Pricing.kt`、`NetworkErrors.kt`、`RequestBudget.kt` 均由 lead 改为 `RUST_WRAPPER`；当前 360 文件为 RUST_WRAPPER 84 / KEEP_PLATFORM 187 / UI_STATE 89 / PENDING 0，双实现探针 8/8 clear。`ChatViewModelPartsStreamAttempt.kt` 的重试判定经薄适配进入 Rust，但该文件仍是 UI/orchestration（其 `publicPage`→`publicUrl` 改动属 P1-1）。
 - 绑定生成后需确认 `check_shared_rule_ownership.py` 对 `RUST_WRAPPER` 的 FFI 名解析（`netHttpErrorPlan` 等已在 `net_policy.rs` 导出）。
 
 ## 8. 风险与残余

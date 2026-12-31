@@ -21,8 +21,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import com.simplechat.app.net.ImageToolCall
 import com.simplechat.app.net.WebResearchSession
-import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.AgentRuntimeState
+import com.simplechat.app.net.mayOfferTools
 import com.simplechat.app.net.shouldRestartForSearchSwitch
 import com.simplechat.app.net.AgentSearchRoute
 import com.simplechat.app.net.AgentToolOutcome
@@ -449,43 +449,27 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             }
         }
     } else {
-        val outgoing = host.buildRequestMessagesImpl(headContext, route, options, textOnly, memoryText, visualFollowUp)
-        /*
-         * G4 (OpenAI Chat Completions + tools + thinking): DeepSeek requires
-         * reasoning_content on every historical assistant turn. `outgoing.messages`
-         * already contain the replayable reasoning; here we decide whether this
-         * turn can safely send any tool at all.
-         *
-         * If any assistant turn that would be sent has no replayable reasoning
-         * (old data, edited-only inherited chain, legacy imported history), tools
-         * are disabled for the whole turn and one banner explains why — never risk
-         * a 400 from a half-populated history. When tools are not offered (or the
-         * model is not in thinking mode), reasoning_content is stripped so the
-         * wire bytes stay as before.
-         */
         val baseRuntime = runtimeState()
         val toolsWouldBeOffered = !textOnly && baseRuntime.mayOfferTools()
-        val g4 = openAiToolReplayGuard(
+        val outgoing = host.buildRequestMessagesImpl(
+            headContext, route, options, textOnly, memoryText, visualFollowUp,
             apiStyle = selectedApiStyle,
-            thinkingEnabled = options.thinkingEnabled,
             toolsWouldBeOffered = toolsWouldBeOffered,
-            sendableAssistantIds = outgoing.sendableAssistantIds,
-            reasoningByMessageId = outgoing.reasoningByMessageId,
         )
-        val replayReasoning = selectedApiStyle == ApiStyle.OPENAI &&
-            options.thinkingEnabled && toolsWouldBeOffered && !g4.toolsDisabled
-        val outgoingMessages = if (replayReasoning) {
-            outgoing.messages
-        } else {
-            outgoing.messages.map { it.copy(reasoningContent = null) }
-        }
-        if (g4.toolsDisabled) {
+        /*
+         * G4 (OpenAI Chat Completions + tools + thinking) lives in Rust
+         * `prompt_assembly::plan`: it extracted replayable reasoning from the
+         * sendable assistant history, attached `reasoningContent` only when replay
+         * is safe, and returned `toolsDisabled` when any sendable assistant lacks
+         * reasoning. The host only honors the guard (banner + no tools this turn).
+         */
+        if (outgoing.g4ToolsDisabled) {
             host.banner = Res.get(R.string.openai_tools_disabled_missing_reasoning)
         }
         // Disabling every capability makes the harness offer no tools for all
         // rounds of this turn (including route-native tools); the next turn
         // re-evaluates the guard from history again.
-        val loopRuntime: () -> AgentRuntimeState = if (g4.toolsDisabled) {
+        val loopRuntime: () -> AgentRuntimeState = if (outgoing.g4ToolsDisabled) {
             { AgentRuntimeState() }
         } else {
             { runtimeState() }
@@ -514,7 +498,7 @@ internal suspend fun StreamTurn.streamAttempt(textOnly: Boolean) {
             baseUrl = route.baseUrl.ifBlank { routeProvider.defaultBaseUrl },
             apiKey = route.apiKey,
             model = options.model,
-            messages = outgoingMessages + history.chat,
+            messages = outgoing.messages + history.chat,
             turnContextNote = timeNote,
             independentWeb = offer,
             independentFetch = history.requestState.webFetchEnabled,

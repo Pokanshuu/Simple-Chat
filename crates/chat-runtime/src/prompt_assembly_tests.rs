@@ -452,3 +452,114 @@ fn openai_instructions_follow_the_fixed_turn_order() {
         None
     );
 }
+
+fn g4_request(api_style: &str, thinking: bool, tools: bool, messages: Value) -> Value {
+    json!({
+        "protocol": "OPENAI",
+        "messages": messages,
+        "apiStyle": api_style,
+        "thinkingEnabled": thinking,
+        "toolsWouldBeOffered": tools
+    })
+}
+
+fn assistant_think(id: &str, content: &str, sendable: bool, reasoning: Value, timeline: Value) -> Value {
+    json!({
+        "id": id,
+        "role": "assistant",
+        "content": content,
+        "sendable": sendable,
+        "hasAttachments": false,
+        "reasoning": reasoning,
+        "timeline": timeline
+    })
+}
+
+#[test]
+fn g4_plan_replays_own_thinking_or_reasoning_and_flags_missing_history() {
+    let own_timeline = json!([
+        {"type": "thinking", "thinking": "own "},
+        {"type": "text", "text": "answer"},
+        {"type": "thinking", "thinking": "chain"}
+    ]);
+    let inherited_only = json!([
+        {"type": "thinking", "thinking": "old chain", "inherited": true},
+        {"type": "text", "text": "edited answer"}
+    ]);
+    let messages = json!([
+        user_message("u1", "question", true),
+        assistant_think("a1", "answer one", true, json!("legacy"), json!(own_timeline.to_string())),
+        assistant_think("a2", "answer two", true, json!("fallback reasoning"), Value::Null),
+        assistant_think("a3", "edited answer", true, json!("old chain (inherited)"), json!(inherited_only.to_string())),
+        assistant_think("a4", "not sent", false, Value::Null, Value::Null),
+        user_message("u2", "next", true)
+    ]);
+
+    let value = plan_value(g4_request("OPENAI", true, true, messages));
+    assert_eq!(
+        value["reasoningByMessageId"],
+        json!({"a1": "own chain", "a2": "fallback reasoning"})
+    );
+    assert_eq!(value["sendableAssistantIds"], json!(["a1", "a2", "a3"]));
+    assert_eq!(value["missingReasoningIds"], json!(["a3"]));
+    assert_eq!(value["toolsDisabled"], json!(true));
+    assert_eq!(value["replayReasoning"], json!(false));
+
+    // All sendable assistant turns have replayable reasoning: replay is allowed
+    // and the guard does not disable tools.
+    let complete = json!([
+        user_message("u1", "question", true),
+        assistant_think("a1", "answer", true, json!("r1"), Value::Null),
+        user_message("u2", "next", true)
+    ]);
+    let ok = plan_value(g4_request("OPENAI", true, true, complete));
+    assert_eq!(ok["reasoningByMessageId"], json!({"a1": "r1"}));
+    assert_eq!(ok["missingReasoningIds"], json!([]));
+    assert_eq!(ok["toolsDisabled"], json!(false));
+    assert_eq!(ok["replayReasoning"], json!(true));
+
+    // A malformed timeline falls back to the persisted reasoning text.
+    let bad_timeline = json!([
+        user_message("u1", "q", true),
+        assistant_think("a1", "answer", true, json!("r2"), json!("not-json")),
+        user_message("u2", "next", true)
+    ]);
+    let fallback = plan_value(g4_request("OPENAI", true, true, bad_timeline));
+    assert_eq!(fallback["reasoningByMessageId"], json!({"a1": "r2"}));
+    assert_eq!(fallback["toolsDisabled"], json!(false));
+}
+
+#[test]
+fn g4_plan_is_inactive_outside_openai_chat_completions_or_without_thinking_tools() {
+    let missing = json!([
+        user_message("u1", "q", true),
+        assistant_think("a1", "answer", true, Value::Null, Value::Null),
+        user_message("u2", "next", true)
+    ]);
+    for style in ["OPENAI_RESPONSES", "ANTHROPIC", ""] {
+        let value = plan_value(g4_request(style, true, true, missing.clone()));
+        assert_eq!(value["reasoningByMessageId"], json!({}), "style={style}");
+        assert_eq!(value["sendableAssistantIds"], json!([]), "style={style}");
+        assert_eq!(value["missingReasoningIds"], json!([]), "style={style}");
+        assert_eq!(value["toolsDisabled"], json!(false), "style={style}");
+        assert_eq!(value["replayReasoning"], json!(false), "style={style}");
+    }
+    // Thinking off or no tools offered: reasoning is still extracted for OpenAI,
+    // but historical reasoning_content is not replayed and tools are not disabled.
+    for (thinking, tools) in [(false, true), (true, false)] {
+        let value = plan_value(g4_request("OPENAI", thinking, tools, missing.clone()));
+        assert_eq!(value["reasoningByMessageId"], json!({}), "thinking={thinking} tools={tools}");
+        assert_eq!(value["missingReasoningIds"], json!([]));
+        assert_eq!(value["toolsDisabled"], json!(false));
+        assert_eq!(value["replayReasoning"], json!(false));
+    }
+    // A complete history still does not trigger replay when tools are not offered.
+    let complete = json!([
+        user_message("u1", "q", true),
+        assistant_think("a1", "answer", true, json!("r"), Value::Null),
+        user_message("u2", "next", true)
+    ]);
+    let value = plan_value(g4_request("OPENAI", true, false, complete));
+    assert_eq!(value["reasoningByMessageId"], json!({"a1": "r"}));
+    assert_eq!(value["replayReasoning"], json!(false));
+}

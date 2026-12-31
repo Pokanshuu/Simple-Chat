@@ -161,6 +161,11 @@ struct PromptMessageInput {
     content: String,
     sendable: bool,
     has_attachments: bool,
+    /// Persisted reasoning text (OpenAI/legacy path). Used only for G4 replay.
+    reasoning: Option<String>,
+    /// ReplyBlock timeline serialized as JSON (camelCase); used to extract the
+    /// assistant's own non-inherited thinking blocks for G4 replay.
+    timeline: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -179,6 +184,11 @@ struct PromptRequest {
     official_deep_seek: bool,
     memory_text: String,
     messages: Vec<PromptMessageInput>,
+    /// G4: OpenAI Chat Completions needs historical `reasoning_content` when the
+    /// current turn combines thinking with tools. Other protocols ignore these.
+    api_style: String,
+    thinking_enabled: bool,
+    tools_would_be_offered: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -220,6 +230,19 @@ struct PromptOutput {
     memory_message_id: Option<String>,
     memory_prefix: String,
     tail_note: TailNote,
+    /// G4 plan: assistant id → replayable reasoning text (own thinking blocks
+    /// first, persisted `reasoning` fallback; edited-only inherited chains are
+    /// never replayable). Empty outside OpenAI Chat Completions.
+    reasoning_by_message_id: std::collections::BTreeMap<String, String>,
+    /// Assistant ids that survived the sendable filter and will be sent.
+    sendable_assistant_ids: Vec<String>,
+    /// Assistant ids that would be sent but lack replayable reasoning while
+    /// thinking + tools are active (empty when G4 does not apply).
+    missing_reasoning_ids: Vec<String>,
+    /// True when the host must disable all tools for this turn (G4 fallback).
+    tools_disabled: bool,
+    /// True when historical reasoning_content may be attached to the request.
+    replay_reasoning: bool,
 }
 
 /// Legacy Anthropic system layout (`ChatViewModelPartsRequest.buildString`):
@@ -305,6 +328,100 @@ fn message_role(role: &str) -> &'static str {
     }
 }
 
+/// G4: extract the reasoning the model actually produced for one historical
+/// assistant message. Own (non-inherited) thinking blocks win; persisted
+/// `reasoning` is the fallback for OpenAI/legacy data. An edited reply whose
+/// timeline only carries `inherited` (display-only) thinking is **not**
+/// replayable — its signature belongs to an earlier answer.
+fn assistant_own_reasoning(message: &PromptMessageInput) -> Option<String> {
+    let mut own = String::new();
+    let mut has_inherited = false;
+    if let Some(timeline) = message.timeline.as_deref() {
+        if let Ok(serde_json::Value::Array(blocks)) =
+            serde_json::from_str::<serde_json::Value>(timeline)
+        {
+            for block in blocks {
+                if block.get("type").and_then(serde_json::Value::as_str) != Some("thinking") {
+                    continue;
+                }
+                if block
+                    .get("inherited")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    has_inherited = true;
+                    continue;
+                }
+                if let Some(thinking) = block.get("thinking").and_then(serde_json::Value::as_str) {
+                    own.push_str(thinking);
+                }
+            }
+        }
+    }
+    if !own.trim().is_empty() {
+        return Some(own);
+    }
+    if has_inherited {
+        return None;
+    }
+    message
+        .reasoning
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_string)
+}
+
+/// G4 plan returned alongside the prompt plan. Only OpenAI Chat Completions
+/// (`apiStyle == "OPENAI"`) with thinking + tools can require historical
+/// `reasoning_content`; Responses/Anthropic never enter this branch.
+fn g4_reasoning_plan(
+    request: &PromptRequest,
+    messages: &[PromptMessageOutput],
+) -> (
+    std::collections::BTreeMap<String, String>,
+    Vec<String>,
+    Vec<String>,
+    bool,
+    bool,
+) {
+    if request.api_style != "OPENAI" {
+        return (Default::default(), Vec::new(), Vec::new(), false, false);
+    }
+    let mut reasoning_by_id = std::collections::BTreeMap::new();
+    let mut sendable_assistant_ids = Vec::new();
+    for message in messages.iter().filter(|m| m.role == "assistant") {
+        sendable_assistant_ids.push(message.id.clone());
+        if let Some(input) = request
+            .messages
+            .iter()
+            .find(|input| input.id == message.id)
+        {
+            if let Some(reasoning) = assistant_own_reasoning(input) {
+                reasoning_by_id.insert(message.id.clone(), reasoning);
+            }
+        }
+    }
+    let needs_replay = request.thinking_enabled && request.tools_would_be_offered;
+    let missing_reasoning_ids: Vec<String> = if needs_replay {
+        sendable_assistant_ids
+            .iter()
+            .filter(|id| !reasoning_by_id.contains_key(*id))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let tools_disabled = !missing_reasoning_ids.is_empty();
+    let replay_reasoning = needs_replay && !tools_disabled;
+    (
+        reasoning_by_id,
+        sendable_assistant_ids,
+        missing_reasoning_ids,
+        tools_disabled,
+        replay_reasoning,
+    )
+}
+
 /// Assemble the prompt/request plan (camelCase JSON).
 ///
 /// Request: `{protocol, presets, enabledPresetIds, systemPrompt,
@@ -380,6 +497,13 @@ pub fn plan(request_json: &str) -> Option<String> {
         });
     }
     let has_user = messages.iter().any(|message| message.role == "user");
+    let (
+        reasoning_by_message_id,
+        sendable_assistant_ids,
+        missing_reasoning_ids,
+        tools_disabled,
+        replay_reasoning,
+    ) = g4_reasoning_plan(&request, &messages);
 
     let official_anthropic = protocol == Protocol::Anthropic && request.official_deep_seek;
     let tail_note = TailNote {
@@ -401,6 +525,11 @@ pub fn plan(request_json: &str) -> Option<String> {
         memory_message_id,
         memory_prefix,
         tail_note,
+        reasoning_by_message_id,
+        sendable_assistant_ids,
+        missing_reasoning_ids,
+        tools_disabled,
+        replay_reasoning,
     };
     serde_json::to_string(&output).ok()
 }

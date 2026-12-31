@@ -435,7 +435,7 @@ TextLayoutError
 | 发送消息、请求装配、历史投影 | `promptPlan`、`promptInstructionsPlan`、`anthropicContentPlan`、`anthropicRequestPlan`、`anthropicSamplingPlan`、`anthropicTurnsPlan`、`requestOrderingPlan`、`replyTimelinePlan`、`turnToolPolicyPlan`、`toolPolicyPlan`、`toolContextPlan`、`attachmentTokenSummary`、`userContentJson`、`messageIsSendableOutgoing`、`timeContext*`、`latestReminder*`、`message*` 时间线 helpers、`generatedImage*`、`imageIntentPlan` | 读 DB/附件组装入参；宿主时钟/时区/语言；HTTP SSE 连接；取消/重试；流式 `URLSession` 字节→chunk；UI 滚动/折叠；本地 Markdown 渲染；图片/视频/文件读取 | 整轮工具策略走 `turnToolPolicyPlan`（P1-1）；错误/预算/降级走 `net*`/`requestBudget*`（P1-2）；P2-4 续写准入走 `continuePolicyCanContinue`；P1-4 列表条目与分享分组、P2-3 文本/TTS 分块、P2-2 索引/大纲均已走 FFI；P2-1 分享图文本也已有 `shareRenderPlan` |
 | 流式回复、停止、重试、切分支 | `ConversationRuntime.beginTurn`/`pushStream`/`appendTurnBlocks`/`resetTurn`/`cancelTurn`/`finishTurn`/`pollEvents`/`latestCursor`/`pendingEventCount`/`messages`、`decodePayload`、`anthropicStreamDecodePayload`、`anthropicStreamErrorMessage`、`StreamDelta`/`MessageDelta`/`RuntimeEvent` | `URLSession.bytes`/SSE 分帧（`data:` 前缀、事件边界、`[DONE]`）；把结果喂给 `pushStream`；按 `pollEvents` 游标驱动 UI；把 `checkpoint` 写 DB；前后台切换、后台任务、断网恢复、蜂鸣/通知 | G4/G5 已代码修复（§6；Swift 需实现同一协议契约，真实 key 未实测）；错误分类/重试/预算已可走 `net*`/`requestBudget*`（P1-2 主体）；续写判定走 `continuePolicyCanContinue`（P2-4 已迁） |
 | 上下文统计、阈值、自动压缩 UI | `contextStatsPlan`、`contextStatsDerive`、`contextSystemPresetPlan`、`tokenWeight`、`tokenEstimateFromWeight`、`contextCompact*`（6 个）、`compactionPlan`、`compactionBatchNew` + `CompactionBatch`、`compactionFingerprint` | 消息扫描与权重缓存；收集附件/工具/记忆/usage 输入；本地化标签/颜色/展开动画（`shouldAnimateThinkingExpand` 等）；自动压缩触发编排与请求；`CompactionBatch` 生命周期；阈值设置项 | P0-1 输入收集/编排留宿主（设计边界）；P2-9 压缩档位目标长度已迁（`compactionPlan` 的 `outputTarget`/`detailLevels`/`candidateTokenTotal`）；P1-2 压缩失败分类走 `netCompactionFailurePlan`（`INPUT_LIMIT`/`TRANSIENT`/`PERMANENT` + `inputLimit`）；费用走 `pricingCost`（P2-6）。统计/阈值公式/压缩计划已共享 |
-| 工具循环、联网搜索、跨对话记忆、生图意图 | `toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`turnToolPolicyPlan`、`publicUrl`、`webCandidateUrls`、`toolPolicyPlan`、`agentSearchRouteResolve`、`agentSessionPlan/Encode/Parse`、`webSearchStatePlan`、`imageIntentPlan`、`generatedImageHeadContext`/`RecentId`、`imageRequestPlan`/`imageResponse`/`imageModelListingPlan`/`imageHttpError`、`nativeImageAdapter`、`CrossChatMemory`、`crossChatMemoryPlan` | 实际 HTTP（搜索 API/网页抓取/生图 API）；SSE/流式解析外框；工具调用 UI 状态与权限；读取网页/URL 合法性最终校验；多媒体落盘；Token 注入 host 侧入参 | P1-1 整轮策略与 URL 已可走 `turnToolPolicyPlan`/`publicUrl`/`webCandidateUrls`；错误分类走 `net*`（P1-2 主体）；搜索一致性走 `search*`（P2-5 已迁）；**G2 已代码修复（Rust `anthropic_request`，system 稳定 + 工具说明尾部化）**；G3/G8/G14 未修；G4/G5 已代码修复（§6） |
+| 工具循环、联网搜索、跨对话记忆、生图意图 | `toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`turnToolPolicyPlan`、`publicUrl`、`webCandidateUrls`、`toolPolicyPlan`、`agentSearchRouteResolve`、`agentSessionPlan/Encode/Parse`、`webSearchStatePlan`、`imageIntentPlan`、`generatedImageHeadContext`/`RecentId`、`imageRequestPlan`/`imageResponse`/`imageModelListingPlan`/`imageHttpError`、`nativeImageAdapter`、`CrossChatMemory`、`crossChatMemoryPlan`、`promptPlan`（G4 reasoning plan） | 实际 HTTP（搜索 API/网页抓取/生图 API）；SSE/流式解析外框；工具调用 UI 状态与权限；读取网页/URL 合法性最终校验；多媒体落盘；Token 注入 host 侧入参 | P1-1 整轮策略与 URL 已可走 `turnToolPolicyPlan`/`publicUrl`/`webCandidateUrls`；错误分类走 `net*`（P1-2 主体）；搜索一致性走 `search*`（P2-5 已迁）；**G2 已代码修复（Rust `anthropic_request`，system 稳定 + 工具说明尾部化）**；**G4 已代码修复并在 Rust `promptPlan` 共享**；G3/G8/G14 未修；G5 已代码修复（Kotlin 网络层，§6） |
 | 状态快照/恢复（agent session、favorites、flags、transient、compaction、models、presets） | `chatAgentSessionDispatch`/`Restore`、`chatFavorites*`、`chatFlags*`、`chatTransient*`、`chatCompaction*`、`chatModels*`、`chatPresets*`、`ConversationRuntime.checkpoint`/`load`、`agentSessionEncode`/`Parse`/`Plan` | DB/UserDefaults 存 JSON 串；启动恢复；schema 版本与损坏修复；会话切换时释放旧 runtime 状态；UI 状态镜像 | P0-5/G1/G12 的 legacy/损坏快照策略见 `TOOLS-CONTEXT.md`；P2-10 建会话默认值已迁；P1-4 分享/删除分组已迁 |
 
 ### 3.2 数据、导入导出与分享
@@ -480,8 +480,8 @@ TextLayoutError
 
 ```text
 $ python scripts/check_shared_rule_ownership.py
-manifest: 361 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=84, KEEP_PLATFORM=188, UI_STATE=89, SHARED_RULE_PENDING=0
+manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
+owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
 RUST_WRAPPER: 84 files verified (com.simplechat.core reference + 82 Rust module(s) exist under crates/ + 234 FFI name(s) exist in bindings/kotlin/com/simplechat/core/chat_core_ffi.kt)
 relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified as UI_STATE/KEEP_PLATFORM (rule-relocation), 0 tracked as SHARED_RULE_PENDING
 pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
@@ -489,7 +489,7 @@ double implementation: 0 warning(s); 8 exact probe(s) armed
 SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 ```
 
-- **迁移轨迹（32 → 0）**：任务下发时 `SHARED_RULE_PENDING=32` → 31（`P2-10 ConversationTitle.kt` 删 `AUTO_TITLES`）→ 24（P1 批次 `0166d61`：P1-1/P1-2 主体/P1-3/P2-6）→ 19（P2 小规则批次：P1-5/P2-4/P2-5/P2-7/P2-10）→ 5（并行批次 `1b63cef`：P1-4/P2-2/P2-3/P2-8/P2-9）→ **0（本批 P1-6 / P2-1 / P1-2 残余）**。8 个双实现探针 **8/8 clear**；`docs/SHARED-RULE-OWNERSHIP.md` 由 lead 同步为当前快照（361 文件 / RUST_WRAPPER 84 / KEEP 188 / UI_STATE 89 / PENDING 0）。
+- **迁移轨迹（32 → 0）**：任务下发时 `SHARED_RULE_PENDING=32` → 31（`P2-10 ConversationTitle.kt` 删 `AUTO_TITLES`）→ 24（P1 批次 `0166d61`：P1-1/P1-2 主体/P1-3/P2-6）→ 19（P2 小规则批次：P1-5/P2-4/P2-5/P2-7/P2-10）→ 5（并行批次 `1b63cef`：P1-4/P2-2/P2-3/P2-8/P2-9）→ **0（本批 P1-6 / P2-1 / P1-2 残余）**。8 个双实现探针 **8/8 clear**；`docs/SHARED-RULE-OWNERSHIP.md` 由 lead 同步为当前快照（360 文件 / RUST_WRAPPER 84 / KEEP 187 / UI_STATE 89 / PENDING 0）。
 - **本批新增共享面**（Swift 绑定 19:14 重生成）：`exportMarkdownFooter` / `exportMarkdownHeaderPlan` / `exportMarkdownMessagePlan`（整会话 Markdown 导出）；`deepseekExportIndexPlan` / `deepseekExportManifestPlan` / `deepseekExportMessagePlan` / `deepseekExportSessionPlan`（DeepSeek v3 导出）；`shareRenderPlan` / `shareSectionUsesMarkdown`（分享图文本/分块）；`netCompactionFailurePlan`（压缩摘要失败分类：`INPUT_LIMIT`/`TRANSIENT`/`PERMANENT` + `inputLimit`）。
 - **结论**：P0/P1/P2 规则层已全部进 Rust/FFI；历史 PENDING 项（P1-1…P1-6、P2-1…P2-10）现在都有对应导出，**不再有“等 Kotlin 规则迁移”的 iOS 阻断项**。仍属宿主职责的只有 §4 的 UI/网络/存储/平台能力与 P0-1 输入收集/编排、P0-2 IO 等设计边界。
 - 迁移历史与逐项对照仍可查 [SHARED-RULES.md](SHARED-RULES.md)、`git log -- scripts/shared-rule-ownership.tsv`；若脚本输出与本文不一致，以实时脚本为准。
@@ -526,11 +526,11 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ## 6. 协议边界（G4/G5 已代码修复；真实 key 未实测）
 
-以下为 `docs/TOOLS-CONTEXT.md` 的现行结论（2026-12-31 Round 7）；G4/G5 已有 Kotlin 网络层修复与 JVM 单测，但**尚未用真实 API key 实测**，且**修复逻辑目前在 Kotlin 网络层，Swift 需按 §10.6 契约自行实现同一规则**（或等后续抽到共享 Rust helper）。iOS 工具循环实现必须继承这些边界，不能假装已验证。
+以下为 `docs/TOOLS-CONTEXT.md` 的现行结论（2026-12-31 Round 9）；G4 已迁入 Rust `promptPlan`（Swift 直接复用），G5 仍在 Kotlin 网络层（Swift 需按 §10.6 契约实现）。两者**均尚未用真实 API key 实测**；iOS 工具循环实现必须继承这些边界，不能假装已验证。
 
 | 缺口 | 当前状态与影响 | iOS 处理建议 |
 | --- | --- | --- |
-| **G4**（已修，代码/单测；真实 key 未实测）OpenAI Chat Completions + `tools` + thinking | Kotlin 已实现：历史 assistant 回放非 inherited 思考块（或持久化 reasoning）；任一实际发送的 assistant 缺失可回放 reasoning 时，本轮禁用全部工具并显示 banner；非 thinking/无工具/Responses/Anthropic 不发该字段。细节与边界见 `TOOLS-CONTEXT.md` §10.6 | iOS 走 OpenAI Chat Completions 时必须实现同一规则（历史回放 + 缺失禁工具提示）；否则保持「不默认开启 tools+thinking」。真实端点是否 400 仍需 Mac/真实 key 验收；统计口径见 `CONTEXT-STATS.md` |
+| **G4**（已修，**Rust 共享层**；真实 key 未实测）OpenAI Chat Completions + `tools` + thinking | Rust `prompt_assembly::plan` 已实现：历史 assistant 回放非 inherited 思考块（或持久化 reasoning）；任一实际发送的 assistant 缺失可回放 reasoning 时输出 `toolsDisabled` + `missingReasoningIds`，宿主禁用全部工具并显示 banner；非 thinking/无工具/Responses/Anthropic 不发该字段。按 `promptPlan` 的 `apiStyle`/`thinkingEnabled`/`toolsWouldBeOffered` 输入工作；Kotlin 规则文件已删除。细节见 `TOOLS-CONTEXT.md` §10.6 | iOS 直接调用现有 **`promptPlan`** 并传入 assistant `reasoning`/`timeline` 与 `apiStyle`/`thinkingEnabled`/`toolsWouldBeOffered`，然后执行返回的 `replayReasoning`/`toolsDisabled`/`reasoningByMessageId`——**无需在 Swift 重写提取/守卫规则**。真实端点是否 400 仍需 Mac/真实 key 验收；统计口径见 `CONTEXT-STATS.md` |
 | **G5**（已修，代码/单测；真实 key 未实测）Anthropic 同轮工具续写 content | Kotlin `agentLoop` 现已保留流式 thinking(+signature)、text、客户端 tool_use 的原始顺序；`AnthropicAgentAdapter` 发送完整 assistant content 后再发配对 user `tool_result`。服务端 web 工具块不回放 | iOS 做 Anthropic 客户端工具循环时，按 `TOOLS-CONTEXT.md` §10.6 保留完整 thinking/text/tool_use 顺序；契约可照搬。仍需真实 key 验证，不宜先宣称已解决 |
 | **G2**（已修，代码/单测；真实 key 未实测）Anthropic 工具说明曾拼进 `system` | Rust `anthropic_request` 现在：system 只含配置/默认提示词，跨轮字节稳定；搜索/生图说明由实际发送的 tools 推导并追加到尾部 user 消息（初始请求与 follow-up 同理），工具撤回后说明消失。OpenAI 原本已尾部化 | iOS 直接使用 `anthropicRequestPlan`/`promptPlan` 输出；不要再把工具说明拼回 system，也不要自行重建尾部 note（否则两端缓存/行为漂移）。真实 key 缓存命中收益待 Mac/真机 A/B 实测（TOOLS-CONTEXT §10.7） |
 | **G3**（高）图片工具按单轮意图暴露，工具表逐轮变化 | `generate_image` 仅在图片轮声明；官方 Flash 在图片轮还会切搜索路由；修改顶层工具会改前导提示导致缓存失配 | iOS 按 `toolPolicyPlan`/`imageIntentPlan` 结果发，不自行拼工具表；观测 `cacheHitRatio` 而非承诺命中率 |
@@ -608,7 +608,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ### 阶段 7：22 套设备回归的 iOS 对等验收
 
-Android 侧最新证据：`artifacts/r8-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 20:57–21:06，Round 8 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
+Android 侧最新证据：`artifacts/r9-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 21:24–21:34，Round 9 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
 
 | # | Android `final` 套件 | 覆盖 | iOS 对等验收（建议） |
 | --- | --- | --- | --- |
@@ -644,9 +644,9 @@ Android 侧最新证据：`artifacts/r8-*.log`（22 个唯一套件 / 22 个文�
 ## 8. 风险与开放问题
 
 1. **尚未编译/运行 Swift**：当前环境是 Windows，没有 `swiftc`；Smoke 只做了静态契约与代码审查，Xcode 首跑仍可能暴露 Swift 类型/API 细节问题（`JSONSerialization` 桥接、Swift 6 严格并发、`@unchecked Sendable` 警告、`precondition` 命中时无诊断输出）或链接问题。阶段 1 是明确闸门。
-2. **绑定漂移与并行开发**：若先生成绑定后改 Rust、或反之以手改绑定，都会让契约检查失真。必须坚持 `gen-bindings.sh` 重生成 + 契约脚本；`docs/SHARED-RULE-OWNERSHIP.md` 已同步为当前快照（361 文件 / RUST_WRAPPER 84 / KEEP 188 / UI_STATE 89 / PENDING 0），仍以脚本实时输出为准。
+2. **绑定漂移与并行开发**：若先生成绑定后改 Rust、或反之以手改绑定，都会让契约检查失真。必须坚持 `gen-bindings.sh` 重生成 + 契约脚本；`docs/SHARED-RULE-OWNERSHIP.md` 已同步为当前快照（360 文件 / RUST_WRAPPER 84 / KEEP 187 / UI_STATE 89 / PENDING 0），仍以脚本实时输出为准。
 3. **归属基线已收紧到 0**：2026-12-31 19:25 快照为 `PENDING 0 / baseline 0`。如果新增共享规则却先落在 Kotlin，必须先迁 Rust/FFI 再登记归属；基线只允许保持 0，不能重新放松。
-4. **G4/G5 已代码修复但仍需真实 key 验收**：Kotlin 侧已回放历史 reasoning_content（缺失则禁工具提示）并保留 Anthropic 同轮完整 content；Swift 网络层尚无共享 FFI helper，需按 TOOLS-CONTEXT §10.6 实现同一契约。第三方网关/官方 OpenAI 兼容通道的 400 可能只在真实 key 下暴露，验收时逐项记录。
+4. **G4/G5 已代码修复但仍需真实 key 验收**：G4 已进 Rust `promptPlan`（Swift 直接复用，含历史 reasoning_content 回放与缺失禁工具守卫）；G5 的 Anthropic 同轮完整 content 组装仍在 Kotlin 网络层，Swift 需按 TOOLS-CONTEXT §10.6 实现同一契约。第三方网关/官方 OpenAI 兼容通道的 400 可能只在真实 key 下暴露，验收时逐项记录。
 5. **JSON plan 契约无版本号**：`*Plan` 多为 JSON string，字段名/默认值/顺序是隐式契约；Swift 适配层需要集中 DTO 解码与 golden 测试（用 Rust 单测里的 fixture）。任何 Rust 侧字段变化会直接破坏 iOS；建议后续给关键 plan 加 schema version 或 typed UniFFI record（现有 `SettingsCore`/`ModelInfo` 是正面例子）。
 6. **`Optional` 语义与错误模型**：`nil` 可能表示“解析失败/不支持/已释放/空结果”，不同函数含义不同；Swift 必须逐函数处理（见清单注释和 Rust 单测），不能统一当空。`throws` 只覆盖 4 个顶层函数和 4 个对象；其余失败是 `nil` 或结果内 `Error`。
 7. **线程/生命周期**：scanner/reader 的 `feed` 顺序、`finish` 消费状态、`CompactionBatch`/`CrossChatMemory` 必须 `free()`；Swift 任务取消/后台挂起可能导致对象长持或调用乱序。建议每个对象配一个串行队列/actor 包装，并在 UI 层封装生命周期。

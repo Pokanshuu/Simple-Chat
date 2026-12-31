@@ -182,11 +182,11 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 > 结论：**P0/P1/P2 规则层都没有 PENDING 文件**（`SHARED_RULE_PENDING = 0`，见 §6.3）。P0-1/P0-2 的宿主输入收集/IO 编排是设计边界，不计入“未迁规则”。仍存的实际风险是 §6.4 的 G4/G5 真实 key 验证/协议边界与 Mac 上尚未开始的编译/验收，而不是“还有 Kotlin 规则没迁”。
 
-### 6.2 Android 22 套设备回归（最新 `r8` 证据）
+### 6.2 Android 22 套设备回归（最新 `r9` 证据）
 
-证据目录：`artifacts/r8-*.log`（2026-12-31 20:57–21:06，由 lead 在 Android API29 模拟器执行；Round 8 最终构建：G2 Anthropic 工具说明尾部化 + G4/G5 协议修复 + 居中缩小/上下带页面背景/页内遮罩 + 无边框无分隔线工具列表 + 关闭符号同心）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
+证据目录：`artifacts/r9-*.log`（2026-12-31 21:24–21:34，由 lead 在 Android API29 模拟器执行；Round 9 最终构建：G4 迁入 Rust promptPlan + G2 Anthropic 工具说明尾部化 + G5 协议修复 + 居中缩小/上下带页面背景/页内遮罩 + 无边框无分隔线工具列表 + 关闭符号同心）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。`RustFlowRegression` 的关库竞态已在本轮修复（取消 ViewModel 后等待观察者退出再 `db.close()`）。
 
-| # | 套件（`artifacts/r8-*.log`） | PASS 条数 | 覆盖摘要 |
+| # | 套件（`artifacts/r9-*.log`） | PASS 条数 | 覆盖摘要 |
 | --- | --- | --- | --- |
 | 1 | `agentSwitches` | 18 | 联网/模型/思考 live 切换与请求矩阵 |
 | 2 | `appearanceMatrix` | 5 | 外观矩阵下布局/IME/工具选择与流式中切布局 |
@@ -217,8 +217,8 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 ```text
 $ python scripts/check_shared_rule_ownership.py --strict-duplicates
-manifest: 361 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=84, KEEP_PLATFORM=188, UI_STATE=89, SHARED_RULE_PENDING=0
+manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
+owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
 RUST_WRAPPER: 84 files verified (... 82 Rust module(s) ... 234 FFI name(s) exist in bindings/kotlin/...)
 relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified ... 0 tracked as SHARED_RULE_PENDING
 pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
@@ -226,7 +226,7 @@ double implementation: 0 duplicate(s) treated as failures; 8 exact probe(s) arme
 SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 ```
 
-- 迁移轨迹：P1 批次（P1-1/P1-2 主体/P1-3/P2-6 + `AUTO_TITLES`，31→24）、P2 小规则批次（P1-5/P2-4/P2-5/P2-7/P2-10，24→19）、并行批次（P1-4/P2-2/P2-3/P2-8/P2-9，19→5）、**收尾批次**（P1-6/P2-1/P1-2 残余，5→0）；8 个双实现探针 **8/8 clear**。`docs/SHARED-RULE-OWNERSHIP.md` 已同步为 361/84/188/89/0。
+- 迁移轨迹：P1 批次（P1-1/P1-2 主体/P1-3/P2-6 + `AUTO_TITLES`，31→24）、P2 小规则批次（P1-5/P2-4/P2-5/P2-7/P2-10，24→19）、并行批次（P1-4/P2-2/P2-3/P2-8/P2-9，19→5）、**收尾批次**（P1-6/P2-1/P1-2 残余，5→0）；8 个双实现探针 **8/8 clear**。`docs/SHARED-RULE-OWNERSHIP.md` 已同步为 360/84/187/89/0。
 - 收尾批次新增共享面（Swift 绑定已重生成）：`exportMarkdownHeaderPlan`/`MessagePlan`/`Footer`、`deepseekExportManifestPlan`/`SessionPlan`/`MessagePlan`/`IndexPlan`、`shareRenderPlan`、`shareSectionUsesMarkdown`、`netCompactionFailurePlan`（共 10 个导出，无新对象/record/enum）。
 - **对 iOS 的阻断面**：规则迁移已无阻断项；iOS 已可直接复用 Rust FFI 处理整会话 Markdown/DeepSeek 导出、分享图文本/分块、压缩失败分类。仍属宿主职责的是 §7 的 UI/网络/存储/平台能力，以及 §6.4 的 G4/G5 真实 key 验证与 Mac 验收。
 - 非 PENDING 残留：`net/Provider.kt` 的 `adjustableTopP` / `ReasoningWire.offLevels` / `DEEPSEEK_FLASH`/`DEEPSEEK_PRO` 常量；`ChatViewModelPartsCompaction.kt` 的宿主预算/溢出恢复/keepRecentMessages 编排判定（`UI_STATE`，目标公式与 `+8` 已迁）；`docs/SHARED-RULE-OWNERSHIP.md` 均注明，iOS 不要照抄。`CompactionResponse` 的 P1-2 残余已在收尾批次迁入 `chat_core::error_rules`（`netCompactionFailurePlan`）。
@@ -234,12 +234,12 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ### 6.4 协议边界与缺口（G4/G5 已代码修复；真实 key 未实测，详见 [TOOLS-CONTEXT.md](TOOLS-CONTEXT.md) §10.6）
 
-- **G4（已修，代码/单测；真实 key 未实测）**：OpenAI Chat Completions + `tools` + thinking 时，历史 assistant 现在回放非 inherited 思考块（或持久化 `reasoning`）为 `reasoning_content`；任一实际发送的 assistant 缺失可回放 reasoning 时，本轮禁用全部工具并显示 banner，下一轮重新评估。非 thinking/无工具/Responses/Anthropic 不发送该字段。**修复在 Kotlin 网络层，Swift 需实现同一契约**；默认官方 DeepSeek Anthropic 通道不受影响。
+- **G4（已修，Rust 共享层；真实 key 未实测）**：OpenAI Chat Completions + `tools` + thinking 时，历史 assistant 现在回放非 inherited 思考块（或持久化 `reasoning`）为 `reasoning_content`；任一实际发送的 assistant 缺失可回放 reasoning 时，本轮禁用全部工具并显示 banner，下一轮重新评估。非 thinking/无工具/Responses/Anthropic 不发送该字段。**Round 9 起该规则在 Rust `prompt_assembly::plan`**：iOS 直接调用现有 `promptPlan`（传 `apiStyle`/`thinkingEnabled`/`toolsWouldBeOffered` 与 assistant `reasoning`/`timeline`），按返回的 `replayReasoning`/`toolsDisabled`/`reasoningByMessageId` 执行，无需 Swift 重写规则；默认官方 DeepSeek Anthropic 通道不受影响。
 - **G5（已修，代码/单测；真实 key 未实测）**：Anthropic 同轮工具续写现在保留 thinking(+signature)、text、客户端 tool_use 的原始顺序，再发配对的 user `tool_result`；服务端 web 工具块不回放。**Swift 网络层需按 TOOLS-CONTEXT §10.6 实现同一契约**。
 - **G2（已修，代码/单测；真实 key 未实测）**：Anthropic 工具说明已移出 `system`、按实际 tools 追加到尾部 user note（Rust 共享层，TOOLS-CONTEXT §10.7）；iOS 原样使用 `promptPlan`/`anthropicRequestPlan` 输出即可，system 在工具集变化时保持稳定。
 - **G3（高，未修）**：图片工具按单轮意图暴露，工具表逐轮变化仍会打断前导提示缓存；iOS 按 `toolPolicyPlan`/`imageIntentPlan` 输出，不承诺缓存命中稳定。
 - **G8/G10/G14（中/高）**：跨对话记忆三重门控不一致、记忆只注入最新 user 且不落库（缓存/成本）、自动压缩不处理轮内工具历史（极端长网页可能超窗）。iOS 不复制 Kotlin 门控/不落库改写；自动压缩后需记录 cache 命中。
-- 已修/按决策处理：G4、G5、G6、G9、G13（部分）、G15；其余 G1/G11/G12 见 `TOOLS-CONTEXT.md`。**结论：iOS 首版仍建议默认官方 Anthropic 通道 + 保守工具开关；G4/G5 的 Kotlin 修复已给出协议契约，但必须在真实 key 与 Swift 侧复测后才能宣称工具循环稳定。**
+- 已修/按决策处理：G4、G5、G6、G9、G13（部分）、G15；其余 G1/G11/G12 见 `TOOLS-CONTEXT.md`。**结论：iOS 首版仍建议默认官方 Anthropic 通道 + 保守工具开关；G4 已进共享 `promptPlan`、G5 在 Kotlin 网络层给出了协议契约，但必须在真实 key 与 Swift 侧复测后才能宣称工具循环稳定。**
 
 ## 7. iOS 端不可直接复用的 Kotlin / Compose 清单
 

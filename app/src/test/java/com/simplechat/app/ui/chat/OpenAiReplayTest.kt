@@ -1,10 +1,11 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.net.AgentRuntimeState
-import com.simplechat.app.net.ApiStyle
 import com.simplechat.app.net.ChatApi
 import com.simplechat.app.net.OutMessageDto
 import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.net.ReplyBlocks
+import com.simplechat.app.net.mayOfferTools
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,135 +14,148 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * G4: OpenAI-compatible Chat Completions + thinking + tools requires
- * `reasoning_content` on every historical assistant message. These tests lock
- * the replay extraction (own thinking only, never inherited) and the fallback
- * guard that disables tools instead of sending an incomplete history.
+ * G4 FFI contract: reasoning replay extraction and the missing-reasoning guard now
+ * live in Rust `prompt_assembly::plan` (shared with iOS through the existing
+ * `promptPlan` export). The pure-rule cases are covered by Rust unit tests; this
+ * file verifies the Kotlin request/response JSON contract and the host flag.
  */
 class OpenAiReplayTest {
 
-    private fun message(
+    private fun assistant(
         id: String,
-        role: MessageRole = MessageRole.ASSISTANT,
         reasoning: String? = null,
         timeline: List<ReplyBlock> = emptyList(),
-    ) = UiMessage(id = id, role = role, content = "content-$id", reasoning = reasoning, timeline = timeline)
+        sendable: Boolean = true,
+    ) = PromptMessageInput(
+        id = id,
+        role = "assistant",
+        content = "content-$id",
+        sendable = sendable,
+        reasoning = reasoning,
+        timeline = ReplyBlocks.encode(timeline),
+    )
+
+    private fun user(id: String, content: String = "question") = PromptMessageInput(
+        id = id,
+        role = "user",
+        content = content,
+        sendable = true,
+    )
+
+    private fun plan(
+        apiStyle: String = "OPENAI",
+        thinking: Boolean = true,
+        tools: Boolean = true,
+        messages: List<PromptMessageInput>,
+    ) = buildPromptPlan(
+        PromptPlanRequest(
+            protocol = "OPENAI",
+            messages = messages,
+            apiStyle = apiStyle,
+            thinkingEnabled = thinking,
+            toolsWouldBeOffered = tools,
+        ),
+    )
 
     @Test
-    fun assistantReasoningComesFromItsOwnNonInheritedThinkingBlocks() {
-        val own = message(
-            "a1",
-            reasoning = "legacy-fallback",
-            timeline = listOf(
-                ReplyBlock.Thinking("first "),
-                ReplyBlock.Text("answer"),
-                ReplyBlock.Thinking("second"),
+    fun planExtractsOwnThinkingOrReasoningAndFlagsMissingHistory() {
+        val plan = plan(
+            messages = listOf(
+                user("u1"),
+                assistant(
+                    "a1",
+                    reasoning = "legacy fallback",
+                    timeline = listOf(
+                        ReplyBlock.Thinking("own "),
+                        ReplyBlock.Text("answer one"),
+                        ReplyBlock.Thinking("chain"),
+                    ),
+                ),
+                assistant("a2", reasoning = "fallback reasoning"),
+                assistant(
+                    "a3",
+                    reasoning = "old chain (inherited)",
+                    timeline = listOf(
+                        ReplyBlock.Thinking("old chain", inherited = true),
+                        ReplyBlock.Text("edited answer"),
+                    ),
+                ),
+                assistant("a4", sendable = false),
+                user("u2", "next"),
             ),
         )
-        assertEquals("first second", replayableAssistantReasoning(own))
-
-        // Edited-reply chain is display-only and must never be replayed.
-        val onlyInherited = message(
-            "a2",
-            reasoning = "old chain (inherited)",
-            timeline = listOf(
-                ReplyBlock.Thinking("old chain", inherited = true),
-                ReplyBlock.Text("edited answer"),
-            ),
+        assertEquals(
+            mapOf("a1" to "own chain", "a2" to "fallback reasoning"),
+            plan.reasoningByMessageId,
         )
-        assertNull(replayableAssistantReasoning(onlyInherited))
-
-        // A mixed timeline replays only what the model actually produced.
-        val mixed = message(
-            "a3",
-            reasoning = "old chain + new chain",
-            timeline = listOf(
-                ReplyBlock.Thinking("old ", inherited = true),
-                ReplyBlock.Thinking("new"),
-            ),
-        )
-        assertEquals("new", replayableAssistantReasoning(mixed))
+        assertEquals(listOf("a1", "a2", "a3"), plan.sendableAssistantIds)
+        assertEquals(listOf("a3"), plan.missingReasoningIds)
+        assertTrue("missing history must disable tools", plan.toolsDisabled)
+        assertFalse("missing history must not replay partial reasoning", plan.replayReasoning)
     }
 
     @Test
-    fun reasoningFallsBackToPersistedTextOnlyWhenThereIsNoThinkingTimeline() {
-        val legacy = message("a4", reasoning = "  old reasoning  ")
-        assertEquals("  old reasoning  ", replayableAssistantReasoning(legacy))
-
-        // Blank/absent reasoning is missing — caller must disable tools, not send "".
-        assertNull(replayableAssistantReasoning(message("a5", reasoning = "   ")))
-        assertNull(replayableAssistantReasoning(message("a6")))
-
-        // User messages never contribute reasoning_content.
-        val user = message("u1", role = MessageRole.USER, reasoning = "user text")
-        assertNull(replayableAssistantReasoning(user))
-    }
-
-    @Test
-    fun outgoingReasoningMapOnlyContainsAssistantMessagesWithReplayableText() {
-        val map = outgoingReasoningByMessageId(
-            listOf(
-                message("u", role = MessageRole.USER, reasoning = "ignore"),
-                message("a1", reasoning = "r1"),
-                message("a2", timeline = listOf(ReplyBlock.Thinking("r2"))),
-                message("a3", timeline = listOf(ReplyBlock.Thinking("old", inherited = true))),
+    fun planAllowsReplayOnlyWhenEverySendableAssistantHasReasoning() {
+        val plan = plan(
+            messages = listOf(
+                user("u1"),
+                assistant("a1", reasoning = "r1"),
+                assistant("a2", timeline = listOf(ReplyBlock.Thinking("r2"))),
+                user("u2", "next"),
             ),
         )
-        assertEquals(mapOf("a1" to "r1", "a2" to "r2"), map)
+        assertEquals(mapOf("a1" to "r1", "a2" to "r2"), plan.reasoningByMessageId)
+        assertEquals(emptyList<String>(), plan.missingReasoningIds)
+        assertFalse(plan.toolsDisabled)
+        assertTrue(plan.replayReasoning)
     }
 
     @Test
-    fun guardFiresOnlyForOpenAiChatCompletionsWithThinkingToolsAndMissingReasoning() {
-        val ids = listOf("a1", "a2", "a3")
-        val all = mapOf("a1" to "r1", "a2" to "r2", "a3" to "r3")
-        val partial = mapOf("a1" to "r1", "a3" to "r3")
-
-        val missing = openAiToolReplayGuard(
-            apiStyle = ApiStyle.OPENAI,
-            thinkingEnabled = true,
-            toolsWouldBeOffered = true,
-            sendableAssistantIds = ids,
-            reasoningByMessageId = partial,
+    fun planG4IsInactiveOutsideOpenAiChatCompletionsOrWithoutThinkingTools() {
+        val missing = listOf(
+            user("u1"),
+            assistant("a1"),
+            user("u2", "next"),
         )
-        assertTrue(missing.toolsDisabled)
-        assertEquals(listOf("a2"), missing.missingReasoningIds)
-
-        assertFalse(
-            openAiToolReplayGuard(ApiStyle.OPENAI, true, true, ids, all).toolsDisabled,
-        )
-        // No tools offered on this turn (e.g. text-only retry): nothing to replay.
-        assertFalse(
-            openAiToolReplayGuard(ApiStyle.OPENAI, true, false, ids, partial).toolsDisabled,
-        )
-        // Thinking disabled: reasoning_content is optional.
-        assertFalse(
-            openAiToolReplayGuard(ApiStyle.OPENAI, false, true, ids, partial).toolsDisabled,
-        )
-        // Responses and Anthropic use their own reasoning replay mechanisms.
-        for (style in listOf(ApiStyle.OPENAI_RESPONSES, ApiStyle.ANTHROPIC)) {
-            assertFalse(
-                "style=$style",
-                openAiToolReplayGuard(style, true, true, ids, partial).toolsDisabled,
-            )
+        for (style in listOf("OPENAI_RESPONSES", "ANTHROPIC", "")) {
+            val p = plan(apiStyle = style, messages = missing)
+            assertEquals("style=$style", emptyMap<String, String>(), p.reasoningByMessageId)
+            assertEquals("style=$style", emptyList<String>(), p.sendableAssistantIds)
+            assertEquals("style=$style", emptyList<String>(), p.missingReasoningIds)
+            assertFalse("style=$style", p.toolsDisabled)
+            assertFalse("style=$style", p.replayReasoning)
         }
-        // New chat / only-user history: there is nothing to replay.
-        assertFalse(
-            openAiToolReplayGuard(ApiStyle.OPENAI, true, true, emptyList(), emptyMap()).toolsDisabled,
+        for ((thinking, tools) in listOf(false to true, true to false)) {
+            val p = plan(thinking = thinking, tools = tools, messages = missing)
+            assertEquals(emptyMap<String, String>(), p.reasoningByMessageId)
+            assertEquals(emptyList<String>(), p.missingReasoningIds)
+            assertFalse(p.toolsDisabled)
+            assertFalse(p.replayReasoning)
+        }
+        // Complete history: reasoning is still available for diagnostics, but is not
+        // replayed when tools are not offered on this turn.
+        val complete = plan(
+            thinking = true,
+            tools = false,
+            messages = listOf(user("u1"), assistant("a1", reasoning = "r"), user("u2")),
         )
+        assertEquals(mapOf("a1" to "r"), complete.reasoningByMessageId)
+        assertFalse(complete.replayReasoning)
     }
 
     @Test
-    fun guardChecksOnlyTheSendableAssistantIdsThatSurvivePromptFiltering() {
-        // A pending streaming placeholder or filtered/empty assistant message is not
-        // passed in sendableAssistantIds, so its missing reasoning must not disable tools.
-        val guard = openAiToolReplayGuard(
-            apiStyle = ApiStyle.OPENAI,
-            thinkingEnabled = true,
-            toolsWouldBeOffered = true,
-            sendableAssistantIds = listOf("sendable-with-reasoning"),
-            reasoningByMessageId = mapOf("sendable-with-reasoning" to "r"),
+    fun chatDtoSerializesReasoningContentOnlyWhenItIsPresent() {
+        // Wire encoding is ChatApi.defaultJson(): explicitNulls = false, so a
+        // cleared reasoningContent is omitted rather than sent as JSON null.
+        val wireJson = ChatApi.defaultJson()
+        val withReasoning = wireJson.encodeToString(
+            OutMessageDto("assistant", JsonPrimitive("answer"), reasoningContent = "thought"),
         )
-        assertFalse(guard.toolsDisabled)
+        assertTrue(withReasoning.contains("\"reasoning_content\":\"thought\""))
+        val without = wireJson.encodeToString(
+            OutMessageDto("assistant", JsonPrimitive("answer"), reasoningContent = null),
+        )
+        assertFalse(without.contains("reasoning_content"))
     }
 
     @Test
@@ -159,20 +173,5 @@ class OpenAiReplayTest {
         }
         // Capability known but not exposed cannot produce a tool in this turn.
         assertFalse(AgentRuntimeState(imageConfigured = true, imageExposed = false).mayOfferTools())
-    }
-
-    @Test
-    fun chatDtoSerializesReasoningContentOnlyWhenItIsPresent() {
-        // Wire encoding is ChatApi.defaultJson(): explicitNulls = false, so a
-        // cleared reasoningContent is omitted rather than sent as JSON null.
-        val wireJson = ChatApi.defaultJson()
-        val withReasoning = wireJson.encodeToString(
-            OutMessageDto("assistant", JsonPrimitive("answer"), reasoningContent = "thought"),
-        )
-        assertTrue(withReasoning.contains("\"reasoning_content\":\"thought\""))
-        val without = wireJson.encodeToString(
-            OutMessageDto("assistant", JsonPrimitive("answer"), reasoningContent = null),
-        )
-        assertFalse(without.contains("reasoning_content"))
     }
 }

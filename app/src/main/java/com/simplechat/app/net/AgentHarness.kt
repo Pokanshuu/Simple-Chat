@@ -184,6 +184,15 @@ internal data class AgentToolOutcome(val status: AgentToolStatus, val message: S
     }
 }
 
+/**
+ * Conservative "could the next agent round offer any tool?" test from the same
+ * runtime capabilities the harness consumes. Used by G4 (OpenAI history
+ * reasoning guard): when tools could be offered and history lacks replayable
+ * reasoning, the host disables all tools for the turn.
+ */
+internal fun AgentRuntimeState.mayOfferTools(): Boolean =
+    webEnabled || webFetchEnabled || imageExposed || nativeFetchEnabled || nativeSearchEnabled
+
 internal data class AgentToolExecutionResult(
     val toolId: AgentToolId?,
     val status: AgentToolStatus,

@@ -403,6 +403,8 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
     research: String, route: StoredSettings, options: ConversationSettings,
     omitAttachmentsAndTools: Boolean, memoryText: String,
     visualFollowUp: Attachment? = null,
+    apiStyle: ApiStyle = ApiStyle.OPENAI,
+    toolsWouldBeOffered: Boolean = false,
 ): OutgoingRequest {
     skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
     /*
@@ -420,12 +422,6 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
         route,
         timeoutMillis = 4_000,
     )
-    /*
-     * G4: carry replayable assistant reasoning through the same filtered history
-     * projection that builds the request. `inherited` (edited-reply) thinking is
-     * excluded by `replayableAssistantReasoning`.
-     */
-    val reasoningByMessageId = outgoingReasoningByMessageId(outgoingMessages)
     val lastUser = outgoingMessages.lastOrNull { it.role == MessageRole.USER }
     val lastUserId = lastUser?.id
     val prepared = outgoingMessages.map { message ->
@@ -445,6 +441,15 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
             content = sendable.content,
             sendable = isSendableOutgoing(sendable),
             hasAttachments = message.role == MessageRole.USER && sendable.attachments.isNotEmpty(),
+            /*
+             * G4 inputs for the shared Rust plan: persisted reasoning plus the
+             * serialized ReplyBlock timeline (own vs inherited thinking extraction
+             * and the missing-reasoning guard all live in Rust now).
+             */
+            reasoning = if (sendable.role == MessageRole.ASSISTANT) sendable.reasoning else null,
+            timeline = if (sendable.role == MessageRole.ASSISTANT) {
+                com.simplechat.app.net.ReplyBlocks.encode(sendable.timeline)
+            } else null,
         ) to sendable.attachments
     }
     /*
@@ -465,12 +470,12 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
             research = research,
             memoryText = memoryText,
             messages = prepared.map { it.first },
+            apiStyle = apiStyle.name,
+            thinkingEnabled = options.thinkingEnabled,
+            toolsWouldBeOffered = toolsWouldBeOffered,
         )
     )
     val sendablePrepared = prepared.filter { it.first.sendable }
-    val sendableAssistantIds = sendablePrepared
-        .filter { it.first.role == "assistant" }
-        .map { it.first.id }
     val request = mutableListOf<OutMessageDto>()
     promptPlan.systemBlocks.forEach { block ->
         request += OutMessageDto(role = block.role, content = MessageContent.text(block.text))
@@ -490,21 +495,31 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
                 userContent(message.text, sendablePrepared[index].second)
             },
             /*
-             * G4 payload. The caller keeps this field only when the current
-             * Chat Completions request actually sends tools in thinking mode and
-             * every historical assistant turn has reasoning; otherwise it strips it.
+             * G4 payload from the shared Rust plan. `replayReasoning` is true only
+             * for OpenAI Chat Completions + thinking + tools when every sendable
+             * assistant turn has replayable reasoning; otherwise this stays null
+             * (omitted from wire JSON by ChatApi.defaultJson).
              */
-            reasoningContent = if (message.role == "assistant") reasoningByMessageId[message.id] else null,
+            reasoningContent = if (message.role == "assistant" && promptPlan.replayReasoning) {
+                promptPlan.reasoningByMessageId[message.id]
+            } else null,
         )
     }
 
     if (!promptPlan.hasUser) throw com.simplechat.app.data.AppTextException(R.string.error_no_sendable_messages)
     return OutgoingRequest(
         messages = request,
-        reasoningByMessageId = reasoningByMessageId,
-        sendableAssistantIds = sendableAssistantIds,
+        g4ToolsDisabled = promptPlan.toolsDisabled,
+        missingReasoningIds = promptPlan.missingReasoningIds,
     )
 }
+
+/** Chat Completions request plus the G4 guard decision computed by Rust `promptPlan`. */
+internal data class OutgoingRequest(
+    val messages: List<OutMessageDto>,
+    val g4ToolsDisabled: Boolean,
+    val missingReasoningIds: List<String>,
+)
 
 // ---------------------------------------------------------------------------
 // Prompt assembly FFI adapter (P0-5)
@@ -520,6 +535,9 @@ internal data class PromptMessageInput(
     val content: String,
     val sendable: Boolean,
     val hasAttachments: Boolean = false,
+    val reasoning: String? = null,
+    /** ReplyBlock timeline JSON; Rust extracts own (non-inherited) thinking for G4. */
+    val timeline: String? = null,
 )
 
 @Serializable
@@ -537,6 +555,10 @@ internal data class PromptPlanRequest(
     val officialDeepSeek: Boolean = false,
     val memoryText: String = "",
     val messages: List<PromptMessageInput> = emptyList(),
+    /** G4: `OPENAI` (Chat Completions) only; other styles leave G4 inactive. */
+    val apiStyle: String = "",
+    val thinkingEnabled: Boolean = false,
+    val toolsWouldBeOffered: Boolean = false,
 )
 
 @Serializable
@@ -575,6 +597,12 @@ internal data class PromptPlan(
     val memoryMessageId: String? = null,
     val memoryPrefix: String = "",
     val tailNote: PromptTailNote,
+    /** G4 output: assistant id → replayable reasoning (own thinking or fallback). */
+    val reasoningByMessageId: Map<String, String> = emptyMap(),
+    val sendableAssistantIds: List<String> = emptyList(),
+    val missingReasoningIds: List<String> = emptyList(),
+    val toolsDisabled: Boolean = false,
+    val replayReasoning: Boolean = false,
 )
 
 /**
