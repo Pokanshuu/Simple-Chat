@@ -249,6 +249,9 @@ internal fun toolTurnBudget(
         resultCharBudget = plan.getValue("resultCharBudget").jsonPrimitive.int,
         maxToolCallsThisRound = plan.getValue("maxToolCallsThisRound").jsonPrimitive.int,
         turnResultCharBudget = plan["turnResultCharBudget"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE,
+        compactToolHistory = plan.getValue("compactToolHistory").jsonPrimitive.boolean,
+        keepRecentToolResults = plan.getValue("keepRecentToolResults").jsonPrimitive.int,
+        oldToolResultCharLimit = plan.getValue("oldToolResultCharLimit").jsonPrimitive.int,
     )
 }
 

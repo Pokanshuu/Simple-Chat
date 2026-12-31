@@ -56,6 +56,22 @@ internal fun agentLoop(
         val maxCallsThisRound = minOf(policy.maxToolCallsPerRound, budget.maxToolCallsThisRound.coerceAtLeast(0))
         // G14: cumulative evidence cap for the turn; Int.MAX_VALUE = legacy no cap.
         var roundResultCharsLeft = budget.turnResultCharBudget.coerceAtLeast(0)
+        // G14: when the shared rule asks, shorten older tool results (newest kept
+        // intact) before this round's request; pairing ids/roles/order stay unchanged.
+        if (budget.compactToolHistory) {
+            val compacted = history.compactOldToolResults(
+                keepLatest = budget.keepRecentToolResults,
+                excerptChars = budget.oldToolResultCharLimit,
+            )
+            if (compacted > 0) {
+                history.transcript.add(AgentTranscriptEvent(
+                    kind = AgentTranscriptKind.STATE_CHANGE,
+                    round = round,
+                    status = "tool_history_compacted",
+                    detail = "$compacted older tool result(s) compacted",
+                ))
+            }
+        }
         if (!budgetAllows) {
             history.transcript.add(AgentTranscriptEvent(
                 kind = AgentTranscriptKind.STATE_CHANGE,

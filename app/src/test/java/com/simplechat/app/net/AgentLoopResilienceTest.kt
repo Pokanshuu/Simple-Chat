@@ -1,5 +1,7 @@
 package com.simplechat.app.net
 
+import com.simplechat.app.net.anthropic.AnthropicMessageParam
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -141,6 +143,112 @@ class AgentLoopResilienceTest {
         assertEquals(2, requests)
         assertEquals(3, statuses.count { it == "success" })
         assertEquals(1, statuses.count { it == "budget_exceeded" })
+    }
+
+    @Test
+    fun compactOldToolResultsTruncatesOlderResultsButPreservesPairing() {
+        val marker = CompactedToolResultMarker
+        // OpenAI Chat Completions: only the newest tool message stays intact.
+        val chat = WebToolHistory()
+        chat.chat += OutMessageDto("tool", JsonPrimitive("old1-" + "a".repeat(200)), toolCallId = "call-1")
+        chat.chat += OutMessageDto("tool", JsonPrimitive("old2-" + "b".repeat(200)), toolCallId = "call-2")
+        chat.chat += OutMessageDto("tool", JsonPrimitive("new-" + "c".repeat(200)), toolCallId = "call-3")
+        assertEquals(2, chat.compactOldToolResults(keepLatest = 1, excerptChars = 10))
+        val chatTexts = chat.chat.map { (it.content as JsonPrimitive).content }
+        assertTrue(chatTexts[0].startsWith("old1-") && chatTexts[0].endsWith(marker))
+        assertTrue(chatTexts[1].startsWith("old2-") && chatTexts[1].endsWith(marker))
+        assertEquals("new-" + "c".repeat(200), chatTexts[2])
+        assertEquals(listOf("call-1", "call-2", "call-3"), chat.chat.map { it.toolCallId })
+
+        // Anthropic: assistant tool_use blocks untouched; older tool_result contents
+        // shortened; tool_use_id pairing and order preserved.
+        val anthropic = WebToolHistory()
+        for (i in 1..3) {
+            anthropic.messages += AnthropicMessageParam(
+                "assistant",
+                JsonArray(listOf(JsonObject(mapOf(
+                    "type" to JsonPrimitive("tool_use"), "id" to JsonPrimitive("u$i"),
+                    "name" to JsonPrimitive("web_search"), "input" to JsonObject(emptyMap()),
+                )))),
+            )
+            anthropic.messages += AnthropicMessageParam(
+                "user",
+                JsonArray(listOf(JsonObject(mapOf(
+                    "type" to JsonPrimitive("tool_result"), "tool_use_id" to JsonPrimitive("u$i"),
+                    "content" to JsonPrimitive(if (i == 3) "new-" + "c".repeat(200) else "old$i-" + "x".repeat(200)),
+                )))),
+            )
+        }
+        assertEquals(2, anthropic.compactOldToolResults(keepLatest = 1, excerptChars = 10))
+        val assistantIds = anthropic.messages.filter { it.role == "assistant" }
+            .map { (it.content as JsonArray)[0].jsonObject["id"]!!.jsonPrimitive.content }
+        assertEquals(listOf("u1", "u2", "u3"), assistantIds)
+        val results = anthropic.messages.filter { it.role == "user" }.map { (it.content as JsonArray)[0].jsonObject }
+        assertEquals(listOf("u1", "u2", "u3"), results.map { it["tool_use_id"]!!.jsonPrimitive.content })
+        assertTrue((results[0]["content"] as JsonPrimitive).content.endsWith(marker))
+        assertTrue((results[1]["content"] as JsonPrimitive).content.endsWith(marker))
+        assertEquals("new-" + "c".repeat(200), (results[2]["content"] as JsonPrimitive).content)
+
+        // OpenAI Responses: function_call_output entries; call_id stays paired.
+        val responses = WebToolHistory()
+        for (i in 1..3) {
+            responses.responses += JsonObject(mapOf(
+                "type" to JsonPrimitive("function_call_output"),
+                "call_id" to JsonPrimitive("call-$i"),
+                "output" to JsonPrimitive(if (i == 3) "new-" + "c".repeat(200) else "old$i-" + "x".repeat(200)),
+            ))
+        }
+        assertEquals(2, responses.compactOldToolResults(keepLatest = 1, excerptChars = 10))
+        val outputs = responses.responses.map { it.jsonObject }
+        assertEquals(listOf("call-1", "call-2", "call-3"), outputs.map { it["call_id"]!!.jsonPrimitive.content })
+        assertTrue((outputs[0]["output"] as JsonPrimitive).content.endsWith(marker))
+        assertTrue((outputs[1]["output"] as JsonPrimitive).content.endsWith(marker))
+        assertEquals("new-" + "c".repeat(200), (outputs[2]["output"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun agentLoopCompactsOlderToolResultsWhenBudgetAsks() = runBlocking {
+        var executed = 0
+        var requests = 0
+        var latestIntact = false
+        var statuses: List<String> = emptyList()
+        agentLoop(
+            session = null,
+            style = ApiStyle.OPENAI,
+            nativeSearch = { executed++; AgentToolOutcome.success("r$executed:" + "x".repeat(200)) },
+            runtime = { runtime() },
+            turnBudget = {
+                ToolTurnBudget(
+                    allowTools = true,
+                    resultCharBudget = 12_000,
+                    maxToolCallsThisRound = 4,
+                    turnResultCharBudget = Int.MAX_VALUE,
+                    compactToolHistory = true,
+                    keepRecentToolResults = 1,
+                    oldToolResultCharLimit = 20,
+                )
+            },
+        ) { history, _, _ ->
+            if (++requests == 1) {
+                val frames = mutableListOf<StreamEvent>()
+                repeat(3) { index ->
+                    frames += StreamEvent.ToolCallDelta(index, "c$index", IndependentSearchName, """{"query":"q$index"}""")
+                }
+                frames += StreamEvent.Stopped("tool_calls")
+                flowOf(*frames.toTypedArray())
+            } else {
+                val toolMessages = history.chat.filter { it.role == "tool" }
+                latestIntact = (toolMessages.last().content as? JsonPrimitive)?.content?.length == "r3:".length + 200
+                statuses = history.transcript.events
+                    .filter { it.kind == AgentTranscriptKind.STATE_CHANGE }
+                    .mapNotNull { it.status }
+                flowOf(StreamEvent.Content("done"), StreamEvent.Stopped("stop"))
+            }
+        }.toList()
+        assertEquals(3, executed)
+        assertEquals(2, requests)
+        assertTrue("tool_history_compacted" in statuses)
+        assertTrue("newest tool result must stay intact", latestIntact)
     }
 
     @Test

@@ -162,12 +162,18 @@ internal data class AgentHarnessPolicy(
  *   (4000..24000 chars); the agent loop subtracts each executed result and stops
  *   further calls when it is exhausted. [Int.MAX_VALUE] = unknown window / legacy
  *   no cumulative cap.
+ * - [compactToolHistory] asks the loop to deterministically shorten older tool
+ *   results (keeping [keepRecentToolResults] newest intact; older ones cut to
+ *   [oldToolResultCharLimit] chars + marker) before the next request.
  */
 internal data class ToolTurnBudget(
     val allowTools: Boolean = true,
     val resultCharBudget: Int = DefaultToolResultCharBudget,
     val maxToolCallsThisRound: Int = 4,
     val turnResultCharBudget: Int = Int.MAX_VALUE,
+    val compactToolHistory: Boolean = false,
+    val keepRecentToolResults: Int = 2,
+    val oldToolResultCharLimit: Int = 600,
 )
 
 internal enum class AgentTranscriptKind {

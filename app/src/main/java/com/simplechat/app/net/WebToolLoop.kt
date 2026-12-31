@@ -10,6 +10,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.*
 
+/**
+ * G14 marker appended to tool results shortened by [WebToolHistory.compactOldToolResults].
+ * The model is told the evidence was compacted and can re-run the tool if needed.
+ */
+internal const val CompactedToolResultMarker =
+    "\n…[older tool result compacted to fit the context; re-run the tool if this evidence is still needed]"
+
+private data class CompactToolBlockRef(val messageIndex: Int, val blockIndex: Int, val text: String)
+
 internal class WebToolHistory {
     val chat = mutableListOf<OutMessageDto>()
     val messages = mutableListOf<AnthropicMessageParam>()
@@ -31,6 +40,77 @@ internal class WebToolHistory {
     var runtimeInstruction: String = ""
         internal set
     val transcript = AgentTranscript()
+
+    /**
+     * G14: deterministically compact older tool results in this turn's temporary
+     * request history. The newest [keepLatest] results stay untouched; older ones
+     * are cut to [excerptChars] + [CompactedToolResultMarker]. Only result text is
+     * changed — tool_use/function_call ids, roles, ordering and pairing stay
+     * intact, so all three protocols remain valid. Returns the number compacted.
+     */
+    fun compactOldToolResults(
+        keepLatest: Int,
+        excerptChars: Int,
+        marker: String = CompactedToolResultMarker,
+    ): Int {
+        val keep = keepLatest.coerceAtLeast(0)
+        val limit = excerptChars.coerceAtLeast(0)
+        fun trim(text: String): String =
+            if (text.length <= limit + marker.length) text else text.take(limit) + marker
+
+        var count = 0
+        // OpenAI Chat Completions: role=tool messages.
+        val chatToolIndices = chat.indices.filter { chat[it].role == "tool" }
+        for (index in chatToolIndices.dropLast(keep)) {
+            val message = chat[index]
+            val text = (message.content as? JsonPrimitive)?.contentOrNull ?: continue
+            val next = trim(text)
+            if (next != text) {
+                chat[index] = message.copy(content = JsonPrimitive(next))
+                count++
+            }
+        }
+        // OpenAI Responses: function_call_output entries.
+        val responseIndices = responses.indices.filter { index ->
+            (responses[index] as? JsonObject)?.get("type")?.jsonPrimitive?.contentOrNull == "function_call_output"
+        }
+        for (index in responseIndices.dropLast(keep)) {
+            val obj = responses[index] as? JsonObject ?: continue
+            val text = (obj["output"] as? JsonPrimitive)?.contentOrNull ?: continue
+            val next = trim(text)
+            if (next != text) {
+                responses[index] = JsonObject(obj + ("output" to JsonPrimitive(next)))
+                count++
+            }
+        }
+        // Anthropic: tool_result blocks across user messages.
+        val refs = mutableListOf<CompactToolBlockRef>()
+        messages.forEachIndexed { messageIndex, message ->
+            val blocks = message.content as? JsonArray ?: return@forEachIndexed
+            blocks.forEachIndexed { blockIndex, element ->
+                val obj = element as? JsonObject ?: return@forEachIndexed
+                if (obj["type"]?.jsonPrimitive?.contentOrNull == "tool_result") {
+                    val text = (obj["content"] as? JsonPrimitive)?.contentOrNull ?: return@forEachIndexed
+                    refs += CompactToolBlockRef(messageIndex, blockIndex, text)
+                }
+            }
+        }
+        for ((messageIndex, list) in refs.dropLast(keep).groupBy { it.messageIndex }) {
+            val message = messages[messageIndex]
+            val blocks = (message.content as? JsonArray)?.toMutableList() ?: continue
+            var changed = false
+            for (ref in list) {
+                val next = trim(ref.text)
+                if (next == ref.text) continue
+                val obj = blocks[ref.blockIndex] as? JsonObject ?: continue
+                blocks[ref.blockIndex] = JsonObject(obj + ("content" to JsonPrimitive(next)))
+                changed = true
+                count++
+            }
+            if (changed) messages[messageIndex] = message.copy(content = JsonArray(blocks))
+        }
+        return count
+    }
 
     /**
      * Project the request for one round.

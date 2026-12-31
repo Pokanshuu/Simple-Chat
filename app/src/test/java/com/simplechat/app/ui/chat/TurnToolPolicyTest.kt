@@ -334,6 +334,20 @@ class TurnToolPolicyTest {
         assertEquals(4_000, toolTurnBudget(100_000, 85_000, 5_000).turnResultCharBudget)
         assertEquals(12_000, toolTurnBudget(100_000, 85_000, 3_000).turnResultCharBudget)
         assertEquals(4_000, toolTurnBudget(8_000, 6_000, 500).turnResultCharBudget)
+
+        // G14 history compaction: unknown window never compacts; live > remaining/2
+        // (or 2048 floor) compacts older results, keeping 2 newest and trimming old
+        // ones to resultCharBudget/4 (300..1200). Even withheld tools compact a
+        // still-oversized live history.
+        assertFalse(toolTurnBudget(0, 999_999, 999_999).compactToolHistory)
+        assertTrue(toolTurnBudget(100_000, 50_000, 20_000).compactToolHistory)
+        assertEquals(2, toolTurnBudget(100_000, 50_000, 20_000).keepRecentToolResults)
+        assertEquals(1_200, toolTurnBudget(100_000, 50_000, 20_000).oldToolResultCharLimit)
+        assertFalse(toolTurnBudget(100_000, 85_000, 5_000).compactToolHistory)
+        assertEquals(500, toolTurnBudget(100_000, 85_000, 5_000).oldToolResultCharLimit)
+        assertFalse(toolTurnBudget(100_000, 85_000, 3_000).compactToolHistory)
+        assertTrue(toolTurnBudget(100_000, 120_000, 5_000).compactToolHistory)
+        assertFalse(toolTurnBudget(8_000, 6_000, 500).compactToolHistory)
     }
 
     @Test
