@@ -7,6 +7,7 @@ import com.simplechat.app.db.MessageEntity
 import com.simplechat.app.db.PresetEntity
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.UiMessage
+import com.simplechat.core.presetCatalogDefaults
 import com.simplechat.core.presetReconcileFingerprint as nativePresetReconcileFingerprint
 import com.simplechat.core.repositoryDraftForStorage
 import com.simplechat.core.repositoryTitleForStorage
@@ -29,63 +30,37 @@ internal fun titleForStorage(title: String?): String? =
 /**
  * 内置预设。刻意只做「一段提示词」，不做结构化角色卡（§9.1.1①）。
  *
+ * P2-8：内置目录（4 个 id、顺序、文案资源 key）归 Rust `presetCatalogDefaults`；
+ * Android 只负责把 `nameKey` / `contentKey` 映射到本地化字符串资源。文案仍是
+ * 每次现取，换语言后下次启动 reconcile 会把没改过的内置预设同步成新语言。
+ *
  * ⚠️ 这里的文案是**会被 reconcileBuiltInPresets 同步到库里**的：改完下次启动生效，
  * 不用清数据；但用户在界面上改过的预设不会被覆盖（见那个函数的规则）。
  *
  * 是**函数**而不是 val：文案随界面语言取（`preset_*`），换语言后
  * 下次启动就会把没改过的内置预设同步成新语言 —— 这正是想要的行为。
  */
-internal fun builtInPresets(): List<Preset> = listOf(
-    Preset(
-        id = "novel",
-        name = Res.get(R.string.preset_novel_name),
-        content = Res.get(R.string.preset_novel_body),
-    ),
-    Preset(
-        id = "essay",
-        name = Res.get(R.string.preset_prose_name),
-        content = Res.get(R.string.preset_prose_body),
-    ),
-    Preset(
-        id = "poem",
-        name = Res.get(R.string.preset_poem_name),
-        content = Res.get(R.string.preset_poem_body),
-    ),
-    Preset(
-        id = "deepseek-client-prompt",
-        name = Res.get(R.string.preset_deepseek_client_name),
-        content = Res.get(R.string.preset_deepseek_client_body),
-    ),
-)
+internal fun builtInPresets(): List<Preset> =
+    presetCatalogDefaults().builtIns.map { entry ->
+        Preset(
+            id = entry.id,
+            name = Res.get(presetTextRes(entry.nameKey)),
+            content = Res.get(presetTextRes(entry.contentKey)),
+        )
+    }
 
-/**
- * 上一代内置预设的 id。
- *
- * 没被用户改过的会顺手删掉（免得预设列表里留着一批用不上的条目）；
- * 改过的留着不动 —— 那是用户的东西。
- */
-internal val retiredPresetIds = listOf(
-    "third-person", "slow-pace", "role-a",
-    "cot-first-person", "cot-user-intent", "cot-structured",
-)
-
-/** beta1/beta2 默认思维链预设的中英文名称 + 正文指纹。
- * 旧版每次启动都会刷新更新时间，因此仅凭 updatedAt 无法判断用户是否编辑过；精确匹配默认内容后才清理。
- */
-internal val retiredPresetDefaultFingerprints = mapOf(
-    "cot-first-person" to setOf(
-        "3c2b985a4f2672ccecafeb9fde1ef60a6ad53d33756465c11dc70d556bd1ebb0",
-        "c7c8138a3b7c9a9063ca4d88357c416fa51e96e321478d54f0079537a3f68262",
-    ),
-    "cot-user-intent" to setOf(
-        "b6bfb9b94291b3f953f68980c6185e6bfa05125ee8b2ba8a28244eface6b3725",
-        "6c5ddc317f6c74c927f2e4a462b9d14e5b2c4fb9a677f226b48404ae1ab13f2c",
-    ),
-    "cot-structured" to setOf(
-        "a0bb2c2d9a5f6a3d0688e8afb16bbdebabf31b640990572e6690c76b4deec22c",
-        "a24504b54c1c577edbac33beed1ab9947d6f3b894bcef9d872fe0cc250a76af1",
-    ),
-)
+/** Rust 目录只带稳定的文案 key；Android 侧只保留 key → 本地化资源的映射。 */
+private fun presetTextRes(key: String): Int = when (key) {
+    "preset_novel_name" -> R.string.preset_novel_name
+    "preset_novel_body" -> R.string.preset_novel_body
+    "preset_prose_name" -> R.string.preset_prose_name
+    "preset_prose_body" -> R.string.preset_prose_body
+    "preset_poem_name" -> R.string.preset_poem_name
+    "preset_poem_body" -> R.string.preset_poem_body
+    "preset_deepseek_client_name" -> R.string.preset_deepseek_client_name
+    "preset_deepseek_client_body" -> R.string.preset_deepseek_client_body
+    else -> error("Unknown built-in preset text key: $key")
+}
 
 /** 内置预设对账要写什么、删什么。 */
 internal data class BuiltInPresetReconcilePlan(
@@ -98,7 +73,9 @@ internal data class BuiltInPresetReconcilePlan(
  *
  * - 内置预设：**用户删过**（[removedIds]）→ 跳过；**改过**（updatedAt > createdAt）→ 跳过；
  *   其余按代码里的最新文案覆盖 / 插入。
- * - 已下线的旧内置：没被改过就删掉。
+ * - 已下线的旧内置：6 个退役 id 与默认指纹归 Rust；没被改过（或仍匹配旧默认指纹）就删掉。
+ * - [retiredIds] / [retiredDefaultFingerprints] 传 `null`（生产调用）时用 Rust 内置表；
+ *   传非空列表/Map 只用于测试或显式覆盖，`emptyList()`/`emptyMap()` 表示禁用该清理。
  */
 internal fun presetReconcileFingerprint(name: String, content: String): String =
     nativePresetReconcileFingerprint(name, content)
@@ -106,8 +83,8 @@ internal fun presetReconcileFingerprint(name: String, content: String): String =
 internal fun planBuiltInPresetReconcile(
     builtIns: List<Preset>,
     existing: Map<String, PresetEntity>,
-    retiredIds: List<String>,
-    retiredDefaultFingerprints: Map<String, Set<String>> = retiredPresetDefaultFingerprints,
+    retiredIds: List<String>? = null,
+    retiredDefaultFingerprints: Map<String, Set<String>>? = null,
     removedIds: Set<String>,
     now: Long,
 ): BuiltInPresetReconcilePlan {

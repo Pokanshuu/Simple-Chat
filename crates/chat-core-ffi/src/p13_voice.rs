@@ -27,6 +27,7 @@ use std::sync::{Mutex, MutexGuard};
 use chat_runtime::p13_voice::{
     pcm_business, speech_drain, speech_text, speech_voices, voice_catalog, voice_rules,
 };
+use chat_runtime::auto_read;
 
 // ---------------------------------------------------------------------------
 // Speech drain, markdown cleanup and voice rules
@@ -284,6 +285,28 @@ impl SpeechPcmGate {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+/// P2-7: index of the first message that is the completed live assistant reply
+/// eligible for auto read-aloud. `messages_json` is
+/// `[{id, role, status, content}, ...]`; playback/lifecycle stays on the host.
+#[uniffi::export]
+pub fn auto_read_reply_index(
+    event_conversation_id: String,
+    message_id: String,
+    current_conversation_id: Option<String>,
+    enabled: bool,
+    available: bool,
+    messages_json: String,
+) -> Option<u32> {
+    auto_read::auto_read_reply_index(
+        &event_conversation_id,
+        &message_id,
+        current_conversation_id.as_deref(),
+        enabled,
+        available,
+        &messages_json,
+    )
 }
 
 #[cfg(test)]

@@ -1,8 +1,13 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.core.messageIndexOutlinePlan
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.decodeFromString
+
 /**
- * Pure section-outline projection (formerly Rust `chat_ui::outline`, folded
- * into the message-index derivation).
+ * Pure section-outline projection (Rust `p13_content::message_index`,
+ * P2-2). This file only carries the wire types and the FFI JSON adapter.
  *
  * Each row says whether it is a chapter heading, whether it is hidden (a
  * deleted-navigation bridge) and whether it is starred/favourited. Hidden
@@ -10,35 +15,32 @@ package com.simplechat.app.ui.chat
  * jumped to, so replies after a deleted prompt are never attributed to an
  * unrelated earlier question.
  */
+@Serializable
 internal data class OutlineRow(
     val heading: Boolean,
     val hidden: Boolean,
     val starred: Boolean,
 )
 
+@Serializable
 internal data class OutlineSection(
     val index: Int,
     val starred: Boolean,
 )
 
 /**
- * Projects `rows` into visible jump targets. A visible heading starts a
- * section; a non-hidden starred non-heading row marks the current section
- * starred; a hidden heading ends the current section without becoming a target.
+ * Projects `rows` into visible jump targets via Rust
+ * `message_index_outline_plan` (single implementation shared with iOS).
  */
 internal fun outlineSections(rows: List<OutlineRow>): List<OutlineSection> {
-    val result = ArrayList<OutlineSection>()
-    var active = false
-    for ((index, row) in rows.withIndex()) {
-        if (row.heading) {
-            active = !row.hidden
-            if (active) result.add(OutlineSection(index = index, starred = row.starred))
-        } else if (active && row.starred && !row.hidden) {
-            if (result.isNotEmpty()) {
-                val last = result.last()
-                if (!last.starred) result[result.lastIndex] = last.copy(starred = true)
-            }
-        }
-    }
-    return result
+    val requestJson = MessageIndexJson.encodeToString(
+        ListSerializer(OutlineRow.serializer()),
+        rows,
+    )
+    val raw = messageIndexOutlinePlan(requestJson)
+        ?: throw IllegalStateException("messageIndexOutlinePlan returned null")
+    return MessageIndexJson.decodeFromString(
+        ListSerializer(OutlineSection.serializer()),
+        raw,
+    )
 }

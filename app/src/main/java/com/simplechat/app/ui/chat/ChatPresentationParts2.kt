@@ -3,11 +3,12 @@ package com.simplechat.app.ui.chat
 import kotlinx.serialization.Serializable
 
 /**
- * Request / response DTOs and pure request builders for the chat-presentation
- * derivations (formerly Rust `chat_ui::chat_presentation`). Property order
- * mirrors the former Rust structs; see `ChatPresentation.kt` for the overview,
- * `ChatPresentationParts3.kt` for the derivations / strict wire decoding and
- * `ChatPresentationParts4.kt` for the response mapping.
+ * Wire DTOs and pure request builders for the Rust chat-presentation plan
+ * (`chat_runtime::p13_content::chat_presentation`, wire contract documented in
+ * `docs/CHAT-PRESENTATION.md`). Property names/order mirror the camelCase JSON
+ * contract; see `ChatPresentation.kt` for the overview, `ChatPresentationParts1.kt`
+ * for the thin FFI adapters, `ChatPresentationParts3.kt` for strict response
+ * decoding and `ChatPresentationParts4.kt` for the response mapping.
  */
 
 // ── Request DTOs (property order mirrors the former Rust structs) ───────────

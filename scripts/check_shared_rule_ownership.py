@@ -92,34 +92,15 @@ RUST_CRATE_DIRS = {
 # Adding a genuinely new PENDING file requires an explicit, justified edit of
 # this block in the same PR (the lead owns it); never raise it from CI.
 # ---------------------------------------------------------------------------
-PENDING_BUDGET = 24
+PENDING_BUDGET = 5
 
 PENDING_BASELINE = frozenset(
     {
-        "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryConversations.kt",
         "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryExport.kt",
-        "app/src/main/java/com/simplechat/app/data/ChatRepositoryParts/ChatRepositoryShared.kt",
         "app/src/main/java/com/simplechat/app/data/archive/DeepSeekArchive.kt",
-        "app/src/main/java/com/simplechat/app/net/SearchConsistency.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/AutoReadAloud.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ChatPresentationParts1.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ChatPresentationParts2.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ChatPresentationParts3.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ChatPresentationParts4.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ChatViewModelPartsCompaction.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/CompactionResponse.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ContextCompaction.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/ContinuePolicy.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/MessageIndexModel.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/MessageOutline.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/MessageShare.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/ShareRenderBlocks.kt",
         "app/src/main/java/com/simplechat/app/ui/chat/ShareRenderPlan.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/SpeechChunks.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/TextChunks.kt",
-        "app/src/main/java/com/simplechat/app/ui/chat/TextLayoutCore.kt",
-        "app/src/main/java/com/simplechat/app/ui/settings/SettingsProfileNames.kt",
     }
 )
 

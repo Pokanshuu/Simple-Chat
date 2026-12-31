@@ -9,16 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure-JVM tests for the message-index entry derivation (formerly Rust
- * `chat_ui::message_index::message_index_entries`, with `outline::sections`
- * folded in).
+ * JVM contract tests for the message-index adapter: the derivation itself
+ * (formerly Rust `chat_ui::message_index` + `outline`, now
+ * `p13_content::message_index`) is locked by Rust unit tests; these tests drive
+ * the real FFI (`messageIndexEntriesPlan` / `messageIndexOutlinePlan`) and keep
+ * the wire DTO, label-template probing, strict malformed-request rejection,
+ * mapping validation and label-resolution failure contracts.
  *
- * Ports all 28 former Rust tests (preview rules, label templates, UTF-16 /
- * whitespace boundaries, USER-only chapters, deletedNavigation boundaries,
- * favourite attribution and the exhaustive 4-message oracle) plus the old
- * Kotlin boundary tests (wire DTO, label-template probing through the lambda
- * API, full round trip, strict malformed-request rejection, mapping validation
- * and label-resolution failures).
+ * The exhaustive U+0000..U+FFFF trim scan and 4096-conversation attribution
+ * oracle moved to `crates/chat-runtime/src/p13_content/message_index_tests.rs`.
  */
 class MessageIndexEntriesTest {
 
@@ -76,7 +75,15 @@ class MessageIndexEntriesTest {
     ): List<MessageIndexEntryDto> = run(messages, favoriteIds)
 
     private fun previewOf(message: MessageIndexMessageDto): String =
-        messageIndexPreview(message, zhLabelsDto())
+        run(listOf(message), emptyList()).single().preview
+
+    /** Preview body through the Rust derivation with empty fallback labels. */
+    private fun previewBody(body: String): String =
+        run(
+            listOf(idxUser("u", body)),
+            emptyList(),
+            MessageIndexLabelsDto(empty = "", attachments = "", image = "", file = ""),
+        ).single().preview
 
     private fun entry(id: String, index: Int, preview: String, favorited: Boolean) =
         MessageIndexEntryDto(id = id, index = index, preview = preview, favorited = favorited)
@@ -217,27 +224,31 @@ class MessageIndexEntriesTest {
                 code == 0x205F ||
                 code == 0x3000
 
-        var checked = 0
-        for (code in 0x0000..0xFFFF) {
-            if (code in 0xD800..0xDFFF) continue // surrogates are not scalar values
+        // The exhaustive U+0000..U+FFFF scan is locked in Rust
+        // `message_index_tests::trimming_uses_the_exact_kotlin_whitespace_set_for_every_bmp_scalar`;
+        // this adapter test checks every whitespace class and boundary samples.
+        val codes = listOf(
+            0x0000, 0x0008, 0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x001B, 0x001C, 0x001F,
+            0x0020, 0x0021, 0x0085, 0x00A0, 0x1680, 0x180E, 0x2000, 0x2007, 0x200A, 0x200B,
+            0x2028, 0x2029, 0x202F, 0x205F, 0x2060, 0x3000, 0x3001, 0x4E2D, 0xFEFF, 0xFFFD,
+        )
+        for (code in codes) {
             val ch = code.toChar()
             val body = "${ch}x$ch"
             val expected = if (expectedWhitespace(code)) "x" else body
-            assertEquals("U+%04X".format(code), expected, messageIndexPreviewBody(body))
-            checked += 1
+            assertEquals("U+%04X".format(code), expected, previewBody(body))
         }
-        assertEquals(0x10000 - 0x800, checked)
         // Explicitly *not* whitespace to Kotlin: NEL, Mongolian vowel separator,
         // zero-width space, word joiner and BOM are kept.
         for (ch in listOf('\u0085', '\u180E', '\u200B', '\u2060', '\uFEFF')) {
             val body = "${ch}x$ch"
-            assertEquals("U+%04X".format(ch.code), body, messageIndexPreviewBody(body))
+            assertEquals("U+%04X".format(ch.code), body, previewBody(body))
         }
         // Every whitespace kind, repeated, trims to nothing.
         for (ch in listOf(
             '\u0009', '\u000D', '\u001C', '\u001F', '\u0020', '\u00A0', '\u1680', '\u2007', '\u202F', '\u3000',
         )) {
-            assertTrue("U+%04X".format(ch.code), messageIndexPreviewBody(ch.toString().repeat(5)).isEmpty())
+            assertTrue("U+%04X".format(ch.code), previewBody(ch.toString().repeat(5)).isEmpty())
         }
     }
 

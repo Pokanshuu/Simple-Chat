@@ -48,6 +48,7 @@
 //! | `pricing_cost(prompt_tokens, completion_tokens, cache_hit_tokens)` | `pricingCost` | estimated CNY |
 
 use chat_core::error_rules;
+use chat_runtime::search_consistency;
 use chat_core::pricing;
 use chat_core::request_budget;
 
@@ -210,6 +211,31 @@ pub fn pricing_cost(
     cache_hit_tokens: Option<i32>,
 ) -> f64 {
     pricing::cost(prompt_tokens, completion_tokens, cache_hit_tokens)
+}
+
+/// P2-5: whether the answer claims web search is off/disabled.
+#[uniffi::export]
+pub fn search_claims_is_off(text: String) -> bool {
+    search_consistency::claims_search_is_off(&text)
+}
+
+/// P2-5: whether the answer explicitly denies having web-search capability.
+#[uniffi::export]
+pub fn search_denies_capability(text: String) -> bool {
+    search_consistency::denies_search_capability(&text)
+}
+
+/// P2-5: at least one non-failed search block with results.
+/// `blocks_json` is `[{"type":"search_result","failed":false,"resultCount":1}, ...]`.
+#[uniffi::export]
+pub fn search_has_successful_web_search(blocks_json: String) -> bool {
+    search_consistency::has_successful_web_search(&blocks_json)
+}
+
+/// P2-5: locally generated withheld-search notice (marker or legacy prefixes).
+#[uniffi::export]
+pub fn search_is_withheld_answer(content: String, stop_reason: Option<String>) -> bool {
+    search_consistency::is_withheld_search_answer(&content, stop_reason.as_deref())
 }
 
 #[cfg(test)]

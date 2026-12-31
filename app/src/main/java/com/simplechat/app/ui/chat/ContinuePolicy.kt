@@ -1,5 +1,8 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.app.net.ReplyBlock
+import com.simplechat.core.continuePolicyCanContinue
+
 /**
  * 「继续生成」（续写）的**准入规则** —— 与官方 Chat Demo 的 `canContinueReply` 等价。
  *
@@ -22,23 +25,21 @@ package com.simplechat.app.ui.chat
  * 刻意**不看 `stop_reason`**：那是服务端"为什么停"的记录，不是客户端该不该放行的判据。
  * 早先按 `refusal` 否决过，等于客户端替服务端执行内容裁量 —— 已经不做了。
  */
-internal fun canContinueReply(message: UiMessage, isLastOnPath: Boolean): Boolean {
-    if (!isLastOnPath) return false
-    if (message.role != MessageRole.ASSISTANT) return false
-    if (message.streaming) return false
-    if (message.timeline.isEmpty()) return false
-    if (message.timeline.any { it is com.simplechat.app.net.ReplyBlock.ToolUse }) return false
-    if (message.timeline.any { it is com.simplechat.app.net.ReplyBlock.SearchResult }) return false
-    if (message.timeline.any { it is com.simplechat.app.net.ReplyBlock.FetchResult }) return false
-    return when (message.status) {
-        // 用户点过「停止」：正想接着写
-        MessageStatus.STOPPED -> true
-        // 输出被上限截断：没写完，但也没人主动停
-        MessageStatus.DONE -> message.stopReason == ReplyMaxTokens
-        else -> false
-    }
+internal fun canContinueReply(message: UiMessage, isLastOnPath: Boolean): Boolean =
+    continuePolicyCanContinue(
+        isLastOnPath = isLastOnPath,
+        role = message.role.name,
+        streaming = message.streaming,
+        timelineKinds = message.timeline.map(::replyBlockKind),
+        status = message.status.name,
+        stopReason = message.stopReason,
+    )
+
+/** Block class → serialized wire discriminator; the eligibility rule is in Rust. */
+private fun replyBlockKind(block: ReplyBlock): String = when (block) {
+    is ReplyBlock.Text -> "text"
+    is ReplyBlock.Thinking -> "thinking"
+    is ReplyBlock.ToolUse -> "tool_use"
+    is ReplyBlock.SearchResult -> "search_result"
+    is ReplyBlock.FetchResult -> "fetch_result"
 }
-
-
-/** 输出被上限截断的结束原因字面值。 */
-internal const val ReplyMaxTokens = "max_tokens"

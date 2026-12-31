@@ -1,6 +1,10 @@
 package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.Attachment
+import com.simplechat.core.chatDeletionMessageIdsResponse
+import com.simplechat.core.chatMessageListEntriesResponse
+import com.simplechat.core.chatShareGroupsResponse
+import com.simplechat.core.chatSingleMessageGroupsResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,15 +14,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure-JVM tests for the chat-presentation derivations (formerly Rust
- * `chat_ui::chat_presentation`): share groups, multi-select delete expansion
- * and the rendered message-row list.
+ * Pure-JVM tests for the chat-presentation derivations: share groups,
+ * multi-select delete expansion and the rendered message-row list.
  *
- * Ports all 40 former Rust tests (A/B/C rule matrices, role-string edge cases,
- * unknown-field handling and strict malformed-request rejection) plus the old
- * Kotlin boundary tests (request builders, wrapper mapping back to the original
- * `UiMessage` objects, stored availability, mapping validation and
- * statelessness). JSON wire assertions were converted to pure data assertions.
+ * The rules live in Rust (`p13_content::chat_presentation`); these tests call
+ * the real UniFFI exports (`chatShareGroupsResponse`,
+ * `chatDeletionMessageIdsResponse`, `chatMessageListEntriesResponse`,
+ * `chatSingleMessageGroupsResponse`, `chatShareGroupAvailable`), so the 40 old
+ * vectors (A/B/C rule matrices,
+ * role-string edge cases, unknown-field handling, strict malformed-request
+ * rejection and the camelCase wire shapes) are FFI contract checks now. The
+ * host-side boundary tests remain: request builders + JSON encoding, strict
+ * response decoding, wrapper mapping back to the original `UiMessage` objects,
+ * stored availability, mapping validation and statelessness.
  */
 class ChatPresentationTest {
     private data class Row(
@@ -62,8 +70,45 @@ class ChatPresentationTest {
     private fun textAttachment(name: String = "note.txt") =
         Attachment(Attachment.Kind.TEXT, name, data = "附件内容")
 
+    // ── UniFFI helpers ───────────────────────────────────────────────────────
+    // Requests go through the same typed DTOs + ChatPresentationJson encoding
+    // the production adapters use; responses are decoded strictly and mapped.
+
+    private fun rawShareGroups(messages: List<ChatShareMessageDto>): String? =
+        chatShareGroupsResponse(
+            ChatPresentationJson.encodeToString(
+                ChatShareGroupsRequestDto.serializer(),
+                ChatShareGroupsRequestDto(messages),
+            ),
+        )
+
+    private fun rawDeletion(messages: List<ChatShareMessageDto>, selected: List<String>): String? =
+        chatDeletionMessageIdsResponse(
+            ChatPresentationJson.encodeToString(
+                ChatDeletionMessageIdsRequestDto.serializer(),
+                ChatDeletionMessageIdsRequestDto(messages, selected),
+            ),
+        )
+
+    private fun rawEntries(messages: List<ChatListEntryMessageDto>, selecting: Boolean): String? =
+        chatMessageListEntriesResponse(
+            ChatPresentationJson.encodeToString(
+                ChatMessageListEntriesRequestDto.serializer(),
+                ChatMessageListEntriesRequestDto(messages, selecting),
+            ),
+        )
+
+    private fun shareGroupsFromRaw(json: String): ChatShareGroupsResponseDto? =
+        chatShareGroupsResponse(json)?.let(::decodeChatShareGroupsResponse)
+
+    private fun deletionFromRaw(json: String): ChatDeletionMessageIdsResponseDto? =
+        chatDeletionMessageIdsResponse(json)?.let(::decodeChatDeletionMessageIdsResponse)
+
+    private fun entriesFromRaw(json: String): ChatMessageListEntriesResponseDto? =
+        chatMessageListEntriesResponse(json)?.let(::decodeChatMessageListEntriesResponse)
+
     private fun shareGroups(messages: List<ChatShareMessageDto>): ChatShareGroupsResponseDto =
-        messageShareGroupsResponse(ChatShareGroupsRequestDto(messages))
+        checkNotNull(decodeChatShareGroupsResponse(checkNotNull(rawShareGroups(messages))))
 
     private fun shape(response: ChatShareGroupsResponseDto): List<Triple<String, List<String>, Boolean>> =
         response.groups.map { Triple(it.id, it.messageIds, it.available) }
@@ -71,14 +116,20 @@ class ChatPresentationTest {
     private fun availability(response: ChatShareGroupsResponseDto): List<Boolean> =
         response.groups.map { it.available }
 
+    private fun deletedResponse(
+        messages: List<ChatShareMessageDto>,
+        selected: List<String>,
+    ): ChatDeletionMessageIdsResponseDto =
+        checkNotNull(decodeChatDeletionMessageIdsResponse(checkNotNull(rawDeletion(messages, selected))))
+
     private fun deleted(messages: List<ChatShareMessageDto>, selected: List<String>): List<String> =
-        deletionMessageIdsResponse(ChatDeletionMessageIdsRequestDto(messages, selected)).ids
+        deletedResponse(messages, selected).ids
 
     private fun entries(
         messages: List<ChatListEntryMessageDto>,
         selecting: Boolean,
     ): ChatMessageListEntriesResponseDto =
-        messageListEntriesResponse(ChatMessageListEntriesRequestDto(messages, selecting))
+        checkNotNull(decodeChatMessageListEntriesResponse(checkNotNull(rawEntries(messages, selecting))))
 
     private fun rows(response: ChatMessageListEntriesResponseDto): List<Row> =
         response.entries.map { Row(it.key, it.messageId, it.messageIndex, it.lastOnPath, it.footer, it.separateActions) }
@@ -104,7 +155,7 @@ class ChatPresentationTest {
             ),
             request,
         )
-        val response = messageShareGroupsResponse(request)
+        val response = shareGroups(request.messages)
         assertEquals(
             ChatShareGroupsResponseDto(listOf(ChatShareGroupDto("q1", listOf("q1", "a1"), available = true))),
             response,
@@ -260,14 +311,14 @@ class ChatPresentationTest {
 
     @Test
     fun share_groups_ignore_unknown_fields_at_every_level() {
-        val parsed = checkNotNull(
-            decodeChatShareGroupsRequest(
+        val response = checkNotNull(
+            shareGroupsFromRaw(
                 """{"futureField":{"x":1},"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false,"futureMessageField":true},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false,"futureMessageField":[1,2]}]}""",
             ),
         )
         assertEquals(
             listOf(Triple("u1", listOf("u1", "a1"), true)),
-            shape(messageShareGroupsResponse(parsed)),
+            shape(response),
         )
     }
 
@@ -294,9 +345,9 @@ class ChatPresentationTest {
             """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":0,"hasAttachments":false}]}""",
             """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":[]}]}""",
         )) {
-            assertNull("bad request must be rejected: $bad", decodeChatShareGroupsRequest(bad))
+            assertNull("bad request must be rejected: $bad", chatShareGroupsResponse(bad))
         }
-        assertTrue(messageShareGroupsResponse(ChatShareGroupsRequestDto(emptyList())).groups.isEmpty())
+        assertTrue(shareGroups(emptyList()).groups.isEmpty())
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -311,7 +362,7 @@ class ChatPresentationTest {
         )
         assertEquals(
             ChatDeletionMessageIdsResponseDto(listOf("q1", "a1")),
-            deletionMessageIdsResponse(request),
+            deletedResponse(request.messages, request.selectedIds),
         )
     }
 
@@ -321,9 +372,7 @@ class ChatPresentationTest {
         assertTrue(deleted(messages, emptyList()).isEmpty())
         assertTrue(deleted(emptyList(), listOf("u1")).isEmpty())
         assertTrue(deleted(emptyList(), emptyList()).isEmpty())
-        assertEquals(ChatDeletionMessageIdsResponseDto(emptyList()), deletionMessageIdsResponse(
-            ChatDeletionMessageIdsRequestDto(emptyList(), emptyList()),
-        ))
+        assertEquals(ChatDeletionMessageIdsResponseDto(emptyList()), deletedResponse(emptyList(), emptyList()))
     }
 
     @Test
@@ -421,12 +470,12 @@ class ChatPresentationTest {
 
     @Test
     fun deletion_message_ids_ignore_unknown_fields() {
-        val parsed = checkNotNull(
-            decodeChatDeletionMessageIdsRequest(
+        val response = checkNotNull(
+            deletionFromRaw(
                 """{"future":true,"selectedIds":["u1"],"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false,"future":1},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
             ),
         )
-        assertEquals(listOf("u1", "a1"), deletionMessageIdsResponse(parsed).ids)
+        assertEquals(listOf("u1", "a1"), response.ids)
     }
 
     @Test
@@ -451,7 +500,7 @@ class ChatPresentationTest {
             """{"messages":[{"id":"u1","role":"USER","streaming":0,"hasContent":true,"hasAttachments":false}],"selectedIds":["u1"]}""",
             """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}],"selectedIds":[null]}""",
         )) {
-            assertNull("bad request must be rejected: $bad", decodeChatDeletionMessageIdsRequest(bad))
+            assertNull("bad request must be rejected: $bad", chatDeletionMessageIdsResponse(bad))
         }
     }
 
@@ -472,7 +521,7 @@ class ChatPresentationTest {
                     ChatMessageListEntryDto("branch-footer:p1", "m1", 0, true, footer = true, separateActions = false),
                 ),
             ),
-            messageListEntriesResponse(request),
+            entries(request.messages, request.selecting),
         )
     }
 
@@ -697,14 +746,14 @@ class ChatPresentationTest {
 
     @Test
     fun message_list_entries_ignore_unknown_fields() {
-        val parsed = checkNotNull(
-            decodeChatMessageListEntriesRequest(
+        val response = checkNotNull(
+            entriesFromRaw(
                 """{"future":true,"selecting":true,"messages":[{"id":"m0","parentId":"p0","streaming":false,"variantCount":2,"deletedNavigation":false,"futureMessageField":1}]}""",
             ),
         )
         assertEquals(
             listOf(Row("m0", "m0", 0, true, false, false)),
-            rows(messageListEntriesResponse(parsed)),
+            rows(response),
         )
     }
 
@@ -736,7 +785,7 @@ class ChatPresentationTest {
             """{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":2,"deletedNavigation":"no"}],"selecting":false}""",
             """{"messages":[{"id":"m","parentId":"","streaming":false,"variantCount":2.5,"deletedNavigation":false}],"selecting":false}""",
         )) {
-            assertNull("bad request must be rejected: $bad", decodeChatMessageListEntriesRequest(bad))
+            assertNull("bad request must be rejected: $bad", chatMessageListEntriesResponse(bad))
         }
     }
 
@@ -797,57 +846,204 @@ class ChatPresentationTest {
     }
 
     @Test
-    fun pureDerivationsProduceExactResponsesForTheFormerWireCases() {
+    fun rustDerivationsProduceExactResponsesForTheFormerWireCases() {
         assertEquals(
             ChatShareGroupsResponseDto(listOf(ChatShareGroupDto("u1", listOf("u1", "a1"), available = true))),
-            messageShareGroupsResponse(
-                ChatShareGroupsRequestDto(
-                    listOf(
-                        ChatShareMessageDto("u1", "USER", false, true, false),
-                        ChatShareMessageDto("a1", "ASSISTANT", false, true, false),
-                    ),
+            shareGroups(
+                listOf(
+                    ChatShareMessageDto("u1", "USER", false, true, false),
+                    ChatShareMessageDto("a1", "ASSISTANT", false, true, false),
                 ),
             ),
         )
         assertEquals(
             ChatDeletionMessageIdsResponseDto(listOf("u1", "a1")),
-            deletionMessageIdsResponse(
-                ChatDeletionMessageIdsRequestDto(
-                    listOf(
-                        ChatShareMessageDto("u1", "USER", false, true, false),
-                        ChatShareMessageDto("a1", "ASSISTANT", false, true, false),
-                    ),
-                    listOf("u1"),
+            deletedResponse(
+                listOf(
+                    ChatShareMessageDto("u1", "USER", false, true, false),
+                    ChatShareMessageDto("a1", "ASSISTANT", false, true, false),
                 ),
+                listOf("u1"),
             ),
         )
         assertEquals(
             ChatMessageListEntriesResponseDto(
                 listOf(ChatMessageListEntryDto("u1", "u1", 0, true, footer = false, separateActions = false)),
             ),
-            messageListEntriesResponse(
+            entries(listOf(ChatListEntryMessageDto("u1", "", false, 1, false)), selecting = false),
+        )
+    }
+
+    @Test
+    fun rustPlanExportsRejectMalformedRequestsForAllThreeDerivations() {
+        for (bad in listOf("", "   ", "not json", "{}", "[]", "null")) {
+            assertNull("chatShareGroups($bad)", chatShareGroupsResponse(bad))
+            assertNull("chatDeletionMessageIds($bad)", chatDeletionMessageIdsResponse(bad))
+            assertNull("chatMessageListEntries($bad)", chatMessageListEntriesResponse(bad))
+        }
+        assertNull(
+            chatShareGroupsResponse(
+                """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true}]}""",
+            ),
+        )
+        assertNull(chatDeletionMessageIdsResponse("""{"messages":[],"selectedIds":"u1"}"""))
+        assertNull(chatMessageListEntriesResponse("""{"messages":[],"selecting":"no"}"""))
+    }
+
+    @Test
+    fun requestBuildersEncodeToTheFormerCamelCaseWireContract() {
+        assertEquals(
+            """{"messages":[{"id":"q1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false},{"id":"a1","role":"ASSISTANT","streaming":false,"hasContent":true,"hasAttachments":false}]}""",
+            ChatPresentationJson.encodeToString(
+                ChatShareGroupsRequestDto.serializer(),
+                ChatShareGroupsRequestDto(listOf(userLite("q1"), assistantLite("a1"))),
+            ),
+        )
+        assertEquals(
+            """{"messages":[{"id":"q1","role":"USER","streaming":false,"hasContent":true,"hasAttachments":false}],"selectedIds":["q1"]}""",
+            ChatPresentationJson.encodeToString(
+                ChatDeletionMessageIdsRequestDto.serializer(),
+                ChatDeletionMessageIdsRequestDto(listOf(userLite("q1")), listOf("q1")),
+            ),
+        )
+        assertEquals(
+            """{"messages":[{"id":"m1","parentId":"p1","streaming":false,"variantCount":2,"deletedNavigation":false}],"selecting":true}""",
+            ChatPresentationJson.encodeToString(
+                ChatMessageListEntriesRequestDto.serializer(),
                 ChatMessageListEntriesRequestDto(
-                    listOf(ChatListEntryMessageDto("u1", "", false, 1, false)),
-                    selecting = false,
+                    listOf(ChatListEntryMessageDto("m1", "p1", streaming = false, variantCount = 2, deletedNavigation = false)),
+                    selecting = true,
                 ),
             ),
         )
     }
 
     @Test
-    fun strictDecodersRejectMalformedRequestsForAllThreeDerivations() {
-        for (bad in listOf("", "   ", "not json", "{}", "[]", "null")) {
-            assertNull("chatShareGroups($bad)", decodeChatShareGroupsRequest(bad))
-            assertNull("chatDeletionMessageIds($bad)", decodeChatDeletionMessageIdsRequest(bad))
-            assertNull("chatMessageListEntries($bad)", decodeChatMessageListEntriesRequest(bad))
-        }
-        assertNull(
-            decodeChatShareGroupsRequest(
-                """{"messages":[{"id":"u1","role":"USER","streaming":false,"hasContent":true}]}""",
+    fun rustPlanResponsesUseTheFormerCamelCaseWireContract() {
+        assertEquals(
+            """{"groups":[{"id":"q1","messageIds":["q1","a1"],"available":true}]}""",
+            rawShareGroups(listOf(userLite("q1"), assistantLite("a1"))),
+        )
+        assertEquals(
+            """{"ids":["q1","a1"]}""",
+            rawDeletion(listOf(userLite("q1"), assistantLite("a1"), userLite("q2")), listOf("q1")),
+        )
+        assertEquals(
+            """{"entries":[{"key":"m1","messageId":"m1","messageIndex":0,"lastOnPath":true,"footer":false,"separateActions":true},{"key":"branch-footer:p1","messageId":"m1","messageIndex":0,"lastOnPath":true,"footer":true,"separateActions":false}]}""",
+            rawEntries(
+                listOf(ChatListEntryMessageDto("m1", "p1", streaming = false, variantCount = 2, deletedNavigation = false)),
+                selecting = false,
             ),
         )
-        assertNull(decodeChatDeletionMessageIdsRequest("""{"messages":[],"selectedIds":"u1"}"""))
-        assertNull(decodeChatMessageListEntriesRequest("""{"messages":[],"selecting":"no"}"""))
+        // Empty inputs stay valid and produce exact empty responses.
+        assertEquals("""{"groups":[]}""", rawShareGroups(emptyList()))
+        assertEquals("""{"ids":[]}""", rawDeletion(emptyList(), emptyList()))
+        assertEquals("""{"entries":[]}""", rawEntries(emptyList(), selecting = true))
+        // Delete-mode per-message groups share the wire shape and per-message rule.
+        assertEquals(
+            """{"groups":[{"id":"q1","messageIds":["q1"],"available":false},{"id":"a1","messageIds":["a1"],"available":true}]}""",
+            chatSingleMessageGroupsResponse(
+                ChatPresentationJson.encodeToString(
+                    ChatShareGroupsRequestDto.serializer(),
+                    ChatShareGroupsRequestDto(listOf(blank(userLite("q1")), attached(blank(assistantLite("a1"))))),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun groupAvailabilityDefaultIsDerivedByRust() {
+        // The direct-construction default (chatPresentationGroupAvailable) and
+        // the plan's per-group flag are the same Rust rule.
+        assertTrue(chatPresentationGroupAvailable(listOf(user("q"))))
+        assertFalse(chatPresentationGroupAvailable(listOf(user("q").copy(status = MessageStatus.STREAMING))))
+        assertFalse(chatPresentationGroupAvailable(listOf(user("q", "  \n "))))
+        assertTrue(
+            chatPresentationGroupAvailable(
+                listOf(user("q", " ").copy(attachments = listOf(textAttachment()))),
+            ),
+        )
+        assertTrue(chatPresentationGroupAvailable(listOf(user("q", " "), answer("a"))))
+        assertFalse(chatPresentationGroupAvailable(listOf(user("q", " "), answer("a", " "))))
+        assertFalse(chatPresentationGroupAvailable(emptyList()))
+        val exchange = listOf(user("q"), answer("a", " "))
+        assertEquals(messageShareGroups(exchange).single().available, chatPresentationGroupAvailable(exchange))
+    }
+
+    @Test
+    fun messageDeletionGroupsDeriveOneGroupPerMessageThroughRust() {
+        val messages = listOf(
+            user("u1"),
+            answer("a1").copy(status = MessageStatus.STREAMING),
+            user("u2", "  \n "),
+            answer("a2", " ").copy(attachments = listOf(textAttachment())),
+        )
+        val groups = messageDeletionGroups(messages)
+        assertEquals(listOf("u1", "a1", "u2", "a2"), groups.map { it.id })
+        assertEquals(
+            listOf(listOf("u1"), listOf("a1"), listOf("u2"), listOf("a2")),
+            groups.map { group -> group.messages.map { it.id } },
+        )
+        assertEquals(listOf(true, false, false, true), groups.map { it.available })
+        groups.forEachIndexed { index, group -> assertSame(messages[index], group.messages.single()) }
+        assertTrue(messageDeletionGroups(emptyList()).isEmpty())
+
+        // Duplicate ids keep one group per input position with the right instance.
+        val duplicate = listOf(
+            UiMessage("dup", MessageRole.USER, "first"),
+            UiMessage("dup", MessageRole.ASSISTANT, "second"),
+        )
+        val duplicateGroups = messageDeletionGroups(duplicate)
+        assertEquals(2, duplicateGroups.size)
+        assertSame(duplicate[0], duplicateGroups[0].messages.single())
+        assertSame(duplicate[1], duplicateGroups[1].messages.single())
+        assertEquals(listOf("first", "second"), duplicateGroups.map { it.messages.single().content })
+    }
+
+    @Test
+    fun singleMessageGroupMappingRejectsBrokenResponses() {
+        val messages = listOf(user("u1"), answer("a1"))
+        val nullFailure = assertThrows(IllegalStateException::class.java) {
+            mapChatSingleMessageGroupsResponse(null, messages)
+        }
+        assertTrue(nullFailure.message!!.contains("returned null"))
+        assertTrue(nullFailure.message!!.contains("singleMessageGroups"))
+        for (bad in listOf("", "not json", "{}", """{"groups":"nope"}""")) {
+            val failure = assertThrows(IllegalStateException::class.java) {
+                mapChatSingleMessageGroupsResponse(bad, messages)
+            }
+            assertTrue(failure.message!!.contains("could not decode"))
+            assertTrue(failure.message!!.contains("singleMessageGroups"))
+        }
+        // Missing / extra / misordered / non-singleton groups are rejected.
+        val wrongCount = assertThrows(IllegalStateException::class.java) {
+            mapChatSingleMessageGroupsResponse(
+                """{"groups":[{"id":"u1","messageIds":["u1"],"available":true}]}""",
+                messages,
+            )
+        }
+        assertTrue(wrongCount.message!!.contains("exactly one group per input message"))
+        val swapped = assertThrows(IllegalStateException::class.java) {
+            mapChatSingleMessageGroupsResponse(
+                """{"groups":[{"id":"a1","messageIds":["a1"],"available":true},{"id":"u1","messageIds":["u1"],"available":true}]}""",
+                messages,
+            )
+        }
+        assertTrue(swapped.message!!.contains("does not match input message"))
+        val pair = assertThrows(IllegalStateException::class.java) {
+            mapChatSingleMessageGroupsResponse(
+                """{"groups":[{"id":"u1","messageIds":["u1","a1"],"available":true},{"id":"a1","messageIds":["a1"],"available":true}]}""",
+                messages,
+            )
+        }
+        assertTrue(pair.message!!.contains("does not match input message"))
+        assertEquals(
+            listOf("u1" to true, "a1" to false),
+            mapChatSingleMessageGroupsResponse(
+                """{"groups":[{"id":"u1","messageIds":["u1"],"available":true},{"id":"a1","messageIds":["a1"],"available":false}]}""",
+                messages,
+            ).map { it.id to it.available },
+        )
     }
 
     @Test

@@ -1,12 +1,15 @@
 package com.simplechat.app.ui.chat
 
+import com.simplechat.core.TextLayoutException
+import com.simplechat.core.speechTextChunks as nativeSpeechTextChunks
+import com.simplechat.core.textChunks as nativeTextChunks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure-JVM long-text layout tests (formerly Rust `chat_ui::text_layout`).
+ * Pure-JVM long-text / TTS chunking tests.
  *
  * 块之间是分开渲染的（`Column` 里一串 `Text`，块间零间距），所以
  * **块本身的换行行为**就是排版的一部分：
@@ -14,8 +17,10 @@ import org.junit.Test
  * 2. 块不能以换行结尾（边界换行由"下一块另起一个 `Text`"承担）；
  * 3. 按顺序排下去，行结构必须与整段一次渲染完全一致。
  *
- * Also ports the `text_layout.rs` chunk/speech tests and keeps the old
- * `TextChunksTest` cases.
+ * P2-3 后分块规则本体在 Rust `chat_runtime::text_layout`（FFI `textChunks` /
+ * `speechChunks`）；Kotlin 只做薄适配。本文件保留旧 `TextChunksTest` 与
+ * `text_layout.rs` 的全部向量（经薄适配走 FFI），并新增直接断言 FFI 契约的用例：
+ * 代理对、换行 run、maxChars 边界、旧边界怪癖、TTS 分块与非法上限错误映射。
  */
 class TextChunksTest {
 
@@ -92,15 +97,15 @@ class TextChunksTest {
     @Test
     fun speech_chunks_preserve_pairs_and_validate_limit() {
         val text = "a".repeat(9) + "😀" + "b".repeat(10)
-        val pieces = speechChunks(text, 10)
+        val pieces = speechTextChunks(text, 10)
         assertEquals(text, pieces.joinToString(""))
         assertTrue(pieces.all { it.length <= 10 })
-        assertTrue(speechChunks("", 10).isEmpty())
-        assertThrows(IllegalArgumentException::class.java) { speechChunks("abc", 1) }
+        assertTrue(speechTextChunks("", 10).isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { speechTextChunks("abc", 1) }
 
-        assertEquals(listOf("ab", "c"), speechChunks("abc", 2))
+        assertEquals(listOf("ab", "c"), speechTextChunks("abc", 2))
         assertEquals(listOf("ab", "cd"), textChunks("ab\ncd", 3))
-        assertEquals(listOf("😀", "a"), speechChunks("😀a", 2))
+        assertEquals(listOf("😀", "a"), speechTextChunks("😀a", 2))
     }
 
     // ── Old TextChunksTest cases ─────────────────────────────────────────────
@@ -217,5 +222,105 @@ class TextChunksTest {
         val chunks = textChunks(text)
         assertEquals(withoutNewlines(text), withoutNewlines(chunks.joinToString("")))
         assertTrue("块数不合理：${chunks.size}", chunks.size in 50..200)
+    }
+
+    // ── FFI 契约：规则本体在 Rust，Kotlin 只做异常映射与默认值 ─────────────
+
+    @Test
+    fun `ffi text and speech chunk exports match the old vectors`() {
+        // Old hard-split vector: 100 x's under a 30-unit limit.
+        assertEquals(
+            listOf(30, 30, 30, 10),
+            nativeTextChunks("x".repeat(100), 30).map { it.length },
+        )
+        // Surrogate pair at the cut: back off one unit; pair never split.
+        val text = "a".repeat(9) + "😀" + "b".repeat(10)
+        assertEquals(
+            listOf("a".repeat(9), "😀" + "b".repeat(8), "bb"),
+            nativeTextChunks(text, 10),
+        )
+        assertEquals(text, nativeTextChunks(text, 10).joinToString(""))
+        assertEquals(text, nativeTextChunks(text, 2_000).joinToString(""))
+        assertEquals(text, nativeSpeechTextChunks(text, 10).joinToString(""))
+        assertTrue(nativeSpeechTextChunks(text, 10).all { it.length <= 10 })
+
+        // Minimal limit 2; newline preference vs TTS plain hard cut.
+        assertEquals(listOf("😀", "a"), nativeTextChunks("😀a", 2))
+        assertEquals(listOf("😀", "a"), nativeSpeechTextChunks("😀a", 2))
+        assertEquals(listOf("ab", "cd"), nativeTextChunks("ab\ncd", 3))
+        assertEquals(listOf("ab\n", "cd"), nativeSpeechTextChunks("ab\ncd", 3))
+        assertEquals(listOf("ab", "c"), nativeSpeechTextChunks("abc", 2))
+        assertEquals(emptyList<String>(), nativeTextChunks("", 10))
+        assertEquals(emptyList<String>(), nativeSpeechTextChunks("", 10))
+
+        // Exact-fit boundaries at the default 2,000-unit window.
+        assertEquals(listOf("a".repeat(2_000)), nativeTextChunks("a".repeat(2_000), 2_000))
+        assertEquals(
+            listOf("a".repeat(2_000), "a"),
+            nativeTextChunks("a".repeat(2_001), 2_000),
+        )
+        assertEquals(
+            listOf("a".repeat(2_000), "a".repeat(2_000)),
+            nativeTextChunks("a".repeat(4_000), 2_000),
+        )
+
+        // Old AutoReadAloudTest TTS vector: every character/emoji kept, each
+        // utterance within the engine limit and never starting/ending mid-pair.
+        val tts = "a".repeat(3999) + "😀\n中文".repeat(2000)
+        val utterances = nativeSpeechTextChunks(tts, 4000)
+        assertEquals(tts, utterances.joinToString(""))
+        assertTrue(utterances.isNotEmpty() && utterances.all { it.length <= 4000 })
+        assertTrue(utterances.all { !it.first().isLowSurrogate() && !it.last().isHighSurrogate() })
+
+        // Wrappers are pure FFI passthroughs for the same inputs.
+        for ((sample, limit) in listOf(
+            "x".repeat(100) to 30,
+            text to 10,
+            "ab\ncd" to 3,
+            "a\n\n\nb" to 3,
+            "abcd\nxyz" to 4,
+            "\nabc" to 3,
+        )) {
+            assertEquals("textChunks($sample, $limit)", nativeTextChunks(sample, limit), textChunks(sample, limit))
+            assertEquals("speechTextChunks($sample, $limit)", nativeSpeechTextChunks(sample, limit), speechTextChunks(sample, limit))
+        }
+    }
+
+    @Test
+    fun `ffi boundary quirks and newline runs are preserved verbatim`() {
+        // Newline at limit - 1 is consumed; at limit it stays at the next head.
+        assertEquals(listOf("abc", "xyz"), nativeTextChunks("abc\nxyz", 4))
+        assertEquals(listOf("abcd", "\nxyz"), nativeTextChunks("abcd\nxyz", 4))
+        // Newline at exactly `start` is not a preferred split point.
+        assertEquals(listOf("\nab", "c"), nativeTextChunks("\nabc", 3))
+        // Newline run consumes one newline; blank lines stay at the next head.
+        assertEquals(listOf("aaa", "\nbbb"), nativeTextChunks("aaa\n\nbbb", 4))
+        assertEquals(listOf("aaa", "\nbbb"), nativeTextChunks("aaa\n\nbbb", 5))
+        assertEquals(
+            "aaa\n\nbbb".split("\n"),
+            renderedLines(nativeTextChunks("aaa\n\nbbb", 4)),
+        )
+        // Window-size-dependent legacy quirk with a long newline run.
+        assertEquals(listOf("a", "\n\nb"), nativeTextChunks("a\n\n\nb", 3))
+        assertEquals(listOf("a", "\nb"), nativeTextChunks("a\n\n\nb", 2))
+        assertTrue("非换行字符不丢", "a\n\n\nb".replace("\n", "") == nativeTextChunks("a\n\n\nb", 2).joinToString("").replace("\n", ""))
+    }
+
+    @Test
+    fun `ffi invalid maxChars is a typed error mapped to IllegalArgumentException`() {
+        for (limit in listOf(1, 0, -1, Int.MIN_VALUE)) {
+            // Raw FFI: typed TextLayoutException.InvalidMaxChars.
+            assertThrows(TextLayoutException::class.java) { nativeTextChunks("abc", limit) }
+            assertThrows(TextLayoutException::class.java) { nativeSpeechTextChunks("abc", limit) }
+            // Validation precedes the empty-text loop.
+            assertThrows(TextLayoutException::class.java) { nativeTextChunks("", limit) }
+            assertThrows(TextLayoutException::class.java) { nativeSpeechTextChunks("", limit) }
+            // Thin adapters restore the old `require` contract.
+            assertThrows(IllegalArgumentException::class.java) { textChunks("abc", limit) }
+            assertThrows(IllegalArgumentException::class.java) { speechTextChunks("abc", limit) }
+        }
+        // The minimal valid limit is 2.
+        assertEquals(listOf("😀", "a"), textChunks("😀a", 2))
+        assertEquals(listOf("😀", "a"), speechTextChunks("😀a", 2))
     }
 }

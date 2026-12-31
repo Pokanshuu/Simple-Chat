@@ -242,7 +242,7 @@ internal suspend fun ChatRepository.activeMessageAtImpl(conversationId: String, 
  * - 内置预设**不存在** → 插入
  * - 存在且**没被改过**（`createdAt == updatedAt`）→ 用代码里的最新文案覆盖
  * - 存在但**被改过** → 原样不动（用户的手笔优先）
- * - 已下线的旧内置预设（[retiredPresetIds]）且没被改过 → 删掉
+ * - 已下线的旧内置预设（Rust `presetCatalogDefaults` 的退役清单/默认指纹）且没被改过 → 删掉
  * - **用户明确删除过**（[removedIds]，来自设置里的墓碑）→ **不插入**
  *
  * 最后一条是"系统预设删不掉"的修复：以前删掉之后，下次启动对账发现"库里没有"，
@@ -258,7 +258,6 @@ internal suspend fun ChatRepository.reconcileBuiltInPresetsImpl(removedIds: Set<
     val plan = planBuiltInPresetReconcile(
         builtIns = builtInPresets(),
         existing = existing,
-        retiredIds = retiredPresetIds,
         removedIds = removedIds,
         now = now,
     )

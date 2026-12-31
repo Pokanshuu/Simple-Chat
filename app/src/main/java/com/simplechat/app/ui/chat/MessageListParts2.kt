@@ -31,6 +31,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -135,6 +136,9 @@ import java.util.Locale
 import androidx.compose.foundation.lazy.items
 
 
+/** Above this many characters a bubble can be tall enough that a clipped ripple layer breaks hit-testing. */
+internal const val RIPPLE_SAFE_CHARS = 12_000
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UserBubble(
@@ -190,6 +194,13 @@ fun UserBubble(
              */
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
+            /*
+             * 普通长度的气泡恢复 Material 水波纹：`clip` 让 ripple 裁成气泡圆角，
+             * 命中测试在常规高度完全正常。只有超长正文（> RIPPLE_SAFE_CHARS）才退回
+             * 无 clip 的「按下铺底色」——那种高度挂裁剪图形层会让气泡下半点不动
+             * （实测 1 万行 / 13.6 万 px；见本段注释与设计文档 §31）。
+             */
+            val rippleEnabled = interactive && message.content.length <= RIPPLE_SAFE_CHARS
             val fadePx = with(LocalDensity.current) { UserBubbleFadeRadius.toPx() }
             /*
              * 折叠状态要在**气泡这一层**就用到（底部那条渐隐画在气泡上），
@@ -206,10 +217,11 @@ fun UserBubble(
                 modifier = Modifier
                     .widthIn(max = maxBubbleWidth)
                     .userBubbleBackground(BubbleShapeOut, surface)
+                    .then(if (rippleEnabled) Modifier.clip(BubbleShapeOut) else Modifier)
                     .then(pressListener)
                     .combinedClickable(
                         interactionSource = interaction,
-                        indication = null,
+                        indication = if (rippleEnabled) ripple() else null,
                         enabled = interactive,
                         onClick = onClick,
                         onLongClick = onLongClick,
@@ -217,7 +229,7 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
                 // 按下时的浅色层：垫在正文**下面**，正文颜色不受影响
-                if (pressed) {
+                if (pressed && !rippleEnabled) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()

@@ -9,6 +9,62 @@ use chat_core::{estimate_tokens, token_weight_utf16};
 use serde::Deserialize;
 use serde_json::json;
 
+/// Output-length target for a manual compaction detail level (P2-9).
+///
+/// The three levels and their divisors/caps used to live on the Kotlin
+/// `CompactionDetailLevel` enum; Rust now owns both the table and
+/// `(max_tokens / divisor).coerceIn(32, targetMaxChars)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactionDetailLevel {
+    Concise,
+    Balanced,
+    Detailed,
+}
+
+impl CompactionDetailLevel {
+    pub const ALL: [Self; 3] = [Self::Concise, Self::Balanced, Self::Detailed];
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "CONCISE" => Some(Self::Concise),
+            "BALANCED" => Some(Self::Balanced),
+            "DETAILED" => Some(Self::Detailed),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Concise => "CONCISE",
+            Self::Balanced => "BALANCED",
+            Self::Detailed => "DETAILED",
+        }
+    }
+
+    /// CONCISE 5, BALANCED 3, DETAILED 2.
+    pub fn target_divisor(self) -> i64 {
+        match self {
+            Self::Concise => 5,
+            Self::Balanced => 3,
+            Self::Detailed => 2,
+        }
+    }
+
+    /// CONCISE 600, BALANCED 1200, DETAILED 2000.
+    pub fn target_max_chars(self) -> i64 {
+        match self {
+            Self::Concise => 600,
+            Self::Balanced => 1_200,
+            Self::Detailed => 2_000,
+        }
+    }
+}
+
+/// `(maxTokens / detail.targetDivisor).coerceIn(32, detail.targetMaxChars)`.
+pub fn compaction_output_target(max_tokens: i64, detail: CompactionDetailLevel) -> i64 {
+    (max_tokens / detail.target_divisor()).clamp(32, detail.target_max_chars())
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct PlanRow {
@@ -19,7 +75,14 @@ struct PlanRow {
     has_attachments: bool,
     context_excluded: bool,
     cost: i64,
+    content_tokens: i64,
+    attachment_tokens: i64,
 }
+
+/// Fixed per-message request overhead (`+8`), same value as context stats
+/// (`context_stats::MESSAGE_OVERHEAD_TOKENS`). P2-9 moved the compaction-side
+/// candidate cost out of Kotlin so both paths keep the single Rust rule.
+const CANDIDATE_MESSAGE_OVERHEAD: i64 = 8;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -67,6 +130,8 @@ struct PlanRequest {
     content: Option<String>,
     attachments: Vec<SegmentAttachment>,
     prompts: Option<SegmentPrompts>,
+    detail: Option<String>,
+    max_tokens: Option<i64>,
 }
 
 fn covered_index(rows: &[PlanRow], compaction: Option<&CompactionRef>) -> i64 {
@@ -94,8 +159,9 @@ fn candidates(rows: &[PlanRow], compaction: Option<&CompactionRef>) -> Vec<Strin
         .collect()
 }
 
-fn cut_index(
+fn cut_index_from_costs(
     rows: &[PlanRow],
+    costs: &[i64],
     recent_token_budget: i64,
     keep_recent_messages: i64,
     force_latest_into_summary: bool,
@@ -106,7 +172,6 @@ fn cut_index(
     while cut > 0 && !rows[cut].is_user {
         cut -= 1;
     }
-    let costs: Vec<i64> = rows.iter().map(|row| row.cost).collect();
     let mut recent_tokens: i64 = costs[cut..].iter().sum();
     while recent_tokens > recent_token_budget {
         let Some(next) = (cut + 1..count).find(|&index| rows[index].is_user) else {
@@ -122,6 +187,29 @@ fn cut_index(
     } else {
         cut
     }
+}
+
+fn cut_index(
+    rows: &[PlanRow],
+    recent_token_budget: i64,
+    keep_recent_messages: i64,
+    force_latest_into_summary: bool,
+) -> usize {
+    let costs: Vec<i64> = rows.iter().map(|row| row.cost).collect();
+    cut_index_from_costs(
+        rows,
+        &costs,
+        recent_token_budget,
+        keep_recent_messages,
+        force_latest_into_summary,
+    )
+}
+
+/// Candidate message cost: content tokens + 8 + attachment summary tokens.
+fn candidate_token_costs(rows: &[PlanRow]) -> Vec<i64> {
+    rows.iter()
+        .map(|row| row.content_tokens + CANDIDATE_MESSAGE_OVERHEAD + row.attachment_tokens)
+        .collect()
 }
 
 const CREATIVE_CUES: &[&str] = &[
@@ -336,6 +424,21 @@ pub fn plan(input_json: &str) -> Option<String> {
             );
             serde_json::to_string(&json!({ "cut": cut })).ok()
         }
+        "cutIndexWithTokenCosts" => {
+            let costs = candidate_token_costs(&request.rows);
+            let cut = cut_index_from_costs(
+                &request.rows,
+                &costs,
+                request.recent_token_budget,
+                request.keep_recent_messages.unwrap_or(6),
+                request.force_latest_into_summary,
+            );
+            serde_json::to_string(&json!({ "cut": cut })).ok()
+        }
+        "candidateTokenTotal" => {
+            let total: i64 = candidate_token_costs(&request.rows).iter().sum();
+            serde_json::to_string(&json!({ "total": total })).ok()
+        }
         "summaryReduced" => {
             let previous = request.previous.as_deref()?;
             let next = request.next.as_deref()?;
@@ -356,6 +459,27 @@ pub fn plan(input_json: &str) -> Option<String> {
         "messageSegments" => {
             let segments = message_segments(&request);
             serde_json::to_string(&json!({ "segments": segments })).ok()
+        }
+        "outputTarget" => {
+            let detail = CompactionDetailLevel::parse(request.detail.as_deref()?)?;
+            let max_tokens = request.max_tokens?;
+            serde_json::to_string(&json!({
+                "target": compaction_output_target(max_tokens, detail)
+            }))
+            .ok()
+        }
+        "detailLevels" => {
+            let levels: Vec<_> = CompactionDetailLevel::ALL
+                .iter()
+                .map(|level| {
+                    json!({
+                        "name": level.as_str(),
+                        "targetDivisor": level.target_divisor(),
+                        "targetMaxChars": level.target_max_chars(),
+                    })
+                })
+                .collect();
+            serde_json::to_string(&json!({ "levels": levels })).ok()
         }
         _ => None,
     }

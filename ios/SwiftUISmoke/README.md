@@ -13,7 +13,7 @@ SwiftUI 一次点击跑 5 组**纯函数、无状态、不触网/不读写文件
 
 当前绑定快照：`211` 个顶层函数 + `9` 个有状态对象（`38` 个实例方法）；本样例只使用其中 5 个顶层函数，不涉及对象的 `feed`/`finish`/`free` 生命周期。完整盘点和生命周期见 [docs/IOS-PORT-PLAN.md](../../docs/IOS-PORT-PLAN.md)，开发说明见 [docs/IOS.md](../../docs/IOS.md)。
 
-<!-- ios-ffi-summary: top-level=230 objects=9 object-methods=38 records=31 enums=15 error-enums=4 -->
+<!-- ios-ffi-summary: top-level=248 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
 <!-- ios-ffi-refs: parseModelListing, contextStatsPlan, resolveModelInfo, deepseekShareId, toolDefinitionsPlan, ModelCatalog -->
 
 当前状态：**脚本 + 生成绑定 + SwiftUI 源码已完成；Swift 编译、XCFramework 构建与模拟器/真机运行必须在 macOS + Xcode 上完成，尚未验收**。在 Windows/Linux 上可以先跑下面的静态契约检查。
@@ -29,7 +29,7 @@ python scripts/check_ios_smoke_contract.py
 
 ```text
 IOS_SMOKE_CONTRACT_PASS
-binding: top-level=230 objects=9 object-methods=38 records=31 enums=15 error-enums=4
+binding: top-level=248 objects=10 object-methods=39 records=35 enums=16 error-enums=5
 ...
 ```
 

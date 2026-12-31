@@ -395,6 +395,20 @@ pub fn title_plan(request_json: String) -> Option<String> {
     conversation_title_plan::plan(&request_json)
 }
 
+/// P2-10: normalize a newly created conversation's title/system prompt.
+///
+/// `title` is trimmed and falls back to the host-localized `default_title` when
+/// blank; `system_prompt` is trimmed, with blank becoming `None`. Returns JSON
+/// `{"title": "...", "systemPrompt": "..." | null}`.
+#[uniffi::export]
+pub fn conversation_create_plan(
+    title: String,
+    default_title: String,
+    system_prompt: Option<String>,
+) -> String {
+    conversation_title::create_plan_json(&title, &default_title, system_prompt.as_deref())
+}
+
 // ---------------------------------------------------------------------------
 // Latest reminder (time/location reminder string).
 // ---------------------------------------------------------------------------

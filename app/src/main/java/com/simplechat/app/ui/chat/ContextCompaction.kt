@@ -119,6 +119,22 @@ internal fun compactedSummaryReduced(previous: String, next: String): Boolean =
         },
     ).getValue("reduced").jsonPrimitive.boolean
 
+/**
+ * 摘要输出目标长度（P2-9）。
+ *
+ * 三档的 `targetDivisor` / `targetMaxChars` 与
+ * `(maxTokens / divisor).coerceIn(32, targetMaxChars)` 都在 Rust
+ * `compaction_plan`（`outputTarget`）；Kotlin 只传档位名和本轮 `maxTokens`。
+ */
+internal fun compactionOutputTarget(maxTokens: Int, detail: CompactionDetailLevel): Int =
+    compactionPlanCall(
+        buildJsonObject {
+            put("op", "outputTarget")
+            put("detail", detail.name)
+            put("maxTokens", maxTokens)
+        },
+    ).getValue("target").jsonPrimitive.int
+
 internal fun hasCompactableHistory(
     path: List<UiMessage>,
     compaction: CompactionEntity?,
@@ -130,6 +146,26 @@ internal fun hasCompactableHistory(
     return compactionCutIndex(candidates, compactionRecentTokenBudget(modelWindow, null, thresholdPercent)) > 0
 }
 
+/**
+ * 候选消息的输入 token 合计（P2-9）：每条 `content + 8 + attachments`。
+ *
+ * `+8` 的每条消息请求开销与求和都在 Rust `compaction_plan`，避免它与上下文统计的
+ * 同值字面量在 Kotlin 侧出现第二份；Kotlin 只整理候选行的 content/attachment 估算。
+ */
+internal fun compactionCandidateTokenTotal(messages: List<UiMessage>): Int {
+    if (messages.isEmpty()) return 0
+    val request = buildJsonObject {
+        put("op", "candidateTokenTotal")
+        put("rows", JsonArray(messages.map { message ->
+            buildJsonObject {
+                put("contentTokens", TokenEstimate.of(message.content))
+                put("attachmentTokens", attachmentTokenSummary(message.attachments).tokens)
+            }
+        }))
+    }
+    return compactionPlanCall(request).getValue("total").jsonPrimitive.int
+}
+
 /** Keep six messages when practical, but allow recovery even when a few messages fill the window. */
 internal fun compactionCutIndex(
     messages: List<UiMessage>,
@@ -139,15 +175,12 @@ internal fun compactionCutIndex(
 ): Int {
     if (messages.isEmpty()) return 0
     val request = buildJsonObject {
-        put("op", "cutIndex")
+        put("op", "cutIndexWithTokenCosts")
         put("rows", JsonArray(messages.map { message ->
             buildJsonObject {
                 put("isUser", message.role == MessageRole.USER)
-                put(
-                    "cost",
-                    TokenEstimate.of(message.content).toLong() + 8L +
-                        attachmentTokenSummary(message.attachments).tokens,
-                )
+                put("contentTokens", TokenEstimate.of(message.content))
+                put("attachmentTokens", attachmentTokenSummary(message.attachments).tokens)
             }
         }))
         put("recentTokenBudget", recentTokenBudget)
@@ -185,12 +218,10 @@ internal enum class CompactionStyle { GENERAL, CREATIVE, TECHNICAL }
 enum class CompactionDetailLevel(
     @StringRes val labelRes: Int,
     @StringRes val instructionRes: Int,
-    val targetDivisor: Int,
-    val targetMaxChars: Int,
 ) {
-    CONCISE(R.string.compact_detail_concise, R.string.prompt_compact_detail_concise, 5, 600),
-    BALANCED(R.string.compact_detail_balanced, R.string.prompt_compact_detail_balanced, 3, 1_200),
-    DETAILED(R.string.compact_detail_detailed, R.string.prompt_compact_detail_detailed, 2, 2_000),
+    CONCISE(R.string.compact_detail_concise, R.string.prompt_compact_detail_concise),
+    BALANCED(R.string.compact_detail_balanced, R.string.prompt_compact_detail_balanced),
+    DETAILED(R.string.compact_detail_detailed, R.string.prompt_compact_detail_detailed),
 }
 
 /** Classify from user-authored context, ignoring code fences and quoted assistant output. */

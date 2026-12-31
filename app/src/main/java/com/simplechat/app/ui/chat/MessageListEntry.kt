@@ -10,6 +10,13 @@ data class MessageListEntry(
     val separateActions: Boolean = false,
 )
 
+/**
+ * Key of a message's branch-footer row: `branch-footer:<parentId>` verbatim.
+ *
+ * The Rust list plan emits this key on every footer row; Kotlin keeps the
+ * helper for UI scroll anchors and for mapping validation (the response key
+ * must equal this rule), mirroring the wire contract locked by the Rust tests.
+ */
 internal fun messageBranchKey(message: UiMessage): String = "branch-footer:${message.parentId}"
 
 /**
@@ -17,11 +24,12 @@ internal fun messageBranchKey(message: UiMessage): String = "branch-footer:${mes
  * 状态时再跟一个分支 footer 行；`deletedNavigation` 消息不渲染主行，只在有
  * footer 时渲染那一个 footer 行。
  *
- * 规则由 Kotlin `ChatPresentation.kt` 的 `messageListEntriesResponse` 计算；
- * Kotlin 按响应里的 `messageIndex` 把每行映射回 `messages[index]`（不按 id，
- * 重复 id 也不会挂错消息），并校验 `messageId` 与 key 规则（主行 `id`，footer
+ * 规则由 Rust `p13_content::chat_presentation` 的 `message_list_entries` 计算
+ * （UniFFI `chatMessageListEntriesResponse`）；Kotlin 只编码请求、严格解码响应，
+ * 按响应里的 `messageIndex` 把每行映射回 `messages[index]`（不按 id，重复 id 也
+ * 不会挂错消息），并校验 `messageId` 与 key 规则（主行 `id`，footer
  * [messageBranchKey]）。`key` / `footer` / `separateActions` / `lastOnPath`
- * 全部取自派生结果，见 `ChatPresentation.kt`。
+ * 全部取自计划结果，见 `ChatPresentation.kt`。
  */
 internal fun messageListEntries(messages: List<UiMessage>, selecting: Boolean): List<MessageListEntry> =
-    chatMessageListEntries(messages, selecting)
+    chatPresentationListEntries(messages, selecting)

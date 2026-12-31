@@ -293,3 +293,185 @@ fn message_segments_use_assistant_prompt_for_plain_assistant_turn() {
     }));
     assert_eq!(remote_only["segments"], json!(["USER:", "", "IMG", "\n\n"]));
 }
+
+#[test]
+fn detail_levels_query_exposes_old_three_tier_divisors_and_caps() {
+    assert_eq!(
+        plan_value(json!({"op": "detailLevels"})),
+        json!({
+            "levels": [
+                {"name": "CONCISE", "targetDivisor": 5, "targetMaxChars": 600},
+                {"name": "BALANCED", "targetDivisor": 3, "targetMaxChars": 1200},
+                {"name": "DETAILED", "targetDivisor": 2, "targetMaxChars": 2000},
+            ]
+        })
+    );
+    assert_eq!(CompactionDetailLevel::ALL.len(), 3);
+    assert_eq!(CompactionDetailLevel::parse("concise"), None);
+    assert_eq!(CompactionDetailLevel::parse("AUTO"), None);
+}
+
+#[test]
+fn output_target_matches_old_kotlin_formula_across_three_levels_and_boundaries() {
+    // Old Kotlin: `(maxTokens / detail.targetDivisor).coerceIn(32, targetMaxChars)`.
+    let levels = [
+        ("CONCISE", 5_i64, 600_i64),
+        ("BALANCED", 3_i64, 1_200_i64),
+        ("DETAILED", 2_i64, 2_000_i64),
+    ];
+    let samples = [
+        i64::MIN,
+        -100,
+        -1,
+        0,
+        1,
+        31,
+        32,
+        63,
+        64,
+        95,
+        96,
+        100,
+        159,
+        160,
+        161,
+        165,
+        299,
+        300,
+        301,
+        1_000,
+        3_599,
+        3_600,
+        3_601,
+        6_000,
+        65_536,
+        1_000_000,
+        i64::MAX,
+    ];
+    for (name, divisor, cap) in levels {
+        for max_tokens in samples {
+            // Rust division truncates toward zero, matching Kotlin Int `/`;
+            // `clamp` matches `coerceIn(32, targetMaxChars)`.
+            let expected = (max_tokens / divisor).clamp(32, cap);
+            let actual = plan_value(json!({
+                "op": "outputTarget", "detail": name, "maxTokens": max_tokens
+            }))["target"]
+                .as_i64()
+                .unwrap();
+            assert_eq!(actual, expected, "detail={name} maxTokens={max_tokens}");
+            assert_eq!(
+                compaction_output_target(max_tokens, CompactionDetailLevel::parse(name).unwrap()),
+                expected
+            );
+        }
+    }
+    // Explicit old-Kotlin vectors called out by the UI/test suite.
+    let target = |detail: &str, max_tokens: i64| {
+        plan_value(json!({"op": "outputTarget", "detail": detail, "maxTokens": max_tokens}))["target"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(target("CONCISE", 0), 32);
+    assert_eq!(target("CONCISE", 160), 32);
+    assert_eq!(target("CONCISE", 165), 33);
+    assert_eq!(target("CONCISE", 3_000), 600);
+    assert_eq!(target("CONCISE", 6_000), 600);
+    assert_eq!(target("BALANCED", 96), 32);
+    assert_eq!(target("BALANCED", 300), 100);
+    assert_eq!(target("BALANCED", 3_600), 1_200);
+    assert_eq!(target("BALANCED", 65_536), 1_200);
+    assert_eq!(target("DETAILED", 64), 32);
+    assert_eq!(target("DETAILED", 100), 50);
+    assert_eq!(target("DETAILED", 4_000), 2_000);
+    assert_eq!(target("DETAILED", 65_536), 2_000);
+    assert_eq!(target("BALANCED", -48), 32);
+}
+
+#[test]
+fn output_target_rejects_unknown_level_and_missing_fields_without_touching_old_ops() {
+    assert!(plan(&json!({"op": "outputTarget", "maxTokens": 100}).to_string()).is_none());
+    assert!(plan(&json!({"op": "outputTarget", "detail": "BALANCED"}).to_string()).is_none());
+    assert!(plan(&json!({"op": "outputTarget", "detail": "BOGUS", "maxTokens": 100}).to_string()).is_none());
+    assert!(plan(&json!({"op": "outputTarget", "detail": "BALANCED", "maxTokens": "x"}).to_string()).is_none());
+    // Existing ops still parse unchanged request shapes (extra optional fields ignored).
+    assert_eq!(
+        plan_value(json!({"op": "cutIndex", "rows": [], "recentTokenBudget": 10}))["cut"],
+        json!(0)
+    );
+    assert_eq!(
+        plan_value(json!({
+            "op": "summaryReduced", "previous": "abcd".repeat(200), "next": "abcd".repeat(100)
+        }))["reduced"],
+        json!(true)
+    );
+}
+
+#[test]
+fn candidate_token_costs_add_eight_and_match_explicit_cost_cut_index() {
+    // contentTokens + 8 + attachmentTokens, the old Kotlin candidate cost.
+    let token_rows = json!([
+        {"isUser": true, "contentTokens": 10, "attachmentTokens": 0},
+        {"isUser": false, "contentTokens": 0, "attachmentTokens": 12},
+        {"isUser": true, "contentTokens": 5, "attachmentTokens": 3},
+        {"isUser": false, "contentTokens": 100, "attachmentTokens": 0},
+        {"isUser": true, "contentTokens": 20, "attachmentTokens": 2},
+    ]);
+    let explicit_rows = json!([
+        {"isUser": true, "cost": 18},
+        {"isUser": false, "cost": 20},
+        {"isUser": true, "cost": 16},
+        {"isUser": false, "cost": 108},
+        {"isUser": true, "cost": 30},
+    ]);
+    for budget in [0, 10, 30, 50, 100, 130, 200] {
+        for keep in [1, 2, 6] {
+            for force_latest in [false, true] {
+                let expected = plan_value(json!({
+                    "op": "cutIndex", "rows": explicit_rows,
+                    "recentTokenBudget": budget,
+                    "keepRecentMessages": keep,
+                    "forceLatestIntoSummary": force_latest,
+                }))["cut"]
+                    .as_i64()
+                    .unwrap();
+                let actual = plan_value(json!({
+                    "op": "cutIndexWithTokenCosts", "rows": token_rows,
+                    "recentTokenBudget": budget,
+                    "keepRecentMessages": keep,
+                    "forceLatestIntoSummary": force_latest,
+                }))["cut"]
+                    .as_i64()
+                    .unwrap();
+                assert_eq!(
+                    actual, expected,
+                    "budget={budget} keep={keep} force={force_latest}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn candidate_token_total_includes_each_message_overhead_and_handles_empty_rows() {
+    // (100 + 8 + 5) + (0 + 8 + 12) + (0 + 8 + 0) = 141
+    let total = plan_value(json!({
+        "op": "candidateTokenTotal",
+        "rows": [
+            {"contentTokens": 100, "attachmentTokens": 5},
+            {"contentTokens": 0, "attachmentTokens": 12},
+            {"contentTokens": 0, "attachmentTokens": 0},
+        ]
+    }))["total"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(total, 141);
+    assert_eq!(
+        plan_value(json!({"op": "candidateTokenTotal", "rows": []}))["total"],
+        json!(0)
+    );
+    // Unknown/missing fields default to zero tokens but every row still adds +8.
+    assert_eq!(
+        plan_value(json!({"op": "candidateTokenTotal", "rows": [{}]}))["total"],
+        json!(8)
+    );
+}

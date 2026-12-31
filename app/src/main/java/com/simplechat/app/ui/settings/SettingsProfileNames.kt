@@ -1,5 +1,7 @@
 package com.simplechat.app.ui.settings
 
+import com.simplechat.core.settingsUniqueProfileName
+
 /**
  * 新建 API 配置的默认名去重：`base` → `base 2` → `base 3` → …（只补第一个空位）。
  *
@@ -9,11 +11,5 @@ package com.simplechat.app.ui.settings
  *
  * 纯函数，单测见 `SettingsProfileNamesTest`。
  */
-internal fun uniqueProfileName(base: String, existing: Collection<String>): String {
-    val stem = base.trim().ifEmpty { base }
-    val taken = existing.mapTo(HashSet()) { it.trim() }
-    if (stem !in taken) return stem
-    var index = 2
-    while ("$stem $index" in taken) index++
-    return "$stem $index"
-}
+internal fun resolveUniqueProfileName(base: String, existing: Collection<String>): String =
+    settingsUniqueProfileName(base, existing.toList())

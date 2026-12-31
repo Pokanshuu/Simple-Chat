@@ -24,8 +24,10 @@ private data class PresetRowDto(
 private data class PresetReconcileRequestDto(
     val builtIns: List<PresetRefDto>,
     val existing: List<PresetRowDto>,
-    val retiredIds: List<String>,
-    val retiredDefaultFingerprints: Map<String, List<String>>,
+    /** `null` lets Rust use its built-in retired-id catalog; `[]` overrides to none. */
+    val retiredIds: List<String>? = null,
+    /** `null` lets Rust use its built-in legacy fingerprints; `{}` overrides to none. */
+    val retiredDefaultFingerprints: Map<String, List<String>>? = null,
     val removedIds: List<String>,
     val now: Long,
 )
@@ -41,14 +43,15 @@ private val PresetReconcileJson = Json {
 
 /**
  * Bridges the built-in preset reconciliation business to Rust
- * (`chat_ui::preset_reconcile`). The Kotlin side only maps Room entities to
- * the JSON wire and back; hashing and plan rules live in Rust.
+ * (`chat_runtime::p13_content::preset_reconcile`). The Kotlin side only maps
+ * Room entities to the JSON wire and back; hashing, the built-in catalog,
+ * retired ids/fingerprints and plan rules live in Rust.
  */
 internal fun rustPlanBuiltInPresetReconcile(
     builtIns: List<Preset>,
     existing: Map<String, PresetEntity>,
-    retiredIds: List<String>,
-    retiredDefaultFingerprints: Map<String, Set<String>>,
+    retiredIds: List<String>?,
+    retiredDefaultFingerprints: Map<String, Set<String>>?,
     removedIds: Set<String>,
     now: Long,
 ): BuiltInPresetReconcilePlan {
@@ -58,7 +61,7 @@ internal fun rustPlanBuiltInPresetReconcile(
             PresetRowDto(it.id, it.name, it.content, it.sortOrder, it.createdAt, it.updatedAt)
         },
         retiredIds = retiredIds,
-        retiredDefaultFingerprints = retiredDefaultFingerprints.mapValues { (_, v) -> v.toList() },
+        retiredDefaultFingerprints = retiredDefaultFingerprints?.mapValues { (_, v) -> v.toList() },
         removedIds = removedIds.toList(),
         now = now,
     )

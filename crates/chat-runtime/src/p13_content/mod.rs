@@ -25,6 +25,7 @@
 
 pub mod backup_import;
 pub mod anthropic_stream;
+pub mod chat_presentation;
 pub mod chatbox_archive;
 pub mod chatbox_backup;
 pub mod chatbox_backup_v3;
@@ -42,6 +43,7 @@ pub mod image_listing;
 pub mod image_request;
 pub mod image_response;
 pub mod import_policy;
+pub mod message_index;
 pub mod message_tree_query;
 pub mod message_trash;
 pub mod own_backup;

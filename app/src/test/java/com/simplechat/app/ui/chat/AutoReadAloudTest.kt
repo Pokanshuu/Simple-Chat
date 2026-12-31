@@ -20,9 +20,9 @@ class AutoReadAloudTest {
     }
     @Test fun `long speech chunks preserve every character and emoji within engine limit`() {
         val text = "a".repeat(3999) + "😀\n中文".repeat(2000)
-        val chunks = speechChunks(text, 4000)
+        val chunks = speechTextChunks(text, 4000)
         assertEquals(text, chunks.joinToString(""))
         assertTrue(chunks.all { it.length <= 4000 && !it.first().isLowSurrogate() && !it.last().isHighSurrogate() })
-        assertTrue(speechChunks("", 4000).isEmpty())
+        assertTrue(speechTextChunks("", 4000).isEmpty())
     }
 }

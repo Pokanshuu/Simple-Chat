@@ -6,6 +6,7 @@
 //! mechanical `resolvedRoute = route.copy(baseUrl, modelId)`).
 
 use chat_runtime::tool_policy::{self, TurnPolicyPlan};
+use chat_runtime::continue_policy;
 
 /// Every rule-derived field of `TurnToolPolicy`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -75,6 +76,28 @@ pub fn public_url(raw: String) -> Option<String> {
 #[uniffi::export]
 pub fn web_candidate_urls(text: String) -> Vec<String> {
     tool_policy::web_candidate_urls(&text)
+}
+
+/// P2-4: whether the last reply on the active path can be continued. Inputs are
+/// the host's wire enum names (`role`, `status`) and serialized reply-block
+/// kinds (e.g. `text`, `thinking`, `tool_use`, `search_result`).
+#[uniffi::export]
+pub fn continue_policy_can_continue(
+    is_last_on_path: bool,
+    role: String,
+    streaming: bool,
+    timeline_kinds: Vec<String>,
+    status: String,
+    stop_reason: Option<String>,
+) -> bool {
+    continue_policy::can_continue_reply(
+        is_last_on_path,
+        &role,
+        streaming,
+        &timeline_kinds,
+        &status,
+        stop_reason.as_deref(),
+    )
 }
 
 #[cfg(test)]

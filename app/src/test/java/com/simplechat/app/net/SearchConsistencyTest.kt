@@ -5,6 +5,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchConsistencyTest {
+    @Test fun detectsStaleClaimsThatWebSearchIsOff() {
+        listOf(
+            "联网搜索功能已关闭。",
+            "当前搜索处于关闭状态",
+            "我已经关闭了联网搜索",
+            "Web search is disabled in this chat.",
+            "search has been turned off",
+        ).forEach { assertTrue(it, claimsSearchIsOff(it)) }
+        listOf(
+            "联网搜索功能正常。",
+            "搜索到 3 条结果。",
+            "Search results are shown above.",
+        ).forEach { assertFalse(it, claimsSearchIsOff(it)) }
+    }
+
     @Test fun detectsChineseAndEnglishCapabilityDenials() {
         listOf(
             "我在这个对话里没有搜索或联网工具，所以搜不了。",

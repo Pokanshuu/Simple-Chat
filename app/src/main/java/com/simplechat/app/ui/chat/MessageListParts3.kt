@@ -31,6 +31,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -248,17 +249,23 @@ fun AssistantBlock(
      */
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    /*
+     * 普通长度 AI 回复恢复 Material 水波纹；超长正文才退回无 clip 的按下底色，
+     * 避免裁剪图形层让长回复下半部失去命中（与 UserBubble 同一判据）。
+     */
+    val rippleEnabled = interactive && message.content.length <= RIPPLE_SAFE_CHARS
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                if (pressed) LocalChatColors.current.fieldBackground else Color.Transparent,
+                if (pressed && !rippleEnabled) LocalChatColors.current.fieldBackground else Color.Transparent,
                 SoftShape,
             )
+            .then(if (rippleEnabled) Modifier.clip(SoftShape) else Modifier)
             .then(pressListener)
             .combinedClickable(
                 interactionSource = interaction,
-                indication = null,
+                indication = if (rippleEnabled) ripple() else null,
                 enabled = interactive,
                 onClick = onClick,
                 onLongClick = onLongClick,

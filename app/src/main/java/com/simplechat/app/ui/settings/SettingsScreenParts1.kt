@@ -359,7 +359,7 @@ internal fun SettingsScreen(
         updateProfile {
             profileCreationLock.withLock {
                 val latest = store.flow.first()
-                val name = uniqueProfileName(newProfileDefaultName, latest.apiProfiles.map { it.name })
+            val name = resolveUniqueProfileName(newProfileDefaultName, latest.apiProfiles.map { it.name })
                 store.createApiProfile(name, copyCurrent = false)
                 val fresh = store.flow.first()
                 // 先同步界面状态再跳转，避免编辑页在 store 回流前读到空的 editingProfile。

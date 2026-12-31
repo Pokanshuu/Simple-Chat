@@ -5,15 +5,36 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.simplechat.core.autoReadReplyIndex
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Emitted by live generation only; loading history and switching branches never creates one. */
 data class CompletedReply(val conversationId: String, val messageId: String)
 
 internal fun autoReadReply(event: CompletedReply, currentConversationId: String?, enabled: Boolean,
-    available: Boolean, messages: List<UiMessage>): UiMessage? =
-    if (!enabled || !available || event.conversationId != currentConversationId) null
-    else messages.firstOrNull { it.id == event.messageId && it.role == MessageRole.ASSISTANT &&
-        it.status == MessageStatus.DONE && it.content.isNotBlank() }
+    available: Boolean, messages: List<UiMessage>): UiMessage? {
+    val payload = buildJsonArray {
+        messages.forEach { message ->
+            add(buildJsonObject {
+                put("id", message.id)
+                put("role", message.role.name)
+                put("status", message.status.name)
+                put("content", message.content)
+            })
+        }
+    }.toString()
+    val index = autoReadReplyIndex(
+        event.conversationId,
+        event.messageId,
+        currentConversationId,
+        enabled,
+        available,
+        payload,
+    ) ?: return null
+    return messages.getOrNull(index.toInt())
+}
 
 /** Lifecycle-bound playback policy, shared by the real screen and device regression harness. */
 @Composable

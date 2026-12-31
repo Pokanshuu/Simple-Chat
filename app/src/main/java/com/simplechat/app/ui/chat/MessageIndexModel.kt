@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.R
 import com.simplechat.app.data.Res
+import com.simplechat.core.messageIndexEntriesPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -60,7 +61,7 @@ internal suspend fun buildMessageIndexSnapshot(
     return withContext(Dispatchers.Default) { buildMessageIndexEntries(snapshot, labels, favoriteIds) }
 }
 
-// ── Wire DTOs (property order mirrors the former Rust structs) ──────────────
+    // ── Wire DTOs (property order mirrors the Rust wire structs) ────────────────
 
 /**
  * One attachment reduced to what the preview reads: `isImage` and `name`.
@@ -131,12 +132,6 @@ internal const val MESSAGE_INDEX_COUNT_PLACEHOLDER = "{count}"
 /** Reserved placeholder in the `file` label template: the single attachment name. */
 internal const val MESSAGE_INDEX_NAME_PLACEHOLDER = "{name}"
 
-/** Maximum number of UTF-16 code units of `content` inspected for a preview. */
-internal const val MESSAGE_INDEX_PREVIEW_SOURCE_UNITS = 240
-
-/** The former Rust `USER_ROLE`: only the exact string `"USER"` opens a chapter. */
-internal const val MESSAGE_INDEX_USER_ROLE = "USER"
-
 /**
  * The sentinel passed to `MessageIndexLabels.attachments` to discover its
  * template. `Int.MIN_VALUE` formats as `"-2147483648"` through the default
@@ -195,98 +190,33 @@ internal fun messageIndexEntriesRequest(
     labels = messageIndexLabelsDto(labels),
 )
 
-// ── Pure derivation: request DTO → entry DTOs ───────────────────────────────
+// ── Derivation: request DTO → Rust FFI → entry DTOs ────────────────────────
+//
+// The derivation rules (USER-only chapters, deletedNavigation boundary/filter,
+// favourite attribution, preview 240-UTF-16 window + Kotlin trim set + lossy
+// UTF-16, attachment/empty placeholders, literal label substitution) live in
+// Rust `p13_content::message_index`. Kotlin only encodes the wire request and
+// strictly decodes/validates the response here.
 
 /**
- * `content.take(240)` on UTF-16 units, then Kotlin `trim()`, then lossy UTF-16
- * conversion (the old Rust `String::from_utf16_lossy` boundary): a 240-unit cut
- * that lands inside a surrogate pair becomes U+FFFD instead of keeping an
- * unpaired high surrogate. Normal valid text is unaffected.
- */
-internal fun messageIndexPreviewBody(content: String): String {
-    val window = content.take(MESSAGE_INDEX_PREVIEW_SOURCE_UNITS)
-    return lossyUtf16(window.trim())
-}
-
-private fun lossyUtf16(value: String): String {
-    if (value.isEmpty()) return value
-    val builder = StringBuilder(value.length)
-    var index = 0
-    while (index < value.length) {
-        val ch = value[index]
-        when {
-            ch.isHighSurrogate() && index + 1 < value.length && value[index + 1].isLowSurrogate() -> {
-                builder.append(ch).append(value[index + 1])
-                index += 2
-            }
-
-            ch.isHighSurrogate() || ch.isLowSurrogate() -> {
-                builder.append('\uFFFD')
-                index += 1
-            }
-
-            else -> {
-                builder.append(ch)
-                index += 1
-            }
-        }
-    }
-    return builder.toString()
-}
-
-/** Plain, non-recursive placeholder substitution (`value` is inserted verbatim). */
-internal fun messageIndexFill(template: String, placeholder: String, value: String): String =
-    template.replace(placeholder, value)
-
-/**
- * The old `messageIndexPreview` exactly: body first, then the attachment /
- * empty placeholder. `empty` is a final string, `attachments` / `file` are
- * templates filled literally (never recursively).
- */
-internal fun messageIndexPreview(
-    message: MessageIndexMessageDto,
-    labels: MessageIndexLabelsDto,
-): String {
-    val body = messageIndexPreviewBody(message.content)
-    if (body.isNotEmpty()) return body
-    val attachments = message.attachments
-    return when {
-        attachments.isEmpty() -> labels.empty
-        attachments.size == 1 && attachments[0].isImage -> labels.image
-        attachments.size == 1 -> messageIndexFill(labels.file, MESSAGE_INDEX_NAME_PLACEHOLDER, attachments[0].name)
-        else -> messageIndexFill(labels.attachments, MESSAGE_INDEX_COUNT_PLACEHOLDER, attachments.size.toString())
-    }
-}
-
-/**
- * Derives the complete message-index snapshot for one request:
- * `outlineSections` (USER-only visible chapters, deletedNavigation exclusion,
- * favourite attribution) + per-chapter preview text. Pure and total: same
- * request, same response; no state, no I/O. Only the exact `"USER"` role opens
- * a chapter.
+ * Derives the complete message-index snapshot through Rust
+ * `messageIndexEntriesPlan` (`p13_content::message_index`): USER-only visible
+ * chapters, `deletedNavigation` exclusion/boundaries, favourite attribution
+ * and per-chapter previews. Pure and total: same request, same response; no
+ * state, no I/O. This adapter only encodes the request wire JSON and strictly
+ * decodes the response JSON.
  */
 internal fun messageIndexEntriesResponse(
     request: MessageIndexEntriesRequestDto,
 ): MessageIndexEntriesResponseDto {
-    val favorites = HashSet<String>(request.favoriteIds.size)
-    request.favoriteIds.forEach { favorites.add(it) }
-    val rows = request.messages.map { message ->
-        OutlineRow(
-            heading = message.role == MESSAGE_INDEX_USER_ROLE,
-            hidden = message.deletedNavigation,
-            starred = message.id in favorites,
-        )
-    }
-    val entries = outlineSections(rows).map { section ->
-        val message = request.messages[section.index]
-        MessageIndexEntryDto(
-            id = message.id,
-            index = section.index,
-            preview = messageIndexPreview(message, request.labels),
-            favorited = section.starred,
-        )
-    }
-    return MessageIndexEntriesResponseDto(entries = entries)
+    val requestJson = MessageIndexJson.encodeToString(
+        MessageIndexEntriesRequestDto.serializer(),
+        request,
+    )
+    val responseJson = messageIndexEntriesPlan(requestJson)
+        ?: throw IllegalStateException("buildMessageIndexEntries: native message-index plan returned null")
+    return decodeMessageIndexEntriesResponse(responseJson)
+        ?: throw IllegalStateException("buildMessageIndexEntries: could not decode the response JSON")
 }
 
 // ── Strict wire decoding (serde-compatible typing) ──────────────────────────
@@ -355,9 +285,9 @@ internal fun decodeMessageIndexEntriesResponse(json: String): MessageIndexEntrie
  * 用户说的话是"章节标记"，AI 回复是"展开"；长会话里想找的是"我当初是怎么说的"。
  * 哪些消息成为章节、被收藏的回复/用户消息如何挂角标、`deletedNavigation` 的过滤、
  * 顺序与编码，以及每条的预览文案（正文 `take(240)` 后 trim、纯附件的占位文案），
- * 全部由纯 Kotlin [messageIndexEntriesResponse] 一次算出（原 Rust
- * `chat_ui::message_index::message_index_entries`）。Kotlin 只做薄封装：取本地化
- * label → 组请求 → 派生 → 校验并映射成 [MessageIndexEntry]。
+ * 全部由 Rust `p13_content::message_index`（FFI `messageIndexEntriesPlan`）一次算出。
+ * Kotlin 只做薄封装：取本地化 label → 组请求 → 调 FFI → 严格解码/校验并映射成
+ * [MessageIndexEntry]。
  *
  * 标签取词失败（如无 Android Resources 时的默认 lambda）会抛
  * [IllegalStateException] 而不是静默降级；结构校验失败同样抛出。
@@ -396,7 +326,7 @@ internal fun mapMessageIndexEntriesResponse(
     val operation = "buildMessageIndexEntries"
     if (responseJson == null) {
         throw IllegalStateException(
-            "$operation: message-index response JSON returned null; the Kotlin derivation " +
+            "$operation: message-index response JSON returned null; a successful derivation " +
                 "always produces a response, so a null answer is never valid",
         )
     }

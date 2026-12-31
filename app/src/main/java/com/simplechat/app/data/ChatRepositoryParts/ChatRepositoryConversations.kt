@@ -12,8 +12,11 @@ import com.simplechat.app.db.MemorySession
 import com.simplechat.app.db.MessageTree
 import com.simplechat.app.ui.chat.ConversationMode
 import com.simplechat.app.ui.chat.Preset
+import com.simplechat.core.conversationCreatePlan
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 
 // ChatRepository 的「会话列表 / 搜索 / 回收站」实现（internal 扩展函数；公开入口见 ChatRepository.kt）。
 
@@ -87,14 +90,19 @@ internal suspend fun ChatRepository.createConversationImpl(
 ): String = db.withTransaction {
     val now = System.currentTimeMillis()
     val id = UUID.randomUUID().toString()
+    // P2-10: title trim + blank→host-localized default and systemPrompt trim/blank→null
+    // live in Rust `conversation_title::create_plan`; this is decode-only.
+    val createPlan = apiProfileJson.decodeFromString<ConversationCreatePlan>(
+        conversationCreatePlan(title, Res.get(R.string.conversation_default_title), systemPrompt),
+    )
     conversations.upsert(
         ConversationEntity(
             id = id,
-            title = title.trim().ifBlank { Res.get(R.string.conversation_default_title) },
+            title = createPlan.title,
             mode = mode.toStorage(),
             provider = provider,
             model = model,
-            systemPrompt = systemPrompt?.trim()?.takeIf { it.isNotBlank() },
+            systemPrompt = createPlan.systemPrompt,
             memoryEnabled = memoryEnabled,
             // The frozen tool contract must be persisted with the row; otherwise the
             // first open comes back with null and the conversation silently unfreezes.
@@ -106,6 +114,13 @@ internal suspend fun ChatRepository.createConversationImpl(
     writePresetLinks(id, enabledPresetIds)
     id
 }
+
+/** Wire reply of `conversationCreatePlan` (P2-10); the host stores fields verbatim. */
+@Serializable
+private data class ConversationCreatePlan(
+    val title: String,
+    val systemPrompt: String? = null,
+)
 
 /**
  * 写入会话级设置：补充提示词 + 挂载的预设。

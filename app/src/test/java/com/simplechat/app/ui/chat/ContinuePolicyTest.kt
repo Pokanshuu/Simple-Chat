@@ -37,7 +37,7 @@ class ContinuePolicyTest {
     fun `被输出上限截断的最后一条可以续`() {
         assertTrue(
             canContinueReply(
-                reply(status = MessageStatus.DONE, stopReason = ReplyMaxTokens),
+                reply(status = MessageStatus.DONE, stopReason = "max_tokens"),
                 isLastOnPath = true,
             ),
         )

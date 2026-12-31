@@ -69,6 +69,39 @@ pub fn is_auto_title(title: &str) -> bool {
     title == "新对话" || title == "New chat"
 }
 
+/// P2-10: normalize the user-editable fields persisted when creating a chat.
+///
+/// `title` is trimmed and falls back to the host-localized `default_title` when
+/// blank; `system_prompt` is trimmed and blank becomes `None`. The default
+/// title itself is stored verbatim (the host already localized it).
+pub fn create_plan(
+    title: &str,
+    default_title: &str,
+    system_prompt: Option<&str>,
+) -> (String, Option<String>) {
+    let trimmed_title = title.trim();
+    let title = if trimmed_title.is_empty() {
+        default_title.to_string()
+    } else {
+        trimmed_title.to_string()
+    };
+    let system_prompt = system_prompt
+        .map(str::trim)
+        .filter(|prompt| !prompt.is_empty())
+        .map(ToOwned::to_owned);
+    (title, system_prompt)
+}
+
+/// JSON wire form for `create_plan`: `{"title": "...", "systemPrompt": "..."|null}`.
+pub fn create_plan_json(
+    title: &str,
+    default_title: &str,
+    system_prompt: Option<&str>,
+) -> String {
+    let (title, system_prompt) = create_plan(title, default_title, system_prompt);
+    serde_json::json!({"title": title, "systemPrompt": system_prompt}).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +147,30 @@ mod tests {
         assert!(is_auto_title("New chat"));
         assert!(!is_auto_title("灯塔与守夜人"));
         assert!(!is_auto_title("new chat"));
+    }
+
+    #[test]
+    fn create_plan_trims_title_and_system_prompt_and_uses_localized_default() {
+        assert_eq!(
+            create_plan("  新会话  ", "新对话", Some("  你是助手  ")),
+            ("新会话".to_string(), Some("你是助手".to_string()))
+        );
+        assert_eq!(
+            create_plan("   ", "New chat", Some("   ")),
+            ("New chat".to_string(), None)
+        );
+        assert_eq!(
+            create_plan("", "新对话", None),
+            ("新对话".to_string(), None)
+        );
+        // The host-localized default is stored as supplied (not trimmed again).
+        assert_eq!(
+            create_plan("\t", "  Default title  ", Some("\n")),
+            ("  Default title  ".to_string(), None)
+        );
+        assert_eq!(
+            create_plan("\n标题\n", "新对话", Some("  line1\nline2  ")),
+            ("标题".to_string(), Some("line1\nline2".to_string()))
+        );
     }
 }

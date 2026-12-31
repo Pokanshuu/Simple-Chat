@@ -222,6 +222,33 @@ pub fn profile_get(input_json: &str) -> Option<String> {
         .and_then(|p| serde_json::to_string(&p).ok())
 }
 
+/// P1-5: default name for a newly created API profile.
+///
+/// `base` is the localized default ("新配置" / "New profile"); collisions are
+/// compared after trimming both sides, and numbering starts at 2, reusing the
+/// first free suffix (`base`, `base 2`, `base 3`, ...). A whitespace-only base
+/// is kept verbatim when it is not itself taken (matching the old Kotlin
+/// `base.trim().ifEmpty { base }`).
+pub fn unique_profile_name(base: &str, existing: &[String]) -> String {
+    let trimmed = base.trim();
+    let stem = if trimmed.is_empty() { base } else { trimmed };
+    let taken = existing
+        .iter()
+        .map(|name| name.trim())
+        .collect::<std::collections::HashSet<_>>();
+    if !taken.contains(stem) {
+        return stem.to_string();
+    }
+    let mut index = 2u64;
+    loop {
+        let candidate = format!("{stem} {index}");
+        if !taken.contains(candidate.as_str()) {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
 #[cfg(test)]
 #[path = "settings_profiles_tests.rs"]
 mod tests;

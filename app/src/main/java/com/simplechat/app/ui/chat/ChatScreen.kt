@@ -776,9 +776,9 @@ fun ChatScreen(
     // Keep the row indices and the messages they index in the same immutable snapshot.
     // derivedStateOf keeps the same immutable list instance across unrelated
     // recompositions; messageRows below is keyed on it and would otherwise
-    // re-run the pure-Kotlin row derivation on every streaming/recomposition tick.
+    // re-run the Rust-backed row derivation (FFI) on every streaming/recomposition tick.
     val renderedMessages by remember(vm) { derivedStateOf { vm.messages.toList() } }
-    // Row derivation is pure Kotlin; cache it per rendered path and selection
+    // Row derivation is Rust-backed (one FFI call); cache it per rendered path and selection
     // mode so ordinary recompositions (streaming ticks, panels, highlights) do
     // not re-derive every row from scratch.
     val messageRows = remember(renderedMessages, shareSelection.active) {
@@ -1180,7 +1180,8 @@ fun ChatScreen(
     val shareMessages = vm.messages.toList()
     val visibleShareMessages = shareMessages.filterNot { it.deletedNavigation }
     val sharingGroups = remember(visibleShareMessages) { messageShareGroups(visibleShareMessages) }
-    val deletionGroups = remember(visibleShareMessages) { visibleShareMessages.map { MessageShareGroup(it.id, listOf(it)) } }
+    // One batched Rust plan for per-message delete groups (availability rule in Rust; no per-message FFI).
+    val deletionGroups = remember(visibleShareMessages) { messageDeletionGroups(visibleShareMessages) }
     val shareGroups = if (deleteSelectionMode) deletionGroups else sharingGroups
     LaunchedEffect(vm.currentConversationId) {
         textSelection.dismiss()

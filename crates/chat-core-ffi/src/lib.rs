@@ -13,15 +13,26 @@ pub mod conversation_rules;
 pub mod conversation_runtime;
 pub mod deepseek_archive;
 pub mod import_policy;
+pub mod message_index;
 pub mod model_registry;
 pub mod net_policy;
 pub mod own_backup;
+pub mod preset_catalog;
 pub mod settings;
 pub mod p13_states;
 pub mod p13_voice;
-pub mod p13_content;
+pub mod backup_meta_ffi;
+pub mod chatbox_ffi;
+pub mod chat_presentation;
+pub mod compaction_ffi;
+pub mod content_ffi;
+pub mod cross_chat_memory_ffi;
+pub mod image_ffi;
+pub mod message_tree_ffi;
+pub mod tools_stream_ffi;
 pub mod p13_sync;
 pub mod share_export;
+pub mod text_layout;
 pub mod turn_policy;
 
 /// Ordered model IDs plus their advertised capabilities.

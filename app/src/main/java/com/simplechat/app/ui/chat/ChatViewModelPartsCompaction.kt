@@ -107,9 +107,8 @@ internal suspend fun ChatViewModel.compactHistoryImpl(
             val estimatedUncompressedTokens =
                 (existing?.summary?.let(TokenEstimate::of) ?: 0) +
                     TokenEstimate.of(settings.composedSystemPrompt(presets)) +
-                    candidates.sumOf { message ->
-                        TokenEstimate.of(message.content) + attachmentTokenSummary(message.attachments).tokens + 8
-                    } + outgoingToolHistoryTokens(candidates, toolHistoryModelIdImpl())
+                    compactionCandidateTokenTotal(candidates) +
+                    outgoingToolHistoryTokens(candidates, toolHistoryModelIdImpl())
             val overflowRecovery = estimatedUncompressedTokens >= minOf(model.contextWindow, requestWindow ?: model.contextWindow)
             // 已超窗口时大幅缩短保留尾部：优先把最早的约 75% 对话压进摘要，
             // 仅让最近一轮原文留在请求中，避免常规 32k 保留区继续挤爆上下文。
@@ -173,7 +172,7 @@ internal suspend fun ChatViewModel.compactHistoryImpl(
             ) { transcript, maxTokens, _ ->
                 val brief = Res.get(
                     R.string.compact_output_target,
-                    (maxTokens / detail.targetDivisor).coerceIn(32, detail.targetMaxChars),
+                    compactionOutputTarget(maxTokens, detail),
                 )
                 // Finish with the active summarization task, after the quoted history.
                 val material = transcript + "\n\n" + brief

@@ -3,6 +3,7 @@ package com.simplechat.app.ui.chat
 import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.AppTextException
 import com.simplechat.app.data.CompactionCheckpoint
+import com.simplechat.app.data.TokenEstimate
 import com.simplechat.app.net.StreamEvent
 import com.simplechat.app.net.ChatRequestDto
 import com.simplechat.app.net.MessageContent
@@ -390,5 +391,52 @@ class ContextCompactionTest {
             }
             fail("Checkpoint failure should reach the caller")
         } catch (_: IOException) { assertEquals(1, calls) }
+    }
+
+    @Test fun `summary output target delegates level table and clamping to Rust`() {
+        // P2-9：三档 divisor/cap 与 (maxTokens / divisor).coerceIn(32, targetMaxChars)
+        // 都在 Rust；Kotlin 只传档位名与 maxTokens。数值与旧 Kotlin 公式一致。
+        assertEquals(32, compactionOutputTarget(0, CompactionDetailLevel.CONCISE))
+        assertEquals(32, compactionOutputTarget(160, CompactionDetailLevel.CONCISE))
+        assertEquals(33, compactionOutputTarget(165, CompactionDetailLevel.CONCISE))
+        assertEquals(600, compactionOutputTarget(3_000, CompactionDetailLevel.CONCISE))
+        assertEquals(600, compactionOutputTarget(65_536, CompactionDetailLevel.CONCISE))
+
+        assertEquals(32, compactionOutputTarget(96, CompactionDetailLevel.BALANCED))
+        assertEquals(100, compactionOutputTarget(300, CompactionDetailLevel.BALANCED))
+        assertEquals(1_200, compactionOutputTarget(3_600, CompactionDetailLevel.BALANCED))
+        assertEquals(1_200, compactionOutputTarget(65_536, CompactionDetailLevel.BALANCED))
+
+        assertEquals(32, compactionOutputTarget(64, CompactionDetailLevel.DETAILED))
+        assertEquals(50, compactionOutputTarget(100, CompactionDetailLevel.DETAILED))
+        assertEquals(2_000, compactionOutputTarget(4_000, CompactionDetailLevel.DETAILED))
+        assertEquals(2_000, compactionOutputTarget(65_536, CompactionDetailLevel.DETAILED))
+
+        // Negative / tiny budgets clamp to the shared lower bound; all three levels
+        // remain selectable through the UI enum names.
+        assertEquals(32, compactionOutputTarget(-100, CompactionDetailLevel.CONCISE))
+        assertEquals(32, compactionOutputTarget(1, CompactionDetailLevel.BALANCED))
+        assertEquals(setOf("CONCISE", "BALANCED", "DETAILED"), CompactionDetailLevel.entries.map { it.name }.toSet())
+    }
+
+    @Test fun `candidate token total adds per message overhead and attachment tokens in Rust`() {
+        val path = listOf(
+            UiMessage("u1", MessageRole.USER, "hello"),
+            UiMessage(
+                "a1", MessageRole.ASSISTANT, "你好".repeat(100),
+                attachments = listOf(Attachment(Attachment.Kind.TEXT, "notes.txt", data = "正文".repeat(50))),
+            ),
+            UiMessage("u2", MessageRole.USER, "   "),
+        )
+        // 旧 Kotlin 口径（现在作为对拍期望）：每条 content + 8 + attachment summary。
+        val expected = path.sumOf {
+            TokenEstimate.of(it.content) + attachmentTokenSummary(it.attachments).tokens + 8
+        }
+        assertEquals(expected, compactionCandidateTokenTotal(path))
+        assertEquals(0, compactionCandidateTokenTotal(emptyList()))
+        // 候选切分仍由 Rust 用同一份 content+8+attachment 成本决定。
+        val long = messages(4, "中".repeat(12_000))
+        assertEquals(2, compactionCutIndex(long, 10_000))
+        assertEquals(0, compactionCutIndex(long.take(2), 10_000))
     }
 }

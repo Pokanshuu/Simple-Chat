@@ -312,7 +312,7 @@ class SpeechOutputController(internal val context: Context) {
         speakingId = id
         val token = UUID.randomUUID().toString()
         utteranceId = token
-        val chunks = speechChunks(text, TextToSpeech.getMaxSpeechInputLength())
+        val chunks = speechTextChunks(text, TextToSpeech.getMaxSpeechInputLength())
         val failed = try {
             chunks.withIndex().any { (index, chunk) ->
                 val chunkId = if (index == chunks.lastIndex) token else "$token-$index"

@@ -28,8 +28,8 @@ class MessageIndexModelTest {
     )
 
     /**
-     * 预览文案由纯 Kotlin 派生 `buildMessageIndexEntries` 计算：单条用户消息
-     * 取唯一一条的 `preview`；不再经过 JNI。
+     * 预览文案由 `buildMessageIndexEntries` 经 FFI（Rust
+     * `p13_content::message_index`）派生：单条用户消息取唯一一条的 `preview`。
      */
     private fun preview(message: UiMessage) = buildMessageIndexEntries(listOf(message), zhLabels).single().preview
 

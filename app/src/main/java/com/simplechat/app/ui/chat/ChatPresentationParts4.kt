@@ -1,10 +1,11 @@
 package com.simplechat.app.ui.chat
 
 /**
- * Response mapping for the chat-presentation derivations: validates the
- * response contract and maps ids / rows back to the input `UiMessage`s. See the
- * overview KDoc in `ChatPresentation.kt` for the validated invariants and the
- * failure policy.
+ * Response mapping for the Rust chat-presentation plan: strictly decodes the
+ * response JSON, validates the response contract and maps ids / rows back to
+ * the input `UiMessage`s. The derivations themselves live in Rust
+ * (`chat_runtime::p13_content::chat_presentation`); see the overview KDoc in
+ * `ChatPresentation.kt` for the validated invariants and the failure policy.
  */
 
 // ── Response mapping (pure; validates the response contract) ─────────────────
@@ -23,8 +24,8 @@ internal fun mapChatShareGroupsResponse(
     val operation = "messageShareGroups"
     if (responseJson == null) {
         throw IllegalStateException(
-            "$operation: response JSON returned null; chat presentation derives its response in " +
-                "Kotlin, so a null answer is never valid",
+            "$operation: response JSON returned null; the Rust chat-presentation plan must " +
+                "always produce a response",
         )
     }
     val response = decodeChatShareGroupsResponse(responseJson)
@@ -83,8 +84,8 @@ internal fun mapChatDeletionMessageIdsResponse(
     val operation = "deletionMessageIds"
     if (responseJson == null) {
         throw IllegalStateException(
-            "$operation: response JSON returned null; chat presentation derives its response in " +
-                "Kotlin, so a null answer is never valid",
+            "$operation: response JSON returned null; the Rust chat-presentation plan must " +
+                "always produce a response",
         )
     }
     val response = decodeChatDeletionMessageIdsResponse(responseJson)
@@ -125,8 +126,8 @@ internal fun mapChatMessageListEntriesResponse(
     val operation = "messageListEntries"
     if (responseJson == null) {
         throw IllegalStateException(
-            "$operation: response JSON returned null; chat presentation derives its response in " +
-                "Kotlin, so a null answer is never valid",
+            "$operation: response JSON returned null; the Rust chat-presentation plan must " +
+                "always produce a response",
         )
     }
     val response = decodeChatMessageListEntriesResponse(responseJson)
@@ -169,5 +170,44 @@ internal fun mapChatMessageListEntries(
             footer = entry.footer,
             separateActions = entry.separateActions,
         )
+    }
+}
+
+/**
+ * Decodes a single-message-groups response (delete mode) and maps each group
+ * back to the exact input message **by index**, never by id: there must be
+ * exactly one group per input message, in order, with `id` and `messageIds`
+ * equal to that message's id and `available` taken from the plan. Duplicate
+ * message ids therefore keep their own message instances. A `null` response,
+ * unreadable JSON or any violated invariant throws [IllegalStateException].
+ */
+internal fun mapChatSingleMessageGroupsResponse(
+    responseJson: String?,
+    messages: List<UiMessage>,
+): List<MessageShareGroup> {
+    val operation = "singleMessageGroups"
+    if (responseJson == null) {
+        throw IllegalStateException(
+            "$operation: response JSON returned null; the Rust chat-presentation plan must " +
+                "always produce a response",
+        )
+    }
+    val response = decodeChatShareGroupsResponse(responseJson)
+        ?: throw IllegalStateException("$operation: could not decode the response JSON")
+    if (response.groups.size != messages.size) {
+        throw IllegalStateException(
+            "$operation: response must contain exactly one group per input message " +
+                "(${response.groups.size} groups for ${messages.size} messages)",
+        )
+    }
+    return messages.mapIndexed { index, message ->
+        val group = response.groups[index]
+        if (group.id != message.id || group.messageIds != listOf(message.id)) {
+            throw IllegalStateException(
+                "$operation: response group #$index (id=\"${group.id}\", " +
+                    "messageIds=${group.messageIds}) does not match input message \"${message.id}\"",
+            )
+        }
+        MessageShareGroup(id = group.id, messages = listOf(message), available = group.available)
     }
 }

@@ -3,23 +3,43 @@ package com.simplechat.app.ui.chat
 import kotlinx.serialization.json.Json
 
 /**
- * Pure-Kotlin chat-presentation derivations (formerly Rust
- * `chat_ui::chat_presentation`):
+ * Chat-presentation derivations (P1-4): share groups, multi-select delete
+ * expansion and rendered message-list rows.
  *
- * - `messageShareGroups(messages)` — group the visible branch into a prompt
- *   plus at most the single answer that directly follows it; orphan answers
- *   form their own groups;
- * - `deletionMessageIds(messages, selectedIds)` — expand a multi-select delete
- *   over those groups (a selected prompt deletes its whole exchange, a selected
- *   answer deletes only itself);
- * - `messageListEntries(messages, selecting)` — derive the rendered main rows
- *   and branch-footer rows of the chat list.
+ * The rules live in Rust `chat_runtime::p13_content::chat_presentation` and are
+ * reached through stateless UniFFI exports (`crates/chat-core-ffi/src/chat_presentation.rs`):
  *
- * All three are total pure functions of the visible messages and a couple of
- * flags; they retain no state between calls and need no native library. The
- * original Kotlin logic was moved back from Rust, keeping the request DTOs /
- * wire-shaped builders for tests and the public wrapper signatures in
- * `MessageShare.kt` / `MessageListEntry.kt`.
+ * - `chatShareGroupsResponse(requestJson)` — group the visible branch into a
+ *   prompt plus at most the single answer that directly follows it; orphan
+ *   answers form their own groups. Wire: `{groups:[{id,messageIds,available}]}`.
+ * - `chatDeletionMessageIdsResponse(requestJson)` — expand a multi-select
+ *   delete over those groups: a selected prompt deletes its whole exchange, a
+ *   selected answer deletes only itself. Wire: `{ids:[...]}`.
+ * - `chatMessageListEntriesResponse(requestJson)` — derive the rendered main
+ *   rows and branch-footer rows of the chat list. Wire: `{entries:[...]}`.
+ * - `chatSingleMessageGroupsResponse(requestJson)` — one selectable group per
+ *   visible message for multi-select delete mode, with the same per-message
+ *   availability rule. Same wire as share groups with singleton groups.
+ * - `chatShareGroupAvailable(requestJson)` — the same group-availability
+ *   predicate for direct `MessageShareGroup(id, messages)` constructions
+ *   outside the share-group derivation, so Kotlin needs no second copy.
+ *
+ * Every export is total and stateless: Rust keeps no state between calls and
+ * never touches IO/clock/random. Kotlin keeps only its host duties, split by
+ * file:
+ *
+ * - [ChatPresentationParts2] — DTOs and pure request builders that project
+ *   `UiMessage` down to the fields each derivation reads. Message bodies and
+ *   attachments never cross the bridge; `hasContent` / `hasAttachments` are
+ *   `content.isNotBlank()` / `attachments.isNotEmpty()` evaluated in Kotlin.
+ * - [ChatPresentationParts1] — thin adapters: build the typed request, encode
+ *   it as camelCase JSON with [ChatPresentationJson], call the UniFFI export,
+ *   then hand the response to the strict decoder + mapping.
+ * - [ChatPresentationParts3] — strict response decoding (serde-compatible
+ *   field typing; missing required fields and wrong JSON types are errors, not
+ *   silent defaults).
+ * - [ChatPresentationParts4] — contract validation and mapping ids / indices
+ *   back to the input `UiMessage` instances.
  *
  * ### Mapping back to `UiMessage`
  *
@@ -42,12 +62,12 @@ import kotlinx.serialization.json.Json
  *
  * ### Failure policy
  *
- * Pure presentation logic must never fail silently: an empty group list, an
- * empty delete set or an empty row list would hide messages, skip a delete or
- * blank the chat list. The derivation is total over typed inputs; decoding
- * malformed request/response JSON and mapping a response that violates the
- * contract throw a clear [IllegalStateException] (wrapping the cause where
- * there is one). There is no native fallback and no second implementation.
+ * Presentation logic must never fail silently: an empty group list, an empty
+ * delete set or an empty row list would hide messages, skip a delete or blank
+ * the chat list. The Rust derivation is total over typed requests; malformed
+ * request JSON returns `null` across FFI, and a response that violates the
+ * contract throws a clear [IllegalStateException] naming the operation. There
+ * is no Kotlin fallback and no second implementation of the derivations.
  */
 
 internal val ChatPresentationJson: Json = Json {
@@ -55,6 +75,3 @@ internal val ChatPresentationJson: Json = Json {
     explicitNulls = true
     ignoreUnknownKeys = true
 }
-
-/** The only role string treated as a user message (`MessageRole.USER.name`). */
-internal const val CHAT_PRESENTATION_USER_ROLE = "USER"

@@ -2540,6 +2540,169 @@ public func FfiConverterTypeSpeechPcmWriter_lift(_ handle: UInt64) throws -> Spe
 
 
 
+
+
+/**
+ * Incremental streaming chunk cache (old `ChunksSession`).
+ *
+ * The host holds this object for the lifetime of one streaming text view and
+ * feeds the full text on every update; the sealed-chunk list, tail cursor,
+ * reported cursor and replacement detection all live inside.
+ */
+public protocol TextChunksSessionProtocol: AnyObject, Sendable {
+
+    /**
+     * Advances the cache to `text`.
+     *
+     * Appending text keeps sealed chunks untouched and reports only the newly
+     * sealed ones plus the tail; a non-prefix replacement reports
+     * `reset = true` and starts from an empty cache. Empty text never resets
+     * (`"".startsWith("")`). The returned chunks plus any previous sealed
+     * chunks always equal one-shot `textChunks(text, maxChars)`.
+     */
+    func advance(text: String)  -> TextChunksAdvance
+
+}
+/**
+ * Incremental streaming chunk cache (old `ChunksSession`).
+ *
+ * The host holds this object for the lifetime of one streaming text view and
+ * feeds the full text on every update; the sealed-chunk list, tail cursor,
+ * reported cursor and replacement detection all live inside.
+ */
+open class TextChunksSession: TextChunksSessionProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_chat_core_ffi_fn_clone_textchunkssession(self.handle, $0) }
+    }
+    /**
+     * `new(maxChars)`; `maxChars < 2` → `InvalidMaxChars` (old Kotlin threw
+     * `IllegalArgumentException` from the constructor).
+     */
+public convenience init(maxChars: Int32)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeTextLayoutError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_constructor_textchunkssession_new(
+        FfiConverterInt32.lower(maxChars),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_chat_core_ffi_fn_free_textchunkssession(handle, $0) }
+    }
+
+
+
+
+    /**
+     * Advances the cache to `text`.
+     *
+     * Appending text keeps sealed chunks untouched and reports only the newly
+     * sealed ones plus the tail; a non-prefix replacement reports
+     * `reset = true` and starts from an empty cache. Empty text never resets
+     * (`"".startsWith("")`). The returned chunks plus any previous sealed
+     * chunks always equal one-shot `textChunks(text, maxChars)`.
+     */
+open func advance(text: String) -> TextChunksAdvance  {
+    return try!  FfiConverterTypeTextChunksAdvance_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_textchunkssession_advance(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+
+
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextChunksSession: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = TextChunksSession
+
+    public static func lift(_ handle: UInt64) throws -> TextChunksSession {
+        return TextChunksSession(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: TextChunksSession) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextChunksSession {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: TextChunksSession, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextChunksSession_lift(_ handle: UInt64) throws -> TextChunksSession {
+    return try FfiConverterTypeTextChunksSession.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTextChunksSession_lower(_ value: TextChunksSession) -> UInt64 {
+    return FfiConverterTypeTextChunksSession.lower(value)
+}
+
+
+
+
 /**
  * Attachment token-estimation input (mirror of
  * `chat_runtime::attachment_tokens::AttachmentTokenInput`).
@@ -3709,6 +3872,215 @@ public func FfiConverterTypePcmGateActions_lift(_ buf: RustBuffer) throws -> Pcm
 
 
 /**
+ * Everything a host needs to reconcile built-in presets, as one snapshot.
+ */
+public struct PresetCatalogDefaults: Equatable, Hashable {
+    /**
+     * Four built-in presets in catalog order.
+     */
+    public var builtIns: [PresetCatalogEntry]
+    /**
+     * Six retired preset ids cleaned up when unmodified or still default.
+     */
+    public var retiredIds: [String]
+    /**
+     * Exact default `name + "\n" + content` SHA-256 fingerprints per retired id.
+     */
+    public var retiredDefaultFingerprints: [PresetRetiredFingerprints]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Four built-in presets in catalog order.
+         */builtIns: [PresetCatalogEntry],
+        /**
+         * Six retired preset ids cleaned up when unmodified or still default.
+         */retiredIds: [String],
+        /**
+         * Exact default `name + "\n" + content` SHA-256 fingerprints per retired id.
+         */retiredDefaultFingerprints: [PresetRetiredFingerprints]) {
+        self.builtIns = builtIns
+        self.retiredIds = retiredIds
+        self.retiredDefaultFingerprints = retiredDefaultFingerprints
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PresetCatalogDefaults: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePresetCatalogDefaults: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PresetCatalogDefaults {
+        return
+            try PresetCatalogDefaults(
+                builtIns: FfiConverterSequenceTypePresetCatalogEntry.read(from: &buf),
+                retiredIds: FfiConverterSequenceString.read(from: &buf),
+                retiredDefaultFingerprints: FfiConverterSequenceTypePresetRetiredFingerprints.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PresetCatalogDefaults, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypePresetCatalogEntry.write(value.builtIns, into: &buf)
+        FfiConverterSequenceString.write(value.retiredIds, into: &buf)
+        FfiConverterSequenceTypePresetRetiredFingerprints.write(value.retiredDefaultFingerprints, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePresetCatalogDefaults_lift(_ buf: RustBuffer) throws -> PresetCatalogDefaults {
+    return try FfiConverterTypePresetCatalogDefaults.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePresetCatalogDefaults_lower(_ value: PresetCatalogDefaults) -> RustBuffer {
+    return FfiConverterTypePresetCatalogDefaults.lower(value)
+}
+
+
+/**
+ * One built-in preset: stable id + localization resource keys.
+ */
+public struct PresetCatalogEntry: Equatable, Hashable {
+    public var id: String
+    /**
+     * String-resource key for the preset name (e.g. `preset_novel_name`).
+     */
+    public var nameKey: String
+    /**
+     * String-resource key for the preset body (e.g. `preset_novel_body`).
+     */
+    public var contentKey: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String,
+        /**
+         * String-resource key for the preset name (e.g. `preset_novel_name`).
+         */nameKey: String,
+        /**
+         * String-resource key for the preset body (e.g. `preset_novel_body`).
+         */contentKey: String) {
+        self.id = id
+        self.nameKey = nameKey
+        self.contentKey = contentKey
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PresetCatalogEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePresetCatalogEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PresetCatalogEntry {
+        return
+            try PresetCatalogEntry(
+                id: FfiConverterString.read(from: &buf),
+                nameKey: FfiConverterString.read(from: &buf),
+                contentKey: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PresetCatalogEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.nameKey, into: &buf)
+        FfiConverterString.write(value.contentKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePresetCatalogEntry_lift(_ buf: RustBuffer) throws -> PresetCatalogEntry {
+    return try FfiConverterTypePresetCatalogEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePresetCatalogEntry_lower(_ value: PresetCatalogEntry) -> RustBuffer {
+    return FfiConverterTypePresetCatalogEntry.lower(value)
+}
+
+
+/**
+ * Legacy default fingerprints for one retired preset id.
+ */
+public struct PresetRetiredFingerprints: Equatable, Hashable {
+    public var id: String
+    public var fingerprints: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, fingerprints: [String]) {
+        self.id = id
+        self.fingerprints = fingerprints
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PresetRetiredFingerprints: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePresetRetiredFingerprints: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PresetRetiredFingerprints {
+        return
+            try PresetRetiredFingerprints(
+                id: FfiConverterString.read(from: &buf),
+                fingerprints: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PresetRetiredFingerprints, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterSequenceString.write(value.fingerprints, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePresetRetiredFingerprints_lift(_ buf: RustBuffer) throws -> PresetRetiredFingerprints {
+    return try FfiConverterTypePresetRetiredFingerprints.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePresetRetiredFingerprints_lower(_ value: PresetRetiredFingerprints) -> RustBuffer {
+    return FfiConverterTypePresetRetiredFingerprints.lower(value)
+}
+
+
+/**
  * Acknowledgement of one `push_stream` batch.
  */
 public struct PushAck: Equatable, Hashable {
@@ -4010,6 +4382,73 @@ public func FfiConverterTypeSettingsPlan_lift(_ buf: RustBuffer) throws -> Setti
 #endif
 @Sendable public func FfiConverterTypeSettingsPlan_lower(_ value: SettingsPlan) -> RustBuffer {
     return FfiConverterTypeSettingsPlan.lower(value)
+}
+
+
+/**
+ * Result of one `TextChunksSession.advance` (old `ChunksSession.Advance`).
+ *
+ * * `reset` — the new text did not start with the previous source; the cache
+ * was cleared and rebuilt from scratch;
+ * * `newlySealed` — chunks sealed since the previous call (never re-reported);
+ * * `tail` — the still-growing tail, at most `maxChars` UTF-16 units, may be
+ * empty.
+ */
+public struct TextChunksAdvance: Equatable, Hashable {
+    public var reset: Bool
+    public var newlySealed: [String]
+    public var tail: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(reset: Bool, newlySealed: [String], tail: String) {
+        self.reset = reset
+        self.newlySealed = newlySealed
+        self.tail = tail
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TextChunksAdvance: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextChunksAdvance: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextChunksAdvance {
+        return
+            try TextChunksAdvance(
+                reset: FfiConverterBool.read(from: &buf),
+                newlySealed: FfiConverterSequenceString.read(from: &buf),
+                tail: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TextChunksAdvance, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.reset, into: &buf)
+        FfiConverterSequenceString.write(value.newlySealed, into: &buf)
+        FfiConverterString.write(value.tail, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextChunksAdvance_lift(_ buf: RustBuffer) throws -> TextChunksAdvance {
+    return try FfiConverterTypeTextChunksAdvance.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTextChunksAdvance_lower(_ value: TextChunksAdvance) -> RustBuffer {
+    return FfiConverterTypeTextChunksAdvance.lower(value)
 }
 
 
@@ -6327,6 +6766,84 @@ public func FfiConverterTypeStreamDelta_lift(_ buf: RustBuffer) throws -> Stream
 
 
 /**
+ * Chunking input failure; Kotlin maps this to `IllegalArgumentException`.
+ */
+public
+enum TextLayoutError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+
+
+    /**
+     * `maxChars` was smaller than the shared minimum (`2`), including
+     * negative FFI values.
+     */
+    case InvalidMaxChars
+
+
+
+
+
+
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+
+}
+
+#if compiler(>=6)
+extension TextLayoutError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextLayoutError: FfiConverterRustBuffer {
+    typealias SwiftType = TextLayoutError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextLayoutError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .InvalidMaxChars
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TextLayoutError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case .InvalidMaxChars:
+            writeInt(&buf, Int32(1))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextLayoutError_lift(_ buf: RustBuffer) throws -> TextLayoutError {
+    return try FfiConverterTypeTextLayoutError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeTextLayoutError_lower(_ value: TextLayoutError) -> RustBuffer {
+    return FfiConverterTypeTextLayoutError.lower(value)
+}
+
+
+/**
  * How the host ended a turn.
  */
 
@@ -6479,6 +6996,30 @@ public func FfiConverterTypeTurnPhase_lift(_ buf: RustBuffer) throws -> TurnPhas
     return FfiConverterTypeTurnPhase.lower(value)
 }
 
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
@@ -7139,6 +7680,56 @@ fileprivate struct FfiConverterSequenceTypePathMessageRef: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePresetCatalogEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [PresetCatalogEntry]
+
+    public static func write(_ value: [PresetCatalogEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePresetCatalogEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PresetCatalogEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PresetCatalogEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePresetCatalogEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePresetRetiredFingerprints: FfiConverterRustBuffer {
+    typealias SwiftType = [PresetRetiredFingerprints]
+
+    public static func write(_ value: [PresetRetiredFingerprints], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePresetRetiredFingerprints.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PresetRetiredFingerprints] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PresetRetiredFingerprints]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePresetRetiredFingerprints.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSettingsPatch: FfiConverterRustBuffer {
     typealias SwiftType = [SettingsPatch]
 
@@ -7302,6 +7893,566 @@ public func parseModelListing(raw: String)throws  -> ModelCatalog  {
 })
 }
 /**
+ * The old `backupFreshCompactionRefs(newId, refsJson)`: remap compaction ids
+ * and `throughMessageId` to `<newId>#<oldId>`. Invalid JSON returns `None`.
+ */
+public func backupFreshCompactionRefs(newId: String, refsJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_backup_fresh_compaction_refs(
+        FfiConverterString.lower(newId),
+        FfiConverterString.lower(refsJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `backupFreshMessageRefs(newId, refsJson)`: remap message ids,
+ * parent ids and version groups to `<newId>#<oldId>` (blank stays blank,
+ * absent `versionGroup` stays `null`). Invalid JSON returns `None`.
+ */
+public func backupFreshMessageRefs(newId: String, refsJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_backup_fresh_message_refs(
+        FfiConverterString.lower(newId),
+        FfiConverterString.lower(refsJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `backupUniqueCopyTitle(candidatesJson, takenJson)`: first candidate
+ * not present in `taken`. Both arguments are JSON string arrays; malformed
+ * JSON or no free candidate returns `None`.
+ */
+public func backupUniqueCopyTitle(candidatesJson: String, takenJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_backup_unique_copy_title(
+        FfiConverterString.lower(candidatesJson),
+        FfiConverterString.lower(takenJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `favoriteDecodeNames(raw)`: JSON string array of attachment names;
+ * blank / malformed / non-string entries degrade to `[]`.
+ */
+public func favoriteDecodeNames(raw: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_favorite_decode_names(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `favoriteEncodeNames(namesJson)`: canonical JSON of a non-empty
+ * string array; empty array, malformed JSON or wrong entries return `None`.
+ */
+public func favoriteEncodeNames(namesJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_favorite_encode_names(
+        FfiConverterString.lower(namesJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `favoriteNormalizeName(raw)`: trim, reject blank or more than 20
+ * UTF-16 units. Returns `None` for an invalid folder name.
+ */
+public func favoriteNormalizeName(raw: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_favorite_normalize_name(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `favoritePreview(text)`: whitespace-collapsed, 280-UTF-16-unit
+ * preview. Never `None` (the old JNI returned `null` only for a null string).
+ */
+public func favoritePreview(text: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_favorite_preview(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `presetReconcileFingerprint(name, content)`: lowercase SHA-256 hex
+ * of `name\ncontent`.
+ */
+public func presetReconcileFingerprint(name: String, content: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_preset_reconcile_fingerprint(
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(content),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `presetReconcilePlan(requestJson)`: built-in preset upserts and
+ * retired deletes. Invalid requests / missing `now` return `None`.
+ */
+public func presetReconcilePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_preset_reconcile_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `repositoryDraftForStorage(text, maxChars)`: empty text deletes the
+ * draft (`None`); otherwise keep at most `max(0, maxChars)` UTF-16 units,
+ * never splitting a surrogate pair.
+ */
+public func repositoryDraftForStorage(text: String, maxChars: Int32) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_repository_draft_for_storage(
+        FfiConverterString.lower(text),
+        FfiConverterInt32.lower(maxChars),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `repositoryTitleForStorage(title)`: trimmed title, or `None` when
+ * blank.
+ */
+public func repositoryTitleForStorage(title: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_repository_title_for_storage(
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+})
+}
+/**
+ * Multi-select delete expansion (`deletion_message_ids` / B).
+ *
+ * Selecting any user message in a group expands to the whole group; otherwise
+ * only the selected messages are returned. Unknown selected ids are ignored;
+ * ids are deduplicated in group-then-message order. Returns `None` for
+ * malformed/mistyped requests.
+ */
+public func chatDeletionMessageIdsResponse(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chat_deletion_message_ids_response(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Rendered message rows (`message_list_entries` / C).
+ *
+ * Every non-deleted message emits its main row (`key = id`), plus a branch
+ * footer (`key = "branch-footer:<parentId>"`) when
+ * `!selecting && !streaming && variantCount > 1`; a `deletedNavigation`
+ * message emits only that footer when it exists. `messageIndex` is the input
+ * index (duplicate ids stay distinct rows); `lastOnPath` is decided by the
+ * final input index. Returns `None` for malformed/mistyped requests.
+ */
+public func chatMessageListEntriesResponse(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chat_message_list_entries_response(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Availability of a direct (non-derived) group: the same predicate as the
+ * share-group `available` flag evaluated over the whole given member list
+ * (`no streaming member && some member with content or an attachment`).
+ * Used by the host's `MessageShareGroup(id, messages)` default so the rule is
+ * not duplicated in Kotlin. Request: `{messages:[...share-group DTO...]}`;
+ * `None` for malformed/mistyped requests.
+ */
+public func chatShareGroupAvailable(requestJson: String) -> Bool?  {
+    return try!  FfiConverterOptionBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chat_share_group_available(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Share groups for the visible branch (`share_groups` / A).
+ *
+ * A user message always opens a new group; only the single non-user message
+ * directly after a user message joins it, everything else is an orphan group
+ * of its own. `available` is evaluated over each group's own members: no
+ * streaming member and at least one member with content or an attachment.
+ * Returns `None` for malformed/mistyped requests.
+ */
+public func chatShareGroupsResponse(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chat_share_groups_response(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Per-message selectable groups for multi-select delete mode: one group per
+ * input message (`id` / `messageIds` = that message's id) with `available`
+ * from the same rule as share groups (`!streaming && (content || attachment)`
+ * over that one message). Same request/response wire as
+ * `chatShareGroupsResponse`; the host uses this batch answer instead of
+ * constructing one direct group per message (and one availability call per
+ * message). Returns `None` for malformed/mistyped requests.
+ */
+public func chatSingleMessageGroupsResponse(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chat_single_message_groups_response(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `chatboxImageKeys(sessionJson)`: unique image storage keys in
+ * first-seen order. Malformed sessions yield `[]`.
+ */
+public func chatboxImageKeys(sessionJson: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_image_keys(
+        FfiConverterString.lower(sessionJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `chatboxIndexResources(manifestJson)`: `storageKey -> {path, mime}`
+ * index of `kind == "image"` resources. Malformed manifests yield `{}`.
+ */
+public func chatboxIndexResources(manifestJson: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_index_resources(
+        FfiConverterString.lower(manifestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `chatboxParseCopilots(manifestJson, now)`: map Chatbox copilots to
+ * preset JSON rows. Malformed manifests yield `[]`.
+ */
+public func chatboxParseCopilots(manifestJson: String, now: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_parse_copilots(
+        FfiConverterString.lower(manifestJson),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `chatboxParseSession(sessionJson, now)`: normalize one Chatbox
+ * session into its import plan JSON. Invalid JSON / non-object root returns
+ * `None`; a valid session with no messages yields an empty message list.
+ */
+public func chatboxParseSession(sessionJson: String, now: Int64) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_parse_session(
+        FfiConverterString.lower(sessionJson),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox backup ZIP layout plan (P0-4): manifest routing (`mode: "v3"|"v2"`,
+ * `supported`, version/layout labels for the unsupported error), entry
+ * classification (config files, `resources/\*` binaries, `sessions/\*.jsonl`
+ * V3 entries with URL percent-decoded `hintId`s, V2 `sessions/\**\/\*.json`
+ * entries, unknown files).
+ *
+ * Request: `{manifest: {...}, entries: [non-directory entry names in ZIP order]}`.
+ */
+public func chatboxPlanArchive(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_plan_archive(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V2 → V3-shaped mapped session plan (P0-4). Resolves the session id
+ * and message ids (name-based UUID fallbacks), builds the linear parent chain
+ * (`parentId`/`variantIndex: 0`/`active: true`), computes `createdAt`/`updatedAt`
+ * over the kept messages, returns `title: null` when the host should use its
+ * localized fallback title (raw `name` is preserved for EMPTY failure rows),
+ * and reports `missingImageCount` for unresolved image references.
+ *
+ * `available_image_keys_json` is the JSON string array of storage keys the
+ * host actually resolved to attachments; pure-image messages are kept only
+ * when at least one of their keys is available (the old Kotlin "resolve
+ * attachments, then drop empty messages" rule). Malformed session JSON, a
+ * non-object root or a malformed available-keys list returns `None`.
+ */
+public func chatboxPlanSession(sessionJson: String, availableImageKeysJson: String, now: Int64) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_plan_session(
+        FfiConverterString.lower(sessionJson),
+        FfiConverterString.lower(availableImageKeysJson),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Resolve resource `path` values from `resources.jsonl` / the V2 manifest to
+ * actual ZIP entry names (P0-4). Exact name first (existing behavior), then
+ * tolerant `file:` URL / percent-encoded / separator normalization, longest
+ * `/`-boundary suffix match, and ASCII case-insensitive variants.
+ *
+ * Request: `{entries: [non-directory entry names], resources: [{id, path}]}`.
+ * Response: `{resolved: {id: {entry: string|null, matchedBy: string|null}}}`.
+ */
+public func chatboxResolveResources(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_resolve_resources(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V3 (`resources.jsonl`) → `resourceId -> { path, mime }` index JSON.
+ * Malformed lines / non-resource rows are skipped; invalid input yields `{}`.
+ */
+public func chatboxV3IndexResources(resourcesJsonl: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_v3_index_resources(
+        FfiConverterString.lower(resourcesJsonl),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V3 (`copilots.json`) → preset JSON rows using the shared V2 rule
+ * set. Malformed input yields `[]`.
+ */
+public func chatboxV3ParseCopilots(copilotsJson: String, now: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_v3_parse_copilots(
+        FfiConverterString.lower(copilotsJson),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Chatbox V3 (`sessions/<id>.jsonl`) → import-plan JSON. The plan carries the
+ * active/historical threads, branch variants, roles, content, reasoning, image
+ * keys, title/timestamps/provider/model. `resource_index_json` is the output
+ * of [`chatbox_v3_index_resources`]; `hint_id` is the file-name-derived id used
+ * only when the session header has no id. Invalid input yields `None`.
+ */
+public func chatboxV3ParseSession(sessionJsonl: String, resourceIndexJson: String, hintId: String, now: Int64) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_chatbox_v3_parse_session(
+        FfiConverterString.lower(sessionJsonl),
+        FfiConverterString.lower(resourceIndexJson),
+        FfiConverterString.lower(hintId),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `compactionBatchNew(requestJson)`: create a batch session from the
+ * checkpoint/context-window/system/budget JSON. Invalid input (including
+ * non-positive windows, missing chunk sizes or a negative offset) returns
+ * `None`, which was the old handle `0`.
+ */
+public func compactionBatchNew(requestJson: String) -> CompactionBatch?  {
+    return try!  FfiConverterOptionTypeCompactionBatch.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_compaction_batch_new(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `compactionPlan(requestJson)`: `candidates`, `cutIndex`,
+ * `summaryReduced`, `classify`, `fittingPrefix` or `messageSegments`.
+ * Invalid requests / unknown ops return `None`.
+ */
+public func compactionPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_compaction_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Recompute the derived context-stats fields from a completed base snapshot
+ * (`usedTokens`, `windowTokens`, `usagePromptTokens`, `usageCacheHitTokens`,
+ * `breakdown`, `memoryReserveTokens`, `autoCompactReserveTokens`, optional
+ * `baseWarningRatio` / `baseDangerRatio`). Used once after snapshot restore
+ * and by the host `ContextStats` adapter for directly constructed models.
+ * Malformed JSON / unknown segment kinds return `None`.
+ */
+public func contextStatsDerive(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_context_stats_derive(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Plan the complete context-usage statistics from the weights/counts the host
+ * collected (message/tool/attachment/runtime/memory inputs, usage aggregates
+ * and the cached message weights). Rust owns the system/preset split
+ * subtraction, twelfths rounding, the per-message 8-token overhead, bucket
+ * order, `usedTokens` reconciliation, auto-compaction reserve/threshold/
+ * remaining, warning/danger ratios, free space, segment list, grouped
+ * breakdown and cumulative cache-hit ratio.
+ *
+ * The result is the flat camelCase `ContextStats` JSON expected by the host
+ * snapshot plus the derived fields (`ratio`, `percent`,
+ * `autoCompactThresholdTokens`, `autoCompactRemainingTokens`,
+ * `warningRatio`, `dangerRatio`, `freeTokens`, `segments` with `used`,
+ * `usageCacheHitRatio`, `groups`). Malformed JSON, a non-object root or a
+ * wrong field type returns `None`; missing fields default to zero/false
+ * (except the 100 threshold sentinel and the 0.6 / 0.9 base ratios).
+ */
+public func contextStatsPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_context_stats_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Enabled preset contents, their `"\n\n"` join and the composed system prompt
+ * (presets → trimmed conversation prompt → ban-English prohibition). This is
+ * the single system/preset split rule shared by request assembly, the prompt
+ * preview and the context breakdown.
+ *
+ * Request shape: `{presets:[{id,content}], enabledPresetIds:[...],
+ * systemPrompt, banEnglishThinking}`. A legacy `banEnglishPrompt` field is
+ * ignored: the canonical ban-English prompt lives in Rust
+ * (`prompt_assembly::BAN_ENGLISH_THINKING_PROMPT`, P0-5). The result is
+ * `{presetContents, presetPromptText, composedSystemPrompt, banEnglishPrompt}`.
+ */
+public func contextSystemPresetPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_context_system_preset_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `decodePayload(data)`: decode one OpenAI-compatible SSE `data`
+ * payload into the compact JSON array of tagged events. Malformed frames
+ * yield `Some("[]")`; `[DONE]` yields the `finished` event.
+ */
+public func decodePayload(data: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_decode_payload(
+        FfiConverterString.lower(data),uniffiCallStatus
+    )
+})
+}
+/**
+ * Per-turn OpenAI/Responses app instructions and insertion index (P0-5).
+ *
+ * Request shape (camelCase): `{roles:[...], independentWeb,
+ * webToolCompleted, imageToolCompleted, agentStateInstruction,
+ * generateImageTool, serverSearchEnabled, automaticSearch, turnContextNote}`.
+ * Result: `{instructions:[...], insertIndex}`. Instructions are returned in
+ * the fixed prompt order and inserted before the latest user message (end
+ * when there is none). The instruction texts come from `tool_definitions`.
+ */
+public func promptInstructionsPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_prompt_instructions_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Prompt and request assembly rules (P0-5): system blocks for OpenAI/Responses,
+ * the single Anthropic system string (legacy newline layout preserved),
+ * outgoing message filtering + cross-chat memory injection, the memory
+ * target/prefix for the Anthropic path, and the tail-note flag branch.
+ *
+ * Request shape (camelCase): `{protocol:"ANTHROPIC"|"OPENAI"|
+ * "OPENAI_RESPONSES", presets, enabledPresetIds, systemPrompt,
+ * banEnglishThinking, headContext, modelSwitchContext?, recapIntro, summary?,
+ * research, officialDeepSeek, memoryText, messages:[{id, role, content,
+ * sendable, hasAttachments}]}`.
+ * Result: `{protocol, presetContents, presetPromptText,
+ * composedSystemPrompt, banEnglishPrompt, systemBlocks:[{role, kind, text}],
+ * anthropicSystem, messages:[{id, role, text, hasAttachments}], hasUser,
+ * memoryMessageId, memoryPrefix, tailNote:{includeDate, includeWeekday,
+ * dateFromReminder}}`. Malformed JSON, non-object roots, wrong field types
+ * and unknown protocols return `None`.
+ */
+public func promptPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_prompt_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `renderRanges(source)`: Markdown block boundaries as UTF-16
+ * code-unit `[start, end, ...]` pairs for the host's inline Markdown engine.
+ * Empty/blank input yields an empty list.
+ */
+public func renderRanges(source: String) -> [Int32]  {
+    return try!  FfiConverterSequenceInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_render_ranges(
+        FfiConverterString.lower(source),uniffiCallStatus
+    )
+})
+}
+/**
+ * `TokenEstimate.fromWeight(weight)`: round accumulated twelfths-of-a-token
+ * weights into whole tokens (`0` stays `0`, a non-zero weight is at least `1`,
+ * halfway values round up exactly like Kotlin `roundToInt`).
+ */
+public func tokenEstimateFromWeight(weight: Int64) -> Int32  {
+    return try!  FfiConverterInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_token_estimate_from_weight(
+        FfiConverterInt64.lower(weight),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `tokenWeight(text)`: twelfths-of-a-token weight over UTF-16 code
+ * units (Kotlin `String.length` semantics; non-BMP characters count as two
+ * non-CJK units). Never negative.
+ */
+public func tokenWeight(text: String) -> Int64  {
+    return try!  FfiConverterInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_token_weight(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * Anthropic content-block construction plan (`chat_runtime::anthropic_content`).
  */
 public func anthropicContentPlan(requestJson: String) -> String?  {
@@ -7354,6 +8505,23 @@ public func attachmentTokenSummary(attachments: [AttachmentTokenInput]) -> Attac
         uniffiCallStatus in
     uniffi_chat_core_ffi_fn_func_attachment_token_summary(
         FfiConverterSequenceTypeAttachmentTokenInput.lower(attachments),uniffiCallStatus
+    )
+})
+}
+/**
+ * P2-10: normalize a newly created conversation's title/system prompt.
+ *
+ * `title` is trimmed and falls back to the host-localized `default_title` when
+ * blank; `system_prompt` is trimmed, with blank becoming `None`. Returns JSON
+ * `{"title": "...", "systemPrompt": "..." | null}`.
+ */
+public func conversationCreatePlan(title: String, defaultTitle: String, systemPrompt: String?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_conversation_create_plan(
+        FfiConverterString.lower(title),
+        FfiConverterString.lower(defaultTitle),
+        FfiConverterOptionString.lower(systemPrompt),uniffiCallStatus
     )
 })
 }
@@ -7681,6 +8849,33 @@ public func userContentJson(text: String, attachments: [AttachmentTokenInput]) -
 })
 }
 /**
+ * The old `crossChatMemoryNew(requestJson)`: create a retrieval session from
+ * `{"query": ..., "limit": ...}`. Invalid JSON returns `None` (the old
+ * handle `0`); missing fields default to an empty query and limit `0`, which
+ * the old parser also accepted.
+ */
+public func crossChatMemoryNew(requestJson: String) -> CrossChatMemory?  {
+    return try!  FfiConverterOptionTypeCrossChatMemory.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_cross_chat_memory_new(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `crossChatMemoryPlan(requestJson)`: the stateless request tokenizer
+ * (`{"op":"tokenize","text":...,"filter":[...]}`); returns `{"tokens":[...]}`
+ * or `None` for an invalid op / missing `text` / malformed JSON.
+ */
+public func crossChatMemoryPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_cross_chat_memory_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
  * DeepSeek ZIP routing from the manifest/index texts and entry names.
  *
  * Request: `{manifestRaw?, indexRaw?, entries:[nonDirectoryNames]}`.
@@ -7747,6 +8942,109 @@ public func deepseekShareId(link: String) -> String?  {
 })
 }
 /**
+ * The old `apiImageDetect(bytes)`: file-header sniffing; returns the format
+ * name (`JPEG`, `PNG`, `GIF`, `WEBP`, `BMP`, `TIFF`, `HEIF`, `AVIF`,
+ * `UNKNOWN`).
+ */
+public func apiImageDetect(bytes: Data) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_image_detect(
+        FfiConverterData.lower(bytes),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `apiImageExceedsDimensionLimit(width, height)`: non-positive sides,
+ * a side over 4096 or more than 30,000,000 pixels (64-bit product).
+ */
+public func apiImageExceedsDimensionLimit(width: Int32, height: Int32) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_image_exceeds_dimension_limit(
+        FfiConverterInt32.lower(width),
+        FfiConverterInt32.lower(height),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `apiImageLegalMediaType(mime)`: trim + lowercase; only
+ * jpeg/png/gif/webp pass, otherwise `image/jpeg`.
+ */
+public func apiImageLegalMediaType(mime: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_image_legal_media_type(
+        FfiConverterString.lower(mime),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `apiImageMediaTypeOf(bytes, declared)`: MIME from the sniffed
+ * content, else the declared value when legal, else `image/jpeg`.
+ */
+public func apiImageMediaTypeOf(bytes: Data, declared: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_api_image_media_type_of(
+        FfiConverterData.lower(bytes),
+        FfiConverterString.lower(declared),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `imageHttpError(body)`: message from a JSON error body; `None`
+ * means the caller should use its HTTP-status fallback.
+ */
+public func imageHttpError(body: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_image_http_error(
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `imageModelListingPlan(adapter, base)`: model-listing endpoint and
+ * auth scheme for an image adapter. Invalid input / base URL returns `None`.
+ */
+public func imageModelListingPlan(adapter: String, base: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_image_model_listing_plan(
+        FfiConverterString.lower(adapter),
+        FfiConverterString.lower(base),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `imageRequestPlan(requestJson)`: protocol endpoint, auth, body
+ * template and token replacements. Invalid JSON / unknown kind / invalid
+ * Responses base URL return `None`.
+ */
+public func imageRequestPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_image_request_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `imageResponse(adapter, body)`: protocol-specific image selection,
+ * base64 decoding and MIME normalization. Invalid bodies / unknown adapters
+ * yield `ImageOutcome::Error("Invalid image response")`; it is never absent.
+ */
+public func imageResponse(adapter: String, body: String) -> ImageOutcome  {
+    return try!  FfiConverterTypeImageOutcome_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_image_response(
+        FfiConverterString.lower(adapter),
+        FfiConverterString.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
  * Plan one imported conversation.
  *
  * Request JSON:
@@ -7797,6 +9095,121 @@ public func planSessionImport(requestJson: String) -> String?  {
         uniffiCallStatus in
     uniffi_chat_core_ffi_fn_func_plan_session_import(
         FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Derive message-index entries from one camelCase request JSON:
+ * `{messages:[{id, role, content, deletedNavigation, attachments:[{isImage,
+ * name}]}], favoriteIds:[...], labels:{empty, attachments, image, file}}`.
+ *
+ * Returns `{entries:[{id, index, preview, favorited}]}`. Unknown fields are
+ * ignored; malformed JSON, non-object roots, missing/wrong-typed fields return
+ * `None`. Localized labels are substituted literally (non-recursive):
+ * `{count}` in `labels.attachments`, `{name}` in `labels.file`.
+ */
+public func messageIndexEntriesPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_message_index_entries_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Project outline rows (JSON array `[{heading, hidden, starred}]`) into
+ * visible jump targets (`[{index, starred}]`). Invalid input returns `None`.
+ */
+public func messageIndexOutlinePlan(rowsJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_message_index_outline_plan(
+        FfiConverterString.lower(rowsJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Plan a full-conversation duplicate ("Duplicate chat"): drop trashed /
+ * tombstoned messages (promoting their surviving descendants), rewire fresh
+ * ids / parent links / variant order / active path / version groups, remap
+ * compaction boundaries and compute the unique localized copy title.
+ * Malformed JSON, invalid or duplicate ids, exhausted id pools or an
+ * impossible title request return `None`.
+ */
+public func conversationDuplicatePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_conversation_duplicate_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `conversationForkPlan(requestJson)`: title + fresh parent links for
+ * a fork. Invalid requests (including a short `newMessageIds` batch) return
+ * `None`.
+ */
+public func conversationForkPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_conversation_fork_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `messageTrashPlanChange(requestJson)`: plan a restore or permanent
+ * purge. Invalid requests return `None`.
+ */
+public func messageTrashPlanChange(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_message_trash_plan_change(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `messageTrashPlanDelete(requestJson)`: trash-scope expansion plus
+ * compaction invalidation. Invalid requests / scopes return `None`.
+ */
+public func messageTrashPlanDelete(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_message_trash_plan_delete(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * The old `messageTreeQuery(requestJson)`: one JSON message-tree query
+ * (`ancestry`, `siblingCounts`, `siblingCountsOf`, `reachable`, `navigable`,
+ * `versionIds`, `descendantIds`, `deletionPlan`, `lastSibling`, `pathTo`,
+ * `forkLinks`). Invalid requests / unknown ops return `None`.
+ */
+public func messageTreeQuery(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_message_tree_query(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Compact index query behind the old `treeIndices(metadata, op)` JNI.
+ *
+ * `metadata_json` is the compact `[rows, selected]` JSON array of lightweight
+ * message rows. Ops: `0` active path, `1` active path for projection,
+ * `2..=4` deletion ids for `CURRENT_KEEP_BRANCHES` / `ALL_VERSIONS` /
+ * `CURRENT_AND_DESCENDANTS`. Returns indices into `rows`; malformed input or
+ * an unknown op returns `None` (the old JNI `null`).
+ */
+public func treeIndices(metadataJson: String, op: Int32) -> [Int32]?  {
+    return try!  FfiConverterOptionSequenceInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tree_indices(
+        FfiConverterString.lower(metadataJson),
+        FfiConverterInt32.lower(op),uniffiCallStatus
     )
 })
 }
@@ -8229,6 +9642,52 @@ public func requestBudgetVerdict(inputTokens: Int64, maxTokens: Int32?, contextW
 })
 }
 /**
+ * P2-5: whether the answer claims web search is off/disabled.
+ */
+public func searchClaimsIsOff(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_search_claims_is_off(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * P2-5: whether the answer explicitly denies having web-search capability.
+ */
+public func searchDeniesCapability(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_search_denies_capability(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * P2-5: at least one non-failed search block with results.
+ * `blocks_json` is `[{"type":"search_result","failed":false,"resultCount":1}, ...]`.
+ */
+public func searchHasSuccessfulWebSearch(blocksJson: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_search_has_successful_web_search(
+        FfiConverterString.lower(blocksJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * P2-5: locally generated withheld-search notice (marker or legacy prefixes).
+ */
+public func searchIsWithheldAnswer(content: String, stopReason: String?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_search_is_withheld_answer(
+        FfiConverterString.lower(content),
+        FfiConverterOptionString.lower(stopReason),uniffiCallStatus
+    )
+})
+}
+/**
  * Archive write plan. Request: `{exportedAt, conversationCount, messageCount,
  * presetCount, documentFileNames}`; response: `{manifest, entries}` with the
  * exact compact manifest text and the ZIP entry names in write order.
@@ -8424,774 +9883,6 @@ public func ownBackupSessionHeaderPlan(sessionJson: String) -> String?  {
         uniffiCallStatus in
     uniffi_chat_core_ffi_fn_func_own_backup_session_header_plan(
         FfiConverterString.lower(sessionJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Anthropic-compatible SSE `data` payload decoder (P0-6). The host keeps SSE
- * framing, the `data:` prefix and HTTP; this returns
- * `{"result":"events","events":[...]}`, `{"result":"done"}` (`message_stop` /
- * `[DONE]`) or `{"result":"ignore"}` (ping / malformed / unknown type).
- * `accept_image_tool` enables `tool_use` / `input_json_delta` forwarding as
- * `tool_call_delta` events. Malformed payloads are isolated, never thrown.
- */
-public func anthropicStreamDecodePayload(data: String, acceptImageTool: Bool) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_anthropic_stream_decode_payload(
-        FfiConverterString.lower(data),
-        FfiConverterBool.lower(acceptImageTool),uniffiCallStatus
-    )
-})
-}
-/**
- * Extract a readable message from a non-2xx Anthropic response body: JSON
- * `error.message` when non-blank, else the raw body truncated to 300 UTF-16
- * code units (blank input → `None`).
- */
-public func anthropicStreamErrorMessage(raw: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_anthropic_stream_error_message(
-        FfiConverterString.lower(raw),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `apiImageDetect(bytes)`: file-header sniffing; returns the format
- * name (`JPEG`, `PNG`, `GIF`, `WEBP`, `BMP`, `TIFF`, `HEIF`, `AVIF`,
- * `UNKNOWN`).
- */
-public func apiImageDetect(bytes: Data) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_api_image_detect(
-        FfiConverterData.lower(bytes),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `apiImageExceedsDimensionLimit(width, height)`: non-positive sides,
- * a side over 4096 or more than 30,000,000 pixels (64-bit product).
- */
-public func apiImageExceedsDimensionLimit(width: Int32, height: Int32) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_api_image_exceeds_dimension_limit(
-        FfiConverterInt32.lower(width),
-        FfiConverterInt32.lower(height),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `apiImageLegalMediaType(mime)`: trim + lowercase; only
- * jpeg/png/gif/webp pass, otherwise `image/jpeg`.
- */
-public func apiImageLegalMediaType(mime: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_api_image_legal_media_type(
-        FfiConverterString.lower(mime),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `apiImageMediaTypeOf(bytes, declared)`: MIME from the sniffed
- * content, else the declared value when legal, else `image/jpeg`.
- */
-public func apiImageMediaTypeOf(bytes: Data, declared: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_api_image_media_type_of(
-        FfiConverterData.lower(bytes),
-        FfiConverterString.lower(declared),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `backupFreshCompactionRefs(newId, refsJson)`: remap compaction ids
- * and `throughMessageId` to `<newId>#<oldId>`. Invalid JSON returns `None`.
- */
-public func backupFreshCompactionRefs(newId: String, refsJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_backup_fresh_compaction_refs(
-        FfiConverterString.lower(newId),
-        FfiConverterString.lower(refsJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `backupFreshMessageRefs(newId, refsJson)`: remap message ids,
- * parent ids and version groups to `<newId>#<oldId>` (blank stays blank,
- * absent `versionGroup` stays `null`). Invalid JSON returns `None`.
- */
-public func backupFreshMessageRefs(newId: String, refsJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_backup_fresh_message_refs(
-        FfiConverterString.lower(newId),
-        FfiConverterString.lower(refsJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `backupUniqueCopyTitle(candidatesJson, takenJson)`: first candidate
- * not present in `taken`. Both arguments are JSON string arrays; malformed
- * JSON or no free candidate returns `None`.
- */
-public func backupUniqueCopyTitle(candidatesJson: String, takenJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_backup_unique_copy_title(
-        FfiConverterString.lower(candidatesJson),
-        FfiConverterString.lower(takenJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `chatboxImageKeys(sessionJson)`: unique image storage keys in
- * first-seen order. Malformed sessions yield `[]`.
- */
-public func chatboxImageKeys(sessionJson: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_image_keys(
-        FfiConverterString.lower(sessionJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `chatboxIndexResources(manifestJson)`: `storageKey -> {path, mime}`
- * index of `kind == "image"` resources. Malformed manifests yield `{}`.
- */
-public func chatboxIndexResources(manifestJson: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_index_resources(
-        FfiConverterString.lower(manifestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `chatboxParseCopilots(manifestJson, now)`: map Chatbox copilots to
- * preset JSON rows. Malformed manifests yield `[]`.
- */
-public func chatboxParseCopilots(manifestJson: String, now: Int64) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_parse_copilots(
-        FfiConverterString.lower(manifestJson),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `chatboxParseSession(sessionJson, now)`: normalize one Chatbox
- * session into its import plan JSON. Invalid JSON / non-object root returns
- * `None`; a valid session with no messages yields an empty message list.
- */
-public func chatboxParseSession(sessionJson: String, now: Int64) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_parse_session(
-        FfiConverterString.lower(sessionJson),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-})
-}
-/**
- * Chatbox backup ZIP layout plan (P0-4): manifest routing (`mode: "v3"|"v2"`,
- * `supported`, version/layout labels for the unsupported error), entry
- * classification (config files, `resources/\*` binaries, `sessions/\*.jsonl`
- * V3 entries with URL percent-decoded `hintId`s, V2 `sessions/\**\/\*.json`
- * entries, unknown files).
- *
- * Request: `{manifest: {...}, entries: [non-directory entry names in ZIP order]}`.
- */
-public func chatboxPlanArchive(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_plan_archive(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Chatbox V2 → V3-shaped mapped session plan (P0-4). Resolves the session id
- * and message ids (name-based UUID fallbacks), builds the linear parent chain
- * (`parentId`/`variantIndex: 0`/`active: true`), computes `createdAt`/`updatedAt`
- * over the kept messages, returns `title: null` when the host should use its
- * localized fallback title (raw `name` is preserved for EMPTY failure rows),
- * and reports `missingImageCount` for unresolved image references.
- *
- * `available_image_keys_json` is the JSON string array of storage keys the
- * host actually resolved to attachments; pure-image messages are kept only
- * when at least one of their keys is available (the old Kotlin "resolve
- * attachments, then drop empty messages" rule). Malformed session JSON, a
- * non-object root or a malformed available-keys list returns `None`.
- */
-public func chatboxPlanSession(sessionJson: String, availableImageKeysJson: String, now: Int64) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_plan_session(
-        FfiConverterString.lower(sessionJson),
-        FfiConverterString.lower(availableImageKeysJson),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-})
-}
-/**
- * Resolve resource `path` values from `resources.jsonl` / the V2 manifest to
- * actual ZIP entry names (P0-4). Exact name first (existing behavior), then
- * tolerant `file:` URL / percent-encoded / separator normalization, longest
- * `/`-boundary suffix match, and ASCII case-insensitive variants.
- *
- * Request: `{entries: [non-directory entry names], resources: [{id, path}]}`.
- * Response: `{resolved: {id: {entry: string|null, matchedBy: string|null}}}`.
- */
-public func chatboxResolveResources(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_resolve_resources(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Chatbox V3 (`resources.jsonl`) → `resourceId -> { path, mime }` index JSON.
- * Malformed lines / non-resource rows are skipped; invalid input yields `{}`.
- */
-public func chatboxV3IndexResources(resourcesJsonl: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_v3_index_resources(
-        FfiConverterString.lower(resourcesJsonl),uniffiCallStatus
-    )
-})
-}
-/**
- * Chatbox V3 (`copilots.json`) → preset JSON rows using the shared V2 rule
- * set. Malformed input yields `[]`.
- */
-public func chatboxV3ParseCopilots(copilotsJson: String, now: Int64) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_v3_parse_copilots(
-        FfiConverterString.lower(copilotsJson),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-})
-}
-/**
- * Chatbox V3 (`sessions/<id>.jsonl`) → import-plan JSON. The plan carries the
- * active/historical threads, branch variants, roles, content, reasoning, image
- * keys, title/timestamps/provider/model. `resource_index_json` is the output
- * of [`chatbox_v3_index_resources`]; `hint_id` is the file-name-derived id used
- * only when the session header has no id. Invalid input yields `None`.
- */
-public func chatboxV3ParseSession(sessionJsonl: String, resourceIndexJson: String, hintId: String, now: Int64) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_chatbox_v3_parse_session(
-        FfiConverterString.lower(sessionJsonl),
-        FfiConverterString.lower(resourceIndexJson),
-        FfiConverterString.lower(hintId),
-        FfiConverterInt64.lower(now),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `compactionBatchNew(requestJson)`: create a batch session from the
- * checkpoint/context-window/system/budget JSON. Invalid input (including
- * non-positive windows, missing chunk sizes or a negative offset) returns
- * `None`, which was the old handle `0`.
- */
-public func compactionBatchNew(requestJson: String) -> CompactionBatch?  {
-    return try!  FfiConverterOptionTypeCompactionBatch.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_compaction_batch_new(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `compactionPlan(requestJson)`: `candidates`, `cutIndex`,
- * `summaryReduced`, `classify`, `fittingPrefix` or `messageSegments`.
- * Invalid requests / unknown ops return `None`.
- */
-public func compactionPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_compaction_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Recompute the derived context-stats fields from a completed base snapshot
- * (`usedTokens`, `windowTokens`, `usagePromptTokens`, `usageCacheHitTokens`,
- * `breakdown`, `memoryReserveTokens`, `autoCompactReserveTokens`, optional
- * `baseWarningRatio` / `baseDangerRatio`). Used once after snapshot restore
- * and by the host `ContextStats` adapter for directly constructed models.
- * Malformed JSON / unknown segment kinds return `None`.
- */
-public func contextStatsDerive(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_context_stats_derive(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Plan the complete context-usage statistics from the weights/counts the host
- * collected (message/tool/attachment/runtime/memory inputs, usage aggregates
- * and the cached message weights). Rust owns the system/preset split
- * subtraction, twelfths rounding, the per-message 8-token overhead, bucket
- * order, `usedTokens` reconciliation, auto-compaction reserve/threshold/
- * remaining, warning/danger ratios, free space, segment list, grouped
- * breakdown and cumulative cache-hit ratio.
- *
- * The result is the flat camelCase `ContextStats` JSON expected by the host
- * snapshot plus the derived fields (`ratio`, `percent`,
- * `autoCompactThresholdTokens`, `autoCompactRemainingTokens`,
- * `warningRatio`, `dangerRatio`, `freeTokens`, `segments` with `used`,
- * `usageCacheHitRatio`, `groups`). Malformed JSON, a non-object root or a
- * wrong field type returns `None`; missing fields default to zero/false
- * (except the 100 threshold sentinel and the 0.6 / 0.9 base ratios).
- */
-public func contextStatsPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_context_stats_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Enabled preset contents, their `"\n\n"` join and the composed system prompt
- * (presets → trimmed conversation prompt → ban-English prohibition). This is
- * the single system/preset split rule shared by request assembly, the prompt
- * preview and the context breakdown.
- *
- * Request shape: `{presets:[{id,content}], enabledPresetIds:[...],
- * systemPrompt, banEnglishThinking}`. A legacy `banEnglishPrompt` field is
- * ignored: the canonical ban-English prompt lives in Rust
- * (`prompt_assembly::BAN_ENGLISH_THINKING_PROMPT`, P0-5). The result is
- * `{presetContents, presetPromptText, composedSystemPrompt, banEnglishPrompt}`.
- */
-public func contextSystemPresetPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_context_system_preset_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Plan a full-conversation duplicate ("Duplicate chat"): drop trashed /
- * tombstoned messages (promoting their surviving descendants), rewire fresh
- * ids / parent links / variant order / active path / version groups, remap
- * compaction boundaries and compute the unique localized copy title.
- * Malformed JSON, invalid or duplicate ids, exhausted id pools or an
- * impossible title request return `None`.
- */
-public func conversationDuplicatePlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_conversation_duplicate_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `conversationForkPlan(requestJson)`: title + fresh parent links for
- * a fork. Invalid requests (including a short `newMessageIds` batch) return
- * `None`.
- */
-public func conversationForkPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_conversation_fork_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `crossChatMemoryNew(requestJson)`: create a retrieval session from
- * `{"query": ..., "limit": ...}`. Invalid JSON returns `None` (the old
- * handle `0`); missing fields default to an empty query and limit `0`, which
- * the old parser also accepted.
- */
-public func crossChatMemoryNew(requestJson: String) -> CrossChatMemory?  {
-    return try!  FfiConverterOptionTypeCrossChatMemory.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_cross_chat_memory_new(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `crossChatMemoryPlan(requestJson)`: the stateless request tokenizer
- * (`{"op":"tokenize","text":...,"filter":[...]}`); returns `{"tokens":[...]}`
- * or `None` for an invalid op / missing `text` / malformed JSON.
- */
-public func crossChatMemoryPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_cross_chat_memory_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `decodePayload(data)`: decode one OpenAI-compatible SSE `data`
- * payload into the compact JSON array of tagged events. Malformed frames
- * yield `Some("[]")`; `[DONE]` yields the `finished` event.
- */
-public func decodePayload(data: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_decode_payload(
-        FfiConverterString.lower(data),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `favoriteDecodeNames(raw)`: JSON string array of attachment names;
- * blank / malformed / non-string entries degrade to `[]`.
- */
-public func favoriteDecodeNames(raw: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_favorite_decode_names(
-        FfiConverterString.lower(raw),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `favoriteEncodeNames(namesJson)`: canonical JSON of a non-empty
- * string array; empty array, malformed JSON or wrong entries return `None`.
- */
-public func favoriteEncodeNames(namesJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_favorite_encode_names(
-        FfiConverterString.lower(namesJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `favoriteNormalizeName(raw)`: trim, reject blank or more than 20
- * UTF-16 units. Returns `None` for an invalid folder name.
- */
-public func favoriteNormalizeName(raw: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_favorite_normalize_name(
-        FfiConverterString.lower(raw),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `favoritePreview(text)`: whitespace-collapsed, 280-UTF-16-unit
- * preview. Never `None` (the old JNI returned `null` only for a null string).
- */
-public func favoritePreview(text: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_favorite_preview(
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `imageHttpError(body)`: message from a JSON error body; `None`
- * means the caller should use its HTTP-status fallback.
- */
-public func imageHttpError(body: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_image_http_error(
-        FfiConverterString.lower(body),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `imageModelListingPlan(adapter, base)`: model-listing endpoint and
- * auth scheme for an image adapter. Invalid input / base URL returns `None`.
- */
-public func imageModelListingPlan(adapter: String, base: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_image_model_listing_plan(
-        FfiConverterString.lower(adapter),
-        FfiConverterString.lower(base),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `imageRequestPlan(requestJson)`: protocol endpoint, auth, body
- * template and token replacements. Invalid JSON / unknown kind / invalid
- * Responses base URL return `None`.
- */
-public func imageRequestPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_image_request_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `imageResponse(adapter, body)`: protocol-specific image selection,
- * base64 decoding and MIME normalization. Invalid bodies / unknown adapters
- * yield `ImageOutcome::Error("Invalid image response")`; it is never absent.
- */
-public func imageResponse(adapter: String, body: String) -> ImageOutcome  {
-    return try!  FfiConverterTypeImageOutcome_lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_image_response(
-        FfiConverterString.lower(adapter),
-        FfiConverterString.lower(body),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `messageTrashPlanChange(requestJson)`: plan a restore or permanent
- * purge. Invalid requests return `None`.
- */
-public func messageTrashPlanChange(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_message_trash_plan_change(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `messageTrashPlanDelete(requestJson)`: trash-scope expansion plus
- * compaction invalidation. Invalid requests / scopes return `None`.
- */
-public func messageTrashPlanDelete(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_message_trash_plan_delete(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `messageTreeQuery(requestJson)`: one JSON message-tree query
- * (`ancestry`, `siblingCounts`, `siblingCountsOf`, `reachable`, `navigable`,
- * `versionIds`, `descendantIds`, `deletionPlan`, `lastSibling`, `pathTo`,
- * `forkLinks`). Invalid requests / unknown ops return `None`.
- */
-public func messageTreeQuery(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_message_tree_query(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `presetReconcileFingerprint(name, content)`: lowercase SHA-256 hex
- * of `name\ncontent`.
- */
-public func presetReconcileFingerprint(name: String, content: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_preset_reconcile_fingerprint(
-        FfiConverterString.lower(name),
-        FfiConverterString.lower(content),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `presetReconcilePlan(requestJson)`: built-in preset upserts and
- * retired deletes. Invalid requests / missing `now` return `None`.
- */
-public func presetReconcilePlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_preset_reconcile_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Per-turn OpenAI/Responses app instructions and insertion index (P0-5).
- *
- * Request shape (camelCase): `{roles:[...], independentWeb,
- * webToolCompleted, imageToolCompleted, agentStateInstruction,
- * generateImageTool, serverSearchEnabled, automaticSearch, turnContextNote}`.
- * Result: `{instructions:[...], insertIndex}`. Instructions are returned in
- * the fixed prompt order and inserted before the latest user message (end
- * when there is none). The instruction texts come from `tool_definitions`.
- */
-public func promptInstructionsPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_prompt_instructions_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Prompt and request assembly rules (P0-5): system blocks for OpenAI/Responses,
- * the single Anthropic system string (legacy newline layout preserved),
- * outgoing message filtering + cross-chat memory injection, the memory
- * target/prefix for the Anthropic path, and the tail-note flag branch.
- *
- * Request shape (camelCase): `{protocol:"ANTHROPIC"|"OPENAI"|
- * "OPENAI_RESPONSES", presets, enabledPresetIds, systemPrompt,
- * banEnglishThinking, headContext, modelSwitchContext?, recapIntro, summary?,
- * research, officialDeepSeek, memoryText, messages:[{id, role, content,
- * sendable, hasAttachments}]}`.
- * Result: `{protocol, presetContents, presetPromptText,
- * composedSystemPrompt, banEnglishPrompt, systemBlocks:[{role, kind, text}],
- * anthropicSystem, messages:[{id, role, text, hasAttachments}], hasUser,
- * memoryMessageId, memoryPrefix, tailNote:{includeDate, includeWeekday,
- * dateFromReminder}}`. Malformed JSON, non-object roots, wrong field types
- * and unknown protocols return `None`.
- */
-public func promptPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_prompt_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `renderRanges(source)`: Markdown block boundaries as UTF-16
- * code-unit `[start, end, ...]` pairs for the host's inline Markdown engine.
- * Empty/blank input yields an empty list.
- */
-public func renderRanges(source: String) -> [Int32]  {
-    return try!  FfiConverterSequenceInt32.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_render_ranges(
-        FfiConverterString.lower(source),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `repositoryDraftForStorage(text, maxChars)`: empty text deletes the
- * draft (`None`); otherwise keep at most `max(0, maxChars)` UTF-16 units,
- * never splitting a surrogate pair.
- */
-public func repositoryDraftForStorage(text: String, maxChars: Int32) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_repository_draft_for_storage(
-        FfiConverterString.lower(text),
-        FfiConverterInt32.lower(maxChars),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `repositoryTitleForStorage(title)`: trimmed title, or `None` when
- * blank.
- */
-public func repositoryTitleForStorage(title: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_repository_title_for_storage(
-        FfiConverterString.lower(title),uniffiCallStatus
-    )
-})
-}
-/**
- * `TokenEstimate.fromWeight(weight)`: round accumulated twelfths-of-a-token
- * weights into whole tokens (`0` stays `0`, a non-zero weight is at least `1`,
- * halfway values round up exactly like Kotlin `roundToInt`).
- */
-public func tokenEstimateFromWeight(weight: Int64) -> Int32  {
-    return try!  FfiConverterInt32.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_token_estimate_from_weight(
-        FfiConverterInt64.lower(weight),uniffiCallStatus
-    )
-})
-}
-/**
- * The old `tokenWeight(text)`: twelfths-of-a-token weight over UTF-16 code
- * units (Kotlin `String.length` semantics; non-BMP characters count as two
- * non-CJK units). Never negative.
- */
-public func tokenWeight(text: String) -> Int64  {
-    return try!  FfiConverterInt64.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_token_weight(
-        FfiConverterString.lower(text),uniffiCallStatus
-    )
-})
-}
-/**
- * Shared tool contract table (P0-6): wire names (`simplechat_independent_*`,
- * `generate_image`, `deepseek_*`), all English instruction strings (image
- * tool, server search, web target/tool/answer, image answer, text-only
- * recovery), the image tool definition (name/description/schema in the
- * original key order), both independent web tool definitions and the
- * `clientToolNames` list. Request shape is `{}`; malformed / non-object JSON
- * returns `None`.
- */
-public func toolDefinitionsPlan(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_tool_definitions_plan(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Per-turn runtime tool-state instruction (formerly Kotlin
- * `agentCapabilityInstruction`), from
- * `{webConfigured, webEnabled, webFetchEnabled, imageConfigured, imageExposed,
- * webSwitchOn, webBudgetExhausted}`. All flags default to `false`; malformed /
- * non-object JSON returns `None`.
- */
-public func toolRuntimeInstruction(requestJson: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_tool_runtime_instruction(
-        FfiConverterString.lower(requestJson),uniffiCallStatus
-    )
-})
-}
-/**
- * Select the independent web tool definitions for the current turn: disabled
- * → `[]`; otherwise search (when `search`) and fetch (when `fetch`), in the
- * original table order.
- */
-public func toolWebTools(enabled: Bool, fetch: Bool, search: Bool) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_tool_web_tools(
-        FfiConverterBool.lower(enabled),
-        FfiConverterBool.lower(fetch),
-        FfiConverterBool.lower(search),uniffiCallStatus
-    )
-})
-}
-/**
- * Compact index query behind the old `treeIndices(metadata, op)` JNI.
- *
- * `metadata_json` is the compact `[rows, selected]` JSON array of lightweight
- * message rows. Ops: `0` active path, `1` active path for projection,
- * `2..=4` deletion ids for `CURRENT_KEEP_BRANCHES` / `ALL_VERSIONS` /
- * `CURRENT_AND_DESCENDANTS`. Returns indices into `rows`; malformed input or
- * an unknown op returns `None` (the old JNI `null`).
- */
-public func treeIndices(metadataJson: String, op: Int32) -> [Int32]?  {
-    return try!  FfiConverterOptionSequenceInt32.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_chat_core_ffi_fn_func_tree_indices(
-        FfiConverterString.lower(metadataJson),
-        FfiConverterInt32.lower(op),uniffiCallStatus
     )
 })
 }
@@ -9677,6 +10368,24 @@ public func syncPlan(requestJson: String) -> String?  {
 })
 }
 /**
+ * P2-7: index of the first message that is the completed live assistant reply
+ * eligible for auto read-aloud. `messages_json` is
+ * `[{id, role, status, content}, ...]`; playback/lifecycle stays on the host.
+ */
+public func autoReadReplyIndex(eventConversationId: String, messageId: String, currentConversationId: String?, enabled: Bool, available: Bool, messagesJson: String) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_auto_read_reply_index(
+        FfiConverterString.lower(eventConversationId),
+        FfiConverterString.lower(messageId),
+        FfiConverterOptionString.lower(currentConversationId),
+        FfiConverterBool.lower(enabled),
+        FfiConverterBool.lower(available),
+        FfiConverterString.lower(messagesJson),uniffiCallStatus
+    )
+})
+}
+/**
  * Maximum drain wait in ms for `remaining_frames` at 24 kHz plus 1s slack.
  *
  * Truncating division is intentional: `drain_budget_ms(-5) == 1000`.
@@ -9867,6 +10576,13 @@ public func voiceSpeechPayload(adapter: String, text: String, voiceName: String,
         FfiConverterString.lower(text),
         FfiConverterString.lower(voiceName),
         FfiConverterString.lower(model),uniffiCallStatus
+    )
+})
+}
+public func presetCatalogDefaults() -> PresetCatalogDefaults  {
+    return try!  FfiConverterTypePresetCatalogDefaults_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_preset_catalog_defaults(uniffiCallStatus
     )
 })
 }
@@ -10166,6 +10882,19 @@ public func settingsModelIdsEncode(ids: [String]) -> String  {
     )
 })
 }
+/**
+ * P1-5: default name for a newly created API profile (`base`, `base 2`, ...;
+ * first free suffix, collisions compared after trimming).
+ */
+public func settingsUniqueProfileName(base: String, existing: [String]) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_settings_unique_profile_name(
+        FfiConverterString.lower(base),
+        FfiConverterSequenceString.lower(existing),uniffiCallStatus
+    )
+})
+}
 public func shouldAnimateThinkingExpand(charCount: Int32, contentHeightPx: Int32, viewportHeightPx: Int32) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
         uniffiCallStatus in
@@ -10304,6 +11033,138 @@ public func sharePlainText(requestJson: String) -> String?  {
 })
 }
 /**
+ * TTS utterance chunks under the engine limit (rules in
+ * `text_layout::speech_chunks`). Every character and surrogate pair is kept;
+ * cuts are plain hard cuts (no newline preference) that back off one unit
+ * when they would split a pair. `maxChars < 2` → `InvalidMaxChars`; empty
+ * text → `[]`.
+ *
+ * The export is named `speech_text_chunks` (not `speech_chunks`) so the old
+ * Kotlin `speechChunks` symbol is retired everywhere; the shared-rule guard's
+ * exact `speechChunks` probe then reports Rust ownership with no Kotlin
+ * leftover. The rule itself is still `chat_runtime::text_layout::speech_chunks`.
+ */
+public func speechTextChunks(text: String, maxChars: Int32)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeTextLayoutError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_speech_text_chunks(
+        FfiConverterString.lower(text),
+        FfiConverterInt32.lower(maxChars),uniffiCallStatus
+    )
+})
+}
+/**
+ * Old `textChunks(text, maxChars)`: split long text into pieces that stack as
+ * separate `Text` nodes. Prefers the last newline in the window (only the
+ * first newline of a run is consumed), otherwise hard-cuts at `maxChars`
+ * UTF-16 units; hard cuts never tear a surrogate pair. `maxChars < 2` →
+ * `InvalidMaxChars` (checked even for empty text). Empty text → `[]`.
+ */
+public func textChunks(text: String, maxChars: Int32)throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeTextLayoutError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_text_chunks(
+        FfiConverterString.lower(text),
+        FfiConverterInt32.lower(maxChars),uniffiCallStatus
+    )
+})
+}
+/**
+ * Anthropic-compatible SSE `data` payload decoder (P0-6). The host keeps SSE
+ * framing, the `data:` prefix and HTTP; this returns
+ * `{"result":"events","events":[...]}`, `{"result":"done"}` (`message_stop` /
+ * `[DONE]`) or `{"result":"ignore"}` (ping / malformed / unknown type).
+ * `accept_image_tool` enables `tool_use` / `input_json_delta` forwarding as
+ * `tool_call_delta` events. Malformed payloads are isolated, never thrown.
+ */
+public func anthropicStreamDecodePayload(data: String, acceptImageTool: Bool) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_anthropic_stream_decode_payload(
+        FfiConverterString.lower(data),
+        FfiConverterBool.lower(acceptImageTool),uniffiCallStatus
+    )
+})
+}
+/**
+ * Extract a readable message from a non-2xx Anthropic response body: JSON
+ * `error.message` when non-blank, else the raw body truncated to 300 UTF-16
+ * code units (blank input → `None`).
+ */
+public func anthropicStreamErrorMessage(raw: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_anthropic_stream_error_message(
+        FfiConverterString.lower(raw),uniffiCallStatus
+    )
+})
+}
+/**
+ * Shared tool contract table (P0-6): wire names (`simplechat_independent_*`,
+ * `generate_image`, `deepseek_*`), all English instruction strings (image
+ * tool, server search, web target/tool/answer, image answer, text-only
+ * recovery), the image tool definition (name/description/schema in the
+ * original key order), both independent web tool definitions and the
+ * `clientToolNames` list. Request shape is `{}`; malformed / non-object JSON
+ * returns `None`.
+ */
+public func toolDefinitionsPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_definitions_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Per-turn runtime tool-state instruction (formerly Kotlin
+ * `agentCapabilityInstruction`), from
+ * `{webConfigured, webEnabled, webFetchEnabled, imageConfigured, imageExposed,
+ * webSwitchOn, webBudgetExhausted}`. All flags default to `false`; malformed /
+ * non-object JSON returns `None`.
+ */
+public func toolRuntimeInstruction(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_runtime_instruction(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Select the independent web tool definitions for the current turn: disabled
+ * → `[]`; otherwise search (when `search`) and fetch (when `fetch`), in the
+ * original table order.
+ */
+public func toolWebTools(enabled: Bool, fetch: Bool, search: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_tool_web_tools(
+        FfiConverterBool.lower(enabled),
+        FfiConverterBool.lower(fetch),
+        FfiConverterBool.lower(search),uniffiCallStatus
+    )
+})
+}
+/**
+ * P2-4: whether the last reply on the active path can be continued. Inputs are
+ * the host's wire enum names (`role`, `status`) and serialized reply-block
+ * kinds (e.g. `text`, `thinking`, `tool_use`, `search_result`).
+ */
+public func continuePolicyCanContinue(isLastOnPath: Bool, role: String, streaming: Bool, timelineKinds: [String], status: String, stopReason: String?) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_continue_policy_can_continue(
+        FfiConverterBool.lower(isLastOnPath),
+        FfiConverterString.lower(role),
+        FfiConverterBool.lower(streaming),
+        FfiConverterSequenceString.lower(timelineKinds),
+        FfiConverterString.lower(status),
+        FfiConverterOptionString.lower(stopReason),uniffiCallStatus
+    )
+})
+}
+/**
  * Canonicalize one public page URL (`SearchAugmentation.publicPage`).
  *
  * Exported as `publicUrl` so the Kotlin production source no longer mentions
@@ -10362,6 +11223,117 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_parse_model_listing() != 47919) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_backup_fresh_compaction_refs() != 60954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_backup_fresh_message_refs() != 33115) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_backup_unique_copy_title() != 22722) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_favorite_decode_names() != 60777) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_favorite_encode_names() != 16130) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_favorite_normalize_name() != 59505) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_favorite_preview() != 6235) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_preset_reconcile_fingerprint() != 63991) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_preset_reconcile_plan() != 32376) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_repository_draft_for_storage() != 22984) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_repository_title_for_storage() != 6018) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chat_deletion_message_ids_response() != 34334) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chat_message_list_entries_response() != 5970) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chat_share_group_available() != 43771) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chat_share_groups_response() != 62066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chat_single_message_groups_response() != 22088) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_image_keys() != 235) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_index_resources() != 8844) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_parse_copilots() != 34076) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_parse_session() != 14585) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_plan_archive() != 21082) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_plan_session() != 8998) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_resolve_resources() != 49031) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_index_resources() != 18810) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_parse_copilots() != 47384) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_parse_session() != 2753) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_compaction_batch_new() != 22013) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_compaction_plan() != 8444) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_context_stats_derive() != 58604) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_context_stats_plan() != 17330) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_context_system_preset_plan() != 61423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_decode_payload() != 24061) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_prompt_instructions_plan() != 36102) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_prompt_plan() != 36156) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_render_ranges() != 54140) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_token_estimate_from_weight() != 36007) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_token_weight() != 34532) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_anthropic_content_plan() != 62652) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10375,6 +11347,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_attachment_token_summary() != 31504) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_conversation_create_plan() != 23269) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_generated_image_head_context() != 24496) {
@@ -10455,6 +11430,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_user_content_json() != 39616) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_cross_chat_memory_new() != 34727) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_cross_chat_memory_plan() != 58112) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_deepseek_archive_plan() != 61064) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10467,7 +11448,55 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_deepseek_share_id() != 57316) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_api_image_detect() != 29629) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_image_exceeds_dimension_limit() != 40764) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_image_legal_media_type() != 58511) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_api_image_media_type_of() != 27948) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_image_http_error() != 62440) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_image_model_listing_plan() != 10803) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_image_request_plan() != 10589) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_image_response() != 24153) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_plan_session_import() != 24293) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_message_index_entries_plan() != 32268) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_message_index_outline_plan() != 21945) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_conversation_duplicate_plan() != 20834) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_conversation_fork_plan() != 29482) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_message_trash_plan_change() != 29010) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_message_trash_plan_delete() != 44302) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_message_tree_query() != 52145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tree_indices() != 61075) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_clamp_output_tokens() != 7155) {
@@ -10563,6 +11592,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_request_budget_verdict() != 27743) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_search_claims_is_off() != 22263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_search_denies_capability() != 60147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_search_has_successful_web_search() != 11302) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_search_is_withheld_answer() != 30121) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_own_backup_archive_plan() != 2117) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10606,165 +11647,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_own_backup_session_header_plan() != 36941) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_decode_payload() != 5795) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_error_message() != 56417) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_api_image_detect() != 57570) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_api_image_exceeds_dimension_limit() != 5150) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_api_image_legal_media_type() != 49906) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_api_image_media_type_of() != 13017) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_backup_fresh_compaction_refs() != 22987) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_backup_fresh_message_refs() != 2177) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_backup_unique_copy_title() != 61926) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_image_keys() != 46364) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_index_resources() != 46076) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_parse_copilots() != 61137) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_parse_session() != 255) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_plan_archive() != 52192) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_plan_session() != 58483) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_resolve_resources() != 38631) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_index_resources() != 5201) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_parse_copilots() != 9501) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_chatbox_v3_parse_session() != 56790) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_compaction_batch_new() != 25359) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_compaction_plan() != 36238) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_context_stats_derive() != 5961) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_context_stats_plan() != 2535) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_context_system_preset_plan() != 19403) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_conversation_duplicate_plan() != 16480) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_conversation_fork_plan() != 25529) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_cross_chat_memory_new() != 20901) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_cross_chat_memory_plan() != 25409) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_decode_payload() != 32989) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_favorite_decode_names() != 62787) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_favorite_encode_names() != 30087) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_favorite_normalize_name() != 55790) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_favorite_preview() != 11465) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_image_http_error() != 44328) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_image_model_listing_plan() != 33406) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_image_request_plan() != 29363) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_image_response() != 40191) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_message_trash_plan_change() != 40300) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_message_trash_plan_delete() != 31713) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_message_tree_query() != 52455) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_preset_reconcile_fingerprint() != 60512) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_preset_reconcile_plan() != 60064) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_prompt_instructions_plan() != 40500) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_prompt_plan() != 27272) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_render_ranges() != 39643) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_repository_draft_for_storage() != 1804) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_repository_title_for_storage() != 32994) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_token_estimate_from_weight() != 43062) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_token_weight() != 5773) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_tool_definitions_plan() != 10405) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_tool_runtime_instruction() != 47482) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_tool_web_tools() != 34600) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_func_tree_indices() != 2414) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_chat_agent_session_dispatch() != 6796) {
@@ -10866,6 +11748,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_sync_plan() != 62593) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_auto_read_reply_index() != 53793) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_speech_drain_budget_ms() != 32384) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10909,6 +11794,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_voice_speech_payload() != 18683) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_preset_catalog_defaults() != 27343) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_agent_search_route_resolve() != 48643) {
@@ -11001,6 +11889,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_settings_model_ids_encode() != 8056) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_settings_unique_profile_name() != 55909) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_should_animate_thinking_expand() != 9285) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11040,6 +11931,30 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_share_plain_text() != 44515) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_speech_text_chunks() != 63435) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_text_chunks() != 51830) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_decode_payload() != 18274) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_anthropic_stream_error_message() != 17681) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_definitions_plan() != 10435) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_runtime_instruction() != 51159) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_tool_web_tools() != 65196) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_continue_policy_can_continue() != 45258) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_public_url() != 27155) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11047,6 +11962,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_web_candidate_urls() != 30202) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_compactionbatch_call() != 23255) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_compactionbatch_free() != 54988) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_active_conversation() != 38781) {
@@ -11097,6 +12018,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn() != 22507) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_method_crosschatmemory_call() != 27526) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_crosschatmemory_free() != 26328) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_feed() != 24301) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11113,18 +12040,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_finish() != 57484) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_compactionbatch_call() != 48847) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_compactionbatch_free() != 49703) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_crosschatmemory_call() != 63556) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_chat_core_ffi_checksum_method_crosschatmemory_free() != 64474) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_method_speechpcmgate_finish() != 49403) {
@@ -11163,6 +12078,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_method_settingscore_stored_snapshot() != 42498) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_method_textchunkssession_advance() != 31982) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new() != 29259) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11185,6 +12103,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_constructor_settingscore_new() != 45775) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_constructor_textchunkssession_new() != 6696) {
         return InitializationResult.apiChecksumMismatch
     }
 

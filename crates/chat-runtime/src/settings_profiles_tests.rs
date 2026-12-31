@@ -150,3 +150,40 @@ fn legacy_seed_migration_only_keeps_onboarding_for_installs_with_settings() {
     assert_eq!(declined["onboarding_complete"], json!(false));
     assert_eq!(declined["active_api_profile"], json!("legacy"));
 }
+
+#[test]
+fn unique_profile_name_reuses_the_first_free_numbered_suffix() {
+    let names = |values: &[&str]| values.iter().map(|value| value.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        unique_profile_name("新配置", &names(&["DeepSeek 官方", "Fixture tool profile"])),
+        "新配置"
+    );
+    assert_eq!(unique_profile_name("New profile", &[]), "New profile");
+    assert_eq!(
+        unique_profile_name("新配置", &names(&["新配置", "DeepSeek 官方"])),
+        "新配置 2"
+    );
+    // Only the first gap is reused: base 2 is free even though base 3 exists.
+    assert_eq!(
+        unique_profile_name("新配置", &names(&["新配置", "新配置 3"])),
+        "新配置 2"
+    );
+    assert_eq!(
+        unique_profile_name("新配置", &names(&["新配置", "新配置 2"])),
+        "新配置 3"
+    );
+    assert_eq!(
+        unique_profile_name("New profile", &names(&["New profile", "New profile 2", "New profile 3"])),
+        "New profile 4"
+    );
+    // Surrounding whitespace hides neither side of a collision; a free base is trimmed.
+    assert_eq!(unique_profile_name("新配置", &names(&["  新配置  "])), "新配置 2");
+    assert_eq!(unique_profile_name("  新配置  ", &names(&["DeepSeek 官方"])), "新配置");
+    // Whitespace-only base stays verbatim when that exact stem is untaken.
+    assert_eq!(unique_profile_name("   ", &names(&["新配置"])), "   ");
+    // A user-renamed suffix is an ordinary taken name.
+    assert_eq!(
+        unique_profile_name("新配置", &names(&["新配置", "新配置 2", "新配置 3"])),
+        "新配置 4"
+    );
+}

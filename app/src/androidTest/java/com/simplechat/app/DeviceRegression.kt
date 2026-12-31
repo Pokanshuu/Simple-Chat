@@ -64,6 +64,7 @@ class DeviceRegression : Instrumentation() {
     private var promptPrefixTests = false
     private var pathScrollTests = false
     private var uniffiSmoke = false
+    private var rippleTests = false
     override fun onCreate(arguments: Bundle?) {
         ui20Tests = arguments?.getString("ui20") == "true"
         appearanceMatrix = arguments?.getString("appearanceMatrix") == "true"
@@ -109,6 +110,7 @@ class DeviceRegression : Instrumentation() {
         promptPrefixTests = arguments?.getString("promptPrefix") == "true"
         pathScrollTests = arguments?.getString("pathScroll") == "true"
         uniffiSmoke = arguments?.getString("uniffi") == "true"
+        rippleTests = arguments?.getString("ripple") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -159,6 +161,7 @@ class DeviceRegression : Instrumentation() {
                 }
                 val source = realArchive
                 if (uniffiSmoke) UniffiBindingRegression.run(::passed)
+                else if (rippleTests) RippleRegression.run(this@DeviceRegression, ::passed)
                 else if (dataIntegrity) {
                     val root = File(targetContext.cacheDir, "data-integrity-${java.util.UUID.randomUUID()}").apply { mkdirs() }
                     val context = object : ContextWrapper(targetContext) {

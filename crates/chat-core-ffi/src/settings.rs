@@ -14,7 +14,8 @@ use chat_runtime::settings_core::{
 };
 use chat_runtime::{
     agent_session, agent_session_plan, api_endpoint_rules, api_key, endpoint_rules, image_route,
-    search_route, settings_model_ids, settings_routing, thinking_display, web_search_state,
+    search_route, settings_model_ids, settings_profiles, settings_routing, thinking_display,
+    web_search_state,
 };
 
 /// Actionable settings failures (input / missing entity / conflict / unsupported).
@@ -204,6 +205,13 @@ pub fn settings_model_ids_encode(ids: Vec<String>) -> String {
 #[uniffi::export]
 pub fn settings_model_ids_decode(raw: String) -> Vec<String> {
     settings_model_ids::decode(&raw)
+}
+
+/// P1-5: default name for a newly created API profile (`base`, `base 2`, ...;
+/// first free suffix, collisions compared after trimming).
+#[uniffi::export]
+pub fn settings_unique_profile_name(base: String, existing: Vec<String>) -> String {
+    settings_profiles::unique_profile_name(&base, &existing)
 }
 
 // ---------------------------------------------------------------------------

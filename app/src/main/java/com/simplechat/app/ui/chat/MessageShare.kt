@@ -5,33 +5,27 @@ import java.io.Writer
 /**
  * The current visible branch, in conversation order. An orphan answer is its own group.
  *
- * [available] is derived by the pure-Kotlin chat-presentation derivation
- * ([messageShareGroupsResponse]) and carried through on groups returned by
- * [messageShareGroups]: the old computed rule, evaluated over the group's own
- * messages only — no streaming member and at least one member with non-blank
- * content or an attachment. The flag is stored from the derivation's response
- * instead of being recalculated on every read; it is never double-computed for
- * a group returned by [messageShareGroups].
+ * [available] is derived by the Rust chat-presentation plan
+ * (`chatShareGroupsResponse` in `p13_content::chat_presentation`) and carried
+ * through on groups returned by [messageShareGroups]: the old computed rule,
+ * evaluated over the group's own messages only — no streaming member and at
+ * least one member with non-blank content or an attachment. The flag is stored
+ * from the plan's response instead of being recalculated on every read; it is
+ * never double-computed for a group returned by [messageShareGroups].
  *
- * The default only exists so ad-hoc one-message groups constructed directly in
- * ChatScreen (per-message delete groups and excerpt quotes) keep their exact
- * pre-migration availability. It is not used for groups derived from the chat
- * branch and is not a second derivation path for them.
+ * The default only exists so ad-hoc one-message groups constructed directly
+ * (excerpt quotes in ChatScreen, and tests) keep their exact pre-migration
+ * availability. Per-message delete groups go through the batched
+ * [messageDeletionGroups]. It asks Rust for the same predicate
+ * ([chatPresentationGroupAvailable]) rather than re-implementing it in Kotlin.
+ * It is not used for groups derived from the chat branch and is not a second
+ * derivation path for them.
  */
 data class MessageShareGroup(
     val id: String,
     val messages: List<UiMessage>,
-    val available: Boolean = legacyShareGroupAvailable(messages),
+    val available: Boolean = chatPresentationGroupAvailable(messages),
 )
-
-/**
- * The old computed `MessageShareGroup.available` expression, kept only as the
- * default for direct `MessageShareGroup(id, listOf(message))` constructions
- * outside [messageShareGroups].
- */
-private fun legacyShareGroupAvailable(messages: List<UiMessage>): Boolean =
-    messages.none { it.streaming } &&
-        messages.any { it.content.isNotBlank() || it.attachments.isNotEmpty() }
 
 /**
  * 分享 / 多选删除的分组：一条提问 + 紧跟在它后面**一条**回复；连续两条助手消息必须拆开。
@@ -44,10 +38,12 @@ private fun legacyShareGroupAvailable(messages: List<UiMessage>): Boolean =
  * - 助手消息只有在上一组最后一条是**用户消息**时才并进去，否则它是孤儿，自己一组；
  * - 组 id = 组首条消息 id；`available` 只看本组（有流式成员 → 不可选；全空白且无附件 → 不可选）。
  *
- * 纯派生由 Kotlin `ChatPresentation.kt` 的 `messageShareGroupsResponse` 计算，
- * 这里保留原公开签名。
+ * 纯派生由 Rust `p13_content::chat_presentation` 的 `message_share_groups` 计算
+ * （UniFFI `chatShareGroupsResponse`；Kotlin 只编码请求、严格解码响应并映射回
+ * `UiMessage`），这里保留原公开签名。
  */
-fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> = chatShareGroups(messages)
+fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> =
+    chatPresentationShareGroups(messages)
 
 /**
  * 多选删除时，把选中的消息展开成**真正要删的 id 集合**。
@@ -61,12 +57,25 @@ fun messageShareGroups(messages: List<UiMessage>): List<MessageShareGroup> = cha
  *   用户可以只清掉一条不满意的回答，再用「重新生成」要一条新的；
  * - 同一组里两条都选了 → 自然去重。
  *
- * 纯函数由 Kotlin `ChatPresentation.kt` 的 `deletionMessageIdsResponse` 计算（与
- * `messageShareGroups` 共用同一分组规则），这里保留原签名。单测见
- * `MessageDeletionTest`。
+ * 纯函数由 Rust `p13_content::chat_presentation` 的 `deletion_message_ids` 计算
+ * （与 `message_share_groups` 共用同一分组规则；UniFFI
+ * `chatDeletionMessageIdsResponse`），这里保留原签名。单测见 `MessageDeletionTest`。
  */
 internal fun deletionMessageIds(messages: List<UiMessage>, selectedIds: Set<String>): Set<String> =
-    chatDeletionMessageIds(messages, selectedIds)
+    chatPresentationDeletionMessageIds(messages, selectedIds)
+
+/**
+ * 多选删除模式的勾选分组：**每条可见消息一个组**（`id` = 该消息 id），`available`
+ * 由 Rust `p13_content::chat_presentation` 的同一条可用性规则给出（非流式且有正文或
+ * 附件）。选中用户消息后由 [deletionMessageIds] 再展开成整轮；这里只决定哪些消息
+ * 可选。
+ *
+ * 由一次批量计划（`chatSingleMessageGroupsResponse`）生成，代替对每条消息构造
+ * `MessageShareGroup(it.id, listOf(it))` 而逐条询问可用性；展示时仍映射回原
+ * `UiMessage` 实例（重复 id 按位置各归各）。
+ */
+internal fun messageDeletionGroups(messages: List<UiMessage>): List<MessageShareGroup> =
+    chatPresentationSingleMessageGroups(messages)
 
 /**
  * Compose-facing facade over the pure-Kotlin chat share / multi-select delete
