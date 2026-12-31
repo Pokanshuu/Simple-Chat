@@ -33,10 +33,17 @@
 //! * `server_error_plan` is the old `serverErrorText` decision tree:
 //!   missing → network, unknown → raw, invalid-key → unauthorized, otherwise
 //!   provider hint + raw.
+//! * `compaction_failure` is the P1-2 residual classification for
+//!   compaction-summary request errors: it reuses `http_status_category` and
+//!   `provider_hint` (no copied code/keyword tables) plus the two legacy
+//!   input-limit regexes, and returns `{kind, inputLimit}` for the host's
+//!   `CompactionRequestFailure`.
 //!
 //! The caller owns HTTP/SSE transport, retry scheduling and localized text.
 
+use regex::Regex;
 use serde::Serialize;
+use std::sync::OnceLock;
 
 /// Server message display limit in UTF-16 code units (old Kotlin
 /// `MAX_PROVIDER_MESSAGE_LENGTH`).
@@ -620,6 +627,191 @@ pub fn http_error_plan_json(code: i32, server_message: Option<&str>, large_reque
 pub fn server_error_plan_json(server_message: Option<&str>) -> String {
     serde_json::to_string(&server_error_plan(server_message))
         .expect("error text plan serializes")
+}
+
+// ---------------------------------------------------------------------------
+// P1-2 residual: compaction-summary request failure classification
+// ---------------------------------------------------------------------------
+
+/// Failure kinds shared with Kotlin `CompactionFailureKind` and the
+/// `CompactionBatchSession.fail(kind, inputLimit)` wire vocabulary.
+///
+/// [`compaction_failure`] produces `INPUT_LIMIT`, `TRANSIENT` or `PERMANENT`;
+/// the remaining variants are produced by host stream orchestration
+/// (`TIMEOUT`, `TRUNCATED`, `EMPTY`) and are listed here so the vocabulary has
+/// one definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactionFailureKind {
+    InputLimit,
+    Transient,
+    Timeout,
+    Truncated,
+    Empty,
+    Permanent,
+}
+
+impl CompactionFailureKind {
+    /// Uppercase wire name, identical to the Kotlin enum entry / batch `fail` kind.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InputLimit => "INPUT_LIMIT",
+            Self::Transient => "TRANSIENT",
+            Self::Timeout => "TIMEOUT",
+            Self::Truncated => "TRUNCATED",
+            Self::Empty => "EMPTY",
+            Self::Permanent => "PERMANENT",
+        }
+    }
+}
+
+/// Wire plan for a compaction-summary error event:
+/// `{kind: "INPUT_LIMIT"|"TRANSIENT"|"PERMANENT", inputLimit?: <positive i32>}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactionFailurePlan {
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_limit: Option<i32>,
+}
+
+/// Compaction-summary request failure classification (old Kotlin
+/// `compactionFailure` in `ui/chat/CompactionResponse.kt`).
+///
+/// Reuses the shared HTTP-category and provider-hint tables; no code or
+/// keyword list is copied. Order is identical to the old `when`:
+///
+/// 1. **PERMANENT**: `code` 401/402/403/404 (status categories
+///    Unauthorized/PaymentRequired/Forbidden/NotFound), or provider hint
+///    auth / quota / model-missing / no-channel;
+/// 2. **INPUT_LIMIT**: provider hint context-length / too-large, or `code` 413
+///    (status category TooLarge);
+/// 3. **TRANSIENT**: `retryable`, `code` 429 or 500–599 (status categories
+///    RateLimited/ServerBusy), provider hint rate-limit, or the raw message
+///    contains `overloaded` (case-insensitive, untrimmed);
+/// 4. otherwise **PERMANENT**.
+///
+/// Legacy note (kept exactly): the provider hint `unauthorized` (invalid API
+/// key wording) is *not* in the permanent-hint list. A non-401/402/403/404
+/// status with `retryable = true` therefore still classifies as TRANSIENT
+/// (e.g. `400` + `invalid api key` + retryable → TRANSIENT); with
+/// `retryable = false` it falls through to PERMANENT. A 401/403/404/402 status
+/// or an auth/quota/model/no-channel hint wins over `retryable` and over
+/// input-limit wording; a context/too-large hint wins over 429/5xx/retryable.
+///
+/// The input limit is extracted **only** when the kind is `INPUT_LIMIT`.
+pub fn compaction_failure(
+    code: Option<i32>,
+    raw_message: Option<&str>,
+    retryable: bool,
+) -> CompactionFailurePlan {
+    let hint = provider_hint(raw_message);
+    let status = code.and_then(http_status_category);
+    let kind = if matches!(
+        status,
+        Some(
+            HttpStatusCategory::Unauthorized
+                | HttpStatusCategory::PaymentRequired
+                | HttpStatusCategory::Forbidden
+                | HttpStatusCategory::NotFound
+        )
+    ) || matches!(
+        hint,
+        Some(
+            ProviderHint::ProviderAuth
+                | ProviderHint::Quota
+                | ProviderHint::ModelNotFound
+                | ProviderHint::NoChannel
+        )
+    ) {
+        CompactionFailureKind::Permanent
+    } else if matches!(
+        hint,
+        Some(ProviderHint::ContextLength | ProviderHint::TooLarge)
+    ) || matches!(status, Some(HttpStatusCategory::TooLarge))
+    {
+        CompactionFailureKind::InputLimit
+    } else if retryable
+        || matches!(
+            status,
+            Some(HttpStatusCategory::RateLimited | HttpStatusCategory::ServerBusy)
+        )
+        || hint == Some(ProviderHint::RateLimit)
+        || raw_message.is_some_and(|raw| raw.to_lowercase().contains("overloaded"))
+    {
+        CompactionFailureKind::Transient
+    } else {
+        CompactionFailureKind::Permanent
+    };
+    let input_limit = if kind == CompactionFailureKind::InputLimit {
+        raw_message.and_then(extract_compaction_input_limit)
+    } else {
+        None
+    };
+    CompactionFailurePlan {
+        kind: kind.as_str(),
+        input_limit,
+    }
+}
+
+/// JSON form of [`compaction_failure`] for the FFI
+/// `netCompactionFailurePlan` export.
+pub fn compaction_failure_plan_json(
+    code: Option<i32>,
+    raw_message: Option<&str>,
+    retryable: bool,
+) -> String {
+    serde_json::to_string(&compaction_failure(code, raw_message, retryable))
+        .expect("compaction failure plan serializes")
+}
+
+/// The two legacy input-limit patterns, in order.
+///
+/// Kotlin `Regex(..., IGNORE_CASE)` folds Unicode case and its `\s` is Java's
+/// ASCII whitespace class; `(?i)` + the explicit `[ \t\n\x0B\f\r]` class keep
+/// both behaviors (including `tokenſ` matching `tokens`). Non-ASCII simple
+/// case-fold exotica outside the ASCII keywords are the only theoretical
+/// difference from the JVM engine.
+const COMPACTION_LIMIT_PATTERN_1: &str = r"(?i)(?:max(?:imum)?(?: context)?(?: length)?(?: is)?|limit(?: is)?)[: =]*([0-9][0-9,]*)[ \t\n\x0B\f\r]*tokens";
+const COMPACTION_LIMIT_PATTERN_2: &str =
+    r"(?i)([0-9][0-9,]*)[ \t\n\x0B\f\r]*(?:token)?[ \t\n\x0B\f\r]*maximum";
+
+fn compaction_limit_patterns() -> &'static (Regex, Regex) {
+    static PATTERNS: OnceLock<(Regex, Regex)> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        (
+            Regex::new(COMPACTION_LIMIT_PATTERN_1).expect("compaction limit pattern 1 compiles"),
+            Regex::new(COMPACTION_LIMIT_PATTERN_2).expect("compaction limit pattern 2 compiles"),
+        )
+    })
+}
+
+fn parse_compaction_limit(group: &str) -> Option<i32> {
+    group.replace(',', "").parse::<i32>().ok()
+}
+
+/// Old Kotlin limit extraction: from the two regexes in order, take each
+/// regex's **first** match only, strip commas, parse as `i32` (`toIntOrNull`
+/// → overflow is `None`), and return the first value that is `> 0`.
+///
+/// A first regex match of `0` or an overflowing number is skipped and the
+/// second regex is tried; later matches of the same regex are never consulted
+/// (`max 0 tokens; max 4096 tokens` yields no limit, `0 tokens maximum; 4096
+/// tokens maximum` likewise). The regexes match the raw message untrimmed and
+/// run on the original text, case-insensitively.
+fn extract_compaction_input_limit(raw: &str) -> Option<i32> {
+    let (first, second) = compaction_limit_patterns();
+    let first_value = first
+        .captures(raw)
+        .and_then(|captures| captures.get(1))
+        .and_then(|matched| parse_compaction_limit(matched.as_str()));
+    let second_value = second
+        .captures(raw)
+        .and_then(|captures| captures.get(1))
+        .and_then(|matched| parse_compaction_limit(matched.as_str()));
+    first_value
+        .into_iter()
+        .chain(second_value)
+        .find(|value| *value > 0)
 }
 
 #[cfg(test)]
@@ -1556,5 +1748,374 @@ mod tests {
         assert!(object.contains_key("rawAbbreviated"));
         assert!(!object.contains_key("raw_abbreviated"));
         assert!(!object.contains_key("rawAbbrev"));
+    }
+
+    // ── P1-2 residual: compaction-summary request failure classification ─────
+
+    fn compaction_plan(code: Option<i32>, raw: Option<&str>, retryable: bool) -> Value {
+        serde_json::from_str(&compaction_failure_plan_json(code, raw, retryable)).unwrap()
+    }
+
+    fn assert_compaction(
+        code: Option<i32>,
+        raw: Option<&str>,
+        retryable: bool,
+        expected_kind: &str,
+        expected_limit: Option<i32>,
+    ) {
+        let expected = match expected_limit {
+            Some(limit) => json!({"kind": expected_kind, "inputLimit": limit}),
+            None => json!({"kind": expected_kind}),
+        };
+        assert_eq!(
+            compaction_plan(code, raw, retryable),
+            expected,
+            "code={code:?} raw={raw:?} retryable={retryable}"
+        );
+        let plan = compaction_failure(code, raw, retryable);
+        assert_eq!(
+            plan.kind, expected_kind,
+            "kind code={code:?} raw={raw:?} retryable={retryable}"
+        );
+        assert_eq!(
+            plan.input_limit, expected_limit,
+            "limit code={code:?} raw={raw:?} retryable={retryable}"
+        );
+    }
+
+    #[test]
+    fn compaction_failure_vocabulary_matches_kotlin_enum() {
+        assert_eq!(CompactionFailureKind::InputLimit.as_str(), "INPUT_LIMIT");
+        assert_eq!(CompactionFailureKind::Transient.as_str(), "TRANSIENT");
+        assert_eq!(CompactionFailureKind::Timeout.as_str(), "TIMEOUT");
+        assert_eq!(CompactionFailureKind::Truncated.as_str(), "TRUNCATED");
+        assert_eq!(CompactionFailureKind::Empty.as_str(), "EMPTY");
+        assert_eq!(CompactionFailureKind::Permanent.as_str(), "PERMANENT");
+    }
+
+    #[test]
+    fn compaction_failure_status_and_keyword_matrix() {
+        // 401/402/403/404 → PERMANENT (codes; wins over other wording).
+        assert_compaction(Some(401), Some("unauthorized"), false, "PERMANENT", None);
+        assert_compaction(Some(402), Some("payment required"), false, "PERMANENT", None);
+        assert_compaction(Some(403), Some("forbidden"), false, "PERMANENT", None);
+        assert_compaction(Some(404), Some("not found"), false, "PERMANENT", None);
+        assert_compaction(Some(401), Some("context length exceeded"), false, "PERMANENT", None);
+        assert_compaction(Some(403), Some("payload too large"), false, "PERMANENT", None);
+        assert_compaction(Some(404), Some("overloaded"), true, "PERMANENT", None);
+
+        // 413 → INPUT_LIMIT; wins over 429/5xx-like transient wording, loses to
+        // permanent hints and to 401–404.
+        assert_compaction(Some(413), Some("payload too large"), false, "INPUT_LIMIT", None);
+        assert_compaction(Some(413), Some("random body"), false, "INPUT_LIMIT", None);
+        assert_compaction(Some(413), Some("rate limit reached"), false, "INPUT_LIMIT", None);
+        assert_compaction(Some(413), Some("insufficient quota"), false, "PERMANENT", None);
+        assert_compaction(Some(413), Some("invalid api key"), false, "INPUT_LIMIT", None);
+
+        // 429 / 5xx → TRANSIENT.
+        assert_compaction(Some(429), Some("slow down"), false, "TRANSIENT", None);
+        assert_compaction(Some(429), Some("invalid api key"), false, "TRANSIENT", None);
+        assert_compaction(Some(429), Some("insufficient quota"), false, "PERMANENT", None);
+        assert_compaction(Some(500), Some("server error"), false, "TRANSIENT", None);
+        assert_compaction(Some(502), Some("bad gateway"), false, "TRANSIENT", None);
+        assert_compaction(Some(503), Some("busy"), false, "TRANSIENT", None);
+        assert_compaction(Some(529), Some("overloaded"), false, "TRANSIENT", None);
+        assert_compaction(Some(599), Some("weird"), false, "TRANSIENT", None);
+        assert_compaction(Some(500), Some("invalid api key"), false, "TRANSIENT", None);
+        assert_compaction(Some(500), Some("context length exceeded"), false, "INPUT_LIMIT", None);
+        assert_compaction(Some(500), Some("prompt is too long"), false, "INPUT_LIMIT", None);
+        assert_compaction(
+            Some(500),
+            Some("Authentication Fails (governor)"),
+            false,
+            "PERMANENT",
+            None,
+        );
+
+        // Statuses outside the special sets are not transient by themselves.
+        assert_compaction(Some(408), Some("timeout"), false, "PERMANENT", None);
+        assert_compaction(Some(408), Some("timeout"), true, "TRANSIENT", None);
+        assert_compaction(Some(400), Some("bad request"), false, "PERMANENT", None);
+        assert_compaction(Some(400), Some("bad request"), true, "TRANSIENT", None);
+        assert_compaction(Some(418), Some("teapot"), false, "PERMANENT", None);
+        assert_compaction(Some(600), Some("odd"), false, "PERMANENT", None);
+        assert_compaction(Some(0), Some("odd"), false, "PERMANENT", None);
+        assert_compaction(Some(-1), Some("odd"), true, "TRANSIENT", None);
+        assert_compaction(None, Some("some odd error"), false, "PERMANENT", None);
+        assert_compaction(None, Some("some odd error"), true, "TRANSIENT", None);
+
+        // `overloaded` wording (case-insensitive, untrimmed substring).
+        assert_compaction(None, Some("overloaded_error"), false, "TRANSIENT", None);
+        assert_compaction(None, Some("Overloaded"), false, "TRANSIENT", None);
+        assert_compaction(None, Some("OVERLOADED_ERROR"), false, "TRANSIENT", None);
+        assert_compaction(None, Some("over loaded"), false, "PERMANENT", None);
+        assert_compaction(Some(400), Some("everything is overloaded"), false, "TRANSIENT", None);
+        assert_compaction(Some(401), Some("overloaded"), false, "PERMANENT", None);
+        assert_compaction(Some(401), Some("overloaded"), true, "PERMANENT", None);
+
+        // Legacy quirk: the provider hint `unauthorized` (invalid-key wording) is
+        // not in the permanent-hint list; a retryable non-401..404 status wins.
+        assert_compaction(None, Some("invalid api key"), false, "PERMANENT", None);
+        assert_compaction(None, Some("invalid api key"), true, "TRANSIENT", None);
+        assert_compaction(Some(400), Some("invalid api key"), false, "PERMANENT", None);
+        assert_compaction(Some(400), Some("invalid api key"), true, "TRANSIENT", None);
+
+        // Provider hints that are PERMANENT regardless of retryable.
+        for raw in [
+            "Authentication Fails (governor)",
+            "authentication failed",
+            "insufficient_quota",
+            "余额不足",
+            "Insufficient balance",
+            "model_not_found",
+            "The model `x` does not exist",
+            "No available channel for model deepseek-flash",
+        ] {
+            assert_compaction(None, Some(raw), true, "PERMANENT", None);
+            assert_compaction(Some(400), Some(raw), true, "PERMANENT", None);
+        }
+
+        // Provider hints that are INPUT_LIMIT (win over retryable/5xx/429).
+        for raw in ["context length exceeded", "prompt is too long: 150000 tokens"] {
+            assert_compaction(None, Some(raw), true, "INPUT_LIMIT", None);
+            assert_compaction(Some(429), Some(raw), false, "INPUT_LIMIT", None);
+            assert_compaction(Some(503), Some(raw), false, "INPUT_LIMIT", None);
+        }
+        // This wording also carries a "maximum context length is N tokens" limit.
+        assert_compaction(
+            None,
+            Some("This model's maximum context length is 65536 tokens"),
+            true,
+            "INPUT_LIMIT",
+            Some(65_536),
+        );
+        assert_compaction(
+            Some(503),
+            Some("This model's maximum context length is 65536 tokens"),
+            false,
+            "INPUT_LIMIT",
+            Some(65_536),
+        );
+        // Non-keyword Chinese wording falls through to PERMANENT.
+        assert_compaction(None, Some("请求被拒绝"), false, "PERMANENT", None);
+        for raw in [
+            "request_too_large",
+            "request body too large",
+            "request entity too large",
+            "payload too large",
+            "request size exceeds limit",
+        ] {
+            assert_compaction(Some(400), Some(raw), false, "INPUT_LIMIT", None);
+            assert_compaction(Some(429), Some(raw), false, "INPUT_LIMIT", None);
+        }
+
+        // Rate-limit hints are TRANSIENT; content/file/bad-request hints fall
+        // through to PERMANENT unless retryable is set.
+        for raw in ["rate_limit_error", "Too many requests", "Rate limit reached for requests"] {
+            assert_compaction(Some(400), Some(raw), false, "TRANSIENT", None);
+            assert_compaction(None, Some(raw), false, "TRANSIENT", None);
+        }
+        for raw in [
+            "content moderation rejected",
+            "password-protected document",
+            "file has expired",
+            "purpose",
+            "messages: at least one message is required",
+        ] {
+            assert_compaction(Some(400), Some(raw), false, "PERMANENT", None);
+            assert_compaction(Some(400), Some(raw), true, "TRANSIENT", None);
+        }
+
+        // Missing raw message.
+        assert_compaction(Some(401), None, false, "PERMANENT", None);
+        assert_compaction(Some(413), None, false, "INPUT_LIMIT", None);
+        assert_compaction(Some(503), None, false, "TRANSIENT", None);
+        assert_compaction(None, None, false, "PERMANENT", None);
+        assert_compaction(None, None, true, "TRANSIENT", None);
+    }
+
+    #[test]
+    fn compaction_failure_limit_extraction_table() {
+        // Old CompactionResponseTest / ContextCompactionTest vectors.
+        assert_compaction(
+            Some(400),
+            Some("user input too long, 32942 tokens exceeds max 32768 tokens"),
+            false,
+            "INPUT_LIMIT",
+            Some(32_768),
+        );
+        assert_compaction(
+            None,
+            Some("maximum context length is 32,768 tokens"),
+            false,
+            "INPUT_LIMIT",
+            Some(32_768),
+        );
+        assert_compaction(None, Some("context length exceeded"), false, "INPUT_LIMIT", None);
+        assert_compaction(
+            Some(400),
+            Some("user input too long, 270000 tokens exceeds max 150000 tokens"),
+            false,
+            "INPUT_LIMIT",
+            Some(150_000),
+        );
+        assert_compaction(
+            Some(400),
+            Some("prompt is too long: 150000 tokens"),
+            false,
+            "INPUT_LIMIT",
+            None,
+        );
+
+        // Code 413 forces INPUT_LIMIT regardless of wording so the tables below
+        // exercise limit extraction alone. Both legacy regexes are tried in
+        // order; each contributes only its first match.
+        let cases: &[(&str, Option<i32>)] = &[
+            // First regex: max / maximum / (context) / (length) / (is) | limit (is).
+            ("max 4096 tokens", Some(4096)),
+            ("maximum 4096 tokens", Some(4096)),
+            ("max length 4096 tokens", Some(4096)),
+            ("max context 4096 tokens", Some(4096)),
+            ("max context length 4096 tokens", Some(4096)),
+            ("maximum context length is 4096 tokens", Some(4096)),
+            ("maximum context length is 32,768 tokens", Some(32_768)),
+            ("max is 4096 tokens", Some(4096)),
+            ("limit 4096 tokens", Some(4096)),
+            ("limit is 4096 tokens", Some(4096)),
+            ("limit: 4096 tokens", Some(4096)),
+            ("limit : = 4096 tokens", Some(4096)),
+            ("limit=4096tokens", Some(4096)),
+            ("max: 2048 tokens", Some(2048)),
+            ("max = 2048 tokens", Some(2048)),
+            ("MAX 4096 TOKENS", Some(4096)),
+            ("Maximum Context Length Is 32,768 Tokens", Some(32_768)),
+            // Kotlin regex is Unicode case-insensitive: long s folds to `s`.
+            ("max 4096 token\u{017F}", Some(4096)),
+            // Java `\s` (ASCII whitespace) applies between the number and "tokens",
+            // not between "max" and the digits.
+            ("max 4096\ntokens", Some(4096)),
+            ("max 4096\ttokens", Some(4096)),
+            ("max\n4096 tokens", None),
+            ("max\t4096 tokens", None),
+            // Kotlin regex `\s` is ASCII whitespace: NBSP is not whitespace.
+            ("max 4096\u{00A0}tokens", None),
+            ("4096\u{00A0}token maximum", None),
+            ("max 1,000,000 tokens", Some(1_000_000)),
+            ("max 0032768 tokens", Some(32_768)),
+            ("max 2147483647 tokens", Some(i32::MAX)),
+            // Legacy mismatches (kept): plural "tokens" is required by pattern 1,
+            // so "token" alone / "max tokens 4096" do not extract.
+            ("limit is 4096 token", None),
+            ("max tokens 4096 tokens", None),
+            // Second regex: "<number> (token)? maximum".
+            ("8192 maximum", Some(8192)),
+            ("8192maximum", Some(8192)),
+            ("8192 token maximum", Some(8192)),
+            ("8192 TOKEN MAXIMUM", Some(8192)),
+            ("32,768 token maximum", Some(32_768)),
+            ("32,768 maximum", Some(32_768)),
+            // Legacy: pattern 2 does not accept plural "tokens maximum".
+            ("8192 tokens maximum", None),
+            ("32,768 tokens maximum", None),
+            ("8192 TOKENS MAXIMUM", None),
+            // First pattern wins when both would match.
+            ("max 8192 tokens; 32768 token maximum", Some(8192)),
+            // Only the first match of each pattern is considered.
+            ("max 0 tokens; max 4096 tokens", None),
+            ("max 0 tokens; 4096 token maximum", Some(4096)),
+            ("0 token maximum; 4096 token maximum", None),
+            ("0 maximum; 4096 maximum", None),
+            // Overflow is skipped (toIntOrNull → null), then pattern 2 is tried.
+            ("max 99999999999 tokens; 4096 token maximum", Some(4096)),
+            ("99999999999 token maximum; 4096 token maximum", None),
+            ("max 99999999999 tokens", None),
+            ("max 2147483648 tokens", None),
+            // Zero / negative / no-number values are not extracted.
+            ("max 0 tokens", None),
+            ("0 maximum", None),
+            ("max -1 tokens", None),
+            ("-4096 maximum", Some(4096)),
+            ("no numbers here", None),
+            ("", None),
+        ];
+        for &(raw, expected) in cases {
+            assert_compaction(
+                Some(413),
+                Some(raw),
+                false,
+                "INPUT_LIMIT",
+                expected,
+            );
+        }
+    }
+
+    #[test]
+    fn compaction_failure_extracts_limits_only_for_input_limit_kind() {
+        assert_compaction(
+            Some(401),
+            Some("maximum context length is 32768 tokens"),
+            false,
+            "PERMANENT",
+            None,
+        );
+        assert_compaction(Some(403), Some("max 4096 tokens"), false, "PERMANENT", None);
+        assert_compaction(Some(503), Some("max 4096 tokens"), false, "TRANSIENT", None);
+        assert_compaction(Some(400), Some("max 4096 tokens"), false, "PERMANENT", None);
+        assert_compaction(
+            None,
+            Some("overloaded, max 4096 tokens"),
+            false,
+            "TRANSIENT",
+            None,
+        );
+        // Input-limit hints still extract when combined with 429/5xx wording.
+        assert_compaction(
+            Some(429),
+            Some("maximum context length is 32768 tokens"),
+            false,
+            "INPUT_LIMIT",
+            Some(32_768),
+        );
+        assert_compaction(
+            Some(503),
+            Some("maximum context length is 32768 tokens"),
+            false,
+            "INPUT_LIMIT",
+            Some(32_768),
+        );
+    }
+
+    #[test]
+    fn compaction_failure_plan_json_shape() {
+        assert_eq!(
+            compaction_failure_plan_json(
+                Some(400),
+                Some("context length exceeded, max 32768 tokens"),
+                false
+            ),
+            r#"{"kind":"INPUT_LIMIT","inputLimit":32768}"#
+        );
+        assert_eq!(
+            compaction_failure_plan_json(Some(413), Some("payload too large"), false),
+            r#"{"kind":"INPUT_LIMIT"}"#
+        );
+        assert_eq!(
+            compaction_failure_plan_json(Some(503), Some("busy"), false),
+            r#"{"kind":"TRANSIENT"}"#
+        );
+        assert_eq!(
+            compaction_failure_plan_json(None, Some("some odd error"), false),
+            r#"{"kind":"PERMANENT"}"#
+        );
+        assert_eq!(
+            compaction_failure_plan_json(Some(401), None, false),
+            r#"{"kind":"PERMANENT"}"#
+        );
+        // No null placeholders; camelCase key.
+        let value = compaction_plan(Some(413), Some("payload too large"), false);
+        assert_eq!(value.as_object().unwrap().len(), 1);
+        let value = compaction_plan(Some(400), Some("context length exceeded, max 512 tokens"), false);
+        assert!(value.as_object().unwrap().contains_key("inputLimit"));
+        assert!(!value.as_object().unwrap().contains_key("input_limit"));
     }
 }

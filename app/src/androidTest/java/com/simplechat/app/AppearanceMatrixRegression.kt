@@ -691,7 +691,7 @@ internal object AppearanceMatrixRegression {
                 activate(named(tools))
                 if (gpt) {
                     // The GPT panel is a pure Compose surface: the action grid and the
-                    // horizontal tool menu must both expose a clickable target per item.
+                    // vertical tool list must both expose a clickable target per item.
                     for (id in listOf(
                         R.string.attach_camera, R.string.attach_gallery, R.string.attach_file,
                         R.string.attach_generate_image, R.string.input_tool_thinking,
@@ -702,6 +702,18 @@ internal object AppearanceMatrixRegression {
                             "GPT tool tile '${label(id)}' is visible but has no clickable target"
                         }
                     }
+                    // The three tool destinations must be a vertical list in this
+                    // order (chat settings → thinking & models → context): stacked
+                    // y-bands, aligned labels — not three side-by-side pills.
+                    val rowDensity = activity.resources.displayMetrics.density
+                    val toolRows = listOf(
+                        R.string.input_settings,
+                        R.string.input_tool_thinking,
+                        R.string.input_tool_context,
+                    ).map { bounds(named(it)) }
+                    check(toolRows.zipWithNext().all { (upper, lower) ->
+                        lower.top >= upper.bottom && kotlin.math.abs(upper.left - lower.left) <= 4 * rowDensity
+                    }) { "GPT tool destinations must be a vertical list: $toolRows" }
                     shot("$prefix-tools")
                     activate(named(R.string.input_settings))
                     named(R.string.action_back)

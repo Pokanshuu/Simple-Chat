@@ -15,3 +15,6 @@ roxmltree.workspace = true
 percent-encoding.workspace = true
 chrono.workspace = true
 base64.workspace = true
+# NFC normalization for the DeepSeek export image file names (`imageName`).
+# Already in the dependency graph through `url` → `idna` → `icu_normalizer`.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }

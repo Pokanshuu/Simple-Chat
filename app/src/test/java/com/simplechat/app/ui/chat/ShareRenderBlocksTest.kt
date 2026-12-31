@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ReplyBlock
+import com.simplechat.core.shareRenderPlan
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -20,13 +21,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure-JVM direct tests for share-image text planning and bounded chunking
- * (formerly Rust `chat_ui::share_render`, 1 JNI `shareRenderPlan`).
+ * Pure-JVM FFI contract tests for share-image text planning and bounded
+ * chunking (P2-1: Rust `p13_content::share_render`, FFI `shareRenderPlan` /
+ * `shareSectionUsesMarkdown`).
  *
- * Ports all 6 former Rust tests (`share_render_tests.rs`) one-for-one through
- * the same request-JSON → plan-JSON contract, then adds strict-decoding and
- * `ShareRenderBlocks.kt` wrapper coverage (the wrapper signature is unchanged:
- * `shareImageText`, `boundedShareChunks`, `shareRenderBlocks`).
+ * The 6 former Rust vectors are kept one-for-one through the unchanged
+ * request-JSON → plan-JSON wire, followed by strict-decoding, Kotlin
+ * whitespace-semantics, and `ShareRenderBridge.kt` wrapper coverage (the wrapper
+ * signatures are unchanged: `shareImageText`, `boundedShareChunks`,
+ * `shareRenderBlocks`, `shareSectionUsesMarkdown`).
  */
 class ShareRenderBlocksTest {
     private fun planValue(request: JsonObject): JsonObject {
@@ -232,6 +235,8 @@ class ShareRenderBlocksTest {
             "",
             "null",
             "[]",
+            """["imageText","Answer"]""",
+            """["boundedChunks","x",2]""",
             "42",
             "\"imageText\"",
             "{bad",
@@ -369,6 +374,70 @@ class ShareRenderBlocksTest {
         val mixedChunks = chunks(planValue(chunkRequest(mixed, 50)))
         assertEquals(mixed, mixedChunks.joinToString(""))
         assertTrue(mixedChunks.all { it.length <= 50 && !it.last().isHighSurrogate() && !it.first().isLowSurrogate() })
+    }
+
+    @Test
+    fun imageTextBlankChecksKeepKotlinWhitespaceSemanticsThroughFfi() {
+        // Kotlin `trim()` treats Unicode space separators (NBSP/U+2007) and
+        // Java whitespace U+001C as blank, but U+0085 is not Kotlin whitespace.
+        for (blank in listOf("\u00A0", "\u2007", "\u202F", "\u001C", " \t\n")) {
+            assertEquals(
+                "blank=$blank",
+                items("Answer" to false),
+                planValue(imageRequest(reasoning = blank))["items"],
+            )
+        }
+        assertEquals(
+            items("\u0085" to true, "Answer" to false),
+            planValue(imageRequest(reasoning = "\u0085"))["items"],
+        )
+        // NBSP-only timeline thinking is blank → legacy fallback wins.
+        assertEquals(
+            items("Legacy" to true, "Answer" to false),
+            planValue(
+                imageRequest(
+                    reasoning = "Legacy",
+                    timeline = listOf(thinkingBlock("\u00A0"), textBlock("Answer")),
+                ),
+            )["items"],
+        )
+    }
+
+    @Test
+    fun protectedRangesPastTextEndClampAndKeepChunksLossless() {
+        // Range running past the text end is clamped to the text length.
+        assertEquals(
+            listOf("abcdefghijklmnopqrst"),
+            chunks(
+                planValue(
+                    buildJsonObject {
+                        put("op", "boundedChunks")
+                        put("text", "abcdefghijklmnopqrst")
+                        put("limit", 8)
+                        put("protected", buildJsonArray {
+                            add(buildJsonObject { put("first", 0); put("last", 100) })
+                        })
+                    },
+                ),
+            ),
+        )
+        // Pathological `last = Long.MAX_VALUE` falls back without splitting the
+        // surrogate pair (Kotlin fallback could emit a lone surrogate here;
+        // Rust stays lossless).
+        val result = chunks(
+            planValue(
+                buildJsonObject {
+                    put("op", "boundedChunks")
+                    put("text", "a😀b")
+                    put("limit", 2)
+                    put("protected", buildJsonArray {
+                        add(buildJsonObject { put("first", 0); put("last", Long.MAX_VALUE) })
+                    })
+                },
+            ),
+        )
+        assertEquals(listOf("a", "😀", "b"), result)
+        assertEquals("a😀b", result.joinToString(""))
     }
 
     private fun chunkRequest(

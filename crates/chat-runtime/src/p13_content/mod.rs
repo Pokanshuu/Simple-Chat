@@ -22,6 +22,8 @@
 //! - `image_listing`, `image_request`, `image_response`: image protocol
 //!   planning and response decoding. `api_image` already lives in the runtime
 //!   root (`crate::api_image`) and is reused as-is.
+//! - `share_render`: share-image reasoning/text grouping, bounded UTF-16
+//!   chunking and the share-section markdown switch (P2-1).
 
 pub mod backup_import;
 pub mod anthropic_stream;
@@ -38,6 +40,7 @@ pub mod cross_chat_memory;
 pub(crate) mod cross_chat_memory_text;
 pub mod decode_payload;
 pub mod deepseek_archive;
+pub mod export_formats;
 pub mod favorite_content;
 pub mod image_listing;
 pub mod image_request;
@@ -50,5 +53,6 @@ pub mod own_backup;
 pub mod preset_reconcile;
 pub mod render_ranges;
 pub mod repository_text_rules;
+pub mod share_render;
 pub mod token_weight;
 pub mod tree_indices;

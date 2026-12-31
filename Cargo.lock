@@ -196,6 +196,7 @@ dependencies = [
  "base64",
  "chat-core",
  "chrono",
+ "icu_normalizer",
  "percent-encoding",
  "regex",
  "roxmltree",

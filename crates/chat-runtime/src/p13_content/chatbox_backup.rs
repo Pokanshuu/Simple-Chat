@@ -373,7 +373,9 @@ fn md5(input: &[u8]) -> [u8; 16] {
 }
 
 /// Kotlin/Java `UUID.nameUUIDFromBytes(bytes).toString()`.
-fn uuid_v3_name(bytes: &[u8]) -> String {
+///
+/// Shared with the P1-6 DeepSeek export writer (session ids and image file ids).
+pub(crate) fn uuid_v3_name(bytes: &[u8]) -> String {
     let mut hash = md5(bytes);
     hash[6] = (hash[6] & 0x0f) | 0x30;
     hash[8] = (hash[8] & 0x3f) | 0x80;

@@ -211,7 +211,11 @@ class OwnershipGuardTest(unittest.TestCase):
             ")\n"
         )
         source, baseline_subs = re.subn(
-            r"PENDING_BASELINE = frozenset\(\n    \{\n.*?\n    \}\n\)\n",
+            # The real checker may have an empty baseline (PENDING 0):
+            # `frozenset(\n    {\n    }\n)`. The optional group keeps the
+            # fixture substitution working for both empty and non-empty
+            # allowlists.
+            r"PENDING_BASELINE = frozenset\(\n    \{\n(?:.*?\n)?    \}\n\)\n",
             baseline,
             source,
             count=1,

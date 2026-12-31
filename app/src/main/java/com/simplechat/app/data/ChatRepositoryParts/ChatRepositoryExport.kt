@@ -11,7 +11,7 @@ import com.simplechat.app.data.archive.ChatArchive
 import java.io.File
 import java.io.Writer
 import java.io.StringWriter
-import com.simplechat.app.ui.chat.MessageRole
+import com.simplechat.app.ui.chat.UiMessage
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,7 +19,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import com.simplechat.app.data.ChatRepository.SyncConversationInfo
+import com.simplechat.core.exportMarkdownFooter
+import com.simplechat.core.exportMarkdownHeaderPlan
+import com.simplechat.core.exportMarkdownMessagePlan
 import com.simplechat.core.ownBackupFileJson
 
 // ChatRepository 的「导出：同步分片、Markdown、DeepSeek 归档、自家备份」实现（internal 扩展函数；公开入口见 ChatRepository.kt）。
@@ -279,55 +283,103 @@ internal suspend fun ChatRepository.exportConversationMarkdownImpl(conversationI
 internal suspend fun ChatRepository.writeConversationMarkdown(conversation: ConversationEntity, ids: List<String>, writer: Writer) {
     val exportedAt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
         .format(Date(System.currentTimeMillis()))
-    with(writer) {
-        appendLine("# ${conversation.title}")
-        appendLine()
-        // 头部两行的文案随界面语言（`export_meta` / `export_scope_note`）
-        appendLine(
-            "> ${conversation.model.ifBlank { Res.get(R.string.export_unknown_model) }} · " +
-                Res.get(R.string.export_meta, ids.size, exportedAt),
-        )
-        appendLine("> ${Res.get(R.string.export_scope_note)}")
-        ids.forEach { id ->
-            currentCoroutineContext().ensureActive()
-            val message = readMessageForExport(id).toUi()
-            appendLine()
-            appendLine("---")
-            appendLine()
-            appendLine("**${Res.get(if (message.role == MessageRole.USER) R.string.export_role_me else R.string.export_role_ai)}**")
-            appendLine()
-            if (message.content.isNotBlank()) {
-                appendLine(message.content.trim())
-            }
-            /*
-             * 附件也带出来。
-             *
-             * 图片**只留一行占位**，不内嵌 base64 —— 一张图就是几十万字符的
-             * data URL，插进 .md 里这份文稿就没法读了。需要连图片一起带走的
-             * 场合用 JSON 备份（那是给机器的格式，图片原样在里面）。
-             */
-            message.attachments.forEach { attachment ->
-                appendLine()
-                if (attachment.kind == Attachment.Kind.IMAGE) {
-                    appendLine(
-                        "> ${Res.get(
-                            R.string.export_image_attachment,
-                            attachment.name,
-                            attachment.width,
-                            attachment.height,
-                        )}",
-                    )
-                } else {
-                    appendLine("**${Res.get(R.string.export_attachment, attachment.name)}**")
-                    appendLine()
-                    appendLine("```")
-                    appendLine(attachment.data.trimEnd())
-                    appendLine("```")
-                }
-            }
-        }
-        appendLine()
-        appendLine("---")
-        flush()
+    // 布局/行尾/空白裁剪/占位规则在 Rust `p13_content::export_formats`
+    // （`exportMarkdownHeaderPlan` / `exportMarkdownMessagePlan` /
+    // `exportMarkdownFooter`）；这里只读库/格式化时间/取本地化模板并逐条消息流式写出。
+    // 图片只留一行占位、不内嵌 base64（要图片原件用 JSON 备份）。
+    val labels = exportMarkdownLabels()
+    writer.append(markdownHeader(conversation.title, conversation.model, ids.size, exportedAt, labels))
+    ids.forEach { id ->
+        currentCoroutineContext().ensureActive()
+        writer.append(markdownMessage(readMessageForExport(id).toUi(), labels))
     }
+    writer.append(markdownFooter())
+    writer.flush()
 }
+
+// ── Markdown 导出计划的 DTO / 薄适配（规则在 Rust `p13_content::export_formats`） ──
+
+/** `export_*` 本地化标签/模板（原始资源串；`%1$s` 等占位由 Rust 填）。 */
+@Serializable
+internal data class ExportMarkdownLabels(
+    val unknownModel: String,
+    val metaTemplate: String,
+    val scopeNote: String,
+    val roleMe: String,
+    val roleAi: String,
+    val imageTemplate: String,
+    val attachmentTemplate: String,
+)
+
+@Serializable
+private data class ExportMarkdownHeaderRequest(
+    val title: String,
+    val model: String,
+    val messageCount: Int,
+    val exportedAt: String,
+    val labels: ExportMarkdownLabels,
+)
+
+@Serializable
+private data class ExportMarkdownAttachmentDto(
+    val kind: String,
+    val name: String,
+    val width: Int,
+    val height: Int,
+    val data: String,
+)
+
+@Serializable
+private data class ExportMarkdownMessageRequest(
+    val role: String,
+    val content: String,
+    val attachments: List<ExportMarkdownAttachmentDto>,
+    val labels: ExportMarkdownLabels,
+)
+
+/** 读取当前语言的 `export_*` 资源；时间字符串仍由宿主按本地时区/格式生成后传入。 */
+internal fun exportMarkdownLabels(): ExportMarkdownLabels = ExportMarkdownLabels(
+    unknownModel = Res.get(R.string.export_unknown_model),
+    metaTemplate = Res.get(R.string.export_meta),
+    scopeNote = Res.get(R.string.export_scope_note),
+    roleMe = Res.get(R.string.export_role_me),
+    roleAi = Res.get(R.string.export_role_ai),
+    imageTemplate = Res.get(R.string.export_image_attachment),
+    attachmentTemplate = Res.get(R.string.export_attachment),
+)
+
+/** 文稿头：`# 标题` + meta 行 + scope 行（Rust `exportMarkdownHeaderPlan`）。 */
+internal fun markdownHeader(
+    title: String,
+    model: String,
+    messageCount: Int,
+    exportedAt: String,
+    labels: ExportMarkdownLabels,
+): String {
+    val request = ExportMarkdownHeaderRequest(title, model, messageCount, exportedAt, labels)
+    return exportMarkdownHeaderPlan(apiProfileJson.encodeToString(ExportMarkdownHeaderRequest.serializer(), request))
+        ?: error("exportMarkdownHeaderPlan returned null")
+}
+
+/** 单条消息块（含角色行、正文裁剪、附件占位/代码块；Rust `exportMarkdownMessagePlan`）。 */
+internal fun markdownMessage(message: UiMessage, labels: ExportMarkdownLabels): String {
+    val request = ExportMarkdownMessageRequest(
+        role = message.role.name,
+        content = message.content,
+        attachments = message.attachments.map { attachment ->
+            ExportMarkdownAttachmentDto(
+                kind = attachment.kind.name,
+                name = attachment.name,
+                width = attachment.width,
+                height = attachment.height,
+                data = attachment.data,
+            )
+        },
+        labels = labels,
+    )
+    return exportMarkdownMessagePlan(apiProfileJson.encodeToString(ExportMarkdownMessageRequest.serializer(), request))
+        ?: error("exportMarkdownMessagePlan returned null")
+}
+
+/** 文稿结尾 `\n---\n`（Rust `exportMarkdownFooter`）。 */
+internal fun markdownFooter(): String = exportMarkdownFooter()

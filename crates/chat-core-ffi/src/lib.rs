@@ -26,12 +26,14 @@ pub mod chatbox_ffi;
 pub mod chat_presentation;
 pub mod compaction_ffi;
 pub mod content_ffi;
+pub mod export_formats;
 pub mod cross_chat_memory_ffi;
 pub mod image_ffi;
 pub mod message_tree_ffi;
 pub mod tools_stream_ffi;
 pub mod p13_sync;
 pub mod share_export;
+pub mod share_render;
 pub mod text_layout;
 pub mod turn_policy;
 

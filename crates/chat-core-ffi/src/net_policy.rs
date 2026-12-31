@@ -7,7 +7,8 @@
 //!   keyword categories, `canRetryWithoutAttachmentsAndTools`, empty-message
 //!   rejection, raw-network-error recognition, cleartext refusal, 300-unit
 //!   abbreviation, hint merging, and the `httpErrorText` / `serverErrorText`
-//!   decision trees as JSON plans;
+//!   decision trees as JSON plans, plus the P1-2 residual compaction-summary
+//!   failure classification / input-limit extraction (`{kind, inputLimit}`);
 //! * `chat_core::request_budget` — outgoing token estimation (`+8` per
 //!   message, tool calls, reasoning, image 1024) and the pre-flight budget
 //!   verdict;
@@ -41,6 +42,7 @@
 //! | `net_compose_provider_error_text(status_hint, provider_hint, raw_detail, separator)` | `netComposeProviderErrorText` | merged text |
 //! | `net_http_error_plan(code, server_message, large_request)` | `netHttpErrorPlan` | JSON plan |
 //! | `net_server_error_plan(server_message)` | `netServerErrorPlan` | JSON plan |
+//! | `net_compaction_failure_plan(code, server_message, retryable)` | `netCompactionFailurePlan` | JSON `{kind, inputLimit?}` |
 //! | `request_budget_estimate(payload_json)` | `requestBudgetEstimate` | token count or `None` |
 //! | `request_budget_estimate_anthropic(payload_json)` | `requestBudgetEstimateAnthropic` | token count or `None` |
 //! | `request_budget_content_tokens(content_json)` | `requestBudgetContentTokens` | token count or `None` |
@@ -149,6 +151,30 @@ pub fn net_http_error_plan(code: i32, server_message: Option<String>, large_requ
 #[uniffi::export]
 pub fn net_server_error_plan(server_message: Option<String>) -> String {
     error_rules::server_error_plan_json(server_message.as_deref())
+}
+
+/// P1-2 residual: old `compactionFailure(event)` for compaction-summary
+/// requests as a JSON plan `{kind, inputLimit?}`.
+///
+/// `kind` is `"INPUT_LIMIT"`, `"TRANSIENT"` or `"PERMANENT"` (the Kotlin
+/// `CompactionFailureKind` wire names). `inputLimit` is present only for
+/// `INPUT_LIMIT` and only when the raw message contains a positive limit under
+/// the two legacy patterns (e.g. `max 32768 tokens`, `maximum context length
+/// is 32,768 tokens`, `4096 token maximum`).
+///
+/// Reuses the shared status/provider-hint tables; the host maps `kind` back to
+/// its enum, keeps `event`/localized text, and owns the batch retry policy and
+/// stream collection. Order: 401/402/403/404 or auth/quota/model/no-channel
+/// hints → PERMANENT; context/too-large hints or 413 → INPUT_LIMIT; retryable,
+/// 429/5xx, rate-limit hint or `overloaded` wording → TRANSIENT; else
+/// PERMANENT. See `docs/ERROR-POLICY.md` §2.7.
+#[uniffi::export]
+pub fn net_compaction_failure_plan(
+    code: Option<i32>,
+    server_message: Option<String>,
+    retryable: bool,
+) -> String {
+    error_rules::compaction_failure_plan_json(code, server_message.as_deref(), retryable)
 }
 
 /// Old `estimatedInputTokens(messages)`: wire
@@ -741,5 +767,225 @@ mod tests {
         assert!(max_cost.is_finite());
         assert!((max_cost - max_expected).abs() < 1e-6);
         assert!(pricing_cost(i32::MAX, i32::MAX, Some(i32::MAX)).is_finite());
+    }
+
+    #[test]
+    fn compaction_failure_plan_wire_contract() {
+        // Old CompactionResponseTest / ContextCompactionTest vectors.
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(400),
+                Some("user input too long, 32942 tokens exceeds max 32768 tokens".into()),
+                false
+            )),
+            json!({"kind": "INPUT_LIMIT", "inputLimit": 32768})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                None,
+                Some("maximum context length is 32,768 tokens".into()),
+                false
+            )),
+            json!({"kind": "INPUT_LIMIT", "inputLimit": 32768})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                None,
+                Some("context length exceeded".into()),
+                false
+            )),
+            json!({"kind": "INPUT_LIMIT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(400),
+                Some("user input too long, 270000 tokens exceeds max 150000 tokens".into()),
+                false
+            )),
+            json!({"kind": "INPUT_LIMIT", "inputLimit": 150000})
+        );
+
+        // 401/402/403/404 → PERMANENT (even with retryable/overloaded wording).
+        for code in [401, 402, 403, 404] {
+            assert_eq!(
+                parse(&net_compaction_failure_plan(
+                    Some(code),
+                    Some("context length exceeded overloaded".into()),
+                    true
+                )),
+                json!({"kind": "PERMANENT"}),
+                "code {code}"
+            );
+        }
+        // 413 → INPUT_LIMIT; 429/5xx → TRANSIENT.
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(413),
+                Some("payload too large".into()),
+                false
+            )),
+            json!({"kind": "INPUT_LIMIT"})
+        );
+        for code in [429, 500, 502, 503, 599] {
+            assert_eq!(
+                parse(&net_compaction_failure_plan(
+                    Some(code),
+                    Some("busy".into()),
+                    false
+                )),
+                json!({"kind": "TRANSIENT"}),
+                "code {code}"
+            );
+        }
+        // Retryable / rate-limit hint / overloaded wording → TRANSIENT.
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                None,
+                Some("rate_limit_error".into()),
+                false
+            )),
+            json!({"kind": "TRANSIENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                None,
+                Some("overloaded_error".into()),
+                false
+            )),
+            json!({"kind": "TRANSIENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                None,
+                Some("disconnected".into()),
+                true
+            )),
+            json!({"kind": "TRANSIENT"})
+        );
+        // Permanent provider hints beat retryable; input hints beat 429/5xx;
+        // permanent code/hint beats input hints.
+        for raw in [
+            "Authentication Fails (governor)",
+            "insufficient quota",
+            "model not found",
+            "No available channel for model x",
+        ] {
+            assert_eq!(
+                parse(&net_compaction_failure_plan(None, Some(raw.into()), true)),
+                json!({"kind": "PERMANENT"}),
+                "raw {raw}"
+            );
+        }
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(500),
+                Some("context length exceeded".into()),
+                false
+            )),
+            json!({"kind": "INPUT_LIMIT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(401),
+                Some("context length exceeded".into()),
+                false
+            )),
+            json!({"kind": "PERMANENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(429),
+                Some("insufficient quota".into()),
+                false
+            )),
+            json!({"kind": "PERMANENT"})
+        );
+        // Legacy quirk: invalid-key wording is not a permanent hint by itself;
+        // a retryable 400 classifies as TRANSIENT, non-retryable as PERMANENT.
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(400),
+                Some("invalid api key".into()),
+                false
+            )),
+            json!({"kind": "PERMANENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(400),
+                Some("invalid api key".into()),
+                true
+            )),
+            json!({"kind": "TRANSIENT"})
+        );
+
+        // Input-limit extraction through the wire (413 forces INPUT_LIMIT).
+        for (message, expected) in [
+            ("max 4096 tokens", Some(4096)),
+            ("limit is 4096 tokens", Some(4096)),
+            ("maximum context length is 32,768 tokens", Some(32768)),
+            ("max 1,000,000 tokens", Some(1_000_000)),
+            ("8192 token maximum", Some(8192)),
+            ("max 0 tokens; 4096 token maximum", Some(4096)),
+            ("max 0 tokens; max 4096 tokens", None),
+            ("max 99999999999 tokens; 4096 token maximum", Some(4096)),
+            ("max 2147483648 tokens", None),
+            ("8192 tokens maximum", None),
+            ("max 4096\u{00A0}tokens", None),
+            ("max 4096 token\u{017F}", Some(4096)),
+            ("", None),
+        ] {
+            let expected = match expected {
+                Some(limit) => json!({"kind": "INPUT_LIMIT", "inputLimit": limit}),
+                None => json!({"kind": "INPUT_LIMIT"}),
+            };
+            assert_eq!(
+                parse(&net_compaction_failure_plan(
+                    Some(413),
+                    Some(message.into()),
+                    false
+                )),
+                expected,
+                "message {message:?}"
+            );
+        }
+        // Non-input kinds never carry a limit, even if the text contains one.
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(401),
+                Some("max 4096 tokens".into()),
+                false
+            )),
+            json!({"kind": "PERMANENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(
+                Some(503),
+                Some("max 4096 tokens".into()),
+                false
+            )),
+            json!({"kind": "TRANSIENT"})
+        );
+        // Missing raw message and retryable fallbacks.
+        assert_eq!(
+            parse(&net_compaction_failure_plan(None, None, false)),
+            json!({"kind": "PERMANENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(None, None, true)),
+            json!({"kind": "TRANSIENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(Some(401), None, true)),
+            json!({"kind": "PERMANENT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(Some(413), None, false)),
+            json!({"kind": "INPUT_LIMIT"})
+        );
+        assert_eq!(
+            parse(&net_compaction_failure_plan(Some(503), None, false)),
+            json!({"kind": "TRANSIENT"})
+        );
     }
 }

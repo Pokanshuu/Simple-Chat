@@ -885,6 +885,20 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_deepseek_share_id(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_export_index_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_export_manifest_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_export_message_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_export_session_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_export_markdown_footer(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_export_markdown_header_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_export_markdown_message_plan(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_func_api_image_detect(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_api_image_exceeds_dimension_limit(
@@ -954,6 +968,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_func_net_abbreviate_provider_message(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_net_can_retry_without_attachments_and_tools(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_net_compaction_failure_plan(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_net_compose_provider_error_text(
     ): Int
@@ -1206,6 +1222,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_func_share_markdown(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_share_plain_text(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_share_render_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_share_section_uses_markdown(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_speech_text_chunks(
     ): Int
@@ -1634,6 +1654,20 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_deepseek_share_id(`link`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_export_index_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_export_manifest_plan(uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_export_message_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_export_session_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_export_markdown_footer(uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_export_markdown_header_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_export_markdown_message_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_api_image_detect(`bytes`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_api_image_exceeds_dimension_limit(`width`: Int,`height`: Int,uniffi_out_err: Pointer,
@@ -1704,6 +1738,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_net_can_retry_without_attachments_and_tools(`code`: RustBuffer.ByValue,`serverMessage`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): Byte
+    external fun uniffi_chat_core_ffi_fn_func_net_compaction_failure_plan(`code`: RustBuffer.ByValue,`serverMessage`: RustBuffer.ByValue,`retryable`: Byte,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_net_compose_provider_error_text(`statusHint`: RustBuffer.ByValue,`providerHint`: RustBuffer.ByValue,`rawDetail`: RustBuffer.ByValue,`separator`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_net_http_error_plan(`code`: Int,`serverMessage`: RustBuffer.ByValue,`largeRequest`: Byte,uniffi_out_err: Pointer,
@@ -1956,6 +1992,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_share_plain_text(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_share_render_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_share_section_uses_markdown(`user`: Byte,`excerpt`: Byte,`reasoning`: Byte,uniffi_out_err: Pointer,
+    ): Byte
     external fun uniffi_chat_core_ffi_fn_func_speech_text_chunks(`text`: RustBuffer.ByValue,`maxChars`: Int,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_text_chunks(`text`: RustBuffer.ByValue,`maxChars`: Int,uniffi_out_err: Pointer,
@@ -2325,6 +2365,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_share_id() and 0xFFFF) != 57316) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_export_index_plan() and 0xFFFF) != 41942) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_export_manifest_plan() and 0xFFFF) != 17097) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_export_message_plan() and 0xFFFF) != 3467) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_export_session_plan() and 0xFFFF) != 6493) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_export_markdown_footer() and 0xFFFF) != 40163) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_export_markdown_header_plan() and 0xFFFF) != 525) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_export_markdown_message_plan() and 0xFFFF) != 59911) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_func_api_image_detect() and 0xFFFF) != 29629) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2428,6 +2489,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_net_can_retry_without_attachments_and_tools() and 0xFFFF) != 43128) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_net_compaction_failure_plan() and 0xFFFF) != 54870) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_net_compose_provider_error_text() and 0xFFFF) != 55355) {
@@ -2806,6 +2870,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_share_plain_text() and 0xFFFF) != 44515) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_share_render_plan() and 0xFFFF) != 33043) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_share_section_uses_markdown() and 0xFFFF) != 52075) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_speech_text_chunks() and 0xFFFF) != 63435) {
@@ -13611,6 +13681,132 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
 
         /**
+         * DeepSeek v3 session-index entry plan. Request JSON `{entries:[indexEntry,
+         * ...]}` (the `indexEntry` strings of every session in write order); response
+         * `{entry:"chat_session_index.json", content:"[...]"}`. `None` for malformed
+         * requests.
+         */ fun `deepseekExportIndexPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_export_index_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * DeepSeek v3 manifest entry plan: `{"entry":"manifest.json","content":
+         * "{\"export_format_version\":3}"}`.
+         */ fun `deepseekExportManifestPlan`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_export_manifest_plan(
+
+        _status)
+}
+    )
+    }
+
+
+        /**
+         * DeepSeek v3 per-message plan. Request JSON `{sessionId, number, parent,
+         * message:{id, role, content, reasoning?, thinkingMs?, status?, errorMessage?,
+         * stopReason?, createdAt, timeline?, attachments?}}` where `timeline` uses
+         * the stored `ReplyBlock` polymorphic JSON (`type`: `text` / `thinking` /
+         * `tool_use` / `search_result` / `fetch_result`) and attachments carry
+         * `{kind, name, data, width, height, path?, storedSize?}`. Response JSON
+         * `{messageJson, images:[{path, messageId, attachmentIndex, stored}]}`: the
+         * exact message JSON to stream into the session entry plus the image refs the
+         * host copies after the index (stored → `attachmentSource`; inline → base64
+         * decode from the re-read message). `None` for malformed requests.
+         */ fun `deepseekExportMessagePlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_export_message_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * DeepSeek v3 session plan. Request JSON `{id, title, pinned, createdAt,
+         * updatedAt, tree:[{id, parentId, role, active, createdAt}]}` (tree in host
+         * read order, including trashed/tombstoned rows). Response JSON
+         * `{sessionId, entry, headerPrefix, messagesOpen, entryClose, indexEntry,
+         * current, messageCount, nodes:[{number, parent, original, bridgeMessage}]}`.
+         * The host writes `headerPrefix + messagesOpen`, then each node's message
+         * (bridge nodes use `bridgeMessage`; original nodes are read by id and
+         * planned through `deepseekExportMessagePlan`) joined by `,`, then
+         * `entryClose`, into ZIP entry `entry`. `None` for malformed requests or
+         * invalid trees (duplicate ids, missing parents, cycles).
+         */ fun `deepseekExportSessionPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_export_session_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Markdown manuscript closing rule: always `"\n---\n"`.
+         */ fun `exportMarkdownFooter`(): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_export_markdown_footer(
+
+        _status)
+}
+    )
+    }
+
+
+        /**
+         * Markdown manuscript header. Request JSON `{title, model, messageCount,
+         * exportedAt, labels:{unknownModel, metaTemplate, scopeNote, roleMe, roleAi,
+         * imageTemplate, attachmentTemplate}}`; response is the exact header text
+         * (`# title\n\n> model · meta\n> scope\n`). `None` for malformed/mistyped
+         * requests.
+         */ fun `exportMarkdownHeaderPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_export_markdown_header_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * One Markdown message block. Request JSON `{role, content, attachments:
+         * [{kind, name, width, height, data}], labels}`; response is the exact block
+         * text (leading `\n---\n`, role line, trimmed content when non-blank,
+         * attachment placeholders / fenced text bodies). `None` for malformed
+         * requests.
+         */ fun `exportMarkdownMessagePlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_export_markdown_message_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
          * The old `apiImageDetect(bytes)`: file-header sniffing; returns the format
          * name (`JPEG`, `PNG`, `GIF`, `WEBP`, `BMP`, `TIFF`, `HEIF`, `AVIF`,
          * `UNKNOWN`).
@@ -14217,6 +14413,36 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
         FfiConverterOptionalInt.lower(`code`),
         FfiConverterOptionalString.lower(`serverMessage`),_status)
+}
+    )
+    }
+
+
+        /**
+         * P1-2 residual: old `compactionFailure(event)` for compaction-summary
+         * requests as a JSON plan `{kind, inputLimit?}`.
+         *
+         * `kind` is `"INPUT_LIMIT"`, `"TRANSIENT"` or `"PERMANENT"` (the Kotlin
+         * `CompactionFailureKind` wire names). `inputLimit` is present only for
+         * `INPUT_LIMIT` and only when the raw message contains a positive limit under
+         * the two legacy patterns (e.g. `max 32768 tokens`, `maximum context length
+         * is 32,768 tokens`, `4096 token maximum`).
+         *
+         * Reuses the shared status/provider-hint tables; the host maps `kind` back to
+         * its enum, keeps `event`/localized text, and owns the batch retry policy and
+         * stream collection. Order: 401/402/403/404 or auth/quota/model/no-channel
+         * hints → PERMANENT; context/too-large hints or 413 → INPUT_LIMIT; retryable,
+         * 429/5xx, rate-limit hint or `overloaded` wording → TRANSIENT; else
+         * PERMANENT. See `docs/ERROR-POLICY.md` §2.7.
+         */ fun `netCompactionFailurePlan`(`code`: kotlin.Int?, `serverMessage`: kotlin.String?, `retryable`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_net_compaction_failure_plan(
+
+
+        FfiConverterOptionalInt.lower(`code`),
+        FfiConverterOptionalString.lower(`serverMessage`),
+        FfiConverterBoolean.lower(`retryable`),_status)
 }
     )
     }
@@ -16182,6 +16408,38 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
 
         FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * `shareRenderPlan(requestJson)`: image-text reasoning grouping or bounded
+         * UTF-16 chunks. Returns `None` for malformed/invalid requests (fail closed).
+         */ fun `shareRenderPlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_share_render_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * `shareSectionUsesMarkdown(user, excerpt, reasoning)`:
+         * `!reasoning && (!user || excerpt)`.
+         */ fun `shareSectionUsesMarkdown`(`user`: kotlin.Boolean, `excerpt`: kotlin.Boolean, `reasoning`: kotlin.Boolean): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_share_section_uses_markdown(
+
+
+        FfiConverterBoolean.lower(`user`),
+        FfiConverterBoolean.lower(`excerpt`),
+        FfiConverterBoolean.lower(`reasoning`),_status)
 }
     )
     }

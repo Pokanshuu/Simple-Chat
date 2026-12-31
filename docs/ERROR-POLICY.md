@@ -16,6 +16,7 @@
 | 提示合并/去重 | `error_rules::compose_provider_error_text` | `net_compose_provider_error_text` | `NetworkErrors.kt::composeProviderErrorText` |
 | `httpErrorText` 分支选择 | `error_rules::http_error_plan`（JSON 计划） | `net_http_error_plan` | `NetworkErrors.kt::httpErrorText`（只取资源 + 渲染） |
 | `serverErrorText` 分支选择 | `error_rules::server_error_plan`（JSON 计划） | `net_server_error_plan` | `NetworkErrors.kt::serverErrorText`（只取资源 + 渲染） |
+| 压缩摘要请求失败分类 + 输入上限（P1-2 残余） | `error_rules::compaction_failure`（复用状态类别/provider 提示表 + 两个旧正则） | `net_compaction_failure_plan` → `netCompactionFailurePlan` | `ui/chat/CompactionResponse.kt::compactionFailure`（计划 → `CompactionRequestFailure`） |
 | 发送前 token 估算（OpenAI / Anthropic） | `chat-core::request_budget` | `request_budget_estimate` / `request_budget_estimate_anthropic` | `net/RequestBudget.kt::estimatedInputTokens` + `contentTokens`（只组 wire JSON） |
 | 预算校验 | `request_budget::verdict` | `request_budget_verdict` | `RequestBudget.kt::validateRequestBudget`（抛 `AppTextException`） |
 | 费用估算 | `chat-core::pricing::cost` | `pricing_cost` → `pricingCost` | `data/Pricing.kt::cost`（`format` 留 Kotlin） |
@@ -167,6 +168,35 @@ Kotlin 渲染（`NetworkErrors.kt`，资源依赖留宿主）：
 - `abbreviateProviderMessage(message)`：UTF-16 单元数 `<= 300` 原样返回；否则取前 300 单元，若第 300 单元是高代理位则回退到 299（不拆代理对），再对其做 Kotlin `trimEnd()`，末尾加 `…`。例：299 个 `a` + `😀` → 299 个 `a` + `…`；299 个 `a` + NBSP + `b` → 299 个 `a` + `…`；299 个 `a` + U+0085 + `b` → 保留 U+0085 再 `…`。
 - `composeProviderErrorText(statusHint, providerHint, rawDetail, separator)`：`statusHint`（若非空白）与 `providerHint`（若非空白）按序去重后用 `separator` 连接，再**直接**追加 `rawDetail`（不再加分隔符）。`providerHint` 可为空白（被丢弃）；`rawDetail` 可空。
 
+### 2.7 压缩摘要请求的失败分类（P1-2 残余，`CompactionResponse.kt`）
+
+源码：`chat-core::error_rules::compaction_failure`（`CompactionFailureKind` / `CompactionFailurePlan` + 两个旧上限正则）；FFI `net_compaction_failure_plan` → `netCompactionFailurePlan`；Kotlin `CompactionResponse.kt::compactionFailure` 只把 JSON 计划 `{kind, inputLimit?}` 映射回 `CompactionRequestFailure(kind, event, inputLimit)`。
+
+输入：`code: Int?`、`raw = rawMessage ?: message`（与旧实现一致，优先 rawMessage）、`retryable`。分类顺序与旧 Kotlin `when` 完全一致，**复用** `http_status_category` 与 `provider_hint`，不复制码表/关键词表：
+
+| 顺序 | 条件（等价于旧 Kotlin） | kind |
+| --- | --- | --- |
+| 1 | `code` 类别 ∈ {unauthorized, paymentRequired, forbidden, notFound}（= 401/402/403/404），或 provider 提示 ∈ {providerAuth, quota, modelNotFound, noChannel} | `PERMANENT` |
+| 2 | provider 提示 ∈ {contextLength, tooLarge}，或 `code` 类别 = tooLarge（= 413） | `INPUT_LIMIT` |
+| 3 | `retryable`，或 `code` 类别 ∈ {rateLimited, serverBusy}（= 429/500–599），或 provider 提示 = rateLimit，或原文含 `overloaded`（大小写不敏感、不 trim） | `TRANSIENT` |
+| 4 | 其它（400/408/418/600/未知…） | `PERMANENT` |
+
+**保留的旧行为（单测锁定）**：
+
+- provider 提示 `unauthorized`（invalid api key 文案）**不在** PERMANENT 提示集合；非 401–404 的状态 + `retryable=true` 时落 TRANSIENT（如 400 + `invalid api key` + retryable → TRANSIENT；`retryable=false` → PERMANENT）；429/500 状态本身即 TRANSIENT（即使文案是 invalid api key）。
+- 401–404 状态或四类 PERMANENT 提示优先于 `retryable`/上限提示/`overloaded`；`contextLength`/`tooLarge` 提示或 413 优先于 429/5xx/`retryable`。
+- `retryable=true` 可使普通 4xx（401/403/408/429 之外）与 400 + 普通文案归为 TRANSIENT；是否重发仍由调用方按 status/retryable 决定。
+
+**输入上限提取**（仅 `kind == INPUT_LIMIT`；非 INPUT_LIMIT 一律无 `inputLimit`，即使原文含数字）：
+
+- 两个旧正则按序、**各只取第一个匹配**，去掉千分位逗号后解析 `i32`（溢出即 `None`），返回第一个 `> 0` 的值：
+  1. `(?:max(?:imum)?(?: context)?(?: length)?(?: is)?|limit(?: is)?)[: =]*([0-9][0-9,]*)\s*tokens`（`\s` = Java ASCII 空白 `[ \t\n\x0B\f\r]`）；
+  2. `([0-9][0-9,]*)\s*(?:token)?\s*maximum`。
+- 大小写不敏感（Unicode 折叠，如 `tokenſ` 匹配 `tokens`）；`max 0 tokens` / 溢出会跳过并尝试第二个正则；同一正则的后续匹配不再尝试；`8192 tokens maximum`（复数 + maximum）不匹配旧式 2；`max tokens 4096` 不匹配；前导零/逗号按旧 `replace(",", "")`/`toIntOrNull`；`max\n4096 tokens` 不匹配（`[: =]*` 不含换行）。
+- 例子：`user input too long, 32942 tokens exceeds max 32768 tokens` → 32768；`maximum context length is 32,768 tokens` → 32768；`context length exceeded` → 无上限；`payload too large` + 413 → 无上限；`max 8192 tokens; 32768 token maximum` → 8192；`max 0 tokens; 4096 token maximum` → 4096；`max 99999999999 tokens; 4096 token maximum` → 4096；`0 token maximum; 4096 token maximum` → 无上限。
+
+**仍留宿主（压缩编排/流收集边界，不属本次残余清单）**：`collectCompactionSummary` 消费 `Flow<StreamEvent>`、缓冲与 `maxChars` 上限（超限 → TRUNCATED + `client_character_limit`）、结束原因 → TRUNCATED/TRANSIENT/PERMANENT/EMPTY（`stop`/`end_turn`/`stop_sequence` 完成；`length`/`max_tokens` 截断；其它非空原因 PERMANENT；未完成 TRANSIENT；trim 后空 EMPTY）、`Done` 的 `onFinish("done")` 与日志回调。`CompactionRequestFailure(kind, event, inputLimit)` 与 `CompactionBatchSession.fail(kind.name, inputLimit)` 接口不变；`inputLimit` 仅来自 Rust 计划。
+
 ## 3. 请求预算（P1-2）
 
 源码：`crates/chat-core/src/request_budget.rs`（12 项单测）；FFI 4 个导出；Kotlin `net/RequestBudget.kt`。
@@ -235,7 +265,7 @@ Kotlin 只在 `!allowed` 时抛 `AppTextException(R.string.error_context_budget,
 
 ## 5. FFI 导出与 Kotlin 适配
 
-`crates/chat-core-ffi/src/net_policy.rs`（`lib.rs` 仅新增 `pub mod net_policy;` 一行）。**无新增记录/枚举/对象/错误类型**，只有 15 个顶层函数；`bindings/` 尚未重新生成（按分工由 lead 统一执行 `bash scripts/gen-bindings.sh`）。
+`crates/chat-core-ffi/src/net_policy.rs`（`lib.rs` 仅新增 `pub mod net_policy;` 一行）。P1-2/P2-6 主体新增 **15 个顶层函数、无新增记录/枚举/对象/错误类型**；P1-2 残余再新增 **1 个顶层函数** `net_compaction_failure_plan`（仍无新类型）；该文件还承载 P2-5 的 4 个 `search*` 导出。`bindings/` 尚未重新生成（按分工由 lead 统一执行 `bash scripts/gen-bindings.sh`）。
 
 | Rust 导出（`#[uniffi::export]`） | 生成的 Kotlin（`com.simplechat.core`） | 参数 → 返回 |
 | --- | --- | --- |
@@ -249,6 +279,7 @@ Kotlin 只在 `!allowed` 时抛 `AppTextException(R.string.error_context_budget,
 | `net_compose_provider_error_text` | `netComposeProviderErrorText` | `(statusHint: String?, providerHint: String, rawDetail: String?, separator: String) -> String` |
 | `net_http_error_plan` | `netHttpErrorPlan` | `(code: Int, serverMessage: String?, largeRequest: Boolean) -> String` |
 | `net_server_error_plan` | `netServerErrorPlan` | `(serverMessage: String?) -> String` |
+| `net_compaction_failure_plan`（P1-2 残余） | `netCompactionFailurePlan` | `(code: Int?, serverMessage: String?, retryable: Boolean) -> String`（JSON `{kind, inputLimit?}`） |
 | `request_budget_estimate` | `requestBudgetEstimate` | `(payloadJson: String) -> Long?` |
 | `request_budget_estimate_anthropic` | `requestBudgetEstimateAnthropic` | `(payloadJson: String) -> Long?` |
 | `request_budget_content_tokens` | `requestBudgetContentTokens` | `(contentJson: String) -> Long?` |
@@ -264,6 +295,13 @@ Kotlin 调用方均按位置传参（不依赖生成参数名）；新增 `impor
 - Kotlin 修改：`app/src/main/java/com/simplechat/app/net/NetworkErrors.kt`、`net/RequestBudget.kt`、`data/Pricing.kt`。
 - 测试修改/新增：`app/src/test/java/com/simplechat/app/net/NetworkErrorsTest.kt`（29 → 35 项）、`net/RequestBudgetTest.kt`（5 → 9 项）、新增 `data/PricingTest.kt`（8 项）。
 - 文档：本文件（新增）。未改 `docs/SHARED-RULES.md`、`ARCHITECTURE.md`、`scripts/shared-rule-ownership.tsv` 等共享文件（由 lead 汇总）。
+
+**P1-2 残余（`CompactionResponse.kt`）改动**：
+
+- Rust：`crates/chat-core/src/error_rules.rs`（+`CompactionFailureKind`/`CompactionFailurePlan`/`compaction_failure`/`compaction_failure_plan_json`/上限提取 + 5 项单测）；`crates/chat-core-ffi/src/net_policy.rs`（+`net_compaction_failure_plan` + 1 项 FFI 单测）。无新 FFI 文件、无 `lib.rs` 改动。
+- Kotlin：`app/src/main/java/com/simplechat/app/ui/chat/CompactionResponse.kt`（仅 `compactionFailure` 改薄适配并移除 `providerHintRes`/`R`/Kotlin 正则；`collectCompactionSummary` 行为不变）。
+- 测试：`app/src/test/java/com/simplechat/app/ui/chat/CompactionResponseTest.kt`（原 6 项保留 + 新增 2 项 FFI 契约，表驱动状态/关键词/优先级/上限边界）。
+- 文档：本文件 §1/§2.7/§5/§6/§7/§8 更新。
 
 ## 6. 验证
 
@@ -285,14 +323,25 @@ Kotlin 调用方均按位置传参（不依赖生成参数名）；新增 `impor
 
 Kotlin 测试改动原则：保留原断言语义（原方法不改断言；经薄适配走 FFI），并新增直接断言 FFI 契约的用例：类别码与资源映射、关键词优先级、4xx 重试矩阵与致命词否决、`httpErrorPlan`/`serverErrorPlan` JSON（含长原文/代理对/`largeRequest`/provider 优先级）、估算向量（4048 / 1332 / toolCalls 213 / 逐项取整）、预算边界（0/负/缺失/超大、窗口/最大输出/默认输出/`Int.MAX_VALUE` 溢出）、Pricing 单价/钳制/极小值/与 `pricingCost` 对拍/`format` 展示规则。
 
+**P1-2 残余（`CompactionResponse.kt`）验证（2026-12-31）**：
+
+- `cargo test --offline -p chat-core --lib error_rules` → **20 passed**（原 15 + 新增 5：词汇表、状态/关键词矩阵、上限表、仅 INPUT_LIMIT 提取、JSON 形状）
+- `cargo test --offline -p chat-core --lib` → **138 passed**
+- `cargo test --offline -p chat-core-ffi --lib net_policy` → **5 passed**（原 4 + 新增 `compaction_failure_plan_wire_contract`）
+- `cargo test --offline -p chat-core-ffi --lib` → **87 passed** + 8 集成
+- `python scripts/check_core_boundaries.py` → `CORE_BOUNDARY_CHECKS_PASSED`；`python scripts/check_shared_rule_ownership.py` → `SHARED_RULE_OWNERSHIP_CHECKS_PASSED`、`double implementation: 0 warning(s)`（TSV 未改，`CompactionResponse.kt` 仍为 PENDING 直到 lead 重分类；并行 P1-6 正在改 `ShareRenderPlan` 行，故基线告警不属本任务）
+- 全工作区 `cargo test --offline --workspace` 在本收尾时点因并行 P1-6 `p13_content::export_formats` 的 2 项失败未全绿（`chat-runtime` 633 passed / 2 failed，均 `export_formats`）；本任务新增/相关测试全部通过，`chat-runtime::text_layout` 不受影响。
+- 额外非 Gradle 编译检查：用 Gradle 缓存的 `kotlin-compiler-embeddable 2.4.10` + serialization 插件，对 `CompactionResponse.kt` + 拟定 `netCompactionFailurePlan`/`StreamEvent`/`apiProfileJson` 桩编译并运行适配探针（`P12_COMPACTION_ADAPTER_PROBE_OK`，验证 `{kind, inputLimit}` 解码与 `CompactionRequestFailure` 映射）；新增 2 项 FFI 契约测试抽到临时类对同一桩编译通过。
+- **未执行**（交 lead）：`bash scripts/gen-bindings.sh`（新增 1 个顶层函数 `netCompactionFailurePlan`，无新类型/对象/错误）、Gradle/JVM（`CompactionResponseTest`、`ContextCompactionTest`、`CompactionCostTest`、`ChatViewModelPartsCompaction*` 相关）、设备。
+
 ## 7. 仍在 Kotlin（剩余边界）与后续
 
 - `NetworkErrors.kt`：异常 → kind（`networkFailureRes`、`needsLargeRequestHint`、`networkText`）、类别 → 资源 ID、计划渲染（模板 + 原文与本地化提示比较）、`Res.get`/日志。
 - `RequestBudget.kt`：DTO → wire JSON（`estimatedInputTokens`、`contentTokens`）、verdict 解码、`AppTextException`；`SseClient`/`AnthropicApi` 的调用点与额外附件成本（`outgoingAttachmentBudgetTokensImpl` 已走 `attachmentTokenSummary`）不变。
 - `Pricing.kt`：`format` 展示；`ChatModels.usageCost`、`InputPanelsParts2`、`SettingsScreenParts16` 调用点不变。
 - 传输层重试矩阵未迁：`AnthropicApi.isRetryableStatus`（429/500/502/503/504/529）与 `SseClient` 的 `code == 429 || code >= 500`、首字前重发编排。
-- 压缩失败分类 `ui/chat/CompactionResponse.kt::compactionFailure` 仍以 `providerHintRes`（现由 Rust 提供类别）+ Kotlin 的 `CompactionFailureKind`/上限正则组合；不属 P1-2 文件清单，未改；如后续要双端一致可把该分类同样下沉。
-- 共享清单：`scripts/shared-rule-ownership.tsv` 中 `Pricing.kt`、`NetworkErrors.kt`、`RequestBudget.kt` 仍是 `SHARED_RULE_PENDING`（P2-6/P1-2）；需由 lead 改为 `RUST_WRAPPER` 并同步 `PENDING_BASELINE`/`PENDING_BUDGET`（`check_shared_rule_ownership.py --update-baseline`）与 `docs/SHARED-RULES.md` / `docs/ARCHITECTURE.md` 状态。`ChatViewModelPartsStreamAttempt.kt` 的重试判定经薄适配进入 Rust，但该文件仍是 UI/orchestration（其 `publicPage`→`publicUrl` 改动属 P1-1，由另一代理完成）。
+- 压缩摘要流收集（编排边界，留宿主）：`ui/chat/CompactionResponse.kt::collectCompactionSummary` 消费 `Flow<StreamEvent>`、`maxChars` 缓冲上限、结束原因→TRUNCATED/TRANSIENT/PERMANENT/EMPTY、`trim`/空、`Done`/日志回调仍在 Kotlin；错误事件的失败分类与输入上限已走 Rust `error_rules::compaction_failure`（FFI `netCompactionFailurePlan`）。收尾批次后该文件已由 lead 重分类为 `RUST_WRAPPER`（`chat_core::error_rules | netCompactionFailurePlan`），PENDING 基线已收紧到 0/0。
+- 共享清单：`scripts/shared-rule-ownership.tsv` 的 `Pricing.kt`、`NetworkErrors.kt`、`RequestBudget.kt` 均由 lead 改为 `RUST_WRAPPER`；当前 360 文件为 RUST_WRAPPER 84 / KEEP_PLATFORM 187 / UI_STATE 89 / PENDING 0，双实现探针 8/8 clear。`ChatViewModelPartsStreamAttempt.kt` 的重试判定经薄适配进入 Rust，但该文件仍是 UI/orchestration（其 `publicPage`→`publicUrl` 改动属 P1-1）。
 - 绑定生成后需确认 `check_shared_rule_ownership.py` 对 `RUST_WRAPPER` 的 FFI 名解析（`netHttpErrorPlan` 等已在 `net_policy.rs` 导出）。
 
 ## 8. 风险与残余
@@ -304,3 +353,4 @@ Kotlin 测试改动原则：保留原断言语义（原方法不改断言；经�
 - **原文去重比较**：`raw != statusHint && raw != providerHint` 仍在 Kotlin（需本地化文本）；Rust 计划单测锁定 `raw`/`rawAbbreviated` 与分支，Kotlin 侧该 3 行比较未在 JVM 覆盖（依赖 `Res`）。已有 `composeProviderErrorText` 单测覆盖合并/去重规则。
 - **异常 → kind**：`UnknownHostException` / `ConnectException` / `SSLException` 的继承关系在个别 OkHttp 版本中有差异（旧实现同款 `when` 顺序，未改语义）。
 - **并发编辑**：`crates/chat-core-ffi/src/lib.rs` 同时被 P1-1/P1-3 代理追加 `turn_policy`/`import_policy`；本轮仅加 `net_policy` 一行，已确认三行共存。
+- **压缩失败分类的边界**：上限提取保留旧正则语义（各只取首个匹配、复数 `tokens maximum` 不匹配、`max 0 tokens` 跳过、i32 溢出跳过、Java ASCII `\s`、Unicode 大小写折叠）；`overloaded` 用 `to_lowercase().contains("overloaded")`（该词无特殊 Unicode 折叠字符）。未在真实绑定上编译前，Kotlin 侧仅经桩编译+探针验证；`collectCompactionSummary` 未改，结束原因分类仍是宿主编排（见 §7）。

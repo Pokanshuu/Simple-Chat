@@ -1,8 +1,8 @@
 # 架构与边界（2.0.0-r）
 
-> 更新：2026-12-31（P0 全部完成；P1 批次 + P2 小规则批次 + 并行批次 P1-4/P2-2/P2-3/P2-8/P2-9 迁入 Rust；`p13_content.rs` 按域拆分；iOS 契约盘点与导航栏沉浸修复）。旧迁移台账、W1–W9 计划、Simple_UI/Liquid 方案等历史文档已删除；需要追溯可看 git 历史。
+> 更新：2026-12-31（PENDING 0：P1/P2 规则全部迁入 Rust，收尾批次 P1-6/P2-1/P1-2 残余已合并；`p13_content.rs` 按域拆分；侧滑改为居中缩小、简洁加号面板改无边框列表、关闭符号同心；iOS 契约对齐 258 导出）。旧迁移台账、W1–W9 计划、Simple_UI/Liquid 方案等历史文档已删除；需要追溯可看 git 历史。
 >
-> 专题文档：[IOS.md](IOS.md) / [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md)（iOS 移植）、[SHARED-RULES.md](SHARED-RULES.md) / [SHARED-RULE-OWNERSHIP.md](SHARED-RULE-OWNERSHIP.md)（共享规则与归属）、[ERROR-POLICY.md](ERROR-POLICY.md)、[TURN-POLICY.md](TURN-POLICY.md)、[IMPORT-CONFLICT.md](IMPORT-CONFLICT.md)、[CONTEXT-STATS.md](CONTEXT-STATS.md)、[TITLE-GENERATION.md](TITLE-GENERATION.md)、[TABLET-SETTINGS.md](TABLET-SETTINGS.md)、[SETTINGS-IA.md](SETTINGS-IA.md)、[API-CONFIG-FLOW.md](API-CONFIG-FLOW.md)、[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)；其余见 `docs/`。
+> 专题文档：[IOS.md](IOS.md) / [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md)（iOS 移植）、[SHARED-RULES.md](SHARED-RULES.md) / [SHARED-RULE-OWNERSHIP.md](SHARED-RULE-OWNERSHIP.md)（共享规则与归属）、[COMPOSER.md](COMPOSER.md)（输入框与加号面板）、[REVEAL-MOTION.md](REVEAL-MOTION.md)（侧滑居中缩小）、[EXPORT-FORMATS.md](EXPORT-FORMATS.md)、[SHARE-RENDER.md](SHARE-RENDER.md)、[ERROR-POLICY.md](ERROR-POLICY.md)、[TURN-POLICY.md](TURN-POLICY.md)、[IMPORT-CONFLICT.md](IMPORT-CONFLICT.md)、[CONTEXT-STATS.md](CONTEXT-STATS.md)、[TITLE-GENERATION.md](TITLE-GENERATION.md)、[TABLET-SETTINGS.md](TABLET-SETTINGS.md)、[SETTINGS-IA.md](SETTINGS-IA.md)、[API-CONFIG-FLOW.md](API-CONFIG-FLOW.md)、[TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)；其余见 `docs/`。
 
 ## 1. 总览
 
@@ -16,7 +16,7 @@
                 │ （JNA，libchat_core_ffi.so）                           │ （静态 XCFramework）
         ┌───────┴────────────────────────▼───────────────────────────────▼────────────┐
         │                          chat-core-ffi（UniFFI 唯一出口）                    │
-        │  Record / Error / 对象句柄 / 287 个绑定函数（248 顶层 + 39 对象方法）          │
+        │  Record / Error / 对象句柄 / 297 个绑定函数（258 顶层 + 39 对象方法）          │
         └───────────────────────────────┬─────────────────────────────────────────────┘
                           ┌─────────────┴─────────────┐
                           │      chat-runtime         │  host 驱动的状态机 + 协议/领域规则
@@ -31,13 +31,13 @@
 
 Rust **只做共享核心与 host 驱动运行时**；UI、导航、权限、生命周期、数据库、网络传输、密钥库、TTS/通知等全部留在平台层（Kotlin/Swift）。
 
-## 2. Rust crates（实测：182 个 `.rs` / 62,569 非空行）
+## 2. Rust crates（实测：188 个 `.rs` / 66,542 非空行）
 
 | crate | 文件 | 非空行 | 测试 | 职责与约束 |
 | --- | ---: | ---: | ---: | --- |
-| `chat-core` | 9 | 7,711 | 133 | 纯业务核心：领域类型、`message_tree`、token 估算、`model_catalog` 解析、`model_registry`（内置模型表/推导/合并，P0-7）、`error_rules`（P1-2）、`request_budget`（P1-2）、`pricing`（P2-6）等；无时间/IO/网络/线程/随机 |
-| `chat-runtime` | 144 | 44,997 | 604 | host 驱动状态机与协议/领域规则：设置/路由与配置默认命名（P1-5）、会话/消息运行时与新建归一（P2-10）、流式投影与 SSE 负载解析、提示词与请求装配（`prompt_assembly`，P0-5）、工具定义/上下文（P0-6）、回合工具策略/URL（P1-1）、续写/自动朗读/搜索一致性（`continue_policy`/`auto_read`/`search_consistency`，P2-4/P2-7/P2-5）、分享分组/多选删除/消息行（`chat_presentation`，P1-4）、消息索引/大纲（`message_index`，P2-2）、文本/TTS 分块（`text_layout`，P2-3）、预设目录/压缩目标档位（`preset_reconcile`/`compaction_plan`，P2-8/P2-9）、导入冲突计划（`import_policy`，P1-3）、DeepSeek 导入/分享流式解析与计划（`deepseek_archive`，P0-3）、压缩、备份/同步（含 `own_backup`）、图片/语音规则等；时间/事件/输入由适配层传入 |
-| `chat-core-ffi` | 27 | 9,855 | 93（85 单测 + 8 集成） | 唯一 UniFFI 出口；`crate-type = ["lib","staticlib","cdylib"]`；Record/Error/对象句柄 + 287 个绑定函数（248 顶层 + 39 对象方法）；旧 `p13_content.rs` 已按域拆成 8 个 FFI 模块（最大 397 行） |
+| `chat-core` | 9 | 8,244 | 138 | 纯业务核心：领域类型、`message_tree`、token 估算、`model_catalog` 解析、`model_registry`（内置模型表/推导/合并，P0-7）、`error_rules`（P1-2 + 收尾批次压缩失败分类/上限度提取）、`request_budget`（P1-2）、`pricing`（P2-6）等；无时间/IO/网络/线程/随机 |
+| `chat-runtime` | 148 | 47,962 | 635 | host 驱动状态机与协议/领域规则：设置/路由与配置默认命名（P1-5）、会话/消息运行时与新建归一（P2-10）、流式投影与 SSE 负载解析、提示词与请求装配（`prompt_assembly`，P0-5）、工具定义/上下文（P0-6）、回合工具策略/URL（P1-1）、续写/自动朗读/搜索一致性（`continue_policy`/`auto_read`/`search_consistency`，P2-4/P2-7/P2-5）、分享分组/多选删除/消息行（`chat_presentation`，P1-4）、消息索引/大纲（`message_index`，P2-2）、文本/TTS 分块（`text_layout`，P2-3）、预设目录/压缩目标档位（`preset_reconcile`/`compaction_plan`，P2-8/P2-9）、导入冲突计划（`import_policy`，P1-3）、DeepSeek 导入/分享流式解析与计划（`deepseek_archive`，P0-3）、**整会话 Markdown/DeepSeek v3 导出（`export_formats`，P1-6）**、**分享图文本计划/分块（`share_render`，P2-1）**、压缩、备份/同步（含 `own_backup`）、图片/语音规则等；时间/事件/输入由适配层传入 |
+| `chat-core-ffi` | 29 | 10,330 | 97（89 单测 + 8 集成） | 唯一 UniFFI 出口；`crate-type = ["lib","staticlib","cdylib"]`；Record/Error/对象句柄 + 297 个绑定函数（258 顶层 + 39 对象方法）；旧 `p13_content.rs` 已按域拆成 8 个 FFI 模块（最大 397 行），收尾批次新增 `export_formats.rs`、`share_render.rs` |
 | `uniffi-bindgen` | 2 | 6 | 0 | 绑定生成辅助二进制（`uniffi-bindgen` / `uniffi-bindgen-swift`） |
 
 依赖关系：`chat-core-ffi → chat-core + chat-runtime + thiserror + uniffi`；`chat-runtime → chat-core`。`chat-core-ffi` 的依赖图由 `scripts/check_core_boundaries.py` 检查，禁止网络/JNI/异步运行时 crate。
@@ -66,20 +66,21 @@ Rust **只做共享核心与 host 驱动运行时**；UI、导航、权限、生
 - DeepSeek 导入/分享（P0-3）：`p13_content/deepseek_archive/`（`json` 增量 JSON 事件解析 + `plan` 树计划 + `scan` 两遍第一遍/分享预览 + `message` 第二遍草稿 + `share` 链接/标题 + `archive` ZIP 路由，19 单测）；FFI 以 64KB 块喂入三个流式对象（`DeepSeekSessionScanner`/`DeepSeekShareScanner`/`DeepSeekMessageReader`），宿主只做 ZIP/文件/HTTP IO、块切分、图片流式落盘与本地化；峰值内存与归档大小无关（见 [DEEPSEEK-IMPORT.md](DEEPSEEK-IMPORT.md)）。
 - 上下文统计（P0-1）与 Chatbox V2/V3 导入（P0-4）：见 [CONTEXT-STATS.md](CONTEXT-STATS.md) 与 [CHATBOX-BACKUP.md](CHATBOX-BACKUP.md)。
 - 回合工具策略与可读 URL（P1-1）：`chat_runtime::tool_policy::turn_tool_policy_plan` 一次组合 provider 默认 base、生图/自动搜索/读链路由与可见工具；`public_url`/`web_candidate_urls` 统一 URL 过滤/规范化；FFI `turnToolPolicyPlan`/`publicUrl`/`webCandidateUrls`，Kotlin 只送设置与 intent（见 [TURN-POLICY.md](TURN-POLICY.md)）。
-- 错误/预算/计费（P1-2 主体、P2-6）：`chat_core::error_rules`（HTTP 类别、关键词表、降级重试、错误合并/缩写/文案计划）、`request_budget`（OpenAI/Anthropic 估算与预算 verdict）、`pricing`（缓存/输入/输出单价与钳制）；FFI 在 `net_policy.rs`；异常→资源映射、DTO 编码、格式化留平台（见 [ERROR-POLICY.md](ERROR-POLICY.md)）。`CompactionResponse` 失败分类仍为 P1-2 残余。
+- 错误/预算/计费（P1-2、P2-6）：`chat_core::error_rules`（HTTP 类别、关键词表、降级重试、错误合并/缩写/文案计划、压缩摘要失败分类/输入上限度提取）、`request_budget`（OpenAI/Anthropic 估算与预算 verdict）、`pricing`（缓存/输入/输出单价与钳制）；FFI 在 `net_policy.rs`（含收尾批次 `netCompactionFailurePlan`）；异常→资源映射、DTO 编码、格式化留平台（见 [ERROR-POLICY.md](ERROR-POLICY.md)）。
 - 导入冲突/合并（P1-3）：`chat_runtime::p13_content::import_policy::plan_session_import` 输出会话级计划（MERGE/REPLACE_SAME/RENAME/SYNC_APPLY、保护 id、标题唯一化/编号、ID 重映射）；FFI `planSessionImport` 返回 JSON 字符串，Kotlin 只查 DB 事实并执行事务/删除/保护草稿收藏（见 [IMPORT-CONFLICT.md](IMPORT-CONFLICT.md)）。
 - 并行批次（P1-4/P2-2/P2-3/P2-8/P2-9）：`chat_presentation`（5 个 `chat*Response`/`chatShareGroupAvailable` 导出）恢复分享分组/多选删除/消息行唯一实现；`message_index`（`messageIndexEntriesPlan`/`messageIndexOutlinePlan`）迁索引/大纲；`text_layout`（`textChunks`/`speechTextChunks`/`TextChunksSession`/`TextChunksAdvance`/`TextLayoutError`）迁文本与 TTS 分块，`messagePage` 留 UI；`preset_catalog.rs`（`presetCatalogDefaults` + 3 record；4 内置/6 退役/6 条默认指纹）迁预设目录；`compactionPlan` 增 `outputTarget`/`detailLevels`/`candidateTokenTotal`/`cutIndexWithTokenCosts` op 承接 P2-9 目标档位/候选 `+8`。详见 [CHAT-PRESENTATION.md](CHAT-PRESENTATION.md)、[MESSAGE-INDEX.md](MESSAGE-INDEX.md)、[TEXT-CHUNKS.md](TEXT-CHUNKS.md)、[PRESETS-COMPACTION.md](PRESETS-COMPACTION.md)。
+- 收尾批次（P1-6/P2-1/P1-2 残余）：`p13_content::export_formats` 迁整会话 Markdown 头/消息块/页脚与 DeepSeek v3 manifest/树编号/桥节点/消息 JSON/图片命名/索引（7 导出）；`p13_content::share_render` 迁分享图文本选取、UTF-16 无损分块/公式与代理对保护/是否用 Markdown（2 导出）；`error_rules` 增压缩失败分类与输入上限提取（`netCompactionFailurePlan`）。Kotlin 只留 DB/文件/ZIP/图片 IO、Canvas 渲染、本地化与 DTO；详见 [EXPORT-FORMATS.md](EXPORT-FORMATS.md)、[SHARE-RENDER.md](SHARE-RENDER.md)、[ERROR-POLICY.md](ERROR-POLICY.md) §2.7。**PENDING 5 → 0。**
 - 其他：备份/导入字段映射与计划、WebDAV 同步计划/XML/路径/日期、图片请求/响应/路由、语音配置/请求/响应诊断/内置目录/系统音色筛选、生成图引用/附件 token、分享/选中文本、PCM/语音分块等。
 
 ## 5. FFI 与构建产物
 
 - **Android**：`libchat_core_ffi.so`（唯一 Rust 原生库，`arm64-v8a` + `x86_64`），由 `crates/chat-core-ffi` 的 `cdylib` 交叉编译；JNA 的 `libjnidispatch.so` 随 JNA AAR 打包。APK 通过 `ndk.abiFilters` 仅保留这两个 ABI。
 - **iOS**：`chat-core-ffi` 的 `staticlib` → `arm64-apple-ios`（真机）+ `arm64-apple-ios-sim`（模拟器）→ `XCFramework`；Swift 绑定由 `uniffi-bindgen-swift` 生成。详见 [IOS.md](IOS.md)。
-- **生成绑定（入库，不手改）**：`bindings/kotlin/com/simplechat/core/chat_core_ffi.kt`（16,394 行）、`bindings/swift/ChatCoreFFI.swift`（12,128 行）+ `ChatCoreFFIFFI.h`（3,875 行）+ modulemap。当前 **248 顶层导出 / 10 对象（39 方法）/ 35 record / 16 enum（含 5 错误 enum）**。`bash scripts/gen-bindings.sh --check` 校验漂移；`python scripts/check_ios_smoke_contract.py` 校验 iOS 文档/冒烟引用。
+- **生成绑定（入库，不手改）**：`bindings/kotlin/com/simplechat/core/chat_core_ffi.kt`（16,652 行）、`bindings/swift/ChatCoreFFI.swift`（12,316 行）+ `ChatCoreFFIFFI.h`（3,987 行）+ modulemap。当前 **258 顶层导出 / 10 对象（39 方法）/ 35 record / 16 enum（含 5 错误 enum）**。`bash scripts/gen-bindings.sh --check` 校验漂移；`python scripts/check_ios_smoke_contract.py` 校验 iOS 文档/冒烟引用。
 - **线程模型**：UniFFI API 同步；移动端调用方切后台线程（Kotlin 现有 `Dispatchers.IO`；iOS 使用后台 Task/队列，勿在主线程做重计算）。
 - **错误**：Rust 错误用 `uniffi::Error` 枚举跨语言暴露（如 `CatalogError.InvalidListing` / `MissingCollection`）；UI 文案由平台层本地化。
 
-## 6. 验证（2026-12-31 P2/并行批次实测；Kotlin/JVM 与设备回归由 lead 统一执行）
+## 6. 验证（2026-12-31 PENDING 0 收尾批次实测；Kotlin/JVM 与设备回归由 lead 统一执行）
 
 ```powershell
 # 工作目录：仓库根
@@ -97,14 +98,15 @@ $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 
 | 项 | 结果 |
 | --- | --- |
-| Rust 全工作区 | **830 单元/集成测试全部通过**（core 133、runtime 604、core-ffi 93=85 单测+8 集成；含 `chat_presentation` 44、`message_index` 36、`text_layout` 15、`preset_reconcile` 9、`compaction_plan` 13、`continue_policy` 3、`search_consistency` 4、`auto_read` 3 等；`deepseek_archive` 19、`prompt_assembly` 10、`anthropic_stream` 11、`tool_definitions` 4）；`cargo build --locked --release -p chat-core-ffi` 通过（产出 staticlib/cdylib） |
+| Rust 全工作区 | **870 单元/集成测试全部通过**（core 138、runtime 635、core-ffi 97=89 单测+8 集成；含 `chat_presentation` 44、`message_index` 36、`text_layout` 15、`preset_reconcile` 9、`compaction_plan` 13、`export_formats` 18、`share_render` 13、`error_rules` 20 等）；`cargo build --locked --release -p chat-core-ffi` 通过（产出 staticlib/cdylib） |
 | 核心边界 | `CORE_BOUNDARY_CHECKS_PASSED`（核心源码无时钟/IO/env/网络/线程/随机；正常依赖图 90 包，无网络/JNI/异步运行时） |
 | UI/旧路径守卫 | `NATIVE_UI_GUARDS_PASSED`（0 手写 JNI、无 `NativeCore`/`android_bridge`、无 Simple_UI/Liquid、单一 `libchat_core_ffi.so`） |
-| 绑定漂移 | `BINDINGS_UP_TO_DATE`（相对 `5b85d2a`：顶层函数 211→248，+37 导出；新增 record `TurnToolPolicyPlan`/`TextChunksAdvance`/`PresetCatalogDefaults`/`PresetCatalogEntry`/`PresetRetiredFingerprints`，record 30→35；对象 9→10、方法 38→39、enum 15→16 含 5 错误 enum） |
-| 归属/IOS 契约 | `SHARED_RULE_OWNERSHIP_CHECKS_PASSED`（360 文件：RUST_WRAPPER 80 / KEEP_PLATFORM 186 / UI_STATE 89 / PENDING 5，冻结 5，0 双实现告警，8/8 探针 clear）；`IOS_SMOKE_CONTRACT_PASS`（248 顶层/19 分组、10 对象/39 方法、35 record，smoke 5 声明/5 required/5 binding calls） |
+| 绑定漂移 | `BINDINGS_UP_TO_DATE`（相对 `5b85d2a`：顶层函数 211→258，+47 导出；record 30→35；对象 9→10、方法 38→39、enum 15→16 含 5 错误 enum；收尾批次新增 `export_formats.rs`/`share_render.rs` 共 10 个导出） |
+| 归属/IOS 契约 | `SHARED_RULE_OWNERSHIP_CHECKS_PASSED`（360 文件：RUST_WRAPPER 84 / KEEP_PLATFORM 187 / UI_STATE 89 / PENDING 0，冻结 0/0，0 双实现告警，8/8 探针 clear）；`IOS_SMOKE_CONTRACT_PASS`（258 顶层/19 分组、10 对象/39 方法、35 record，smoke 5 声明/5 required/5 binding calls） |
 | Android 编译 / APK | `:android-app:compileDebugKotlin`、`:android-app:compileDebugAndroidTestKotlin`、`:android-app:assembleDebug`、`:android-app:assembleDebugAndroidTest` 全部成功 |
-| JVM 全量 | **238 suites / 2672 tests，0 failed / 0 errors / 13 skipped**（含 ChatPresentation 66 项、MessageIndex/Outline、TextChunks/StreamingTextChunks、PresetReconcile、ContextCompaction 等更新） |
-| 设备回归 | API29 模拟器（`SimpleChatShareRendering`）**22 套全部通过、140 PASS**（`uniffi`…`agentSwitches`；结果见 `artifacts/r5-*.log`；`historyShell` 首轮一次时序失败，单独重跑 8/8 通过）。可选 `ripple` 专项 1 PASS：普通用户气泡与 AI 正文按压截图像素差 14501 / 16856，按压释放后点击回调均触发（`artifacts/r5-ripple.log`）。说明：该 AVD 默认 ART heap growth limit 16MB，405k 字长文本/多套连续回归会 OOM（基线 `5b85d2a` 同样失败）；本次验收先 `adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，再 `adb shell stop && adb shell start` 重启 framework 使限制生效，随后 22 套全绿。应用侧另将 `TokenEstimate.weight` 改码点对齐分块、`FileApiTextCache.fingerprint` 改流式 SHA-256（避免单次多 MB 临时缓冲）；`MessageList` 普通气泡恢复 Material 水波纹，>12,000 字符超长消息保留无 `clip` 按下底色兜底以免命中测试退化 |
+| JVM 全量 | **239 suites / 2680 tests，0 failed / 0 errors / 13 skipped**（含 ChatPresentation 66 项、MessageIndex/Outline、TextChunks/StreamingTextChunks、PresetReconcile、ContextCompaction 等更新；收尾批次新增 `ExportFormatsTest` 及 10 个 FFI 契约测试） |
+| 设备回归 | API29 模拟器（`SimpleChatShareRendering`）**22 套全部通过、140 PASS**（`uniffi`…`agentSwitches`；结果见 `artifacts/r6-*.log`）。可选 `ripple` 专项 1 PASS（上一批 `artifacts/r5-ripple.log`：普通用户气泡/AI 正文按压截图像素差 14501 / 16856，点击回调均触发）。说明：该 AVD 默认 ART heap growth limit 16MB，405k 字长文本/多套连续回归会 OOM（基线 `5b85d2a` 同样失败）；本次验收先 `adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，再 `adb shell stop && adb shell start` 重启 framework 使限制生效，随后 22 套全绿。应用侧另将 `TokenEstimate.weight` 改码点对齐分块、`FileApiTextCache.fingerprint` 改流式 SHA-256（避免单次多 MB 临时缓冲）；`MessageList` 普通气泡恢复 Material 水波纹，>12,000 字符超长消息保留无 `clip` 按下底色兜底以免命中测试退化 |
+| UI 反馈修正（本批） | 侧滑前景改为**居中缩小**（`originY=0.5`，上下各 5%H，无 `translationY`；JVM `RevealGeometryTest` 覆盖）；简洁加号面板的三个工具入口改为**无边框、无底色、无分隔线的纵向列表**（对话设置→思考与模型→上下文信息）；关闭 ✕ 按实测卡片高度与实际圆角半径同心（`gptPlusCornerShiftForHeight`，JVM `GptPlusCornerShiftTest`；设备 `appearanceMatrix` 断言三行纵向排列且可点）。定向套件 `composer`/`appearanceMatrix`/`ui20`/`navigation`/`historyShell`/`pathScroll`/`share` 见 `artifacts/r6b-*.log`；截图 `artifacts/r6b-concise-panel.png`、`artifacts/r6b-centered-reveal.png` |
 | 导航栏沉浸 | `SystemBars` 改显式 `SystemBarStyle.light/dark(TRANSPARENT)` 并在路由/配置/insets/ON_RESUME/焦点变化重施；API29 三键/手势实测通过：浅/深 × 有/无壁纸 × 平板设置单/双栏/聊天/手机均无 `0xE6FFFFFF` 白带，顶栏全宽/壁纸延伸侧栏/右侧大纲覆盖层无回归（64 张 `artifacts/nav33-*.png`，详见 [TABLET-SETTINGS.md](TABLET-SETTINGS.md) §10） |
 | iOS | 文档/绑定契约/Swift 冒烟样例已对齐；**未在 Mac 编译/验收**（本机 Windows；由用户在公司 Mac 继续） |
 
@@ -112,9 +114,9 @@ $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'
 
 - **iOS 未验收**：SwiftUI 样例、XCFramework 脚本、Swift 绑定已就绪但未在 Mac 编译/运行；按 [IOS.md](IOS.md) 继续。
 - **大文件**：`ChatScreen.kt` 2,314 行、`RevealScaffold.kt` 1,143 行（2 个 >1000 行）；`RootScreen.kt` 876、`ChatViewModel.kt` 787、`InputBar.kt` 623 等共 10 个 >500（见 [FILE-SIZE.md](FILE-SIZE.md)）。
-- **API 粒度**：`chat-core-ffi` 287 个绑定函数（248 顶层 + 39 对象方法）中仍有 JSON 字符串 `*_plan`（如 `turnToolPolicyPlan`/`planSessionImport`）与 JSON 字符串编码的 typed record 入参；后续可合并为 typed 粗粒度业务 API（不阻塞 iOS 接入）。
+- **API 粒度**：`chat-core-ffi` 297 个绑定函数（258 顶层 + 39 对象方法）中仍有 JSON 字符串 `*_plan`（如 `turnToolPolicyPlan`/`planSessionImport`/`exportMarkdown*Plan`）与 JSON 字符串编码的 typed record 入参；后续可合并为 typed 粗粒度业务 API（不阻塞 iOS 接入）。
 - **核心内少量 UI/主题规则**：`thinking_display::should_animate_thinking_expand`（动画/像素阈值）与 `settings_theme` 的壁纸 blur/opacity 钳制仍在 runtime/core；`chat-runtime` 保留 host 驱动状态机（符合当前“规则/长期状态在 Rust”边界）。
 - **真机未跑**：API29 模拟器已覆盖 22 套；真机测试/性能与视觉基线、iOS 真机/模拟器均未验证。
-- **剩余共享规则欠账（5 文件）**：P1-2 残余 `CompactionResponse`（1）、P1-6 导出（2）、P2-1 分享图文本/分块（2）；清单与归属见 [SHARED-RULE-OWNERSHIP.md](SHARED-RULE-OWNERSHIP.md) §7.2。
+- **共享规则欠账：0**（`PENDING 0 / baseline 0`）。仍存在非 PENDING 的已知残留/边界：`net/Provider.kt` 的 `adjustableTopP`/`ReasoningWire.offLevels`/flash-pro 常量；`ChatViewModelPartsCompaction.kt` 的宿主预算/溢出恢复/keepRecentMessages 编排；详见 [SHARED-RULE-OWNERSHIP.md](SHARED-RULE-OWNERSHIP.md) §7.4。**真正剩余的 iOS 阻断是 G4/G5 协议缺口与 Mac 上尚未进行的编译/验收**，不是 Kotlin 规则迁移。
 - **工具链**：`rust-toolchain.toml` 固定 `nightly-2026-12-02`；跨机器（含 Mac）需先安装该 toolchain 与对应 target。
 - **无共享 UI 库**：已完全移除 Simple_UI/Liquid 与 `:simple-ui-android` module；Android/iOS 各自原生 UI。

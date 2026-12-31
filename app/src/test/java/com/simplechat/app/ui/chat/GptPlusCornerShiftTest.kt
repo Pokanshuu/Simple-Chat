@@ -130,4 +130,43 @@ class GptPlusCornerShiftTest {
         assertClose("tall card height", 56f, 2f * tallVertical + row)
         assertClose("tall card effective radius", 28f, effectiveRadius(56f))
     }
+
+    @Test
+    fun measuredHeightShift_staysConcentricAtEveryTransitionHeight() {
+        // The composer card passes through intermediate heights while its spring runs.
+        // The old stacked interpolation could be off by 1–2dp there; the measured
+        // height formula must keep the hit centre exactly on the drawn arc centre for
+        // every height (empty 52dp, animated 53..93dp, stacked ≥94dp and huge cards).
+        for (cardHeight in 52..400) {
+            val h = cardHeight.toFloat()
+            val drawn = effectiveRadius(h)
+            val shift = gptPlusCornerShiftForHeight(
+                cardHeightDp = h,
+                inset = inset,
+                vertical = vertical,
+                hitSize = hit,
+                cornerRadius = radius,
+            )
+            // The action row is always bottom-aligned in the concise layout.
+            val baseX = inset + hit / 2f
+            val baseY = h - vertical - hit / 2f
+            val targetX = baseX + shift.first
+            val targetY = baseY + shift.second
+            assertClose("card ${cardHeight}dp x", drawn, targetX)
+            assertClose("card ${cardHeight}dp y", h - drawn, targetY)
+            assertEquals("card ${cardHeight}dp off-corner", 0f, hypot(targetX - drawn, targetY - (h - drawn)), 1e-3f)
+        }
+        // At rest this agrees with the existing formula: empty 52dp → (-4, 0) and
+        // stacked ≥94dp → (-2, -2).
+        val empty = gptPlusCornerShiftForHeight(52f, inset, vertical)
+        assertClose("empty x", -4f, empty.first)
+        assertClose("empty y", 0f, empty.second)
+        val stacked = gptPlusCornerShiftForHeight(150f, inset, vertical)
+        assertClose("stacked x", -2f, stacked.first)
+        assertClose("stacked y", -2f, stacked.second)
+        // Mid-transition heights used to be the gap: at 66dp the actual radius is 28.
+        val mid = gptPlusCornerShiftForHeight(66f, inset, vertical)
+        assertClose("66dp x", -2f, mid.first)
+        assertClose("66dp y", -2f, mid.second)
+    }
 }

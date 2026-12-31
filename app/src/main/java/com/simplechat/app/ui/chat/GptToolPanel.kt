@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,17 +34,18 @@ import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.tokens.AppTheme
 
 /**
- * Concise (GPT) composer tool panel: one tile language for direct actions plus a
- * horizontal list menu for the three tool pages.
+ * Concise (GPT) composer tool panel: direct actions as tiles, followed by one grouped
+ * vertical list menu for the three tool pages.
  *
  * Layout rules:
  * - No drag handle, no section headings ("Add"/"Tools") and no divider: the
  *   panel is a single floating card whose content leads with the actions.
  * - Direct actions use 4 columns when "Generate image" is offered, 3 otherwise.
- * - Tools form ONE horizontal menu row, in this order: chat settings, thinking &
- *   models, context. Each item is an equal-width soft pill with the icon and label
- *   side by side (a list-menu row, not an icon-over-label tile). Labels wrap to two
- *   lines instead of being squeezed; the 48dp row keeps every item easy to hit.
+ * - Tools form ONE borderless vertical list, in this order: chat settings, thinking &
+ *   models, context. Rows sit directly on the panel surface (no filled card, no stroke,
+ *   no outer rounded border, no separators): icon + label on the left, chevron on the
+ *   right, 48dp row height. This is a list menu, not a row of buttons/pills and not an
+ *   icon-over-label tile grid.
  * - Every direct action still uses the same height and icon-over-label tile, with
  *   no control press glass, ripple shim or Simple_UI style context involved.
  *
@@ -81,7 +83,7 @@ internal fun GptToolPanelContent(
 
     GptToolGrid(actions, columns = if (actions.size >= 4) 4 else 3)
     Spacer(Modifier.height(10.dp))
-    GptToolMenu(tools)
+    GptToolList(tools)
 }
 
 /**
@@ -157,56 +159,51 @@ private fun GptToolTile(tool: GptToolSpec, modifier: Modifier = Modifier) {
     }
 }
 
-/** One horizontal row of equal-width menu items (3 destinations, 8dp gaps). */
+/**
+ * One grouped vertical list for the three destinations.
+ *
+ * Plain list: rows are transparent on the panel surface, with chevrons on the trailing
+ * edge and no separators at all. There is no outer card, stroke, background fill, or
+ * divider line.
+ */
 @Composable
-private fun GptToolMenu(tools: List<GptToolSpec>) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        tools.forEach { tool ->
-            GptToolMenuItem(tool, Modifier.weight(1f).fillMaxHeight())
-        }
+private fun GptToolList(tools: List<GptToolSpec>) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        tools.forEach { tool -> GptToolListRow(tool) }
     }
 }
 
-/**
- * A compact horizontal list-menu item: icon + label side by side in a soft pill.
- *
- * At the 360dp reference width each of the three items is ~93dp wide. Keeping the
- * horizontal padding at 4dp and the icon at 18dp leaves ~62dp for the label, so a
- * five-character Chinese label fits on one line; the longer English labels
- * ("Chat settings", "Thinking & models") wrap onto two lines rather than being
- * squeezed or truncated. Content is centred, and the shared row uses
- * [IntrinsicSize.Min] so all three pills keep the same height.
- */
 @Composable
-private fun GptToolMenuItem(tool: GptToolSpec, modifier: Modifier = Modifier) {
+private fun GptToolListRow(tool: GptToolSpec) {
     val colors = LocalChatColors.current
-    val shape = AppTheme.tokens.shapes.softShape
     Row(
-        modifier = modifier
+        modifier = Modifier
+            .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(colors.fieldBackground)
             .clickable(role = Role.Button, onClick = tool.onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         Icon(
             imageVector = tool.icon,
             contentDescription = null,
             tint = colors.processText,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
+        Spacer(Modifier.width(10.dp))
         Text(
             text = tool.label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = AppIcons.ChevronRight,
+            contentDescription = null,
+            tint = colors.placeholder,
+            modifier = Modifier.size(18.dp),
         )
     }
 }

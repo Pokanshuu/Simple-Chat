@@ -163,6 +163,7 @@ internal fun InputBar(
     val inputStyle = if (imageMode) InputStylePreset.SIMPLE else LocalInputStyle.current
     val gpt = inputStyle == InputStylePreset.CHATGPT
     val metrics = inputStyle.metrics
+    var cardHeightPx by remember { mutableStateOf(0) }
     val occupied = text.isNotEmpty() || expanded || pendingCount > 0 || attachmentContent != null || editingLabel != null
     /*
      * Mirrors PromptComposer's "stacked" spring (same target + same spec), so the
@@ -174,14 +175,23 @@ internal fun InputBar(
         animationSpec = spring(dampingRatio = 1f, stiffness = 540f),
         label = "attachStacked",
     )
-    // 简洁 "+" 的圆角同圆心位移（dp）；经典风格不做位移。
+    // 简洁 "+" 的圆角同圆心位移（dp）；经典风格不做位移。用实测卡片高度算实际
+    // 圆角半径，避免过渡帧/字体缩放时按钮停在中间高度而偏出角圆心。
     val gptPlusShift = if (gpt) {
-        gptPlusCornerShift(
-            stacked = attachStacked,
-            inset = metrics.inset,
-            vertical = metrics.vertical,
-            row = metrics.row,
-        )
+        if (cardHeightPx > 0) {
+            gptPlusCornerShiftForHeight(
+                cardHeightDp = cardHeightPx / density.density,
+                inset = metrics.inset,
+                vertical = metrics.vertical,
+            )
+        } else {
+            gptPlusCornerShift(
+                stacked = attachStacked,
+                inset = metrics.inset,
+                vertical = metrics.vertical,
+                row = metrics.row,
+            )
+        }
     } else {
         0f to 0f
     }
@@ -330,6 +340,12 @@ internal fun InputBar(
                                 shape = shape,
                             ),
                         )
+                        // 在 padding 之外量整张卡片高度：⊕/✕ 以实际圆角半径与卡片角同心。
+                        // 只有简洁风格需要这个高度；经典风格不写状态，避免展开动画逐帧
+                        // 触发无意义的整条输入栏重组（也会让展开按钮的点击更稳）。
+                        .onSizeChanged {
+                            if (gpt && cardHeightPx != it.height) cardHeightPx = it.height
+                        }
                         .padding(horizontal = metrics.inset.dp, vertical = metrics.vertical.dp)
                         // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
                         .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
@@ -620,4 +636,34 @@ internal fun gptPlusCornerShift(
     val empty = (collapsedRadius - baseX) to (collapsedRadius - baseY)
     val stackedShift = (cornerRadius - baseX) to (baseY - cornerRadius)
     return lerp(empty.first, stackedShift.first, s) to lerp(empty.second, stackedShift.second, s)
+}
+
+/**
+ * Exact ⊕/✕ corner shift from the **measured** card height (dp).
+ *
+ * [gptPlusCornerShift] interpolates between an empty 52dp card (actual radius 26dp)
+ * and a fully stacked card (28dp radius); during the spring/hight transition a card
+ * can be, say, 68dp tall while `stacked` is still 0.4, which leaves the icon 1–2dp off
+ * the real corner centre. The layout always pins the action row to the card bottom,
+ * so the actual rounded corner radius is `r = min(cornerRadius, cardHeight / 2)` and
+ * the base button centre is `(inset + hitSize/2)` from the left / `(vertical +
+ * hitSize/2)` from the bottom. Moving it to the corner centre `(r, r)` therefore needs
+ * exactly `dx = r - (inset + hitSize/2)` and `dy = (vertical + hitSize/2) - r`,
+ * independent of the transition state. At rest this equals the old formula: 52dp
+ * card → (-4, 0), ≥94dp stacked card → (-2, -2).
+ */
+internal fun gptPlusCornerShiftForHeight(
+    cardHeightDp: Float,
+    inset: Int,
+    vertical: Int,
+    hitSize: Int = GptAttachHitSizeDp,
+    cornerRadius: Int = GptComposerRadiusDp,
+): Pair<Float, Float> {
+    val height = if (cardHeightDp.isFinite() && cardHeightDp > 0f) {
+        cardHeightDp
+    } else {
+        (vertical * 2 + GptAttachHitSizeDp).toFloat()
+    }
+    val radius = minOf(cornerRadius.toFloat(), height / 2f)
+    return (radius - (inset + hitSize / 2f)) to ((vertical + hitSize / 2f) - radius)
 }

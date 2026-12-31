@@ -1,54 +1,22 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.data.apiProfileJson
-import com.simplechat.app.net.ReplyBlocks
 import com.simplechat.app.ui.markdown.ContentSegment
 import com.simplechat.app.ui.markdown.normalizeListIndent
 import com.simplechat.app.ui.markdown.splitMarkdownBlocks
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.parser.MarkdownParser
 
-internal data class ShareImageText(val text: String, val reasoning: Boolean = false)
-
 /**
- * Use one reasoning source; the legacy field often contains the same text as
- * the timeline. The grouping rules live in pure Kotlin [shareRenderPlan]
- * (formerly Rust `chat_ui::share_render`); the request/response wire shape and
- * this wrapper's signature are unchanged.
+ * Share-image Markdown / formula / table block layout for Canvas and Compose.
+ *
+ * Platform-side render planning: uses the IntelliJ GFM parser and the app's
+ * math-segment documents to split a section into Text / Formula / Table blocks
+ * and to carve oversized fenced code. The pure shared rules (reasoning/text
+ * grouping, bounded UTF-16 chunks, section markdown switch) live in Rust
+ * `share_render` and are reached through `ShareRenderBridge.kt`; this file only
+ * calls the thin `boundedShareChunks` wrapper.
  */
-internal fun shareImageText(message: UiMessage, hideReasoning: Boolean = true): List<ShareImageText> {
-    val timeline = ReplyBlocks.encode(message.timeline)
-        ?.let { apiProfileJson.parseToJsonElement(it) } ?: JsonArray(emptyList())
-    val request = buildJsonObject {
-        put("op", "imageText")
-        put("content", message.content)
-        put("assistant", message.role == MessageRole.ASSISTANT)
-        put("hideReasoning", hideReasoning)
-        message.reasoning?.let { put("reasoning", it) }
-        put("timeline", timeline)
-    }
-    val raw = shareRenderPlan(request.toString())
-        ?: error("Share render plan rejected the imageText request")
-    return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("items").jsonArray.map { element ->
-        val item = element.jsonObject
-        ShareImageText(
-            text = item.getValue("text").jsonPrimitive.content,
-            reasoning = item["reasoning"]?.jsonPrimitive?.boolean ?: false,
-        )
-    }
-}
-
-internal fun shareSectionUsesMarkdown(user: Boolean, excerpt: Boolean, reasoning: Boolean): Boolean =
-    !reasoning && (!user || excerpt)
-
 internal sealed interface ShareRenderBlock {
     data class Text(val source: String, val markdown: Boolean) : ShareRenderBlock
     data class Formula(val tex: String, val source: String) : ShareRenderBlock
@@ -98,29 +66,4 @@ internal fun shareRenderBlocks(text: String, markdown: Boolean): List<ShareRende
     }
     prose(document.restore(encoded.substring(position)))
     return result
-}
-
-/**
- * Bound native text layout, preserving every character and UTF-16 surrogate
- * pair. The chunker lives in pure Kotlin [shareRenderPlan] (formerly Rust
- * `chat_ui::share_render`); the request/response wire shape and this wrapper's
- * signature are unchanged.
- */
-internal fun boundedShareChunks(text: String, limit: Int = 6000, protected: List<IntRange> = emptyList()): List<String> {
-    require(limit >= 2)
-    val request = buildJsonObject {
-        put("op", "boundedChunks")
-        put("text", text)
-        put("limit", limit)
-        put("protected", JsonArray(protected.map { range ->
-            buildJsonObject {
-                put("first", range.first)
-                put("last", range.last)
-            }
-        }))
-    }
-    val raw = shareRenderPlan(request.toString())
-        ?: error("Share render plan rejected the boundedChunks request")
-    return apiProfileJson.parseToJsonElement(raw).jsonObject.getValue("chunks").jsonArray
-        .map { it.jsonPrimitive.content }
 }

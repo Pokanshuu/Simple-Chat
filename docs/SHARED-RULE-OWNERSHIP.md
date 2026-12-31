@@ -5,7 +5,7 @@
 > [scripts/check_shared_rule_ownership.py](../scripts/check_shared_rule_ownership.py)（零依赖检查脚本）、
 > [scripts/tests/test_check_shared_rule_ownership.py](../scripts/tests/test_check_shared_rule_ownership.py)（27 个回归测试）。
 >
-> **快照**：2026-12-31 17:30 CST 复核（P0 全部完成；P1 批次 P1-1/P1-2 主体/P1-3/P2-6、P2 小规则批次 P1-5/P2-4/P2-5/P2-7/P2-10、并行批次 P1-4/P2-2/P2-3/P2-8/P2-9 均已迁入 Rust）。`p13_content.rs` 已按域拆成 8 个 FFI 模块；双实现探针 0 告警且 8/8 clear；文件数与 PENDING 会随迁移变化，**最终以 `python scripts/check_shared_rule_ownership.py --verbose` 的输出为准**；交接事项见 §7.5 与 §9。
+> **快照**：2026-12-31 19:25 CST 复核（P0 全部完成；P1 批次 P1-1/P1-2 主体/P1-3/P2-6、P2 小规则批次 P1-5/P2-4/P2-5/P2-7/P2-10、并行批次 P1-4/P2-2/P2-3/P2-8/P2-9、收尾批次 P1-6/P2-1/P1-2 残余均已迁入 Rust）。`p13_content.rs` 已按域拆成 8 个 FFI 模块，收尾批次新增 `export_formats`/`share_render` 两个 FFI 模块；双实现探针 0 告警且 8/8 clear；文件数与 PENDING 会随迁移变化，**最终以 `python scripts/check_shared_rule_ownership.py --verbose` 的输出为准**；交接事项见 §7.5 与 §9。
 >
 > 本守卫只读代码/绑定/清单，**不修改业务代码、不运行 Gradle/cargo/绑定生成/设备**。`docs/SHARED-RULES.md` 与 `docs/ARCHITECTURE.md` 的接线由 lead 汇总，本文件不改它们。
 
@@ -17,7 +17,7 @@ python scripts/check_shared_rule_ownership.py
 # 违规 → 退出码 1，stderr 逐条列出
 ```
 
-当前快照：**360** 个审计根生产 `.kt` 全部登记——`RUST_WRAPPER=80`、`KEEP_PLATFORM=186`、`UI_STATE=89`、`SHARED_RULE_PENDING=5`（冻结预算 5）。**通过**，**0 条双实现告警**（`--strict-duplicates` 通过）和 8 个精确双实现探针（**8/8 clear**）；67 个含「原 Rust / formerly Rust」标记的文件均已归入 `UI_STATE`/`KEEP_PLATFORM`（65 个写了 `rule-relocation` 理由）或 `SHARED_RULE_PENDING`（2 个有迁移编号）。
+当前快照：**360** 个审计根生产 `.kt` 全部登记——`RUST_WRAPPER=84`、`KEEP_PLATFORM=187`、`UI_STATE=89`、`SHARED_RULE_PENDING=0`（冻结预算 0/0）。**通过**，**0 条双实现告警**（`--strict-duplicates` 通过）和 8 个精确双实现探针（**8/8 clear**）；65 个含「原 Rust / formerly Rust」标记的文件全部归入 `UI_STATE`/`KEEP_PLATFORM` 并写明 `rule-relocation` 理由。**PENDING 清单已清空，基线只能保持 0。**
 
 ## 1. 解决什么问题
 
@@ -58,10 +58,10 @@ python scripts/tests/test_check_shared_rule_ownership.py
 
 ```text
 manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=80, KEEP_PLATFORM=186, UI_STATE=89, SHARED_RULE_PENDING=5
-RUST_WRAPPER: 80 files verified (com.simplechat.core reference + 80 Rust module(s) exist under crates/ + 224 FFI name(s) exist in bindings/kotlin/com/simplechat/core/chat_core_ffi.kt)
-relocation review: 67 file(s) carry a 'formerly/原 Rust' marker -> 65 justified as UI_STATE/KEEP_PLATFORM (rule-relocation), 2 tracked as SHARED_RULE_PENDING
-pending baseline: 5 / 5 (frozen allowlist 5 path(s); shrink-only)
+owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
+RUST_WRAPPER: 84 files verified (com.simplechat.core reference + 82 Rust module(s) exist under crates/ + 234 FFI name(s) exist in bindings/kotlin/com/simplechat/core/chat_core_ffi.kt)
+relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified as UI_STATE/KEEP_PLATFORM (rule-relocation), 0 tracked as SHARED_RULE_PENDING
+pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
 double implementation: 0 warning(s); 8 exact probe(s) armed
 SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 ```
@@ -108,7 +108,7 @@ app/src/main/java/com/simplechat/app/data/ConversationDuplicatePlanner.kt	RUST_W
 app/src/main/java/com/simplechat/app/ui/chat/ChatFavoritesStateController.kt	RUST_WRAPPER	chat_runtime::p13_states::chat_favorites_state | chatFavoritesRestore, chatFavoritesDispatch	RUST 规则薄适配：收藏快照/分组状态注册表 + Compose 持有；无 Kotlin 规则 fallback；test: 无直接单测（p13_states Rust 单测）
 app/src/main/java/com/simplechat/app/net/SseClient.kt	KEEP_PLATFORM	-	net-transport: SSE 连接/重试/取消（OkHttp）；test: StreamingRequestTest
 app/src/main/java/com/simplechat/app/ui/chat/ChatSearchMachine.kt	UI_STATE	-	UI 状态/编排：会话内搜索导航状态机；不承载共享业务规则；test: 无直接单测（UI 状态，随关联 Controller/界面回归）；rule-relocation: 原 Rust `chat_ui` UI 状态/展示回迁，留平台（非共享规则，两端 UI 可不同）
-app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	SHARED_RULE_PENDING	-	P1-4: 分享分组/多选删除派生仍在纯 Kotlin（P1-4）；`messageListEntries` 可留 UI；基线内，迁完删除并降基线；test: ChatPresentationTest, MessageDeletionTest, MessageShareTest
+app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	UI_STATE	-	UI 状态/DTO/JSON 严格解码与映射；分享分组/删除/列表派生已迁 Rust chat_presentation（P1-4）；test: ChatPresentationTest, MessageDeletionTest, MessageShareTest
 ```
 
 ## 4. Owner 定义与判定
@@ -120,7 +120,7 @@ app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	SHARED_RULE_PEN
 | `RUST_WRAPPER` | 文件存在的目的是承接 **Rust 共享规则**：调 FFI + 类型/DTO/实体映射，规则无 Kotlin fallback | 必须引用 `com.simplechat.core`；必须给模块 + FFI 且校验通过；不得是 PENDING；不得带回迁标记 | `ConversationDuplicatePlanner`、`ChatboxV3`、`ExternalBackupParsing`、`Provider`、`ModernModelCatalog`、`OwnBackupStream`、`BackupStream`、`ChatArchive`、`ChatViewModelPartsRequest`、`ChatViewModelPartsContextStats`、`ReplyTimelineView`、`ShareExport`、`SpeechOutputPcm`、`RequestContent`、`ContextUsage`、9 个 `p13_states` 状态控制器 |
 | `KEEP_PLATFORM` | 平台必须各自实现、**不要求跨端一致**的能力；原因只能是固定枚举 | 理由必须以枚举码开头：`<code>: ...` | Compose 布局、Room/DataStore/File/Keystore、OkHttp/SSE/WebDAV、TTS/AudioTrack、资源/本地化、图片编解码、系统分享/更新/诊断等（见 4.2） |
 | `UI_STATE` | UI 状态机/控制器、Compose snapshot 持有、ViewModel 编排、UI 模型与 wire JSON；可调 FFI 但不承载未迁共享业务规则 | 无枚举限制；理由写清是 UI 状态/编排；若仍含共享规则 → 必须改 `SHARED_RULE_PENDING` | `Chat*Machine`、`Chat*Controller`（非 p13_states 的）、`ChatViewModel*` 编排、`ChatJsonSupport`、`ComposerUiMachine`、`SettingsNavController`、`HistorySearchController`、`ToolContractUx`、`ChatModels` |
-| `SHARED_RULE_PENDING` | 文件仍含**未迁的共享规则**，等待迁移清单里的条目；是唯一的「欠账」出口，受冻结基线约束 | 理由必须以 `docs/SHARED-RULES.md` 中存在的迁移编号开头（`P0-2:` 等）；必须在 `PENDING_BASELINE` 中且总数 ≤ `PENDING_BUDGET` | `CompactionResponse`(P1-2 残余)、`ChatRepositoryExport`/`DeepSeekArchive`(P1-6)、`ShareRenderBlocks`/`ShareRenderPlan`(P2-1) |
+| `SHARED_RULE_PENDING` | 文件仍含**未迁的共享规则**，等待迁移清单里的条目；是唯一的「欠账」出口，受冻结基线约束 | 理由必须以 `docs/SHARED-RULES.md` 中存在的迁移编号开头（`P0-2:` 等）；必须在 `PENDING_BASELINE` 中且总数 ≤ `PENDING_BUDGET` | **当前无（0）**。历史项 `CompactionResponse`(P1-2 残余)、`ChatRepositoryExport`/`DeepSeekArchive`(P1-6)、`ShareRenderBlocks`/`ShareRenderPlan`(P2-1) 均已在收尾批次迁完 |
 
 ### 4.2 `KEEP_PLATFORM` 原因枚举（8 个，不允许自造）
 
@@ -153,7 +153,7 @@ app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	SHARED_RULE_PEN
 
 ### 4.4 `SHARED_RULE_PENDING` 与基线
 
-- 只允许**迁移清单里真实存在**的编号（脚本每次从 `docs/SHARED-RULES.md` 读取 `P[012]-\d+` 校验）。当前 5 个 PENDING 对应 §3 的 P1-2 残余 / P1-6 / P2-1。
+- 只允许**迁移清单里真实存在**的编号（脚本每次从 `docs/SHARED-RULES.md` 读取 `P[012]-\d+` 校验）。**当前无 PENDING（0/0）**；基线已收紧为 `PENDING_BUDGET = 0`、`PENDING_BASELINE = {}`。
 - 新增 PENDING 需要**同时**改脚本里的 `PENDING_BUDGET` 与 `PENDING_BASELINE`（且理由要有迁移编号）。默认运行与 `--update-baseline` 都**不会**扩充；在 PR 里提高基线必须由 lead 显式改常量并说明迁移编号/计划。
 - `--update-baseline` 只在当前 PENDING 集合是旧基线子集（纯收缩）时改写两个常量，并立即重跑校验；若存在任何违规（含新增 PENDING、未登记文件、RUST_WRAPPER 错误）会拒绝改写。
 - 迁移完成后：删除 Kotlin 规则与重复测试 → 把行改成 `RUST_WRAPPER`（或 `UI_STATE`/`KEEP_PLATFORM`）→ 运行 `--update-baseline` 收紧 → 双实现探针自动变为 `clear`（见 §5.5）。
@@ -162,12 +162,14 @@ app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	SHARED_RULE_PEN
 
 | 文件/问题 | 归类 | 理由 |
 | --- | --- | --- |
-| `ui/chat/ToolContractUx.kt`（UX 新增） | `UI_STATE` | G8 记忆三重门控/G12 损坏快照修复的纯状态推导；快照「允许/冻结/fail-closed」语义来自 Rust `agentSessionPlan`/`AgentSessionSnapshot`，本文件是 UI 与请求侧共用的薄判定/文案原因。**若 lead 认为门控组合本身也是共享规则**，可改 `SHARED_RULE_PENDING`（建议 P1-1）并显式加基线；本轮未擅自加欠账。 |
-| `ui/chat/CompactionResponse.kt` | `SHARED_RULE_PENDING` **P1-2 残余** | `NetworkErrors`/`RequestBudget` 已迁入 Rust，但压缩摘要请求的失败分类/输入上限提取（401/402/403/404→PERMANENT、context-length/413→INPUT_LIMIT、429/5xx/retryable→TRANSIENT、输入上限 regex）仍在 Kotlin，属 P1-2 同域残余（如 lead 认为属压缩编排平台边界，可改回 `KEEP_PLATFORM(net-transport)` 并降基线）。 |
+| `ui/chat/ToolContractUx.kt`（UX 新增） | `UI_STATE` | G8 记忆三重门控/G12 损坏快照修复的纯状态推导；快照「允许/冻结/fail-closed」语义来自 Rust `agentSessionPlan`/`AgentSessionSnapshot`，本文件是 UI 与请求侧共用的薄判定/文案原因。已定稿为 UI 状态，**不**作为新 PENDING 扩张基线（0/0）。 |
+| `ui/chat/CompactionResponse.kt`（收尾批次后） | `RUST_WRAPPER` | 压缩摘要请求的失败分类/输入上限提取已迁入 `chat_core::error_rules`（FFI `netCompactionFailurePlan`：401/402/403/404→PERMANENT、context-length/413→INPUT_LIMIT、429/5xx/retryable→TRANSIENT + `inputLimit`）；Kotlin 只留 Flow 收集/结束原因映射/`maxChars`/`trim`/empty 与回调编排。原 P1-2 残余已清零。 |
 | `net/Provider.kt`（P0-7 后） | `RUST_WRAPPER`，但**有已知残留** | 内置表/合并/effort/窗口/端点规则全部走 `chat_core::model_registry`（+ settings_routing/endpoint_rules/image_route）。残留：`ReasoningWire.offLevels`（仅 UI 支持判定，注释自述待删）、`DEEPSEEK_FLASH`/`DEEPSEEK_PRO` 常量（UI 与 `ChatApi` 的 flash/pro 判定使用）、`adjustableTopP`（`ChatApi` 里决定 DeepSeek 是否发送 `topP` 的 DTO 采样门控）。这些不属于本轮 P0-7 证据里点名的规则；见 §7.4 / §9，建议 lead 评估是否随 P1-1/P0-5 收尾迁入 Rust。 |
 | `net/ChatApi.kt` | `KEEP_PLATFORM` + `net-transport` | OpenAI/Responses 请求 DTO 组装与流式传输留平台（P0-6 明确边界）；工具定义来自 Rust `tool_definitions`，P0-5 后 `promptInstructionsPlan`、`modelListingPlan` 走 Rust；`topP` 门控残留见上。 |
 | `data/import/ExternalBackup.kt`（P0-2 后） | `RUST_WRAPPER` | 自有单文件/ZIP 门走 `ownBackupFilePlan`，Chatbox 路由委托 `ChatboxV3`/`ExternalBackupParsing`（`chatboxPlanArchive`/`chatboxPlanSession`）；仅留 ZIP/IO、错误文案、单文件 V2 `sessions` 数组提取（P0-4 明确留平台）。DeepSeek 归档由 `ChatRepository.importExternal`/`DeepSeekHistory.open` 接管，不在本文件。 |
-| `data/ChatRepositoryParts/ChatRepositoryExport.kt` | `SHARED_RULE_PENDING` **P1-6** | 仍留 `writeConversationMarkdown` 文稿布局/角色名/时间格式与 DeepSeek 导出编排；自有备份整包 JSON 规范化已走 `ownBackupFileJson`。 |
+| `data/ChatRepositoryParts/ChatRepositoryExport.kt` | `RUST_WRAPPER` | 整会话 Markdown 头部/消息块/页脚布局与角色/附件占位由 `export_formats` 生成（`exportMarkdownHeaderPlan`/`MessagePlan`/`Footer`）；备份整包 JSON 规范化走 `ownBackupFileJson`；Kotlin 只做 DB 读消息、时间本地化、资源模板与流式写文件。 |
+| `data/archive/DeepSeekArchive.kt` | `RUST_WRAPPER` | DeepSeek v3 兼容导出 manifest/树编号/桥节点/消息 JSON/图片命名/索引由 `export_formats` 生成（4 个 `deepseekExport*`）；Kotlin 只做 DB 读取、ZIP/文件/图片流式 IO 与回调。 |
+| `ui/chat/ShareRenderBlocks.kt` / `ShareRenderBridge.kt` | `KEEP_PLATFORM(compose-layout)` + `RUST_WRAPPER` | 分享图 Markdown/公式/表格块拆分与 Compose/Canvas 排版留平台；文本项/分块/公式-代理对保护/是否用 Markdown 由 `p13_content::share_render` 的 `shareRenderPlan`/`shareSectionUsesMarkdown` 决定（`ShareRenderBridge.kt` 为薄适配）；原 `ShareRenderPlan.kt` 已删除。 |
 | `data/Backup.kt`（P1-3 后） | `RUST_WRAPPER` | 备份格式 DTO/实体映射保留；`restorable` 摘要过滤走 `ownBackupRestorableCompactions`，导入冲突/清理决策已迁 `import_policy::planSessionImport`（宿主执行 DB 事务/删除/写入）。 |
 | `ui/chat/ChatModels.kt`（P0-5 后） | `UI_STATE` | 已无 `com.simplechat.core` 直接引用，也无 `BAN_ENGLISH_THINKING_PROMPT`/`composedSystemPrompt` 实现：`composedSystemPrompt`/`enabledPresetContents` 委托 `ContextUsage.systemPresetPlan`（`contextSystemPresetPlan` → `prompt_assembly::system_preset_plan`）；`ContextStats` 派生 getter 读 Rust `contextStatsDerivedFromBase`；仅 UI 模型/映射，`usageCost` 已走 `pricing::cost`（P2-6 已迁）。 |
 | `data/SettingsStore.kt` / `SettingsStorePlans.kt` | `RUST_WRAPPER` | 设置 decode/plan 走 `SettingsCore.decode`/`SettingsCore.plan`；`SettingsStoreModels/Writes/Profiles/ConfigWrites` 是 DataStore 模型/键表/apply，归 `KEEP_PLATFORM(room-io)`。 |
@@ -235,38 +237,35 @@ app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	SHARED_RULE_PEN
 - 由 lead 在同一 PR 显式改 `PENDING_BUDGET` 与 `PENDING_BASELINE`（加路径），并写理由；CI/默认运行不会扩。
 - `--update-baseline` 永不增加；若新 PENDING 不在冻结名单，默认与 `--update-baseline` 都失败。
 
-## 7. 当前基线（2026-12-31 17:30 CST 复核快照）
+## 7. 当前基线（2026-12-31 19:25 CST 复核快照）
 
 ### 7.1 总量与分布
 
 | 目录 | KEEP_PLATFORM | RUST_WRAPPER | UI_STATE | SHARED_RULE_PENDING | 合计 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `data/**` | 46 | 34 | 0 | 2 | 82 |
+| `data/**` | 46 | 36 | 0 | 0 | 82 |
 | `net/**` | 26 | 11 | 0 | 0 | 37 |
-| `ui/chat/**` | 72 | 34 | 59 | 3 | 168 |
+| `ui/chat/**` | 73 | 36 | 59 | 0 | 168 |
 | `ui/history/**` | 6 | 0 | 3 | 0 | 9 |
 | `ui/settings/**` | 36 | 1 | 27 | 0 | 64 |
-| **合计** | **186** | **80** | **89** | **5** | **360** |
+| **合计** | **187** | **84** | **89** | **0** | **360** |
 
-- `RUST_WRAPPER` 校验：80 个文件、80 个不同 Rust 模块、224 个不同 FFI 名（顶层函数 + 对象方法）全部在 `crates/` 与生成绑定中找到。
-- 回迁审查：67 个文件带标记 → 65 个 `UI_STATE`/`KEEP_PLATFORM` 写 `rule-relocation`；2 个 `SHARED_RULE_PENDING`（`CompactionResponse.kt`、`ShareRenderPlan.kt` 等，均有迁移编号）。
+- `RUST_WRAPPER` 校验：84 个文件、82 个不同 Rust 模块、234 个不同 FFI 名（顶层函数 + 对象方法）全部在 `crates/` 与生成绑定中找到。
+- 回迁审查：65 个文件带标记 → 全部为 `UI_STATE`/`KEEP_PLATFORM` 并写了 `rule-relocation`；`SHARED_RULE_PENDING` 0 个。
 - 双实现：**0 条告警**；8 个探针 **全部 clear**（`BAN_ENGLISH_THINKING_PROMPT`、`AUTO_TITLES`、`chatShareGroups`、`speechChunks`、`uniqueProfileName`、`publicPage`、`resolveTurnToolPolicy`、`targetDivisor`）。
-- PENDING 预算：**5 / 5**，冻结名单 5 条；当前无「基线过期」告警（本轮 `--update-baseline` 把 P1-4/P2-2/P2-3/P2-8/P2-9 落地后减少的 14 条收紧掉：19 → 5）。
+- PENDING 预算：**0 / 0**，冻结名单 0 条；无「基线过期」告警（本批收尾把 P1-6/P2-1/P1-2 残余的 5 条收紧掉：5 → 0；上一批 19 → 5）。
 
-### 7.2 PENDING 按迁移项（5）
+### 7.2 PENDING 按迁移项（0）
 
-| 迁移项 | 数量 | 文件（相对 `app/src/main/java/com/simplechat/app/`） | 说明/剩余 |
-| --- | ---: | --- | --- |
-| P1-2 残余 | 1 | `ui/chat/CompactionResponse.kt` | 压缩摘要失败分类/输入上限提取；`NetworkErrors`/`RequestBudget` 已迁，仅此同域文件仍留 Kotlin（见 §4.5） |
-| P1-6 | 2 | `data/ChatRepositoryParts/ChatRepositoryExport.kt`, `data/archive/DeepSeekArchive.kt` | `writeConversationMarkdown`/DeepSeek 兼容导出布局；自有备份归 Rust 部分已走 `ownBackupFileJson` |
-| P2-1 | 2 | `ui/chat/ShareRenderBlocks.kt`, `ShareRenderPlan.kt` | 分享图文本计划/分块（Canvas 留平台） |
+无。`PENDING_BASELINE` 已清空，`PENDING_BUDGET = 0`。
 
 > 已完成并移出 PENDING 的批次：
 > - **P1 批次**：P1-1、P1-2 主体、P1-3、P2-6、`AUTO_TITLES` 残留（`ConversationTitle`）。
 > - **P2 小规则批次**：P1-5（`SettingsProfileNames`）、P2-4（`ContinuePolicy`）、P2-5（`SearchConsistency`）、P2-7（`AutoReadAloud`，规则进 Rust、文件 `KEEP_PLATFORM`）、P2-10（`ChatRepositoryConversations`）。
 > - **并行批次**：P1-4（`ChatPresentationParts1` → `RUST_WRAPPER`；`ChatPresentation`/Parts2-4/`MessageShare` → `UI_STATE`；`MessageListEntry` 仍 `KEEP_PLATFORM`）、P2-2（`MessageIndexModel`/`MessageOutline` → `RUST_WRAPPER`）、P2-3（`SpeechChunks`/`TextChunks` → `RUST_WRAPPER`；`TextLayoutCore` 仅留 `messagePage` → `KEEP_PLATFORM` + `rule-relocation`）、P2-8（`ChatRepositoryShared` → `RUST_WRAPPER`，实际 6 条默认指纹）、P2-9（`ContextCompaction` → `RUST_WRAPPER`；`ChatViewModelPartsCompaction` → `UI_STATE`，目标公式/`+8` 已迁，残留编排判定已在理由列注明）。P0-2/P0-3/P0-4/P0-5/P0-6/P0-7 此前已落地，P0 已无 PENDING。
+> - **收尾批次**：P1-6（`ChatRepositoryExport`/`DeepSeekArchive` → `RUST_WRAPPER`，`p13_content::export_formats` + FFI `exportMarkdownHeaderPlan`/`exportMarkdownMessagePlan`/`exportMarkdownFooter`/`deepseekExportManifestPlan`/`SessionPlan`/`MessagePlan`/`IndexPlan`）、P2-1（`ShareRenderPlan` 删除；`ShareRenderBridge` → `RUST_WRAPPER`，`p13_content::share_render` + FFI `shareRenderPlan`/`shareSectionUsesMarkdown`；`ShareRenderBlocks` → `KEEP_PLATFORM(compose-layout)`）、P1-2 残余（`CompactionResponse` → `RUST_WRAPPER`，`chat_core::error_rules` + FFI `netCompactionFailurePlan`）。**PENDING 5 → 0。**
 >
-> 另：`p13_content.rs` 1818 行已按域拆为 8 个 FFI 模块（最大 397 行），53 个旧导出逐一保留。
+> 另：`p13_content.rs` 1818 行已按域拆为 8 个 FFI 模块（最大 397 行），53 个旧导出逐一保留；收尾批次再新增 `crates/chat-core-ffi/src/export_formats.rs`、`crates/chat-core-ffi/src/share_render.rs` 两个 FFI 模块，总顶层导出 **258**。
 
 ### 7.3 双实现告警（当前）
 
@@ -276,25 +275,26 @@ double implementation: 0 warning(s); 8 exact probe(s) armed
 
 - 本轮删除 `AUTO_TITLES`、`publicPage`、`resolveTurnToolPolicy`、`uniqueProfileName` 旧实现，重命名 `speechTextChunks`/`resolveUniqueProfileName` 包装后，8 个探针全部 clear；`--strict-duplicates` 已通过，可直接接入 CI。
 
-### 7.4 已知残留 / 需要 lead 判断（不在 PENDING 基线内）
+### 7.4 已知残留 / 边界（不在 PENDING 基线内，iOS 不要照抄）
 
 1. **`net/Provider.kt` 的 `adjustableTopP` / `ReasoningWire.offLevels` / `DEEPSEEK_FLASH`、`DEEPSEEK_PRO`**：P0-7 已把表/推导/合并迁入 `chat_core::model_registry`；这三项是残留：
    - `adjustableTopP(model, thinking)` 被 `net/ChatApi.kt:333` 用来决定 DeepSeek wire 是否发送 `topP`（OpenAI DTO 采样门控）；
    - `ReasoningWire.offLevels = {"none","off","disabled"}` 仅被 UI 支持判定（`InputPanelsParts1.kt:127`、`ChatViewModel.kt:350`）使用，注释自述待删；
    - `DEEPSEEK_FLASH/PRO` 常量被 `ChatApi`、`ContextStats`、`TurnToolPolicy`、`ChatScreen`、`Onboarding` 用于 flash/pro 专属行为判定。
    这些未出现在 §3 P0-7/P0-5 证据里，故本轮仍归 `RUST_WRAPPER` 并在理由中注明；若 lead 认为 `adjustableTopP`/`offLevels`/flash-pro 判定属共享规则，建议在 P1-1（工具/请求路由）或后续模型能力项一并迁入 `model_registry`，并把 `Provider.kt` 标 PENDING/更新后收回。
-2. **`ui/chat/CompactionResponse.kt`**：已按同域规则列 PENDING P1-2 残余；若认为属压缩编排平台边界，可改 `KEEP_PLATFORM(net-transport)` 并 `--update-baseline`（5→4）。
-3. **`ui/chat/ToolContractUx.kt`**：归 `UI_STATE`（见 §4.5）；如要求 iOS 复用同一门控组合，可改 `SHARED_RULE_PENDING`（P1-1）并在 lead 侧显式加基线。
-4. **`ChatApi.kt` 的 `topP`/`adjustableTopP`**：随上条一并评估；当前 `KEEP_PLATFORM(net-transport)`，P0-6/P0-5 的 DTO/指令边界仍成立。
+2. **`ChatViewModelPartsCompaction.kt`**：归 `UI_STATE`，宿主预算/溢出恢复/`keepRecentMessages` 编排判定仍留 Kotlin；目标公式与 `+8` 已随 P2-9 迁入 Rust。它属于宿主编排边界，不计入 PENDING；iOS 需要按相同职责自写编排，但不要复制已迁公式。
+3. **`ui/chat/CompactionResponse.kt`**：收尾批次后已是 `RUST_WRAPPER`（`netCompactionFailurePlan`），原 P1-2 残余已清零；若后续在 Flow 编排中发现新的共享分类规则，按新迁移项处理（基线 0 不可自行扩大）。
+4. **`ui/chat/ToolContractUx.kt`**：归 `UI_STATE`（见 §4.5），最终按 UI 状态定稿，不扩基线。
+5. **`ChatApi.kt` 的 `topP`/`adjustableTopP`**：与 `Provider.kt` 上条一并评估；当前 `KEEP_PLATFORM(net-transport)`，P0-6/P0-5 的 DTO/指令边界仍成立。
 
-### 7.5 P1 批次 + P2 小规则批次 + 并行批次的交接（已由 lead 收尾）
+### 7.5 P1 + P2 + 并行 + 收尾批次的交接（已由 lead 收尾）
 
 | 任务 | 处理结果 | 复核要点 |
 | --- | --- | --- |
 | P1-1（task-30，`p1-tool-policy`） | `TurnToolPolicy.kt` → `RUST_WRAPPER`（`chat_runtime::tool_policy | turnToolPolicyPlan`）；`SearchAugmentation.kt` → `KEEP_PLATFORM(net-transport)`（URL 规则走 `publicUrl`/`webCandidateUrls`）；旧 `resolveTurnToolPolicy`/`publicPage` 已从生产源码清除 | 探针 `resolveTurnToolPolicy`/`publicPage` 均 clear；`TurnToolPolicyPlan.officialDeepseek` 字段名与绑定一致（Kotlin 适配在绑定生成后修正） |
-| P1-2 + P2-6（task-29，`p1-net-rules`） | `NetworkErrors.kt`/`RequestBudget.kt`/`Pricing.kt` → `RUST_WRAPPER`；FFI `net_policy.rs` 新增 `net*`/`requestBudget*`/`pricingCost`；`SearchAugmentation` 与 `CompactionResponse` 不在本任务；`CompactionResponse.kt` 保留 P1-2 残余 | 错误/预算/价格规则无 Kotlin fallback；`CompactionResponse` 仍属 P1-2 残余（§7.4） |
+| P1-2 + P2-6（task-29，`p1-net-rules`） | `NetworkErrors.kt`/`RequestBudget.kt`/`Pricing.kt` → `RUST_WRAPPER`；FFI `net_policy.rs` 新增 `net*`/`requestBudget*`/`pricingCost`；`SearchAugmentation` 不在本任务；`CompactionResponse.kt` 当批保留 P1-2 残余，已由收尾批次清零 | 错误/预算/价格规则无 Kotlin fallback；`CompactionResponse` 现为 `RUST_WRAPPER`（`netCompactionFailurePlan`，§7.2） |
 | P1-3（task-31，`p1-import-conflict`） | `ChatRepositoryImportSessions.kt`/`Backup.kt` → `RUST_WRAPPER`；Rust `import_policy::planSessionImport` 输出 JSON 计划字符串，Kotlin 解码后执行 DB 事务/保护草稿收藏；旧 `uniqueCopyTitle`/`withFreshIds` 等已删 | `planSessionImport` FFI 返回 `String?`（JSON），非对象；wire 契约见 [IMPORT-CONFLICT.md](IMPORT-CONFLICT.md) |
-| iOS 契约（task-32，`ios-readiness`） | `docs/IOS-PORT-PLAN.md`、`docs/IOS.md`、`ios/SwiftUISmoke/*`、`scripts/check_ios_smoke_contract.py` 已对齐当前 **248 顶层导出 / 35 record / 10 对象（39 方法）/ 19 分组**（含 #16 错误/预算/计费、#17 续写/朗读/搜索一致性、#18 消息展示与多选删除、#19 文本/TTS 分块） | 运行 `python scripts/check_ios_smoke_contract.py` → `IOS_SMOKE_CONTRACT_PASS`；Mac 真机/模拟器验收仍待用户 |
+| iOS 契约（task-32，`ios-readiness`；lead 收尾） | `docs/IOS-PORT-PLAN.md`、`docs/IOS.md`、`ios/SwiftUISmoke/*`、`scripts/check_ios_smoke_contract.py` 已对齐当前 **258 顶层导出 / 35 record / 10 对象（39 方法）/ 19 分组**；收尾批次新增 10 个导出并同步 inventory 与总结 | 运行 `python scripts/check_ios_smoke_contract.py` → `IOS_SMOKE_CONTRACT_PASS`（258/10/39/35/16/5）；Mac 真机/模拟器验收仍待用户 |
 | 导航栏沉浸（task-33，`nav-immersion`） | 根因为 AndroidX `enableEdgeToEdge(auto)` 重新打开 `isNavigationBarContrastEnforced`；`SystemBars.kt` 改显式 `SystemBarStyle.light/dark(TRANSPARENT)` 并在配置/insets/ON_RESUME/焦点/路由变化时重施 | 已在 API29 设备实测通过（浅/深 × 有/无壁纸 × 平板设置单/双栏/聊天/手机；64 张 `nav33-*`）；见 [TABLET-SETTINGS.md](TABLET-SETTINGS.md) §10 |
 | P1-5/P2-4/P2-5/P2-7/P2-10（lead 收尾） | `SettingsProfileNames`/`ChatRepositoryConversations`/`ContinuePolicy`/`SearchConsistency` → `RUST_WRAPPER`；`AutoReadAloud` → `KEEP_PLATFORM`（规则走 Rust `auto_read`）；Rust 新增 `continue_policy`/`search_consistency`/`auto_read` 及 `settings_profiles::unique_profile_name`、`conversation_title::create_plan`；FFI 新增 8 个导出 | 旧 `uniqueProfileName` 包装改名 `resolveUniqueProfileName`（探针 clear）；`SEARCH_CONTRADICTION_STOP_REASON` 仅保留持久化标识；见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §5.2 |
 | P1-4（`p1-import-conflict`） | 6 个 PENDING 文件全部收口：`ChatPresentationParts1` → `RUST_WRAPPER`（5 个新导出）；`ChatPresentation`/Parts2-4/`MessageShare` → `UI_STATE`（DTO/严格解码/映射/选择态），`Parts2`/`MessageShare` 带 `rule-relocation`；新增 `chat_presentation` Rust 模块（44 单测）+ FFI（2 契约测试）；`messageDeletionGroups` 批量化（`ChatScreen` 1 行接线） | 探针 `chatShareGroups` clear；`ChatPresentationTest` 66 项 + MessageDeletion/MessageShare 经 FFI 通过；`ChatViewModel` 无改动 |
@@ -302,7 +302,10 @@ double implementation: 0 warning(s); 8 exact probe(s) armed
 | P2-3（`p1-net-rules`） | `TextLayoutCore` 仅留 `messagePage` → `KEEP_PLATFORM(ui-state)` + `rule-relocation`；`TextChunks`/`SpeechChunks` → `RUST_WRAPPER`；新增 `text_layout` Rust 模块（15 单测）+ FFI（3 单测，含 `TextChunksSession` 对象/`TextChunksAdvance` record/`TextLayoutError`）；旧 `speechChunks` 改名 `speechTextChunks` | 探针 `speechChunks` clear；`TextChunksTest`/`StreamingTextChunksTest`/`AutoReadAloudTest` 通过；旧边界怪癖保留 |
 | P2-8/P2-9（`p1-tool-policy`） | P2-8：`ChatRepositoryShared` → `RUST_WRAPPER`；新增 `preset_catalog.rs`（`presetCatalogDefaults` + 3 record），默认指纹实际为 **6 条**（3 个 `cot-*` × 中英 2，不是旧文档的 9）；P2-9：`ContextCompaction` → `RUST_WRAPPER`，`ChatViewModelPartsCompaction` → `UI_STATE`（目标公式/`+8` 已迁，残余编排判定写明）；`compactionPlan` 新增 `outputTarget`/`detailLevels`/`candidateTokenTotal`/`cutIndexWithTokenCosts` op | 探针 `targetDivisor/targetMaxChars` clear；`PresetReconcileTest` 10 项、`ContextCompactionTest`/`CompactionCostTest` 通过；文档 `PRESETS-COMPACTION.md` |
 | `p13_content.rs` 拆分（lead） | 1818 行单文件 → 8 个 FFI 模块（`message_tree_ffi`/`compaction_ffi`/`cross_chat_memory_ffi`/`content_ffi`/`backup_meta_ffi`/`chatbox_ffi`/`tools_stream_ffi`/`image_ffi`，最大 397 行）；53 个旧导出逐一保留，测试按域拆分 | `chat-core-ffi` 单测 85 + 8 集成全绿；绑定重新生成后 API 仅新增本批导出 |
-| P0-2/P0-3/P0-4/P0-5/P0-6/P0-7 | 均已落地；P0 无 PENDING | 绑定已重生成（248 顶层/35 record/10 对象/16 enum）；`BINDINGS_UP_TO_DATE` |
+| P1-6（`p1-import-conflict`） | `ChatRepositoryExport`/`DeepSeekArchive` → `RUST_WRAPPER`；新增 `p13_content::export_formats`（18 单测）+ FFI `export_formats.rs`（7 导出）；`ChatRepositoryExport` 同时复用 `ownBackupFileJson`；`Documents` 标题/角色名/时间戳由宿主传入 | 新增依赖 `icu_normalizer`（已有锁文件传递依赖）；`ExportFormatsTest` + 原有 `DeepSeekArchiveTest` 通过；见 [EXPORT-FORMATS.md](EXPORT-FORMATS.md) |
+| P2-1（`p1-tool-policy`） | 删除 `ShareRenderPlan.kt`；新增 `p13_content::share_render`（13 单测）+ FFI `share_render.rs`（2 导出）；`ShareRenderBridge` → `RUST_WRAPPER`；`ShareRenderBlocks` → `KEEP_PLATFORM(compose-layout)` | `ShareRenderBlocksTest` 改 FFI 契约通过；见 [SHARE-RENDER.md](SHARE-RENDER.md) |
+| P1-2 残余（`p1-net-rules`） | `chat_core::error_rules` 新增压缩失败分类/上限提取；`net_policy.rs` 新增 `netCompactionFailurePlan`；`CompactionResponse.kt` → `RUST_WRAPPER`，删 Kotlin regex | `CompactionResponseTest` 保留 6 项语义 + 2 项 FFI 契约；见 [ERROR-POLICY.md](ERROR-POLICY.md) §2.7 |
+| P0-2/P0-3/P0-4/P0-5/P0-6/P0-7 | 均已落地；P0 无 PENDING | 绑定已重生成（258 顶层/35 record/10 对象/16 enum）；`BINDINGS_UP_TO_DATE` |
 
 **lead 最终验证序列建议**：
 
@@ -355,7 +358,7 @@ python scripts/check_shared_rule_ownership.py --strict-duplicates
 - **绑定解析假设**：读 `bindings/kotlin/com/simplechat/core/chat_core_ffi.kt`；顶层函数为 `` fun `name`( ``，对象方法在 `public interface XInterface { ... companion object }` 内。若未来 UniFFI 生成格式/命名改变，改 `parse_bindings()` 并在 fixture 测试里补用例。
 - **注释剥离**：双实现探针匹配前移除 `//` 与 `/* */`（保留行号）以避免 KDoc 误报；极端情况（字符串字面量里含 `//` 或 Kotlin raw string 内有块注释）可能被截断而漏报，属低风险；探针是精确符号表，不依赖这一启发式做语义判断。
 - **迁移编号来源**：`SHARED_RULE_PENDING` 校验依赖 `docs/SHARED-RULES.md` 中存在对应 `P[012]-\d+`；文档缺失会直接失败（提示补文档/编号）。新增迁移项需先写进 §3。
-- **结构性而非语义性**：`RUST_WRAPPER` 只校验「引用 + 模块存在 + FFI 在绑定」；不能证明没有残留规则。残留必须靠理由列、双实现探针与人工 review 发现（本轮 `Provider.kt`/`CompactionResponse.kt` 即例子）。
+- **结构性而非语义性**：`RUST_WRAPPER` 只校验「引用 + 模块存在 + FFI 在绑定」；不能证明没有残留规则。残留必须靠理由列、双实现探针与人工 review 发现（如 `Provider.kt` 的 `adjustableTopP`/`ReasoningWire`/flash-pro 常量仍在，已在 §7.4 明示；`CompactionResponse.kt` 的 P1-2 残余则已在收尾批次清除）。
 - **范围外**：`db/`、`ui/common`、`ui/favorites`、`ui/theme`、`ui/onboarding`、`ui/markdown`、`ui/RootScreen.kt` 等不在审计根；若扩范围，改 `AUDIT_ROOTS` 并补登记/基线。
 - **重命名/移动**：同步改 TSV 的 `path`；若原为 PENDING，还需为旧路径/新路径处理基线（`--update-baseline` 只收缩，重命名属于换路径：先改 TSV 为新路径，PENDING 集合会含新路径 → 需 lead 显式改 `PENDING_BASELINE` 旧→新，或先临时把旧行保留？——**推荐**：重命名与迁移同 PR 时直接删除/改判并 `--update-baseline`；纯重命名由 lead 在基线里替换路径并重跑）。
 - **与审计文档的关系**：SHARED-RULES §3 决定「该不该迁」，本守卫决定「现在归谁、有没有偷偷增加欠账/双实现/无理由回迁」。两者需同步更新（迁移完成时改 §3 状态 + 本清单 + 基线）。

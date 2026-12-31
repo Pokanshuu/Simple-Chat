@@ -8942,6 +8942,111 @@ public func deepseekShareId(link: String) -> String?  {
 })
 }
 /**
+ * DeepSeek v3 session-index entry plan. Request JSON `{entries:[indexEntry,
+ * ...]}` (the `indexEntry` strings of every session in write order); response
+ * `{entry:"chat_session_index.json", content:"[...]"}`. `None` for malformed
+ * requests.
+ */
+public func deepseekExportIndexPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_export_index_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * DeepSeek v3 manifest entry plan: `{"entry":"manifest.json","content":
+ * "{\"export_format_version\":3}"}`.
+ */
+public func deepseekExportManifestPlan() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_export_manifest_plan(uniffiCallStatus
+    )
+})
+}
+/**
+ * DeepSeek v3 per-message plan. Request JSON `{sessionId, number, parent,
+ * message:{id, role, content, reasoning?, thinkingMs?, status?, errorMessage?,
+ * stopReason?, createdAt, timeline?, attachments?}}` where `timeline` uses
+ * the stored `ReplyBlock` polymorphic JSON (`type`: `text` / `thinking` /
+ * `tool_use` / `search_result` / `fetch_result`) and attachments carry
+ * `{kind, name, data, width, height, path?, storedSize?}`. Response JSON
+ * `{messageJson, images:[{path, messageId, attachmentIndex, stored}]}`: the
+ * exact message JSON to stream into the session entry plus the image refs the
+ * host copies after the index (stored → `attachmentSource`; inline → base64
+ * decode from the re-read message). `None` for malformed requests.
+ */
+public func deepseekExportMessagePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_export_message_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * DeepSeek v3 session plan. Request JSON `{id, title, pinned, createdAt,
+ * updatedAt, tree:[{id, parentId, role, active, createdAt}]}` (tree in host
+ * read order, including trashed/tombstoned rows). Response JSON
+ * `{sessionId, entry, headerPrefix, messagesOpen, entryClose, indexEntry,
+ * current, messageCount, nodes:[{number, parent, original, bridgeMessage}]}`.
+ * The host writes `headerPrefix + messagesOpen`, then each node's message
+ * (bridge nodes use `bridgeMessage`; original nodes are read by id and
+ * planned through `deepseekExportMessagePlan`) joined by `,`, then
+ * `entryClose`, into ZIP entry `entry`. `None` for malformed requests or
+ * invalid trees (duplicate ids, missing parents, cycles).
+ */
+public func deepseekExportSessionPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_export_session_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Markdown manuscript closing rule: always `"\n---\n"`.
+ */
+public func exportMarkdownFooter() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_export_markdown_footer(uniffiCallStatus
+    )
+})
+}
+/**
+ * Markdown manuscript header. Request JSON `{title, model, messageCount,
+ * exportedAt, labels:{unknownModel, metaTemplate, scopeNote, roleMe, roleAi,
+ * imageTemplate, attachmentTemplate}}`; response is the exact header text
+ * (`# title\n\n> model · meta\n> scope\n`). `None` for malformed/mistyped
+ * requests.
+ */
+public func exportMarkdownHeaderPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_export_markdown_header_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * One Markdown message block. Request JSON `{role, content, attachments:
+ * [{kind, name, width, height, data}], labels}`; response is the exact block
+ * text (leading `\n---\n`, role line, trimmed content when non-blank,
+ * attachment placeholders / fenced text bodies). `None` for malformed
+ * requests.
+ */
+public func exportMarkdownMessagePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_export_markdown_message_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
  * The old `apiImageDetect(bytes)`: file-header sniffing; returns the format
  * name (`JPEG`, `PNG`, `GIF`, `WEBP`, `BMP`, `TIFF`, `HEIF`, `AVIF`,
  * `UNKNOWN`).
@@ -9445,6 +9550,33 @@ public func netCanRetryWithoutAttachmentsAndTools(code: Int32?, serverMessage: S
     uniffi_chat_core_ffi_fn_func_net_can_retry_without_attachments_and_tools(
         FfiConverterOptionInt32.lower(code),
         FfiConverterOptionString.lower(serverMessage),uniffiCallStatus
+    )
+})
+}
+/**
+ * P1-2 residual: old `compactionFailure(event)` for compaction-summary
+ * requests as a JSON plan `{kind, inputLimit?}`.
+ *
+ * `kind` is `"INPUT_LIMIT"`, `"TRANSIENT"` or `"PERMANENT"` (the Kotlin
+ * `CompactionFailureKind` wire names). `inputLimit` is present only for
+ * `INPUT_LIMIT` and only when the raw message contains a positive limit under
+ * the two legacy patterns (e.g. `max 32768 tokens`, `maximum context length
+ * is 32,768 tokens`, `4096 token maximum`).
+ *
+ * Reuses the shared status/provider-hint tables; the host maps `kind` back to
+ * its enum, keeps `event`/localized text, and owns the batch retry policy and
+ * stream collection. Order: 401/402/403/404 or auth/quota/model/no-channel
+ * hints → PERMANENT; context/too-large hints or 413 → INPUT_LIMIT; retryable,
+ * 429/5xx, rate-limit hint or `overloaded` wording → TRANSIENT; else
+ * PERMANENT. See `docs/ERROR-POLICY.md` §2.7.
+ */
+public func netCompactionFailurePlan(code: Int32?, serverMessage: String?, retryable: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_net_compaction_failure_plan(
+        FfiConverterOptionInt32.lower(code),
+        FfiConverterOptionString.lower(serverMessage),
+        FfiConverterBool.lower(retryable),uniffiCallStatus
     )
 })
 }
@@ -11033,6 +11165,32 @@ public func sharePlainText(requestJson: String) -> String?  {
 })
 }
 /**
+ * `shareRenderPlan(requestJson)`: image-text reasoning grouping or bounded
+ * UTF-16 chunks. Returns `None` for malformed/invalid requests (fail closed).
+ */
+public func shareRenderPlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_share_render_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * `shareSectionUsesMarkdown(user, excerpt, reasoning)`:
+ * `!reasoning && (!user || excerpt)`.
+ */
+public func shareSectionUsesMarkdown(user: Bool, excerpt: Bool, reasoning: Bool) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_share_section_uses_markdown(
+        FfiConverterBool.lower(user),
+        FfiConverterBool.lower(excerpt),
+        FfiConverterBool.lower(reasoning),uniffiCallStatus
+    )
+})
+}
+/**
  * TTS utterance chunks under the engine limit (rules in
  * `text_layout::speech_chunks`). Every character and surrogate pair is kept;
  * cuts are plain hard cuts (no newline preference) that back off one unit
@@ -11448,6 +11606,27 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_deepseek_share_id() != 57316) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_export_index_plan() != 41942) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_export_manifest_plan() != 17097) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_export_message_plan() != 3467) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_export_session_plan() != 6493) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_export_markdown_footer() != 40163) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_export_markdown_header_plan() != 525) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_export_markdown_message_plan() != 59911) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_api_image_detect() != 29629) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11551,6 +11730,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_net_can_retry_without_attachments_and_tools() != 43128) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_net_compaction_failure_plan() != 54870) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_net_compose_provider_error_text() != 55355) {
@@ -11929,6 +12111,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_share_plain_text() != 44515) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_share_render_plan() != 33043) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_share_section_uses_markdown() != 52075) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_func_speech_text_chunks() != 63435) {

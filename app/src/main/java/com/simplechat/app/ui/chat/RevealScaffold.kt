@@ -92,10 +92,10 @@ import kotlin.math.tanh
  *   scaleX = scaleY = 1 − [RevealScaleReduction]·p（1.0 → 0.90）；
  *   alpha = 1 − [RevealAlphaReduction]·p（1.0 → 0.80，由 fraction 逐帧驱动、越界钳制）；
  *   没有 translationY。缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END
- *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面底边**（1.0）：
- *   全开时底边仍贴屏幕底部（与关闭态一样延伸到透明导航栏后面，底栏/底角不再被抬离
- *   导航栏区域造成截断），顶部下沉 10%H，形成从上方压下来/下沉的效果；横向贴边让
- *   页面不从侧栏脱开，圆角缺口仍由补片无缝填充。收起后回到 100%、alpha 1、零位移。
+ *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）：
+ *   全开时页面向中心收到 90%，上下各留 5%H 的根背景带（左/右仍贴侧栏），形成
+ *   「居中缩小」的下沉感，而不是整页向下平移；横向贴边让页面不从侧栏脱开，圆角
+ *   缺口仍由补片无缝填充。收起后回到 100%、alpha 1、零位移。
  *   alpha 只作用于前景聊天页这一层（内容 + 壁纸 + hairline/阴影），不影响 underlay
  *   抽屉、系统导航/状态栏图标与输入法窗口。
  * - 越界阻尼：fraction 在 [0,1] 内等于手指行程；越过 0/1 时按
@@ -107,7 +107,7 @@ import kotlin.math.tanh
  *   fraction 被精确写成 0 或 1，并同步 dragFraction（[revealRubberBandInverse]），
  *   不会泄漏到下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、
  *   800dp fling、取消手势回到起始状态）。
- * - 缩小/下沉会在前景顶部露出 10%H 的根背景带（底部贴底，没有底部留白），越界拖开时
+ * - 居中缩小会在地平线上下各露出 5%H 的根背景带（上下对称，没有整页下移），越界拖开时
  *   还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应透过圆角缺口
  *   可见；[revealPoseGeometry] / [revealStripMaskRects] 计算补片落在页面包围盒之外的
  *   条带（顶部带、越界侧缝），并在 underlay 与前景之间用根背景色遮掉，避免壁纸/玻璃
@@ -182,8 +182,8 @@ internal fun revealCornerOverhangPx(drawerWidthPx: Float, cornerPx: Float, fract
 internal const val RevealEndFraction = .40f
 
 /** Foreground shrink at a fully revealed drawer: 1 − [RevealScaleReduction] = 90%.
- *  The "sink" is this bottom-pinned shrink itself: the top edge drops by 10% of the
- *  height while the bottom edge stays on the screen bottom; there is no translationY. */
+ *  The "sink" is this centered shrink itself: the page shrinks symmetrically about its
+ *  vertical centre (5% of H at both top and bottom), with no translationY. */
 internal const val RevealScaleReduction = .10f
 
 /**
@@ -195,13 +195,11 @@ internal const val RevealScaleReduction = .10f
 internal const val RevealAlphaReduction = .20f
 
 /**
- * Vertical transform origin: the page's **bottom edge** (1.0). Shrinking to 90% keeps the
- * bottom edge at the screen bottom (behind the transparent navigation bar, exactly like
- * the closed page) and pulls the top edge down by 10% of the height. Scaling about the
- * vertical centre would lift the bottom edge / rounded bottom corners ~5%H into the
- * navigation-bar area and truncate the composer card there (the user's red-circle bug).
+ * Vertical transform origin: the page's **centre** (0.5). Shrinking to 90% keeps the page
+ * centred and pulls both the top and bottom edges in by 5% of the height, which is the
+ * user's intended "sink = centered shrink, not a downward shift". `translationY` stays 0.
  */
-internal const val RevealForegroundOriginY = 1f
+internal const val RevealForegroundOriginY = .5f
 
 /** Spring that settles a release: under-damped (ζ ≈ 0.76) so overscroll visibly rebounds. */
 internal const val RevealSettleDamping = .76f
@@ -325,10 +323,10 @@ internal fun revealReleaseOpen(
  * the page's rounded corners under the shrink/sink transform.
  *
  * Foreground: slide by ±drawerWidth·fraction, then scale about the drawer-adjacent edge
- * and the **bottom edge** (no translationY). At 90% the bottom edge stays at screenHeight
- * (attached to the screen bottom, behind the transparent navigation bar, exactly like the
- * closed page) and the top edge drops by 10% of the height. Strip: the one-corner overhang
- * of the underlay, shifted by that underlay's own parallax ([RevealParallax]).
+ * and the **vertical centre** (no translationY). At 90% the page top and bottom each
+ * retreat by 5% of the height, so the shrink is centred rather than a downward shift.
+ * Strip: the one-corner overhang of the underlay, shifted by that underlay's own parallax
+ * ([RevealParallax]).
  */
 internal data class RevealPoseGeometry(
     val pageLeft: Float,
@@ -357,9 +355,9 @@ internal fun revealPoseGeometry(
         RevealSide.START -> if (ltr) travel else screenWidth - travel - scaledWidth
         RevealSide.END -> if (ltr) screenWidth - travel - scaledWidth else travel
     }
-    // Bottom-pinned vertical anchor: the page's bottom edge never leaves the screen bottom;
-    // only the top edge drops as the page shrinks (0 → 10%H at full reveal).
-    val topInset = screenHeight * (1f - scale)
+    // Centered vertical anchor: both edges retreat symmetrically as the page shrinks
+    // (0 → 5%H top and 0 → 5%H bottom at full reveal); no downward translation.
+    val verticalInset = screenHeight * (1f - scale) * .5f
     val retreat = parallax * drawerWidthPx * (1f - f)
     val stripLeft = when (side) {
         RevealSide.START -> if (ltr) drawerWidthPx - retreat else screenWidth - drawerWidthPx - cornerPx + retreat
@@ -368,8 +366,8 @@ internal fun revealPoseGeometry(
     return RevealPoseGeometry(
         pageLeft = pageLeft,
         pageRight = pageLeft + scaledWidth,
-        pageTop = topInset,
-        pageBottom = screenHeight,
+        pageTop = verticalInset,
+        pageBottom = screenHeight - verticalInset,
         stripLeft = stripLeft,
         stripRight = stripLeft + cornerPx,
     )
@@ -377,13 +375,10 @@ internal fun revealPoseGeometry(
 
 /**
  * Parts of the corner-backdrop strip that lie outside the foreground's bounding box:
- * the top band created by the bottom-pinned shrink, and (on overdrag past fully open)
- * the seam between the drawer and the page. There is no bottom band: the page's bottom
- * edge is pinned at screenHeight, so the strip's bottom part is only visible through the
- * rounded bottom corners (inside the page box). The bottom check is kept generic in case
- * a lifted bottom is ever reintroduced. RevealScaffold paints exactly these rectangles
- * with the root backdrop colour, so the strip's wallpaper/glass only shows through the
- * rounded corner cut-outs, which stay inside the page box.
+ * the top and bottom bands created by the centered shrink, and (on overdrag past fully
+ * open) the seam between the drawer and the page. RevealScaffold paints exactly these
+ * rectangles with the root backdrop colour, so the strip's wallpaper/glass only shows
+ * through the rounded corner cut-outs, which stay inside the page box.
  */
 internal fun revealStripMaskRects(pose: RevealPoseGeometry, screenHeight: Float): List<Rect> {
     if (pose.stripRight <= pose.stripLeft) return emptyList()
@@ -413,7 +408,7 @@ internal const val RevealOverlayEndMinWidthDp = 600
 
 /**
  * Pure layout decision for the END outline: true on tablets / wide windows (≥ 600dp),
- * false on phones (where END keeps the .90 scale / .80 alpha / bottom-pinned reveal).
+ * false on phones (where END keeps the .90 scale / .80 alpha / centered-shrink reveal).
  * ChatScreen passes `LocalConfiguration.current.screenWidthDp` (window width), so in the
  * wide layout — where ChatScreen occupies only the chat pane next to the persistent left
  * sidebar — the decision is still made from the window, exactly like RootScreen's
@@ -644,7 +639,7 @@ fun RevealScaffold(
      * [revealEndOverlayForWindowWidth]): true keeps the chat page completely stationary
      * (scale 1, alpha 1, no translation, no rounded clip) and slides the outline panel in
      * as a higher overlay with a scrim limited to this scaffold's chat area. False keeps
-     * the phone reveal motion (.90 scale, .80 alpha, bottom-pinned shrink). START is never
+     * the phone reveal motion (.90 scale, .80 alpha, centered shrink). START is never
      * affected by this flag.
      */
     endOverlay: Boolean = false,
@@ -821,7 +816,7 @@ fun RevealScaffold(
                 Modifier.align(Alignment.CenterEnd).width(endWidth).fillMaxHeight(), end)
         }
         /*
-         * 圆角补片只应透过前景的圆角缺口可见。前景底部贴底缩小会在顶部留出 10%H 的
+         * 圆角补片只应透过前景的圆角缺口可见。前景居中缩小会在顶部/底部各留出 5%H 的
          * 页面包围盒之外的条带（底部贴底，没有底部留白），越界拖开抽屉时还会在页面与
          * 抽屉之间露出接缝；补片若出现在这些地方，看起来像侧栏壁纸/玻璃多出一条窄带。
          * 这里把这些条带用根背景色盖回去：页面包围盒内部（圆角缺口所在的区域，含贴底
@@ -852,7 +847,7 @@ fun RevealScaffold(
             // Pure page motion: identity when END is presented as a tablet overlay (or when
             // no reveal is active) — the chat page must not scale, dim, shift, round off or
             // lose its hairline/shadow in that mode. START and phone END keep the reveal
-            // motion (scale 1→.90, alpha 1→.80, bottom-pinned shrink, drawer-adjacent pivot).
+            // motion (scale 1→.90, alpha 1→.80, centered shrink, drawer-adjacent pivot).
             // Keeping this pure function shared with the tests also means a lingering
             // fraction can never leave the closed page shrunk/sunk/offset.
             val motion = revealPageMotion(side, state.fraction, endOverlay)

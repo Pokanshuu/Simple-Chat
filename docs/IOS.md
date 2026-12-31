@@ -1,11 +1,11 @@
 # iOS 开发与集成指南（SwiftUI + UniFFI）
 
-> **状态（2026-12-31 17:30 CST）**：iOS **尚未在 Mac 编译、未在模拟器/真机验收**。本仓库在 Windows 上已完成脚本、Swift 绑定、SwiftUI 样例源码与零依赖静态契约校验；XCFramework 构建、Swift 编译、模拟器/真机运行必须在 macOS + Xcode 上完成。
-> **当前 API 面**：`248` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）= `287` 个可调用导出；另有 `35` 个数据 record、`16` 个 enum（含 `5` 个错误 enum）。Swift 绑定 `bindings/swift/ChatCoreFFI.swift` 于 2026-12-31 P2/并行批次后重新生成（只读，不手改）。
+> **状态（2026-12-31 19:50 CST）**：iOS **尚未在 Mac 编译、未在模拟器/真机验收**。本仓库在 Windows 上已完成脚本、Swift 绑定、SwiftUI 样例源码与零依赖静态契约校验；XCFramework 构建、Swift 编译、模拟器/真机运行必须在 macOS + Xcode 上完成。
+> **当前 API 面**：`258` 个顶层函数 + `10` 个有状态对象（`39` 个实例方法）= `297` 个可调用导出；另有 `35` 个数据 record、`16` 个 enum（含 `5` 个错误 enum）。Swift 绑定 `bindings/swift/ChatCoreFFI.swift` 于 2026-12-31 收尾批次（P1-6/P2-1/P1-2 残余）后重新生成（只读，不手改）。
 > **目标**：在 Mac 上用 SwiftUI 调同一套 Rust 核心（`chat-core-ffi`），不重写业务规则、不手写 C 头文件/JNI。
 > **配套文档**：完整 API 盘点、对象生命周期、Kotlin PENDING 与验收顺序见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md)；冒烟样例见 [ios/SwiftUISmoke/README.md](../ios/SwiftUISmoke/README.md)、[ChatCoreSmokeView.swift](../ios/SwiftUISmoke/ChatCoreSmokeView.swift)。
 
-<!-- ios-ffi-summary: top-level=248 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
+<!-- ios-ffi-summary: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-enums=5 -->
 <!-- ios-ffi-refs: parseModelListing, contextStatsPlan, contextStatsDerive, contextSystemPresetPlan, tokenWeight, tokenEstimateFromWeight, resolveModelInfo, knownModels, pickerModels, deepseekShareId, toolDefinitionsPlan, SettingsCore, ConversationRuntime, DeepSeekSessionScanner, DeepSeekShareScanner, DeepSeekMessageReader, CompactionBatch, CrossChatMemory, SpeechPcmGate, SpeechPcmWriter, ModelCatalog, ModelInfo, CatalogError, DeepSeekError, RuntimeException, SettingsError, ConversationCheckpoint, SettingsPlan, ModelMetadata, SettingsCore.decode, SettingsCore.plan, SettingsCore.publishStoredSettings, ConversationRuntime.beginTurn, ConversationRuntime.pushStream, DeepSeekSessionScanner.feed, DeepSeekSessionScanner.finish, DeepSeekMessageReader.feed, CompactionBatch.call, CompactionBatch.free -->
 
 ## 1. 前置（macOS）
@@ -30,10 +30,10 @@ python3 --version
 
 Swift 与 Kotlin 绑定均已入库（`bindings/swift/`、`bindings/kotlin/`），**请勿手改**。当前 Swift 绑定实测：
 
-- `248` 个顶层函数（`public func` 声明共 310，剔除 62 个 `FfiConverterType*_lift` / `uniffiEnsureChatCoreFfiInitialized` 等生成辅助）
+- `258` 个顶层函数（`public func` 声明共 320，剔除 62 个 `FfiConverterType*_lift` / `uniffiEnsureChatCoreFfiInitialized` 等生成辅助）
 - `10` 个 `open class` 对象 / `39` 个实例方法 / `11` 个构造入口（8 个 `convenience init`（新增 `TextChunksSession(maxChars:)`）、1 个 `withLimits` 静态工厂、2 个顶层工厂）
 - `35` 个数据 record、`11` 个普通 enum、`5` 个错误 enum（`CatalogError`、`DeepSeekError`、`RuntimeException`、`SettingsError`、`TextLayoutError`）
-- 只读对账（**2026-12-31 P2/并行批次重新生成绑定后**）：`crates/chat-core-ffi/src/*.rs` 的 `#[uniffi::export]` 顶层函数 248 个与 Swift 绑定 248/248 对应，`#[derive(uniffi::Object)]` 10 个与 `open class` 10/10 对应；P1 批次 19 个 + P2 小规则 8 个 + 并行批次 10 个导出、`TextChunksSession` 对象、4 个新 record、`TextLayoutError` 均已入库（`BINDINGS_UP_TO_DATE`；入库脚本只解析 Swift 绑定）。
+- 只读对账（**2026-12-31 收尾批次重新生成绑定后**）：`crates/chat-core-ffi/src/*.rs` 的 `#[uniffi::export]` 顶层函数 258 个与 Swift 绑定 258/258 对应，`#[derive(uniffi::Object)]` 10 个与 `open class` 10/10 对应；P1 批次 19 个 + P2 小规则 8 个 + 并行批次 10 个 + 收尾批次 10 个（3 个 Markdown 导出、4 个 DeepSeek v3 导出、2 个分享图计划、1 个压缩失败分类）导出，`TextChunksSession` 对象、4 个新 record、`TextLayoutError` 均已入库（`BINDINGS_UP_TO_DATE`；入库脚本只解析 Swift 绑定）。
 
 ### 2.1 任意系统（无需 Mac，零依赖）
 
@@ -46,14 +46,14 @@ python scripts/check_ios_smoke_contract.py
 
 ```text
 IOS_SMOKE_CONTRACT_PASS
-binding: top-level=248 objects=10 object-methods=39 records=35 enums=16 error-enums=5
-binding: 310 public func declarations, 62 codegen helpers excluded
+binding: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-enums=5
+binding: 320 public func declarations, 62 codegen helpers excluded
 inventory: ...
 ```
 
 脚本解析 `bindings/swift/ChatCoreFFI.swift`，校验：
 
-1. `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory` 块完整列出全部 248 个顶层函数（按 19 个领域、每组带计数，无缺失/重复/多余）；
+1. `docs/IOS-PORT-PLAN.md` 的 `ios-ffi-inventory` 块完整列出全部 258 个顶层函数（按 19 个领域、每组带计数，无缺失/重复/多余）；
 2. 同文档 `ios-ffi-objects` 块完整列出 10 个对象及其 39 个方法，`ios-ffi-types` 块完整列出 35 record / 11 普通 enum / 5 错误 enum；
 3. 本文、`docs/IOS-PORT-PLAN.md`、`ios/SwiftUISmoke/README.md` 三处 `ios-ffi-summary` 的计数与绑定一致；
 4. 各文档 `ios-ffi-refs` 标记里的顶层函数/对象/类型/`Object.method` 都存在于绑定，且在文档正文中被提到；
@@ -137,7 +137,7 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 ## 5. 当前能力版图（API 领域 / 对象 / 类型）
 
-完整 248 个函数名与 39 个对象方法见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3–2.5；此处是模块级索引。
+完整 258 个函数名与 39 个对象方法见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3–2.5；此处是模块级索引。
 
 | 领域 | 顶层函数数 | 关键导出（示例） | 有状态对象 / 生命周期 |
 | --- | --- | --- | --- |
@@ -150,17 +150,17 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 | 上下文压缩 | 9 | `compactionPlan`、`compactionBatchNew`、`compactionFingerprint`、`contextCompact*`（6 个） | `CompactionBatch`：由 `compactionBatchNew` 创建，`call` 跑 op，流程结束/失败必须 `free()`；`CrossChatMemory` 同型（在复制/记忆域） |
 | 自有备份与归档 | 16 | `ownBackupExport*`、`ownBackupFileJson/Plan`、`ownBackupHeaderPlan`、`ownBackupMessagePlan`、`ownBackupArchivePlan/ReadPlan`、`planSessionImport` | 无（纯函数；ZIP/字节/Base64 由 Swift 完成；冲突计划返回 JSON 字符串） |
 | Chatbox 导入 | 10 | `chatboxPlanArchive`、`chatboxV3ParseSession`、`chatboxV3IndexResources`、`chatboxResolveResources`、`chatboxPlanSession` | 无（纯函数） |
-| DeepSeek 导出与分享导入 | 4 | `deepseekArchivePlan`、`deepseekPlanSession`、`deepseekBranchOf`、`deepseekShareId` | `DeepSeekSessionScanner`（Pass 1，`feed`→`finish` 得 scan JSON）、`DeepSeekShareScanner`（分享 `feed`→`finish`）、`DeepSeekMessageReader`（Pass 2，`feed` 逐批返回 drafts、`finish` 校验 EOF）；均消费状态、`deinit` 释放，无显式 close |
+| DeepSeek 导出与分享导入 | 8 | `deepseekArchivePlan`、`deepseekPlanSession`、`deepseekBranchOf`、`deepseekShareId`、`deepseekExportManifestPlan`/`SessionPlan`/`MessagePlan`/`IndexPlan` | `DeepSeekSessionScanner`（Pass 1，`feed`→`finish` 得 scan JSON）、`DeepSeekShareScanner`（分享 `feed`→`finish`）、`DeepSeekMessageReader`（Pass 2，`feed` 逐批返回 drafts、`finish` 校验 EOF）；均消费状态、`deinit` 释放，无显式 close；导出计划为纯函数，ZIP/图片字节由宿主流式写 |
 | 复制/分叉、回收站、收藏、预设与记忆 | 18 | `conversationDuplicatePlan`、`conversationForkPlan`、`messageTrashPlan*`、`favorite*`、`presetCatalogDefaults`、`presetReconcile*`、`crossChatMemoryPlan`、`backupFresh*` | `CrossChatMemory`：`crossChatMemoryNew` 创建，`call` 分词/检索，结束 `free()` |
-| 分享导出 | 3 | `shareFileName`、`shareMarkdown`、`sharePlainText` | 无（纯函数） |
+| 分享导出 | 8 | `shareFileName`、`shareMarkdown`、`sharePlainText`、`shareRenderPlan`、`shareSectionUsesMarkdown`、`exportMarkdownHeaderPlan`、`exportMarkdownMessagePlan`、`exportMarkdownFooter` | 无（纯函数；Canvas/CoreGraphics 渲染、文件/分享 UI 留宿主） |
 | WebDAV 同步 | 8 | `syncPlan`、`davParseMultistatus`、`davRelativePath`、`davNormalize*`、`davShardFileName` | 无（纯函数；HTTP 由 Swift 完成） |
 | 语音 / TTS | 15 | `voice*`（10 个）、`speechPrepareForSpeech`、`speechDrainBudgetMs`、`speechPendingPlaybackFrames` | `SpeechPcmGate`（`write`/`finish`/`isStarted`）、`SpeechPcmWriter`（`feed`/`commit`/`bytesWritten`）；由播放/写入流程持有，释放由 ARC |
 | 图片生成 | 8 | `imageRequestPlan`、`imageResponse`、`imageModelListingPlan`、`imageHttpError`、`apiImage*`（4 个） | 无（纯函数） |
-| 错误、预算与计费 | 15 | `netHttpStatusCategory`、`netProviderHint`、`netComposeProviderErrorText`、`netHttpErrorPlan`、`netServerErrorPlan`、`requestBudgetEstimate`、`requestBudgetVerdict`、`pricingCost` 等（含 10 个 `net*` + 4 个 `requestBudget*`） | 无（纯函数；HTTP 传输/异常→资源映射、金额格式化留平台） |
+| 错误、预算与计费 | 16 | `netHttpStatusCategory`、`netProviderHint`、`netComposeProviderErrorText`、`netHttpErrorPlan`、`netServerErrorPlan`、`netCompactionFailurePlan`、`requestBudgetEstimate`、`requestBudgetVerdict`、`pricingCost` 等（含 11 个 `net*` + 4 个 `requestBudget*`） | 无（纯函数；HTTP 传输/异常→资源映射、金额格式化留平台） |
 | 续写 / 自动朗读 / 搜索一致性 | 6 | `continuePolicyCanContinue`、`autoReadReplyIndex`、`searchClaimsIsOff`、`searchDeniesCapability`、`searchHasSuccessfulWebSearch`、`searchIsWithheldAnswer` | 无（纯函数；续写/朗读/搜索守卫只做判定，播放/网络/UI 留宿主） |
 | 消息展示与多选删除 | 5 | `chatShareGroupsResponse`、`chatDeletionMessageIdsResponse`、`chatMessageListEntriesResponse`、`chatSingleMessageGroupsResponse`、`chatShareGroupAvailable` | 无（纯函数；消息/选择态留宿主） |
 | 文本 / TTS 分块 | 2 | `textChunks`、`speechTextChunks` | `TextChunksSession`（`new(maxChars)`/`advance`；非法上限抛 `TextLayoutException.InvalidMaxChars`；close/ARC 释放） |
-| **合计** | **248** | 全量见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3 | 10 对象 / 39 方法；生命周期见 §2.2 |
+| **合计** | **258** | 全量见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.3 | 10 对象 / 39 方法；生命周期见 §2.2 |
 
 类型说明：`ModelCatalog` / `ModelInfo` 是模型目录解析结果；`ModelMetadata` 是 `parseModelListing` 的模型元数据；`RemoteModelMetadata` / `ModelCapabilityOverride` 是宿主传入 `resolveModelInfo`/`pickerModels` 的远端/手动覆盖；`ConversationCheckpoint`、`SettingsPlan` 分别是 `ConversationRuntime.checkpoint/load` 与 `SettingsCore.plan` 的 typed 结果；错误为 `CatalogError` / `DeepSeekError` / `RuntimeException` / `SettingsError`。完整类型清单见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §2.5。
 
@@ -173,20 +173,20 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 | P0 | 能力 | Rust / FFI 落点 | 状态与 iOS 说明 |
 | --- | --- | --- | --- |
 | P0-1 | 上下文统计口径、自动压缩判定、系统/预设拆分 | `chat-runtime::p13_content::context_stats` + `prompt_assembly`；`contextStatsPlan`、`contextStatsDerive`、`contextSystemPresetPlan`、`tokenWeight`、`tokenEstimateFromWeight` | **规则已迁**；输入收集（消息扫描/权重缓存、usage 聚合）、自动压缩触发编排与展示格式化留宿主（设计边界，见 [CONTEXT-STATS.md](CONTEXT-STATS.md)）。iOS 复用 JSON 契约，不重算 |
-| P0-2 | 自有备份 `simplechat-backup` v2 / `simplechat-archive` v1 格式与归档 | `p13_content::own_backup`；`ownBackup*` 15 个顶层函数 | **代码/FFI 完成**（[OWN-BACKUP.md](OWN-BACKUP.md)）；ZIP/字节/Base64/图片落盘/进度由宿主。设备回归由 `final-dataIntegrity`/`final-services` 间接覆盖；无 iOS 验证 |
-| P0-3 | DeepSeek 官方 ZIP 导入 + 分享快照解析（流式） | `p13_content::deepseek_archive`；`deepseekArchivePlan`/`deepseekPlanSession`/`deepseekBranchOf`/`deepseekShareId` + 3 个流式对象 | **已落地**（[DEEPSEEK-IMPORT.md](DEEPSEEK-IMPORT.md)）；ZIP/块读取/HTTP/落库由宿主；`final-services` 含 DeepSeek v3 ZIP 恢复与原生 ZIP 回归 |
+| P0-2 | 自有备份 `simplechat-backup` v2 / `simplechat-archive` v1 格式与归档 | `p13_content::own_backup`；`ownBackup*` 15 个顶层函数 | **代码/FFI 完成**（[OWN-BACKUP.md](OWN-BACKUP.md)）；ZIP/字节/Base64/图片落盘/进度由宿主。设备回归由 `r6-dataIntegrity`/`r6-services` 间接覆盖；无 iOS 验证 |
+| P0-3 | DeepSeek 官方 ZIP 导入 + 分享快照解析（流式） | `p13_content::deepseek_archive`；`deepseekArchivePlan`/`deepseekPlanSession`/`deepseekBranchOf`/`deepseekShareId` + 3 个流式对象 | **已落地**（[DEEPSEEK-IMPORT.md](DEEPSEEK-IMPORT.md)）；ZIP/块读取/HTTP/落库由宿主；`r6-services` 含 DeepSeek v3 ZIP 恢复与原生 ZIP 回归 |
 | P0-4 | Chatbox V3 ZIP 布局 + V2 消息树映射 | `p13_content::chatbox_archive` / `chatbox_backup_v3` / `chatbox_backup`；`chatbox*` 10 个顶层函数 | **已落地**（[CHATBOX-BACKUP.md](CHATBOX-BACKUP.md)）；ZIP/图片落盘/DB 写入由宿主。**无 Chatbox 专用设备用例**（JVM 16+6 项）；iOS 需真实 fixture 自测 |
-| P0-5 | 提示词与请求装配（system 块、摘要/记忆/尾注） | `p13_content::prompt_assembly` + `anthropic_request` 等；`promptPlan`、`promptInstructionsPlan`、`anthropic*Plan`、`contextSystemPresetPlan` | **已落地**；宿主提供本地化/时间/消息输入；`final-rustFlow`/`final-search` 等覆盖 Android 侧 |
+| P0-5 | 提示词与请求装配（system 块、摘要/记忆/尾注） | `p13_content::prompt_assembly` + `anthropic_request` 等；`promptPlan`、`promptInstructionsPlan`、`anthropic*Plan`、`contextSystemPresetPlan` | **已落地**；宿主提供本地化/时间/消息输入；`r6-rustFlow`/`r6-search` 等覆盖 Android 侧 |
 | P0-6 | Anthropic 流事件解析 + 工具声明/指令/名称契约 | `p13_content::anthropic_stream`、`tool_definitions`；`anthropicStreamDecodePayload`/`ErrorMessage`、`toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools` | **已落地**；SSE 分帧/`data:` 前缀/HTTP 留宿主；G4/G5 等协议缺口见 §6.4 与 [TOOLS-CONTEXT.md](TOOLS-CONTEXT.md) |
-| P0-7 | 模型能力目录与推导（内置表、effort、窗口、合并优先级） | `chat-core::model_registry`；`resolveModelInfo`、`knownModels`、`pickerModels`、`mergeModels`、`clampOutputTokens` 等 16 个 + `parseModelListing` | **已落地**（[MODEL-CATALOG.md](MODEL-CATALOG.md)）；`final-uniffi` 验证 Kotlin 绑定的 IDs/窗口/元数据/typed errors；`Provider.kt` 仍有少量非规则常量残留（见 §6.3） |
+| P0-7 | 模型能力目录与推导（内置表、effort、窗口、合并优先级） | `chat-core::model_registry`；`resolveModelInfo`、`knownModels`、`pickerModels`、`mergeModels`、`clampOutputTokens` 等 16 个 + `parseModelListing` | **已落地**（[MODEL-CATALOG.md](MODEL-CATALOG.md)）；`r6-uniffi` 验证 Kotlin 绑定的 IDs/窗口/元数据/typed errors；`Provider.kt` 仍有少量非规则常量残留（见 §6.3） |
 
-> 结论：**P0 规则层没有 PENDING 文件**；`SHARED_RULE_PENDING` 的 5 行全部是 P1/P2（§6.3）。P0-1/P0-2 的宿主输入收集/IO 编排是设计边界，不计入“未迁规则”。
+> 结论：**P0/P1/P2 规则层都没有 PENDING 文件**（`SHARED_RULE_PENDING = 0`，见 §6.3）。P0-1/P0-2 的宿主输入收集/IO 编排是设计边界，不计入“未迁规则”。仍存的实际风险是 §6.4 的 G4/G5 协议缺口与 Mac 上尚未开始的编译/验收，而不是“还有 Kotlin 规则没迁”。
 
-### 6.2 Android 22 套设备回归（最新 `final` 证据）
+### 6.2 Android 22 套设备回归（最新 `r6` 证据）
 
-证据目录：`artifacts/final-*.log`（2026-12-31 14:03–14:12，由 lead 在 Android API29 模拟器执行）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。
+证据目录：`artifacts/r6-*.log`（2026-12-31 19:19–19:31，由 lead 在 Android API29 模拟器执行；PENDING 0 收尾批次）。共 **22 个唯一套件**（22 个文件）、**140 条 `PASS`**，每份日志末尾 `ALL DEVICE REGRESSIONS PASSED`。运行前将 AVD 的 `dalvik.vm.heapgrowthlimit` 从默认 16MB 提到 256MB（`adb root && adb shell setprop dalvik.vm.heapgrowthlimit 256m`，随后 `stop`/`start` 重启 framework 使限制生效）；16MB 下 405k 字长文本应力用例会 OOM（基线 `5b85d2a` 同样失败），应用侧 `TokenEstimate.weight`/`FileApiTextCache.fingerprint` 已改分块以降低峰值。**居中缩小 + 工具列表 + 关闭符号同心**的 UI 修正另跑定向套件（`artifacts/r6b-*.log`）。
 
-| # | 套件（`artifacts/final-*.log`） | PASS 条数 | 覆盖摘要 |
+| # | 套件（`artifacts/r6-*.log`） | PASS 条数 | 覆盖摘要 |
 | --- | --- | --- | --- |
 | 1 | `agentSwitches` | 18 | 联网/模型/思考 live 切换与请求矩阵 |
 | 2 | `appearanceMatrix` | 5 | 外观矩阵下布局/IME/工具选择与流式中切布局 |
@@ -213,24 +213,24 @@ let tools = toolDefinitionsPlan(requestJson: "{}")               // -> String?
 
 **这些是 Android 设备结果，不是 iOS 验收结果。** 本任务未运行 Gradle/模拟器/真机；iOS 的对等验收逐项表与执行顺序见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §7（阶段 7）。iOS 目前只完成了静态契约检查；smoke 与设备验收均未开始。
 
-### 6.3 Kotlin PENDING：当前冻结基线 5（2026-12-31 17:30 CST）
+### 6.3 Kotlin PENDING：0（2026-12-31 19:50 CST，冻结基线 0/0）
 
 ```text
 $ python scripts/check_shared_rule_ownership.py --strict-duplicates
 manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=80, KEEP_PLATFORM=186, UI_STATE=89, SHARED_RULE_PENDING=5
-RUST_WRAPPER: 80 files verified (... 80 Rust module(s) ... 224 FFI name(s) exist in bindings/kotlin/...)
-relocation review: 67 file(s) carry a 'formerly/原 Rust' marker -> 65 justified ... 2 tracked as SHARED_RULE_PENDING
-pending baseline: 5 / 5 (frozen allowlist 5 path(s); shrink-only)
+owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
+RUST_WRAPPER: 84 files verified (... 82 Rust module(s) ... 234 FFI name(s) exist in bindings/kotlin/...)
+relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified ... 0 tracked as SHARED_RULE_PENDING
+pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
 double implementation: 0 duplicate(s) treated as failures; 8 exact probe(s) armed
 SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 ```
 
-- 本轮共完成三批：P1 批次（P1-1/P1-2 主体/P1-3/P2-6 + `AUTO_TITLES`，31→24）、P2 小规则批次（P1-5/P2-4/P2-5/P2-7/P2-10，24→19）、并行批次（P1-4/P2-2/P2-3/P2-8/P2-9，19→5）；8 个双实现探针如今 **8/8 clear**。`docs/SHARED-RULE-OWNERSHIP.md` 已同步为 360/80/186/89/5。
-- 剩余 5 行全部为 P1/P2：P1-2 残余（1，`CompactionResponse`）、P1-6（2）、P2-1（2）＝5；逐文件“剩余规则 / 已可用 FFI / iOS 处理”见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §5.2。
-- **对 iOS 的阻断面**：整会话 Markdown/DeepSeek 导出（P1-6）、分享图文本/分块（P2-1）、`CompactionResponse` 残余失败分类。**分享分组/多选删除（P1-4）、消息索引/大纲（P2-2）、文本/TTS 分块（P2-3）、内置预设目录（P2-8）、压缩目标档位（P2-9）、工具路由/URL（P1-1）、错误分类/预算/费用（P1-2 主体 + P2-6）、导入冲突（P1-3）、搜索一致性（P2-5）、续写（P2-4）、自动朗读（P2-7）、设置默认名（P1-5）、新建会话归一（P2-10）均已可复用 Rust FFI，不再阻塞。** 对上述 5 项未迁规则**不要**用 Swift 重写来补；等 Rust 迁移或降级上线。
-- 非 PENDING 残留：`net/Provider.kt` 的 `adjustableTopP` / `ReasoningWire.offLevels` / `DEEPSEEK_FLASH`/`DEEPSEEK_PRO` 常量；`ChatViewModelPartsCompaction.kt` 的宿主预算/溢出恢复/keepRecentMessages 编排判定（`UI_STATE`，目标公式与 `+8` 已迁）；`docs/SHARED-RULE-OWNERSHIP.md` 均注明，iOS 不要照抄。
-- CLI：`python scripts/check_shared_rule_ownership.py --verbose` 可列出每条 PENDING 与双实现探针状态。
+- 迁移轨迹：P1 批次（P1-1/P1-2 主体/P1-3/P2-6 + `AUTO_TITLES`，31→24）、P2 小规则批次（P1-5/P2-4/P2-5/P2-7/P2-10，24→19）、并行批次（P1-4/P2-2/P2-3/P2-8/P2-9，19→5）、**收尾批次**（P1-6/P2-1/P1-2 残余，5→0）；8 个双实现探针 **8/8 clear**。`docs/SHARED-RULE-OWNERSHIP.md` 已同步为 360/84/187/89/0。
+- 收尾批次新增共享面（Swift 绑定已重生成）：`exportMarkdownHeaderPlan`/`MessagePlan`/`Footer`、`deepseekExportManifestPlan`/`SessionPlan`/`MessagePlan`/`IndexPlan`、`shareRenderPlan`、`shareSectionUsesMarkdown`、`netCompactionFailurePlan`（共 10 个导出，无新对象/record/enum）。
+- **对 iOS 的阻断面**：规则迁移已无阻断项；iOS 已可直接复用 Rust FFI 处理整会话 Markdown/DeepSeek 导出、分享图文本/分块、压缩失败分类。仍属宿主职责的是 §7 的 UI/网络/存储/平台能力，以及 §6.4 的 G4/G5 协议缺口与 Mac 验收。
+- 非 PENDING 残留：`net/Provider.kt` 的 `adjustableTopP` / `ReasoningWire.offLevels` / `DEEPSEEK_FLASH`/`DEEPSEEK_PRO` 常量；`ChatViewModelPartsCompaction.kt` 的宿主预算/溢出恢复/keepRecentMessages 编排判定（`UI_STATE`，目标公式与 `+8` 已迁）；`docs/SHARED-RULE-OWNERSHIP.md` 均注明，iOS 不要照抄。`CompactionResponse` 的 P1-2 残余已在收尾批次迁入 `chat_core::error_rules`（`netCompactionFailurePlan`）。
+- CLI：`python scripts/check_shared_rule_ownership.py --verbose` 当前无 PENDING 行，8 个探针状态全为 clear。
 
 ### 6.4 已知协议缺口（G4/G5 等，详见 [TOOLS-CONTEXT.md](TOOLS-CONTEXT.md)）
 
@@ -246,14 +246,14 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 | --- | --- | --- | --- |
 | Kotlin UniFFI 绑定 | `bindings/kotlin/com/simplechat/core/chat_core_ffi.kt`、JNA、`libchat_core_ffi.so` | Kotlin/JVM/JNI 与 Swift/ObjC 运行时不同；`.so` 不能用于 iOS | 使用 `bindings/swift/ChatCoreFFI.swift` + `ChatCoreFFI.xcframework`（arm64 静态库） |
 | Compose UI | `app/src/main/java/com/simplechat/app/ui/**` 的 `@Composable`（ChatScreen、InputBar、MessageList、SettingsScreen、HistoryDrawer、RevealScaffold 等）；`res/values/strings.xml`、主题、drawable | Compose/Android 资源/Android View 体系不能在 iOS 运行 | SwiftUI/UIKit 重写界面；`Localizable.strings`、Assets、Dynamic Type、安全区/键盘适配 |
-| ViewModel/状态机 | `ChatViewModel*.kt`、`Chat*StateController`、Coroutines/StateFlow、`SavedStateHandle`、Android 生命周期 | 协程/Android 生命周期与 Swift 并发模型不同；部分编排/规则仍为 PENDING | `@Observable`/`@State`/Observation + Swift Concurrency/actor；共享规则调 FFI；PENDING 规则等 Rust |
+| ViewModel/状态机 | `ChatViewModel*.kt`、`Chat*StateController`、Coroutines/StateFlow、`SavedStateHandle`、Android 生命周期 | 协程/Android 生命周期与 Swift 并发模型不同；共享规则已全部在 Rust，剩编排/UI 状态 | `@Observable`/`@State`/Observation + Swift Concurrency/actor；共享规则调 FFI；编排按 iOS 生命周期重写 |
 | 持久化 | Room（`AppDatabase`、`*Dao`、`*Entity`、`Migrations`）、DataStore/SharedPreferences、`filesDir`/缓存路径、`BackupAgent` | Android Room/文件系统 API 不可用；SQL/Room 迁移逻辑绑定 Android | SQLite/GRDB、CoreData/SwiftData 或自管 SQLite；`UserDefaults`/文件/Keychain；schema 迁移与损坏恢复自建；数据迁移走自有备份/FFI plan |
-| 网络传输 | OkHttp/Retrofit、OkHttp SSE/WebSocket、`WebDav*` 传输层 | OkHttp/JVM API 不可用；错误分类/预算/费用规则已迁 Rust，仅 `CompactionResponse` 压缩失败分类仍为 P1-2 残余 | `URLSession`/`AsyncSequence` SSE、`NWPathMonitor`；URL/headers/body 计划与端点规则、错误分类/重试判定/预算/费用用 Rust FFI；`CompactionResponse` 等待迁移或由宿主保守处理 |
+| 网络传输 | OkHttp/Retrofit、OkHttp SSE/WebSocket、`WebDav*` 传输层 | OkHttp/JVM API 不可用；错误分类/预算/费用/压缩失败分类规则均已迁 Rust | `URLSession`/`AsyncSequence` SSE、`NWPathMonitor`；URL/headers/body 计划与端点规则、错误分类/重试判定/预算/费用/压缩失败分类用 Rust FFI |
 | 安全/密钥 | `EncryptedSharedPreferences`、Android Keystore、`SecretBox`、`DataStore` 密文 | 密钥库与密文格式平台绑定，不能直接搬 | Keychain（`SecItem*`）+ CryptoKit；备份不导 key；恢复/换机需重新输入；不假设能解 Android 密文 |
 | 系统能力 | `Intent`/`FileProvider`/`MediaStore`、系统分享、`WorkManager`、`NotificationManager`、`AlarmManager`、`AudioTrack`/`AudioRecord`/`MediaPlayer`/Android TTS、权限、`PhotoPicker` | Android 系统 API 不存在于 iOS | `UIActivityViewController`/`ShareLink`、`UIDocumentPicker`/安全作用域资源、`BackgroundTasks`、`UserNotifications`、`AVAudioSession`/`AVAudioEngine`/`AVSpeechSynthesizer`、`PhotosUI`/`PHPhotoLibrary`、`URLSession` 后台会话 |
-| 渲染/图表/分享图 | Compose Canvas、Markdown/KaTeX/代码折叠渲染、Coil 图片加载、自定义字体、`ShareRender*`（P2-1） | Compose 绘制引擎不可用；分享图文案/分块（P2-1）仍是 PENDING；文本/TTS 分块（P2-3）已走 Rust `textChunks`/`speechTextChunks`/`TextChunksSession` | SwiftUI + CoreGraphics/`ImageRenderer`、`WKWebView`/AttributedString 渲染、`UIImage`/ImageIO、`URLSession` 图片缓存；分享图先不做或实验；文案/分块等 P2-1 迁移 |
-| 测试/构建 | JUnit/Robolectric/JVM 测试、`androidTest`/Espresso、`final-*.log` 设备回归、Gradle 任务、JNA loader | 运行在 JVM/Android 设备；本仓库 Windows 上也不具备运行条件 | XCTest/XCUITest、`xcodebuild test`、真机/模拟器；22 套回归的 iOS 对等清单见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §7 |
-| 未迁 P1/P2 规则 | §6.3 的 5 个 PENDING 文件（整会话导出 P1-6、分享图文本/分块 P2-1、`CompactionResponse` 残余） | 规则只在 Kotlin；Rust/FFI 尚无对应导出 | **不可复用，也不要 Swift 重写**；等 Rust 迁移后接 FFI；iOS 验收单逐项标红/降级 |
+| 渲染/图表/分享图 | Compose Canvas、Markdown/KaTeX/代码折叠渲染、Coil 图片加载、自定义字体、`ShareRender*`（P2-1） | Compose 绘制引擎不可用；分享图文案/分块规则已走 Rust `shareRenderPlan`/`shareSectionUsesMarkdown`（P2-1）；文本/TTS 分块走 Rust `textChunks`/`speechTextChunks`/`TextChunksSession`（P2-3） | SwiftUI + CoreGraphics/`ImageRenderer`、`WKWebView`/AttributedString 渲染、`UIImage`/ImageIO、`URLSession` 图片缓存；分享图渲染 / PNG 分页由宿主实现 |
+| 测试/构建 | JUnit/Robolectric/JVM 测试、`androidTest`/Espresso、`r6-*.log` 设备回归、Gradle 任务、JNA loader | 运行在 JVM/Android 设备；本仓库 Windows 上也不具备运行条件 | XCTest/XCUITest、`xcodebuild test`、真机/模拟器；22 套回归的 iOS 对等清单见 [IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) §7 |
+| 未迁 P1/P2 规则 | **无（PENDING 0）**；§6.3 的收尾批次已把 P1-6/P2-1/P1-2 残余全部迁入 Rust | — | 规则层无阻断；iOS 直接用 FFI，不复制 Kotlin 实现；残留边界见 §6.3 |
 | Kotlin DTO/序列化 | `@Serializable` 的 `Backup*`/`Chatbox*`/`DeepSeek*` 数据模型、`kotlinx.serialization` 适配 | Kotlin 类不可在 Swift 复用 | Swift `Codable` DTO 映射 Rust plan/record 的 JSON；字段语义以 Rust 契约为准，不照抄 Kotlin 字段名 |
 
 > 可复用的只有 **Rust 核心 + UniFFI 契约 + 文档中的行为契约**；Kotlin 侧只作为功能/交互参考（`app/src/main/java/...` 的页面与平台适配），不能直接链接或搬运规则实现。
@@ -299,12 +299,12 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 | smoke 卡在某个 `precondition` | 对照 §4 输出与 [SwiftUISmoke README](../ios/SwiftUISmoke/README.md) §4 fixture；若 Rust 规则有意变更，先改 Rust 测试与 fixture，再更新 smoke/README；不要跳过断言 |
 | `CatalogError: ...` | `parseModelListing` 输入不是合法的 `data`/`models`/网关 map；用 smoke 固定 fixture 或调试原始 JSON |
 | Swift 6 并发警告/错误 | 生成绑定对象是 `@unchecked Sendable`；用 actor/串行队列包装有状态对象；不要手改生成绑定；必要时在 app target 记录 Swift 语言版本与警告 |
-| `docs/SHARED-RULE-OWNERSHIP.md` 数字与脚本不一致 | 该文档快照可能滞后；以 `python scripts/check_shared_rule_ownership.py` 输出为准（当前 31/31、0 告警） |
+| `docs/SHARED-RULE-OWNERSHIP.md` 数字与脚本不一致 | 该文档快照可能滞后；以 `python scripts/check_shared_rule_ownership.py` 输出为准（当前 0/0、0 告警） |
 | 绑定含新 Rust FFI 但 smoke/文档没有 | 先 `bash scripts/gen-bindings.sh`，再更新 `ios-ffi-inventory` / `ios-ffi-objects` / `ios-ffi-types` 与计数；脚本会强制三者完整匹配 |
 
 ## 11. 相关文件
 
-- [docs/IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) — iOS 移植计划、248 函数/10 对象全量盘点、对象生命周期、Android 功能映射、PENDING 5 逐文件、G4/G5、验收顺序与 22 套对等表
+- [docs/IOS-PORT-PLAN.md](IOS-PORT-PLAN.md) — iOS 移植计划、258 函数/10 对象全量盘点、对象生命周期、Android 功能映射、PENDING 0、G4/G5、验收顺序与 22 套对等表
 - [ios/SwiftUISmoke/README.md](../ios/SwiftUISmoke/README.md)、[ios/SwiftUISmoke/ChatCoreSmokeView.swift](../ios/SwiftUISmoke/ChatCoreSmokeView.swift)
 - [bindings/swift/ChatCoreFFI.swift](../bindings/swift/ChatCoreFFI.swift) — 生成 Swift 绑定（只读权威）
 - [scripts/check_ios_smoke_contract.py](../scripts/check_ios_smoke_contract.py)、[scripts/check_shared_rule_ownership.py](../scripts/check_shared_rule_ownership.py)、[scripts/shared-rule-ownership.tsv](../scripts/shared-rule-ownership.tsv)

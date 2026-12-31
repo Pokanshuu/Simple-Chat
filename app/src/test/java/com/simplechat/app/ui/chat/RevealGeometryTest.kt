@@ -27,18 +27,15 @@ import kotlin.math.pow
  * - foreground scale   1 - 0.10 * clamp(f, 0, 1)  → 90% when fully open
  * - foreground alpha   1 - 0.20 * clamp(f, 0, 1)  → 80% when fully open
  *
- * "Sink" is the visual effect of a bottom-pinned shrink, not a downward translation: the
- * scale pivot is the page's bottom edge (origin Y = 1.0) and translationY stays 0, so the
- * bottom edge remains at the screen bottom (adjoining the transparent navigation bar, as
- * when closed) while the top edge drops by 10% of the height (≈85dp on an 852dp-tall
- * screen). Scaling about the vertical centre instead lifted the bottom card/rounded
- * corners out of the navigation-bar area and got them truncated there (user's red-circle
- * bug), so there is no bottom gap band any more. Horizontally the pose stays pinned to the
- * drawer-adjacent edge (START: physical start, END: physical end; mirrored in RTL), so the
- * page stays attached to the drawer and the rounded corners remain over the corner-backdrop
- * strip. `revealPoseGeometry` / `revealStripMaskRects` prove that strip only shows through
- * the rounded corners, is masked at the top band and the overdrag seam, and never needs a
- * bottom band.
+ * "Sink" is the visual effect of a centered shrink, not a downward translation: the scale
+ * pivot is the page's vertical centre (origin Y = 0.5) and translationY stays 0, so the
+ * page stays centred while top and bottom each retreat by 5% of the height (≈42.6dp on an
+ * 852dp-tall screen). There is a symmetric top and bottom gap band, and no whole-page
+ * downward shift. Horizontally the pose stays pinned to the drawer-adjacent edge (START:
+ * physical start, END: physical end; mirrored in RTL), so the page stays attached to the
+ * drawer and the rounded corners remain over the corner-backdrop strip.
+ * `revealPoseGeometry` / `revealStripMaskRects` prove that strip only shows through the
+ * rounded corners, is masked at both gap bands and the overdrag seam.
  *
  * Tablet / wide windows (≥ 600dp, `revealEndOverlayForWindowWidth`): the END outline is an
  * overlay above a stationary chat page — `revealPageMotion(END, f, endOverlay = true)` is
@@ -139,14 +136,14 @@ class RevealGeometryTest {
         assertTrue(revealCornerOverhangPx(drawerWidth, cornerPx, threshold + .05f) > 0f)
     }
 
-    // ── bottom-pinned shrink ("sink") + fade transform ──────────────────────────────
+    // ── centered shrink ("sink") + fade transform ───────────────────────────────────
 
     @Test
     fun `foreground shrinks to 90 percent and returns to identity when closed`() {
         assertNear(.10f, RevealScaleReduction, 0f)
-        // "Sink" is the bottom-pinned shrink itself: vertical origin is the page's bottom
-        // edge (1.0) and there is no translationY (see the pose tests below).
-        assertEquals(1f, RevealForegroundOriginY, 0f)
+        // "Sink" is the centered shrink itself: vertical origin is the page's centre
+        // (0.5) and there is no translationY (see the pose tests below).
+        assertEquals(.5f, RevealForegroundOriginY, 0f)
 
         // Rest: identity, so closing leaves nothing behind.
         assertEquals(1f, revealForegroundScale(0f), 0f)
@@ -211,9 +208,9 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `transform origin is bottom-pinned vertically and pins the drawer-adjacent edge horizontally`() {
-        // Bottom anchor: the page's bottom edge stays at the screen bottom while it shrinks.
-        assertEquals(1f, RevealForegroundOriginY, 0f)
+    fun `transform origin is centered vertically and pins the drawer-adjacent edge horizontally`() {
+        // Centered anchor: the page shrinks symmetrically about its vertical centre.
+        assertEquals(.5f, RevealForegroundOriginY, 0f)
         // START: physical start edge (left LTR, right RTL).
         assertEquals(0f, revealForegroundOriginX(RevealSide.START, ltr = true), 0f)
         assertEquals(1f, revealForegroundOriginX(RevealSide.START, ltr = false), 0f)
@@ -223,7 +220,7 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `pose at full reveal drops the top by 10 percent of the height and keeps the bottom edge on screen`() {
+    fun `pose at full reveal shrinks symmetrically about the vertical centre`() {
         val pose = revealPoseGeometry(
             side = RevealSide.START,
             fraction = 1f,
@@ -236,27 +233,27 @@ class RevealGeometryTest {
         // START LTR: the page's left edge stays exactly at the drawer's right edge.
         assertEquals(drawerWidth, pose.pageLeft, 1e-3f)
         assertEquals(drawerWidth + .9f * screenWidth, pose.pageRight, 1e-2f)
-        // 90% tall, bottom-pinned: the bottom edge stays exactly at the screen bottom
-        // (behind the transparent navigation bar, same as closed) and the top edge drops
-        // by 10% of H (≈85dp on this 852dp-tall screen). No bottom margin, no translationY.
-        assertEquals(.10f * screenHeight, pose.pageTop, 1e-2f)
-        assertEquals("bottom edge stays at the screen bottom", screenHeight, pose.pageBottom, 0f)
-        assertEquals("no bottom gap band", 0f, screenHeight - pose.pageBottom, 0f)
-        assertTrue("only the top moves down (≈10%H)", pose.pageTop > 0f && pose.pageTop < .11f * screenHeight)
+        // 90% tall, centred: both edges retreat 5% of H (≈42.6dp on this 852dp screen).
+        // The page is not shifted down; top and bottom gaps are equal and there is no
+        // translationY.
+        assertEquals(.05f * screenHeight, pose.pageTop, 1e-2f)
+        assertEquals(.95f * screenHeight, pose.pageBottom, 1e-2f)
+        assertEquals("top and bottom gaps are symmetric", pose.pageTop, screenHeight - pose.pageBottom, 1e-2f)
+        assertEquals(".9f * H", .9f * screenHeight, pose.pageBottom - pose.pageTop, 1e-2f)
         assertEquals(drawerWidth, pose.stripLeft, 1e-3f)
         assertEquals(drawerWidth + cornerPx, pose.stripRight, 1e-3f)
     }
 
     @Test
-    fun `pose keeps the adjacent edge attached and the bottom pinned for END and RTL`() {
+    fun `pose keeps the adjacent edge attached and the centered shrink for END and RTL`() {
         // END LTR: right edge stays at the panel's left edge (W - E); page slides left.
         val endLtr = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, outlineWidth, cornerPx, ltr = true)
         assertEquals(screenWidth - outlineWidth, endLtr.pageRight, 1e-2f)
         assertEquals(screenWidth - outlineWidth - .9f * screenWidth, endLtr.pageLeft, 1e-2f)
         assertEquals(screenWidth - outlineWidth - cornerPx, endLtr.stripLeft, 1e-2f)
         assertEquals(screenWidth - outlineWidth, endLtr.stripRight, 1e-2f)
-        assertEquals(.10f * screenHeight, endLtr.pageTop, 1e-2f)
-        assertEquals(screenHeight, endLtr.pageBottom, 0f)
+        assertEquals(.05f * screenHeight, endLtr.pageTop, 1e-2f)
+        assertEquals(.95f * screenHeight, endLtr.pageBottom, 1e-2f)
 
         // START RTL: page slides left; right edge stays at W - U; strip sits to its left.
         val startRtl = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = false)
@@ -264,8 +261,8 @@ class RevealGeometryTest {
         assertEquals(screenWidth - drawerWidth - .9f * screenWidth, startRtl.pageLeft, 1e-2f)
         assertEquals(screenWidth - drawerWidth - cornerPx, startRtl.stripLeft, 1e-2f)
         assertEquals(screenWidth - drawerWidth, startRtl.stripRight, 1e-2f)
-        assertEquals(.10f * screenHeight, startRtl.pageTop, 1e-2f)
-        assertEquals(screenHeight, startRtl.pageBottom, 0f)
+        assertEquals(.05f * screenHeight, startRtl.pageTop, 1e-2f)
+        assertEquals(.95f * screenHeight, startRtl.pageBottom, 1e-2f)
 
         // END RTL: page slides right; left edge stays at E; strip sits to its right.
         val endRtl = revealPoseGeometry(RevealSide.END, 1f, screenWidth, screenHeight, outlineWidth, cornerPx, ltr = false)
@@ -273,27 +270,26 @@ class RevealGeometryTest {
         assertEquals(outlineWidth + .9f * screenWidth, endRtl.pageRight, 1e-2f)
         assertEquals(outlineWidth, endRtl.stripLeft, 1e-2f)
         assertEquals(outlineWidth + cornerPx, endRtl.stripRight, 1e-2f)
-        assertEquals(.10f * screenHeight, endRtl.pageTop, 1e-2f)
-        assertEquals(screenHeight, endRtl.pageBottom, 0f)
+        assertEquals(.05f * screenHeight, endRtl.pageTop, 1e-2f)
+        assertEquals(.95f * screenHeight, endRtl.pageBottom, 1e-2f)
     }
 
     @Test
-    fun `bottom edge stays pinned at the screen bottom at every fraction and side`() {
+    fun `top and bottom gaps stay symmetric at every fraction and side`() {
         val fractions = listOf(-.075f, 0f, .1f, .25f, .5f, .75f, .9f, .99f, 1f, 1.03f, 1.075f)
         for (side in RevealSide.values()) {
             for (ltr in listOf(true, false)) {
                 val width = if (side == RevealSide.START) drawerWidth else outlineWidth
                 for (f in fractions) {
                     val pose = revealPoseGeometry(side, f, screenWidth, screenHeight, width, cornerPx, ltr)
-                    // Bottom is pinned at screenHeight whether the page is partially open,
-                    // fully open, or overdragged in either direction.
-                    assertEquals("side=$side ltr=$ltr f=$f bottom", screenHeight, pose.pageBottom, 0f)
-                    // Top gap = (1 - scale) * H: 0 when closed, 10%H when fully open, and
-                    // saturates on overscroll (never negative, never more than 10%H).
-                    val expectedTop = (1f - revealForegroundScale(f)) * screenHeight
-                    assertEquals("side=$side ltr=$ltr f=$f top", expectedTop, pose.pageTop, 1e-2f)
-                    assertTrue("side=$side ltr=$ltr f=$f top=${pose.pageTop}", pose.pageTop in 0f..(.10f * screenHeight + 1e-2f))
-                    // The page height is exactly scale * H: it shrinks only from the top.
+                    // Centered vertical anchor: the page shrinks symmetrically whether it is
+                    // partially open, fully open, or overdragged in either direction.
+                    val scale = revealForegroundScale(f)
+                    val expectedInset = (1f - scale) * screenHeight * .5f
+                    assertEquals("side=$side ltr=$ltr f=$f top", expectedInset, pose.pageTop, 1e-2f)
+                    assertEquals("side=$side ltr=$ltr f=$f bottom", expectedInset, screenHeight - pose.pageBottom, 1e-2f)
+                    assertEquals("side=$side ltr=$ltr f=$f vertical centre", screenHeight * .5f, (pose.pageTop + pose.pageBottom) * .5f, 1e-2f)
+                    // The page height is exactly scale * H: it shrinks equally from both ends.
                     assertEquals(pose.pageBottom - pose.pageTop, revealForegroundScale(f) * screenHeight, 1e-2f)
                 }
             }
@@ -535,27 +531,31 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `at full reveal the strip is masked at the top band only and fills both rounded corners`() {
+    fun `at full reveal the strip is masked at both symmetric bands and fills all rounded corners`() {
         val pose = revealPoseGeometry(RevealSide.START, 1f, screenWidth, screenHeight, drawerWidth, cornerPx, ltr = true)
         val rects = revealStripMaskRects(pose, screenHeight)
-        // Bottom-pinned 90% shrink: one top band of 10% of H (≈85dp on this 852dp-tall
-        // screen) hides the strip behind the root backdrop; there is NO bottom band because
-        // the page's bottom edge stays at screenHeight.
-        assertEquals(1, rects.size)
-        assertEquals("bottom stays on screen", screenHeight, pose.pageBottom, 0f)
-        assertEquals("no bottom mask band", 0f, screenHeight - pose.pageBottom, 0f)
-        // Top band: strip above the page's top edge.
-        assertEquals(0f, rects[0].top, 0f)
-        assertEquals(pose.pageTop, rects[0].bottom, 1e-3f)
-        assertTrue(rects[0].left >= pose.stripLeft && rects[0].right <= pose.stripRight)
-        assertTrue("no mask rectangle may touch the bottom edge", rects.all { it.bottom <= pose.pageTop + 1e-3f })
-        // The page's rounded corners live inside [pageTop, pageBottom] (the bottom ones
-        // right at the screen bottom), so both corner cut-outs stay unmasked: the strip
-        // still fills them with the drawer's glass and bottom fade — the composer card and
-        // its rounded bottom corners are never lifted into / truncated by the nav bar.
+        // Centered 90% shrink: one top band and one bottom band of 5% of H each (≈42.6dp on
+        // this 852dp-tall screen) hide the strip behind the root backdrop.
+        assertEquals(2, rects.size)
+        val topBand = rects.single { it.top == 0f }
+        val bottomBand = rects.single { it.bottom == screenHeight }
+        assertEquals(pose.pageTop, topBand.bottom, 1e-3f)
+        assertEquals(pose.pageBottom, bottomBand.top, 1e-3f)
+        assertTrue(topBand.left >= pose.stripLeft && topBand.right <= pose.stripRight)
+        assertTrue(bottomBand.left >= pose.stripLeft && bottomBand.right <= pose.stripRight)
+        assertEquals(
+            "top band and bottom band are symmetric",
+            topBand.bottom - topBand.top,
+            bottomBand.bottom - bottomBand.top,
+            1e-3f,
+        )
+        // All four rounded corners live inside [pageTop, pageBottom], so all four cut-outs
+        // stay unmasked and the strip still fills them.
         val topCorner = pose.pageLeft + 2f to pose.pageTop + 2f
-        val bottomCorner = pose.pageLeft + 2f to pose.pageBottom - 2f // just above the nav bar
-        for ((x, y) in listOf(topCorner, bottomCorner)) {
+        val bottomCorner = pose.pageLeft + 2f to pose.pageBottom - 2f
+        val topRightCorner = pose.pageRight - 2f to pose.pageTop + 2f
+        val bottomRightCorner = pose.pageRight - 2f to pose.pageBottom - 2f
+        for ((x, y) in listOf(topCorner, bottomCorner, topRightCorner, bottomRightCorner)) {
             assertFalse("corner ($x,$y) must not be masked", rects.any { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom })
         }
     }
@@ -767,7 +767,7 @@ class RevealGeometryTest {
     @Test
     fun `END becomes an overlay from 600dp window width and phones keep the reveal`() {
         assertEquals(600, RevealOverlayEndMinWidthDp)
-        // Phones and narrow windows: END keeps the .90/.80/bottom-pinned reveal motion.
+        // Phones and narrow windows: END keeps the .90/.80/centered-shrink reveal motion.
         for (w in listOf(320, 360, 393, 411, 480, 599)) {
             assertFalse("window=${w}dp should keep the phone reveal", revealEndOverlayForWindowWidth(w))
         }

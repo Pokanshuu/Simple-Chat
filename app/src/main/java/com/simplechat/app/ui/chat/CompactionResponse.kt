@@ -1,11 +1,12 @@
 package com.simplechat.app.ui.chat
 
-import com.simplechat.app.R
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ReplyBlock
 import com.simplechat.app.net.StreamEvent
-import com.simplechat.app.net.providerHintRes
+import com.simplechat.core.netCompactionFailurePlan
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.takeWhile
+import kotlinx.serialization.Serializable
 
 internal enum class CompactionFailureKind { INPUT_LIMIT, TRANSIENT, TIMEOUT, TRUNCATED, EMPTY, PERMANENT }
 
@@ -15,33 +16,47 @@ internal class CompactionRequestFailure(
     val inputLimit: Int? = null,
 ) : Exception(kind.name)
 
-/** A rejection can describe a per-request limit; it must never rewrite model capabilities. */
+/** Reply of `netCompactionFailurePlan`: `{kind, inputLimit?}` (`inputLimit` only for `INPUT_LIMIT`). */
+@Serializable
+private data class CompactionFailurePlan(
+    val kind: String,
+    val inputLimit: Int? = null,
+)
+
+/**
+ * A rejection can describe a per-request limit; it must never rewrite model capabilities.
+ *
+ * 失败分类与输入上限提取在 Rust `chat_core::error_rules::compaction_failure`
+ * （FFI `netCompactionFailurePlan`，复用共享的 HTTP 状态类别与服务商提示表）：
+ * 401/402/403/404 及鉴权/额度/模型缺失/无通道提示 → PERMANENT；上下文超限/请求过大
+ * 提示或 413 → INPUT_LIMIT；`retryable`、429、5xx、限流提示或 `overloaded` 文案 →
+ * TRANSIENT；其余 PERMANENT。仅 INPUT_LIMIT 时从原文按旧正则提取首个正的上限。
+ *
+ * 这里只把计划映射回 [CompactionRequestFailure]（保留 `event` 供文案/日志与批量重试
+ * 编排使用）；没有 Kotlin 分类表或上限正则副本。
+ */
 internal fun compactionFailure(event: StreamEvent.Error): CompactionRequestFailure {
     val raw = event.rawMessage ?: event.message
-    val hint = providerHintRes(raw)
-    val kind = when {
-        event.code in listOf(401, 402, 403, 404) || hint in listOf(
-            R.string.error_provider_auth, R.string.error_provider_quota,
-            R.string.error_provider_model_not_found, R.string.error_provider_no_channel,
-        ) -> CompactionFailureKind.PERMANENT
-        hint in listOf(R.string.error_provider_context_length, R.string.error_http_too_large) ||
-            event.code == 413 -> CompactionFailureKind.INPUT_LIMIT
-        event.retryable || event.code == 429 || event.code in 500..599 ||
-            hint == R.string.error_provider_rate_limit ||
-            raw.contains("overloaded", ignoreCase = true) -> CompactionFailureKind.TRANSIENT
-        else -> CompactionFailureKind.PERMANENT
+    val plan = apiProfileJson.decodeFromString(
+        CompactionFailurePlan.serializer(),
+        netCompactionFailurePlan(event.code, raw, event.retryable),
+    )
+    val kind = when (plan.kind) {
+        "INPUT_LIMIT" -> CompactionFailureKind.INPUT_LIMIT
+        "TRANSIENT" -> CompactionFailureKind.TRANSIENT
+        "PERMANENT" -> CompactionFailureKind.PERMANENT
+        else -> error("Unknown compaction failure kind: ${plan.kind}")
     }
-    val limit = if (kind == CompactionFailureKind.INPUT_LIMIT) {
-        sequenceOf(
-            Regex("(?:max(?:imum)?(?: context)?(?: length)?(?: is)?|limit(?: is)?)[: =]*([0-9][0-9,]*)\\s*tokens", RegexOption.IGNORE_CASE),
-            Regex("([0-9][0-9,]*)\\s*(?:token)?\\s*maximum", RegexOption.IGNORE_CASE),
-        ).mapNotNull { it.find(raw)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() }
-            .firstOrNull { it > 0 }
-    } else null
-    return CompactionRequestFailure(kind, event, limit)
+    return CompactionRequestFailure(kind, event, plan.inputLimit)
 }
 
-/** Accept only complete text. Partial output from failed attempts is never reusable. */
+/**
+ * Accept only complete text. Partial output from failed attempts is never reusable.
+ *
+ * 这是宿主的流式收集编排：消费 `Flow<StreamEvent>`、缓冲文本、映射结束原因到
+ * TRUNCATED / TRANSIENT / PERMANENT / EMPTY、执行 `maxChars` 缓冲上限、`trim` 与
+ * 日志回调。错误事件（`StreamEvent.Error`）的分类走 [compactionFailure]（Rust）。
+ */
 internal suspend fun collectCompactionSummary(
     stream: Flow<StreamEvent>,
     maxChars: Int = 64_000,

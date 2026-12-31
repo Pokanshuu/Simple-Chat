@@ -1,0 +1,91 @@
+# 输入框：经典 / 简洁风格与加号面板
+
+> 状态：2026-12-31 已按用户最新反馈修正（居中缩小 + 工具列表 + 关闭符号同心）。
+> 代码：`InputBar.kt`、`InputBarParts1.kt`、`InputPanels.kt`、`GptToolPanel.kt`、`RevealScaffold.kt`。
+> 相关：侧滑动效见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；共享规则仍只走 Rust FFI，本页是纯 UI 状态/布局，不进 Rust。
+
+## 1. 用户需求原话
+
+- 输入框风格：`simple` 更名为「经典」，`gpt` 更名为「简洁」。
+- 简洁风格下，输入框的加号要和输入框外框的圆角同圆心。
+- 优化简洁输入框的功能面板布局：去掉顶部横条；去掉「添加」「工具」小标题；工具的三个入口改成列表菜单，顺序仍是 **对话设置 → 思考与模型 → 上下文信息**；进入后的返回键要符合设计规范（不要又靠下又靠右）。
+- 最新反馈（2026-12-31 19:22）：
+  1. 「对话界面的下沉是居中缩小不是下移」；
+  2. 「你这个关闭符号都没居中」；
+  3. 「下方三个应当是列表！！！！！！」
+
+## 2. 现行布局（简洁 / CHATGPT）
+
+输入栏：
+
+```
+[ + / ✕ ]  输入文字…                         [ ↑/■ ]
+```
+
+空态是 52dp 高的胶囊（圆角 28dp 被高度裁成 26dp），动作行就是内容本身；有文字/附件/编辑/展开时动作行在卡片底部，卡片高度由编辑器撑开（≥94dp 时 28dp 圆角不再被裁）。只有 `+`（或展开后的 `✕`）与发送键，不再把设置/思考/上下文挤在输入栏上。
+
+加号面板与其它输入面板共用 `InputPanel` 同一个浮层容器（同一圆角、投影、展开动画、点击外部关闭）：
+
+1. **直接动作**：拍照 / 相册 / 文件（可生图时加「生成图片」）。3 列（4 个动作时 4 列）等高图标在上、文字在下的块。
+2. **工具列表**：**无边框、无底色分组、无分隔线**的三行纵向列表，直接排在面板表面（不是横向胶囊按钮，也不是带底色的圆角卡片）：
+   - 每行 48dp：左图标 20dp → 8dp/10dp 间距 → 标签 → 弹性空隙 → 右箭头（ChevronRight 18dp）。
+   - 行间没有分隔线；列表没有外框、描边、整体底色或任何行间线。
+   - 顺序固定：`对话设置`、`思考与模型`、`上下文信息`。
+
+三个子页共用 `ConcisePanelHeader`：
+
+- 顶部留白 6dp + 48dp 头部行；左侧 48dp 热区里是 32dp 圆形 tonal 底 + 22dp ChevronLeft，圆面左缘与正文左缘对齐；
+- 标题在返回钮右侧 8dp，`titleMedium`，单行省略；
+- 内容区独立滚动，头部固定；长页（上下文）高度上限 `max(360dp, min(520dp, 62% 屏高))`。
+
+## 3. 加号 / 关闭符号与圆角同圆心
+
+`InputBar` 在 `padding` 之外用 `onSizeChanged` 量到**整张卡片高度** `H`（px），换算成 dp 后调用：
+
+```kotlin
+internal fun gptPlusCornerShiftForHeight(
+    cardHeightDp: Float,
+    inset: Int = 8,
+    vertical: Int = 4,
+    hitSize: Int = 44,
+    cornerRadius: Int = 28,
+): Pair<Float, Float> {
+    val r = minOf(cornerRadius.toFloat(), cardHeightDp / 2f) // 实际绘制圆角半径
+    return (r - (inset + hitSize / 2f)) to ((vertical + hitSize / 2f) - r)
+}
+```
+
+原因：动作栏永远贴卡片底部，按钮原始圆心距左 `inset + 22`、距底 `vertical + 22`；卡片圆角圆心距左/底都是实际半径 `r`。所以平移量就是两者之差，**与过渡状态无关**。旧实现只在 52dp（空态）与 ≥94dp（叠起）两个静止点之间按 `attachStacked` 弹簧线性插值；弹簧中间帧（例如 66dp）实际半径已是 28dp，但按钮仍按旧插值走，会偏出角圆心 1–2dp。新实现直接读实测高度，任何中间帧都同心。
+
+静止点自检（与单测一致）：
+
+| 卡片高度 | 实际半径 r | 位移 (dx, dy) | 结果 |
+| --- | ---: | --- | --- |
+| 52dp（空态/面板展开） | 26dp | (-4, 0) | 圆心 (26, 26) |
+| 66dp（过渡帧） | 28dp | (-2, -2) | 圆心 (28, 38) = 距底 28 |
+| ≥94dp（叠起） | 28dp | (-2, -2) | 圆心 (28, H−28) |
+
+实测（1080×2160，density 440，最终无边框/无分隔线构建）：简洁面板展开时输入框左缘 `x=44`、上缘 `y=1114`，✕ 暗像素包围盒 `100..131 × 1170..1201`，圆心 `(115.5, 1185.5)`；卡片实际圆角圆心 `(44+71.5, 1114+71.5) = (115.5, 1185.5)`。误差 0。工具行区域（`y=1600..1900`）在 `x=100/540/900` 采样均为纯白 `(255,255,255)`，确认没有底色卡片、边框或行间分隔线。截图 `artifacts/r6b-concise-panel.png` / `artifacts/r6b-concise-close.png`。
+
+## 4. 测试与设备证据
+
+- JVM `GptPlusCornerShiftTest`：空态 / 叠起 / 弹簧超调 / 旧插值边界，以及新 `measuredHeightShift_staysConcentricAtEveryTransitionHeight`（52..400dp 每个高度都落在实际角圆心；含 66dp 过渡帧）。
+- JVM `RevealGeometryTest`：居中缩小（见 §5）。
+- 设备 `appearanceMatrix`：简洁面板的 7 个入口都可点，并新增**三行工具入口必须纵向排列、左缘对齐**的断言（旧横向胶囊布局会直接失败）。
+- 设备定向套件（最终构建）：`composer` 7、`appearanceMatrix` 5、`ui20` 5、`navigation` 22、`historyShell` 8、`pathScroll` 1、`share` 7，共 7 套 / 55 PASS，每份日志末尾均为 `ALL DEVICE REGRESSIONS PASSED`，日志 `artifacts/r6b-*.log`。
+- 源码文件行数：`GptToolPanel.kt` 209 行（`InputBar.kt` 669、`RevealScaffold.kt` 1,138，均小于各自现有规模基线）。
+
+## 5. 与「居中缩小」的衔接
+
+2026-12-31 最新口径下，侧滑打开左历史/手机右侧大纲时前景聊天页是**居中缩小**：
+
+- `scale = 1 − 0.10·p`、`alpha = 1 − 0.20·p`、`translationY = 0`；
+- `transformOrigin = (originX, 0.5)`，`pageTop = (1−s)·H/2`、`pageBottom = H − (1−s)·H/2`，全开上下各留 5%H（1080×2160 实测页面 `y=110..2051`，上下留白均约 109px）；
+- 顶部/底部两条根背景带与越界接缝由 `revealStripMaskRects` 遮罩；
+- 详见 [REVEAL-MOTION.md](REVEAL-MOTION.md)；截图 `artifacts/r6b-centered-reveal.png`。
+
+## 6. iOS 对齐提示
+
+- 这是 UI 布局/动效，不进 Rust；SwiftUI 按同一规格（52dp 胶囊 / 28dp 圆角 / 44dp 命中 / 3+1 动作块 / 48dp 列表行 / 返回头部 / 居中缩小）实现即可。
+- 简洁面板的工具顺序、子页标题与本地化 key 已由现有字符串锁定（`input_settings` / `input_tool_thinking` / `input_tool_context`）；iOS 不要新增第二套文案 key。
+- 侧滑动效参数（90% / 80% / 阻尼 .76 / 刚度 400 / 越界 .08）是当前验收基线；iOS 若要改必须两端一起改并更新 [REVEAL-MOTION.md](REVEAL-MOTION.md)。
