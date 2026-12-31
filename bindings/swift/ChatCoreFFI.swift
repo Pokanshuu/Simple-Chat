@@ -1444,6 +1444,498 @@ public func FfiConverterTypeCrossChatMemory_lift(_ handle: UInt64) throws -> Cro
 
 
 /**
+ * Pass 2 (export) or share import: feed payload/session chunks and receive a
+ * JSON array of `BackupMessage` drafts completed by each chunk.
+ *
+ * `mode`: `"EXPORT"` (root `messages` array; conversation scan plan) or
+ * `"SHARE"` (envelope `data.biz_data.messages`; share preview plan).
+ * `plan_json`: plan output from `deepseek_plan_session` (export) or the
+ * `plan` object from `DeepSeekShareScanner.finish` (share).
+ * `session_id`: raw id (`"s1"` or `"share-abc"`).
+ *
+ * Draft shape: `{id, parentId, variantIndex, active, role, content,
+ * reasoning?, status, thinkingMs?, timeline, stopReason?, createdAt,
+ * images:[{path,name?}]}`. The host resolves `images` to attachments.
+ */
+public protocol DeepSeekMessageReaderProtocol: AnyObject, Sendable {
+
+    /**
+     * Consume one chunk and return the JSON array of drafts completed so far
+     * (`"[]"` when none). Messages are emitted the moment their closing brace
+     * is parsed; the host writes each one before feeding the next chunk.
+     */
+    func feed(chunk: String) throws  -> String
+
+    /**
+     * Validate end of document and release the reader state. Drafts are
+     * already delivered by `feed`.
+     */
+    func finish() throws
+
+}
+/**
+ * Pass 2 (export) or share import: feed payload/session chunks and receive a
+ * JSON array of `BackupMessage` drafts completed by each chunk.
+ *
+ * `mode`: `"EXPORT"` (root `messages` array; conversation scan plan) or
+ * `"SHARE"` (envelope `data.biz_data.messages`; share preview plan).
+ * `plan_json`: plan output from `deepseek_plan_session` (export) or the
+ * `plan` object from `DeepSeekShareScanner.finish` (share).
+ * `session_id`: raw id (`"s1"` or `"share-abc"`).
+ *
+ * Draft shape: `{id, parentId, variantIndex, active, role, content,
+ * reasoning?, status, thinkingMs?, timeline, stopReason?, createdAt,
+ * images:[{path,name?}]}`. The host resolves `images` to attachments.
+ */
+open class DeepSeekMessageReader: DeepSeekMessageReaderProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_chat_core_ffi_fn_clone_deepseekmessagereader(self.handle, $0) }
+    }
+public convenience init(mode: String, planJson: String, sessionId: String) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_constructor_deepseekmessagereader_new(
+        FfiConverterString.lower(mode),
+        FfiConverterString.lower(planJson),
+        FfiConverterString.lower(sessionId),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_chat_core_ffi_fn_free_deepseekmessagereader(handle, $0) }
+    }
+
+
+
+
+    /**
+     * Consume one chunk and return the JSON array of drafts completed so far
+     * (`"[]"` when none). Messages are emitted the moment their closing brace
+     * is parsed; the host writes each one before feeding the next chunk.
+     */
+open func feed(chunk: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeDeepSeekError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_deepseekmessagereader_feed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(chunk),uniffiCallStatus
+    )
+})
+}
+
+    /**
+     * Validate end of document and release the reader state. Drafts are
+     * already delivered by `feed`.
+     */
+open func finish()throws   {try rustCallWithError(FfiConverterTypeDeepSeekError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_deepseekmessagereader_finish(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+
+
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeepSeekMessageReader: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = DeepSeekMessageReader
+
+    public static func lift(_ handle: UInt64) throws -> DeepSeekMessageReader {
+        return DeepSeekMessageReader(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: DeepSeekMessageReader) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeepSeekMessageReader {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: DeepSeekMessageReader, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeepSeekMessageReader_lift(_ handle: UInt64) throws -> DeepSeekMessageReader {
+    return try FfiConverterTypeDeepSeekMessageReader.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeepSeekMessageReader_lower(_ value: DeepSeekMessageReader) -> UInt64 {
+    return FfiConverterTypeDeepSeekMessageReader.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Pass 1 of the official export import: feed session JSON chunks, then
+ * `finish()` to get the bounded scan JSON.
+ */
+public protocol DeepSeekSessionScannerProtocol: AnyObject, Sendable {
+
+    /**
+     * Feed the next UTF-8 chunk. The host keeps UTF-16 surrogate pairs inside
+     * one chunk and reads in bounded blocks (16–64KB).
+     */
+    func feed(chunk: String) throws
+
+    /**
+     * Finish pass 1 and return the scan JSON. Consumes the scanner state.
+     */
+    func finish() throws  -> String
+
+}
+/**
+ * Pass 1 of the official export import: feed session JSON chunks, then
+ * `finish()` to get the bounded scan JSON.
+ */
+open class DeepSeekSessionScanner: DeepSeekSessionScannerProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_chat_core_ffi_fn_clone_deepseeksessionscanner(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_constructor_deepseeksessionscanner_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_chat_core_ffi_fn_free_deepseeksessionscanner(handle, $0) }
+    }
+
+
+
+
+    /**
+     * Feed the next UTF-8 chunk. The host keeps UTF-16 surrogate pairs inside
+     * one chunk and reads in bounded blocks (16–64KB).
+     */
+open func feed(chunk: String)throws   {try rustCallWithError(FfiConverterTypeDeepSeekError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_deepseeksessionscanner_feed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(chunk),uniffiCallStatus
+    )
+}
+}
+
+    /**
+     * Finish pass 1 and return the scan JSON. Consumes the scanner state.
+     */
+open func finish()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeDeepSeekError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_deepseeksessionscanner_finish(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+
+
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeepSeekSessionScanner: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = DeepSeekSessionScanner
+
+    public static func lift(_ handle: UInt64) throws -> DeepSeekSessionScanner {
+        return DeepSeekSessionScanner(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: DeepSeekSessionScanner) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeepSeekSessionScanner {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: DeepSeekSessionScanner, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeepSeekSessionScanner_lift(_ handle: UInt64) throws -> DeepSeekSessionScanner {
+    return try FfiConverterTypeDeepSeekSessionScanner.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeepSeekSessionScanner_lower(_ value: DeepSeekSessionScanner) -> UInt64 {
+    return FfiConverterTypeDeepSeekSessionScanner.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Share preview: feed payload JSON chunks, then `finish(shareId,
+ * fallbackTitle, now)` returns `{title, messages, attachments, excerpt,
+ * plan}` or `ShareUnavailable` / `ShareNoText` / `Parse`.
+ */
+public protocol DeepSeekShareScannerProtocol: AnyObject, Sendable {
+
+    func feed(chunk: String) throws
+
+    func finish(shareId: String, fallbackTitle: String, now: Int64) throws  -> String
+
+}
+/**
+ * Share preview: feed payload JSON chunks, then `finish(shareId,
+ * fallbackTitle, now)` returns `{title, messages, attachments, excerpt,
+ * plan}` or `ShareUnavailable` / `ShareNoText` / `Parse`.
+ */
+open class DeepSeekShareScanner: DeepSeekShareScannerProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_chat_core_ffi_fn_clone_deepseeksharescanner(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_constructor_deepseeksharescanner_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_chat_core_ffi_fn_free_deepseeksharescanner(handle, $0) }
+    }
+
+
+
+
+open func feed(chunk: String)throws   {try rustCallWithError(FfiConverterTypeDeepSeekError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_deepseeksharescanner_feed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(chunk),uniffiCallStatus
+    )
+}
+}
+
+open func finish(shareId: String, fallbackTitle: String, now: Int64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeDeepSeekError_lift) {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_method_deepseeksharescanner_finish(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(shareId),
+        FfiConverterString.lower(fallbackTitle),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+
+
+
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeepSeekShareScanner: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = DeepSeekShareScanner
+
+    public static func lift(_ handle: UInt64) throws -> DeepSeekShareScanner {
+        return DeepSeekShareScanner(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: DeepSeekShareScanner) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeepSeekShareScanner {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: DeepSeekShareScanner, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeepSeekShareScanner_lift(_ handle: UInt64) throws -> DeepSeekShareScanner {
+    return try FfiConverterTypeDeepSeekShareScanner.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeepSeekShareScanner_lower(_ value: DeepSeekShareScanner) -> UInt64 {
+    return FfiConverterTypeDeepSeekShareScanner.lower(value)
+}
+
+
+
+
+
+
+/**
  * Settings state + chat-domain stored-settings root (P1-1).
  *
  * One `Mutex` guards the decoded snapshot and the chat-domain derived state.
@@ -4358,6 +4850,98 @@ public func FfiConverterTypeCatalogError_lift(_ buf: RustBuffer) throws -> Catal
 
 
 /**
+ * Errors crossing the FFI boundary. The host maps `ShareUnavailable` /
+ * `ShareNoText` to its existing localized share messages and treats `Parse`
+ * as a malformed session/share payload.
+ */
+public
+enum DeepSeekError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
+
+
+
+    case Parse(detail: String
+    )
+    case ShareUnavailable
+    case ShareNoText
+
+
+
+
+
+
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+
+}
+
+#if compiler(>=6)
+extension DeepSeekError: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDeepSeekError: FfiConverterRustBuffer {
+    typealias SwiftType = DeepSeekError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DeepSeekError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .Parse(
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 2: return .ShareUnavailable
+        case 3: return .ShareNoText
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DeepSeekError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .Parse(detail):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(detail, into: &buf)
+
+
+        case .ShareUnavailable:
+            writeInt(&buf, Int32(2))
+
+
+        case .ShareNoText:
+            writeInt(&buf, Int32(3))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDeepSeekError_lift(_ buf: RustBuffer) throws -> DeepSeekError {
+    return try FfiConverterTypeDeepSeekError.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDeepSeekError_lower(_ value: DeepSeekError) -> RustBuffer {
+    return FfiConverterTypeDeepSeekError.lower(value)
+}
+
+
+/**
  * Typed replacement for the old `Array<Any?>` image outcome.
  *
  * - `Bytes`: inline image bytes and normalized MIME (`image/png`,
@@ -6954,6 +7538,72 @@ public func userContentJson(text: String, attachments: [AttachmentTokenInput]) -
 })
 }
 /**
+ * DeepSeek ZIP routing from the manifest/index texts and entry names.
+ *
+ * Request: `{manifestRaw?, indexRaw?, entries:[nonDirectoryNames]}`.
+ * Response: `{detected, open:"ok"|"not_deepseek"|"damaged"|"unrecognised"|
+ * "unsupported", version, expectedVersion, sessionEntries, expected,
+ * indexVerified, missing:[{id,title}], indexTitles}`.
+ */
+public func deepseekArchivePlan(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_archive_plan(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Linearize the current branch from `{messages:[{id,parentId}], currentId}`
+ * (raw parent edges, cycle guarded, current missing → largest id). Returns a
+ * JSON array of ids.
+ */
+public func deepseekBranchOf(requestJson: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_branch_of(
+        FfiConverterString.lower(requestJson),uniffiCallStatus
+    )
+})
+}
+/**
+ * Plan the conversation tree from the scan JSON produced by
+ * [`DeepSeekSessionScanner::finish`].
+ *
+ * `scan_json`: `{header:{...raw scalars...}, messages:[{id,parentId,role,
+ * requestHead}]}`; `session_id` is the raw id (without the `deepseek-`
+ * prefix); `fallback_title` is the host's localized fallback; `now` is the
+ * host clock used only when `inserted_at` is missing/invalid.
+ *
+ * Returns `{sessionId, header, kept:[{id,parentId}], variantIndex:[{id,
+ * variantIndex}], active:[ids], createdAt, repairs}` or `None` when the scan
+ * is malformed, has duplicate ids or an unreachable tree.
+ */
+public func deepseekPlanSession(scanJson: String, sessionId: String, fallbackTitle: String, now: Int64) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_plan_session(
+        FfiConverterString.lower(scanJson),
+        FfiConverterString.lower(sessionId),
+        FfiConverterString.lower(fallbackTitle),
+        FfiConverterInt64.lower(now),uniffiCallStatus
+    )
+})
+}
+/**
+ * Extract the share id from a public DeepSeek share link, or `None` when the
+ * URL is not exactly `https://chat.deepseek.com/share/<id>` (default port, no
+ * credentials, id = 1–128 ASCII letters/digits/underscore/hyphen).
+ */
+public func deepseekShareId(link: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_chat_core_ffi_fn_func_deepseek_share_id(
+        FfiConverterString.lower(link),uniffiCallStatus
+    )
+})
+}
+/**
  * Clamp a requested output-token budget to a model's advertised maximum.
  * Non-positive requests yield `None`; a positive request without a known
  * maximum passes through unchanged.
@@ -9348,6 +9998,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_func_user_content_json() != 39616) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_archive_plan() != 61064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_branch_of() != 22685) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_plan_session() != 18248) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_func_deepseek_share_id() != 57316) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_func_clamp_output_tokens() != 7155) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9921,6 +10583,24 @@ private let initializationResult: InitializationResult = {
     if (uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn() != 22507) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_feed() != 24301) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_finish() != 44263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_deepseeksessionscanner_feed() != 26380) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_deepseeksessionscanner_finish() != 58196) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_feed() != 55082) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_finish() != 57484) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_chat_core_ffi_checksum_method_compactionbatch_call() != 48847) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9973,6 +10653,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits() != 4981) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_constructor_deepseekmessagereader_new() != 31713) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_constructor_deepseeksessionscanner_new() != 38330) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_chat_core_ffi_checksum_constructor_deepseeksharescanner_new() != 6777) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_chat_core_ffi_checksum_constructor_speechpcmgate_new() != 54836) {

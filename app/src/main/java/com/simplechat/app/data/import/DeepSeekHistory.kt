@@ -5,7 +5,8 @@ import com.simplechat.app.data.Attachment
 import com.simplechat.app.data.BackupConversation
 import com.simplechat.app.data.BackupMessage
 import com.simplechat.app.data.ImportFailure
-import com.simplechat.app.net.ReplyBlock
+import com.simplechat.app.data.apiProfileJson
+import com.simplechat.core.deepseekBranchOf
 import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.FilterReader
@@ -17,7 +18,12 @@ import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * DeepSeek 官方导出的聊天记录（`deepseek_data-日期.zip`）。
@@ -167,10 +173,8 @@ internal object DeepSeekHistory {
             onFraction: (Float) -> Unit,
             createdImages: MutableSet<String>,
         ) {
-            val sessionId = planned.header.id.removePrefix(DeepSeekIdPrefix)
             val emitted = HashSet<Long>()
             val total = planned.kept.size.coerceAtLeast(1)
-
             /*
              * 图片按 `export_path` **用到才读**，并且同一张图只读一次：
              * 一条消息里引用两次同一张图（或两个分支引用同一张）时，既不该读两遍，
@@ -188,27 +192,16 @@ internal object DeepSeekHistory {
             }
 
             entry.reader(zip) { bytes -> onFraction(Pass1Share + (1 - Pass1Share) * bytes / entry.size.coerceAtLeast(1).toFloat()) }.use { reader ->
-                val stream = JsonStream(reader)
-                stream.beginObject()
-                while (stream.hasNextField()) {
-                    if (stream.fieldName() != "messages") {
-                        stream.skipValue()
-                        continue
-                    }
-                    if (stream.valueKind() == 'n') { stream.skipValue(); continue }
-                    stream.beginArray()
-                    while (stream.hasNextArrayElement()) {
-                        val parsed = readDeepSeekMessage(stream)
-                        check(parsed.number in planned.kept) { "Unplanned message ${parsed.number}" }
-                        check(emitted.add(parsed.number)) { "Duplicate message ${parsed.number}" }
-                        // 图片在这里**先读完**：toBackupMessage 保持纯函数，
-                        // 读 ZIP 条目（阻塞 IO）只发生在这个挂起上下文里
-                        val attachments = parsed.images.mapNotNull { imageOf(it) }
-                        val message = checkNotNull(toBackupMessage(parsed, planned, sessionId, attachments))
-                        sink(message)
-                        if (emitted.size % ProgressEveryMessages == 0) {
-                            onFraction(Pass1Share + (1f - Pass1Share) * emitted.size / total)
-                        }
+                readDeepSeekMessages(reader, "EXPORT", planned.rawJson, planned.sessionId) { draft ->
+                    val number = draft.id.substringAfterLast('-').toLong()
+                    check(number in planned.kept) { "Unplanned message $number" }
+                    check(emitted.add(number)) { "Duplicate message $number" }
+                    // 图片在这里**先读完**：toBackupMessage 保持纯函数，
+                    // 读 ZIP 条目（阻塞 IO）只发生在这个挂起上下文里
+                    val attachments = draft.images.mapNotNull { ref -> imageOf(ImageRef(ref.path, ref.name)) }
+                    sink(draft.toBackupMessage(attachments))
+                    if (emitted.size % ProgressEveryMessages == 0) {
+                        onFraction(Pass1Share + (1f - Pass1Share) * emitted.size / total)
                     }
                 }
             }
@@ -325,16 +318,19 @@ internal object DeepSeekHistory {
     ): SessionPlan? = planDeepSeekSession(scan, sessionId, naming)
 
     /** 把消息树线性化成"当前这一条分支"（只用来判选中版本与标题）。 */
-    internal fun branchOf(byNumber: Map<Long, LightMessage>, currentId: Long?): List<Long> =
-        deepSeekBranchOf(byNumber, currentId)
-
-    /** 一条消息 → 我们能存/能显示的 [BackupMessage]（纯函数，图片已由调用方读好）。 */
-    internal fun toBackupMessage(
-        message: ParsedMessage,
-        planned: SessionPlan,
-        sessionId: String,
-        attachments: List<Attachment>,
-    ): BackupMessage? = toDeepSeekBackupMessage(message, planned, sessionId, attachments)
+    internal fun branchOf(byNumber: Map<Long, LightMessage>, currentId: Long?): List<Long> {
+        val request = buildJsonObject {
+            put("messages", JsonArray(byNumber.values.map { message ->
+                buildJsonObject {
+                    put("id", message.number)
+                    if (message.parentNumber != null) put("parentId", message.parentNumber) else put("parentId", JsonNull)
+                }
+            }))
+            if (currentId != null) put("currentId", currentId)
+        }
+        val raw = deepseekBranchOf(request.toString()) ?: error("Native DeepSeek branch plan returned null")
+        return apiProfileJson.decodeFromString<List<Long>>(raw)
+    }
 
     private suspend fun ZipEntry.reader(zip: ZipFile, onBytes: (Long) -> Unit = {}): Reader {
         val activeContext = currentCoroutineContext()
@@ -363,29 +359,11 @@ internal object DeepSeekHistory {
      */
     internal data class ImageRef(val path: String, val name: String?)
 
-    internal data class ParsedMessage(
-        val number: Long,
-        val parentNumber: Long?,
-        val role: String?,
-        val status: String?,
-        val insertedAt: String?,
-        /** `REQUEST` 片段拼接（用户提问）。 */
-        val request: String,
-        /** `RESPONSE` 片段拼接（模型正文）。 */
-        val response: String,
-        /** `TEMPLATE_RESPONSE` 片段拼接（超时 / 内容过滤那类服务端模板）。 */
-        val template: String,
-        /** 思考片段：正文 + 耗时（毫秒）。 */
-        val thinks: List<Pair<String, Long>>,
-        /** 图片原件的 ZIP 条目名（`export_path`），按出现顺序。 */
-        val images: List<ImageRef>,
-        val timeline: List<ReplyBlock>,
-    )
-
-    /** 一条会话第一遍读出来的东西：顶层标量原文 + 每条消息的骨架。 */
+    /** 一条会话第一遍读出来的东西：顶层标量 + 每条消息的骨架（Rust scan JSON 的薄视图）。 */
     internal class SessionScan(
-        val header: Map<String, String>,
+        val header: JsonObject,
         val messages: List<LightMessage>,
+        internal val rawJson: String,
     )
 
     /**
@@ -418,5 +396,9 @@ internal object DeepSeekHistory {
         /** 会话自身的创建时间（消息缺时间时兜底）。 */
         val createdAt: Long,
         val repairs: Int = 0,
+        /** 原始会话 id（不含 `deepseek-` 前缀），用于消息 id 与 reader plan。 */
+        val sessionId: String = "",
+        /** Rust plan JSON（供第二遍 MessageReader 复用）。 */
+        val rawJson: String = "",
     )
 }

@@ -2,23 +2,32 @@ package com.simplechat.app.data.import
 
 import com.simplechat.app.R
 import com.simplechat.app.data.AppTextException
-import com.simplechat.app.data.import.DeepSeekHistory.LightMessage
-import com.simplechat.app.data.import.DeepSeekHistory.SessionPlan
-import com.simplechat.app.data.import.DeepSeekHistory.SessionScan
+import com.simplechat.app.data.apiProfileJson
 import com.simplechat.app.net.ChatApi
+import com.simplechat.core.DeepSeekShareScanner
+import com.simplechat.core.deepseekShareId
 import java.io.File
-import java.io.Reader
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** Reads a public snapshot from the same endpoint used by the DeepSeek share page. */
+/**
+ * Reads a public snapshot from the same endpoint used by the DeepSeek share
+ * page.
+ *
+ * P0-3：下载/HTTP/大小限制留宿主；链接识别、信封校验、标题/excerpt 回退、
+ * 轻量扫描与树计划在 Rust `p13_content::deepseek_archive`（FFI
+ * `deepseekShareId` / `DeepSeekShareScanner`）；逐条导入复用
+ * [readDeepSeekMessages]（Rust `MessageReader` SHARE 模式）。本文件不再有
+ * JSON 字段/回退规则。
+ */
 internal object DeepSeekShare {
     private const val Host = "chat.deepseek.com"
     private const val MaxBytes = 1024L * 1024 * 1024
@@ -31,14 +40,7 @@ internal object DeepSeekShare {
             .build()
     }
 
-    fun idFromLink(text: String): String? {
-        val url = text.trim().toHttpUrlOrNull() ?: return null
-        if (!url.isHttps || url.host != Host || url.port != 443 ||
-            url.encodedUsername.isNotEmpty() || url.encodedPassword.isNotEmpty()
-        ) return null
-        val parts = url.pathSegments.dropLastWhile { it.isEmpty() }
-        return parts.getOrNull(1)?.takeIf { parts.size == 2 && parts[0] == "share" && shareId.matches(it) }
-    }
+    fun idFromLink(text: String): String? = deepseekShareId(text)
 
     internal fun contentRequest(id: String): Request {
         require(shareId.matches(id))
@@ -86,36 +88,41 @@ internal object DeepSeekShare {
     }
 
     suspend fun preview(file: File, id: String, fallbackTitle: String): Preview {
-        var title: String? = null
-        var excerpt = ""
-        var firstPrompt = ""
-        var count = 0
-        var attachments = 0
-        val messages = mutableListOf<LightMessage>()
-        try {
-            walk(file.reader(Charsets.UTF_8), { title = it }) { stream ->
-                val (light, files) = readLight(stream)
-                if (light != null) { count++; messages += light }
-                if (firstPrompt.isBlank() && light?.role == "USER") firstPrompt = light.requestHead.orEmpty().trim()
-                if (excerpt.isBlank()) excerpt = light?.requestHead.orEmpty().trim().take(160)
-                attachments += files
+        val raw = try {
+            val scanner = DeepSeekShareScanner()
+            file.reader(Charsets.UTF_8).use { reader ->
+                val chunks = DeepSeekChunkReader(reader)
+                while (true) {
+                    val chunk = chunks.next() ?: break
+                    scanner.feed(chunk)
+                }
             }
-        } catch (error: AppTextException) { throw error }
-        catch (_: Exception) { throw AppTextException(R.string.deepseek_share_bad_format) }
-        if (count == 0) throw AppTextException(R.string.deepseek_share_no_text)
-        val resolvedTitle = title?.takeIf { it.isNotBlank() && !it.equals("Shared Conversation", true) }
-            ?: firstPrompt.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }
-            ?: fallbackTitle
-        val jsonTitle = JsonPrimitive(resolvedTitle).toString()
-        val plan = DeepSeekHistory.planSession(
-            SessionScan(mapOf("title" to jsonTitle), messages), "share-$id", ExternalBackup.ImportNaming(),
-        ) ?: throw AppTextException(R.string.deepseek_share_no_text)
-        return Preview(resolvedTitle, count, attachments, excerpt, ShareStream(file, plan, id, attachments))
+            scanner.finish(id, fallbackTitle, System.currentTimeMillis())
+        } catch (error: AppTextException) {
+            throw error
+        } catch (_: com.simplechat.core.DeepSeekException.ShareUnavailable) {
+            throw AppTextException(R.string.deepseek_share_unavailable)
+        } catch (_: com.simplechat.core.DeepSeekException.ShareNoText) {
+            throw AppTextException(R.string.deepseek_share_no_text)
+        } catch (_: Exception) {
+            throw AppTextException(R.string.deepseek_share_bad_format)
+        }
+        val root = apiProfileJson.parseToJsonElement(raw).jsonObject
+        val planRaw = root.getValue("plan").toString()
+        val plan = decodeDeepSeekPlan(planRaw).second
+        val attachments = root.getValue("attachments").jsonPrimitive.int
+        return Preview(
+            title = root.getValue("title").jsonPrimitive.content,
+            messages = root.getValue("messages").jsonPrimitive.int,
+            attachments = attachments,
+            excerpt = root.getValue("excerpt").jsonPrimitive.content,
+            stream = ShareStream(file, plan, id, attachments),
+        )
     }
 
     internal class ShareStream(
         private val file: File,
-        private val plan: SessionPlan,
+        private val plan: DeepSeekHistory.SessionPlan,
         private val id: String,
         val attachments: Int,
     ) : ImportSessionSource {
@@ -126,83 +133,23 @@ internal object DeepSeekShare {
             block(ImportSession(plan.header, expectedMessages = plan.kept.size) { sink ->
                 var processed = 0
                 val total = plan.kept.size.coerceAtLeast(1)
-                walk(file.reader(Charsets.UTF_8), {}, { stream ->
-                    currentCoroutineContext().ensureActive()
-                    DeepSeekHistory.toBackupMessage(readDeepSeekMessage(stream), plan, "share-$id", emptyList())?.let { sink(it) }
-                    processed++
-                    if (processed % 50 == 0 || processed == total) {
-                        onProgress(0.95f * processed / total)
+                try {
+                    file.reader(Charsets.UTF_8).use { reader ->
+                        readDeepSeekMessages(reader, "SHARE", plan.rawJson, "share-$id") { draft ->
+                            currentCoroutineContext().ensureActive()
+                            sink(draft.toBackupMessage(emptyList()))
+                            processed++
+                            if (processed % 50 == 0 || processed == total) {
+                                onProgress(0.95f * processed / total)
+                            }
+                        }
                     }
-                })
+                } catch (_: com.simplechat.core.DeepSeekException.ShareUnavailable) {
+                    throw AppTextException(R.string.deepseek_share_unavailable)
+                } catch (_: com.simplechat.core.DeepSeekException.Parse) {
+                    throw AppTextException(R.string.deepseek_share_bad_format)
+                }
             })
         }
     }
-
-    private fun readLight(stream: JsonStream): Pair<LightMessage?, Int> {
-        var number: Long? = null
-        var parent: Long? = null
-        var role: String? = null
-        var request: String? = null
-        var files = 0
-        stream.beginObject()
-        while (stream.hasNextField()) when (stream.fieldName()) {
-            "message_id", "id" -> number = stream.textValue()?.toLongOrNull()
-            "parent_id" -> parent = stream.textValue()?.toLongOrNull()
-            "role" -> role = stream.textValue()
-            "content" -> request = stream.textValue(256)
-            "fragments" -> {
-                if (stream.valueKind() == 'n') { stream.skipValue(); continue }
-                stream.beginArray()
-                while (stream.hasNextArrayElement()) {
-                    var type: String? = null
-                    var content: String? = null
-                    stream.beginObject()
-                    while (stream.hasNextField()) when (stream.fieldName()) {
-                        "type" -> type = stream.textValue()
-                        "content" -> content = stream.textValue(256)
-                        "files" -> {
-                            if (stream.valueKind() == 'n') { stream.skipValue(); continue }
-                            stream.beginArray()
-                            while (stream.hasNextArrayElement()) { stream.skipValue(); files++ }
-                        }
-                        else -> stream.skipValue()
-                    }
-                    if (type == "REQUEST" && request.isNullOrBlank()) request = content
-                }
-            }
-            else -> stream.skipValue()
-        }
-        val id = number ?: return null to files
-        return LightMessage(id, parent, role?.uppercase(), request) to files
-    }
-
-    private suspend fun walk(reader: Reader, onTitle: (String) -> Unit, onMessage: suspend (JsonStream) -> Unit) {
-        reader.use {
-            val stream = JsonStream(it)
-            stream.beginObject()
-            while (stream.hasNextField()) when (stream.fieldName()) {
-                "code" -> if (stream.textValue()?.toIntOrNull() != 0) throw AppTextException(R.string.deepseek_share_unavailable)
-                "data" -> {
-                    stream.beginObject()
-                    while (stream.hasNextField()) when (stream.fieldName()) {
-                        "biz_code" -> if (stream.textValue()?.toIntOrNull() != 0) throw AppTextException(R.string.deepseek_share_unavailable)
-                        "biz_data" -> {
-                            stream.beginObject()
-                            while (stream.hasNextField()) when (stream.fieldName()) {
-                                "title" -> onTitle(stream.textValue().orEmpty())
-                                "messages" -> {
-                                    stream.beginArray()
-                                    while (stream.hasNextArrayElement()) onMessage(stream)
-                                }
-                                else -> stream.skipValue()
-                            }
-                        }
-                        else -> stream.skipValue()
-                    }
-                }
-                else -> stream.skipValue()
-            }
-        }
-    }
-
 }

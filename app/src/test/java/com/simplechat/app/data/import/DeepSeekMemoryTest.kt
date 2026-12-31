@@ -15,15 +15,26 @@ class DeepSeekMemoryTest {
         conversationFallbackTitle = { "Untitled" }, imageFallbackName = { "Image" }, imageName = { w, h -> "$w x $h" },
     )
 
+    private fun draftsOf(raw: String): List<DeepSeekDraftDto> {
+        val session = """{"id":"s","current_message_id":2,"messages":[{"id":1,"parent_id":null,"role":"USER","fragments":[{"type":"REQUEST","content":"q"}]},$raw]}"""
+        val scan = DeepSeekHistory.scanSession(StringReader(session))
+        val plan = DeepSeekHistory.planSession(scan, "s", naming)!!
+        val out = mutableListOf<DeepSeekDraftDto>()
+        runBlocking {
+            readDeepSeekMessages(StringReader(session), "EXPORT", plan.rawJson, plan.sessionId) { out += it }
+        }
+        return out
+    }
+
     @Test
     fun `direct field reader preserves field order independence escapes and fragments`() {
         val raw = """{"id":2,"parent_id":1,"role":"ASSISTANT","status":"FINISHED","inserted_at":"2024-01-01T00:00:00Z","unknown":{"deep":[1,2]},"fragments":[{"content":"a\nb\"c 😀","type":"RESPONSE"},{"type":"RESPONSE","content":"tail"},{"elapsed_secs":2.5,"content":"thinking","type":"THINK"},{"type":"TEMPLATE_RESPONSE","content":"template"},{"files":[{"export_path":"photo.png","is_image":true},{"is_image":false,"export_path":"file.txt"}],"type":"FILE"}]}"""
-        val parsed = readDeepSeekMessage(JsonStream(StringReader(raw)))
-        assertEquals(2L, parsed.number)
-        assertEquals("a\nb\"c 😀tail", parsed.response)
-        assertEquals("template", parsed.template)
-        assertEquals(listOf("thinking" to 2500L), parsed.thinks)
-        assertEquals(listOf("photo.png"), parsed.images.map { it.path })
+        val draft = draftsOf(raw).single { it.id == "deepseek-s-2" }
+        assertEquals("a\nb\"c 😀tailtemplate", draft.content)
+        assertEquals("thinking", draft.reasoning)
+        assertEquals(2500L, draft.thinkingMs)
+        assertEquals(listOf("photo.png"), draft.images.map { it.path })
+        assertTrue(draft.timeline.isEmpty())
     }
 
     @Test

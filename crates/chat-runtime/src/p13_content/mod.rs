@@ -36,6 +36,7 @@ pub mod context_stats;
 pub mod cross_chat_memory;
 pub(crate) mod cross_chat_memory_text;
 pub mod decode_payload;
+pub mod deepseek_archive;
 pub mod favorite_content;
 pub mod image_listing;
 pub mod image_request;

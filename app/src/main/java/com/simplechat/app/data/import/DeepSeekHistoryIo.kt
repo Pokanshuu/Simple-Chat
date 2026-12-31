@@ -1,19 +1,13 @@
 package com.simplechat.app.data.import
 
-import java.time.Instant
+import java.io.Reader
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 
-/** 会话 id 前缀：避免与本地 / Chatbox 导入的 id 撞车。 */
-internal const val DeepSeekIdPrefix = "deepseek-"
-
-private val deepSeekJson = Json { ignoreUnknownKeys = true }
+/**
+ * P0-3：DeepSeek 导入留下的宿主 IO 辅助。字段/时间解析/ID 前缀/JSON 规则已迁入
+ * Rust `p13_content::deepseek_archive`；这里只做 ZIP 有界读取与字符块切分。
+ */
 
 /**
  * 有界读取：超过 [limit] 直接放弃（返回 null），不会先把整块分配出来。
@@ -43,33 +37,42 @@ internal fun ZipFile.readBounded(entry: ZipEntry, limit: Int): ByteArray? {
 /** 读取用的块大小。64KB：够快，又不会自己变成一次大分配。 */
 internal const val DeepSeekBufferChunk = 64 * 1024
 
-internal fun deepSeekReadJson(zip: ZipFile, name: String): JsonObject? {
-    val entry = zip.getEntry(name) ?: return null
-    val text = runCatching { zip.readBounded(entry, 64 * 1024)?.decodeToString() }.getOrNull()
-        ?: return null
-    return runCatching { deepSeekJson.parseToJsonElement(text).jsonObject }.getOrNull()
-}
+/**
+ * Bounded UTF-16 chunk reader (≤64KB) for the Rust streaming FFI objects.
+ *
+ * A trailing high surrogate is carried into the next chunk so a surrogate pair
+ * is never split across the FFI UTF-8 boundary (e.g. an emoji exactly at 64KB).
+ */
+internal class DeepSeekChunkReader(private val reader: Reader) {
+    private val buffer = CharArray(DeepSeekBufferChunk)
+    private var carry: Char? = null
+    private var eof = false
 
-/** `2026-11-11T02:33:23.270Z` → 毫秒。解析不了返回 null（由调用方兜底）。 */
-internal fun deepSeekParseIso(text: String?): Long? = text?.let { value ->
-    value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 253402300799.0 }
-        ?.let { (it * 1_000).toLong() }
-        ?: runCatching { Instant.parse(value).toEpochMilli() }.getOrNull()
-}
-
-internal fun deepSeekHeaderOf(raw: Map<String, String>): JsonObject? {
-    if (raw.isEmpty()) return null
-    val text = raw.entries.joinToString(separator = ",", prefix = "{", postfix = "}") {
-        "\"${it.key}\":${it.value}"
+    fun next(): String? {
+        if (eof) return null
+        while (true) {
+            var offset = 0
+            val pending = carry
+            if (pending != null) {
+                buffer[0] = pending
+                offset = 1
+            }
+            val read = reader.read(buffer, offset, buffer.size - offset)
+            if (read < 0) {
+                eof = true
+                return if (pending != null) String(buffer, 0, 1) else null
+            }
+            var count = offset + read
+            carry = null
+            if (count > 0 && buffer[count - 1].isHighSurrogate()) {
+                carry = buffer[count - 1]
+                count -= 1
+            }
+            if (count > 0) return String(buffer, 0, count)
+            // read() returned 0 with only a carried high surrogate; retry.
+        }
     }
-    return runCatching { deepSeekJson.parseToJsonElement(text).jsonObject }.getOrNull()
 }
 
-internal fun JsonObject.str(key: String): String? =
-    runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
-
-internal fun JsonObject.long(key: String): Long? =
-    runCatching { this[key]?.jsonPrimitive?.longOrNull }.getOrNull()
-
-/** 单张图片上限：再大的塞进数据库只会拖垮列表滚动。 */
+/** 单张图片上限：再大的塞进数据库只会拖垮列表滚动（宿主流式落盘时仍用）。 */
 internal const val DeepSeekMaxSingleImageBytes = 64 * 1024 * 1024

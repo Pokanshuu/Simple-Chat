@@ -40,8 +40,18 @@ class DeepSeekHistoryTest {
     private fun planned(raw: String, sessionId: String = "s1") =
         DeepSeekHistory.planSession(scan(raw), sessionId, naming)
 
-    private fun parsedMessageOf(raw: String): DeepSeekHistory.ParsedMessage =
-        readDeepSeekMessage(JsonStream(StringReader(raw)))
+    private fun draftsOf(
+        raw: String,
+        sessionId: String = "s1",
+    ): Pair<DeepSeekHistory.SessionPlan, List<DeepSeekDraftDto>> {
+        val scan = DeepSeekHistory.scanSession(StringReader(raw))
+        val plan = DeepSeekHistory.planSession(scan, sessionId, naming)!!
+        val out = mutableListOf<DeepSeekDraftDto>()
+        runBlocking {
+            readDeepSeekMessages(StringReader(raw), "EXPORT", plan.rawJson, plan.sessionId) { out += it }
+        }
+        return plan to out
+    }
 
     // ── 第一遍：骨架 ────────────────────────────────────────
 
@@ -178,7 +188,7 @@ class DeepSeekHistoryTest {
         assertEquals(listOf(7L, 9L), DeepSeekHistory.branchOf(byNumber, null))
     }
 
-    // ── 一条消息的映射 ─────────────────────────────────────
+    // ── 一条消息的映射（Rust MessageReader 草稿）────────────────
 
     @Test
     fun `会话、消息、思考、时间都映射正确`() {
@@ -201,7 +211,7 @@ class DeepSeekHistoryTest {
                 "fragments": [{"type": "REQUEST", "content": "好"}]}
              ]}
         """.trimIndent()
-        val plan = planned(raw)!!
+        val (plan, drafts) = draftsOf(raw)
 
         assertEquals("deepseek-s1", plan.header.id)
         assertEquals("周末安排", plan.header.title)
@@ -210,30 +220,26 @@ class DeepSeekHistoryTest {
         // 否则导入的置顶会话会排到置顶组最后（看起来像"少了一个"）
         assertEquals(1_794_364_800_000L, plan.header.pinnedAt)
 
-        val user = DeepSeekHistory.toBackupMessage(parsedMessageOf("""{"id": 1, "parent_id": null, "role": "USER",
-            "fragments": [{"type": "REQUEST", "content": "周末去哪"}]}"""), plan, "s1", emptyList())!!
+        val user = drafts[0]
         assertEquals("deepseek-s1-1", user.id)
         assertEquals("user", user.role)
         assertEquals("周末去哪", user.content)
         assertEquals("", user.parentId)
         assertEquals(1_794_364_403_270L, user.createdAt)
 
-        val reply = DeepSeekHistory.toBackupMessage(
-            parsedMessageOf(
-                """{"id": 2, "parent_id": 1, "role": "ASSISTANT", "status": "FINISHED",
-                "fragments": [{"type": "THINK", "content": "先想天气", "elapsed_secs": 5},
-                              {"type": "RESPONSE", "content": "去公园吧"}]}""",
-            ),
-            plan,
-            "s1",
-            emptyList(),
-        )!!
+        val reply = drafts[1]
         assertEquals("assistant", reply.role)
         assertEquals("去公园吧", reply.content)
         assertEquals("先想天气", reply.reasoning)
         assertEquals(5_000L, reply.thinkingMs)
         assertEquals("deepseek-s1-1", reply.parentId)
         assertEquals("DONE", reply.status)
+        // 时间线：首条工具片段触发初始化，把此前的 THINK 与后续正文按顺序带上。
+        assertEquals(4, reply.timeline.size)
+        assertTrue(reply.timeline[0] is com.simplechat.app.net.ReplyBlock.Thinking)
+        assertTrue(reply.timeline[1] is com.simplechat.app.net.ReplyBlock.ToolUse)
+        assertTrue(reply.timeline[2] is com.simplechat.app.net.ReplyBlock.SearchResult)
+        assertTrue(reply.timeline[3] is com.simplechat.app.net.ReplyBlock.Text)
     }
 
     @Test
@@ -248,43 +254,26 @@ class DeepSeekHistoryTest {
                 "fragments": [{"type": "TEMPLATE_RESPONSE", "content": "换个话题吧"}]}
              ]}
         """.trimIndent()
-        val plan = planned(raw)!!
+        val (plan, drafts) = draftsOf(raw, "s2")
 
         // 没有标题就取首条提问
         assertEquals("这条提问会被拿去当标题", plan.header.title)
-        val reply = DeepSeekHistory.toBackupMessage(
-            parsedMessageOf(
-                """{"id": 2, "parent_id": 1, "role": "ASSISTANT", "status": "CONTENT_FILTER",
-                    "fragments": [{"type": "TEMPLATE_RESPONSE", "content": "换个话题吧"}]}""",
-            ),
-            plan,
-            "s2",
-            emptyList(),
-        )!!
+        val reply = drafts[1]
         assertEquals("换个话题吧", reply.content)
         // 按项目的规矩：拒绝只是"服务端收尾"，不当错误、不丢正文
         assertEquals("DONE", reply.status)
+        assertEquals("refusal", reply.stopReason)
     }
 
     @Test
     fun `状态映射`() {
         fun status(raw: String): String {
-            val plan = planned(
-                """
+            val session = """
                 {"id": "s", "title": "t", "current_message_id": 1,
                  "messages": [{"id": 1, "parent_id": null, "role": "ASSISTANT", "status": "$raw",
                    "fragments": [{"type": "RESPONSE", "content": "x"}]}]}
-                """.trimIndent(),
-            )!!
-            return DeepSeekHistory.toBackupMessage(
-                parsedMessageOf(
-                    """{"id": 1, "parent_id": null, "role": "ASSISTANT", "status": "$raw",
-                        "fragments": [{"type": "RESPONSE", "content": "x"}]}""",
-                ),
-                plan,
-                "s",
-                emptyList(),
-            )!!.status
+            """.trimIndent()
+            return draftsOf(session, "s").second.single().status
         }
 
         assertEquals("DONE", status("FINISHED"))
@@ -318,21 +307,12 @@ class DeepSeekHistoryTest {
                 ]}
              ]}
         """.trimIndent()
-        val plan = planned(raw, "s3")!!
-        val parsed = parsedMessageOf(
-            """{"id": 1, "parent_id": null, "role": "USER", "status": "FINISHED",
-                "fragments": [
-                  {"type": "REQUEST", "content": "看图"},
-                  {"type": "FILE", "files": [
-                    {"id": "f1", "is_image": true, "export_path": "chat_sessions/s3_files/f1_a.jpg"},
-                    {"id": "f2", "is_image": false, "export_path": null}
-                  ]}
-                ]}""",
-        )
+        val (_, drafts) = draftsOf(raw, "s3")
         // 非图片附件没有字节，不进附件列表；图片由调用方按 export_path 读好后传进来
-        assertEquals(listOf("chat_sessions/s3_files/f1_a.jpg"), parsed.images.map { it.path })
-        val message = DeepSeekHistory.toBackupMessage(parsed, plan, "s3", listOf(image))!!
+        assertEquals(listOf("chat_sessions/s3_files/f1_a.jpg"), drafts.single().images.map { it.path })
+        val message = drafts.single().toBackupMessage(listOf(image))
         assertEquals(listOf(image), message.attachments)
+        assertEquals("看图", message.content)
     }
 
     // ── ZIP 级：流式、对账、长会话 ─────────────────────────
@@ -534,4 +514,3 @@ class DeepSeekHistoryTest {
         assertEquals("乙（缺文件）", failures.single().title)
     }
 }
-

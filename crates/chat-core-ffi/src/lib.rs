@@ -11,6 +11,7 @@ use chat_core::model_catalog as core_catalog;
 
 pub mod conversation_rules;
 pub mod conversation_runtime;
+pub mod deepseek_archive;
 pub mod model_registry;
 pub mod own_backup;
 pub mod settings;

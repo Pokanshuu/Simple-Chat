@@ -92,7 +92,7 @@ RUST_CRATE_DIRS = {
 # Adding a genuinely new PENDING file requires an explicit, justified edit of
 # this block in the same PR (the lead owns it); never raise it from CI.
 # ---------------------------------------------------------------------------
-PENDING_BUDGET = 39
+PENDING_BUDGET = 32
 
 PENDING_BASELINE = frozenset(
     {
@@ -104,13 +104,6 @@ PENDING_BASELINE = frozenset(
         "app/src/main/java/com/simplechat/app/data/ConversationTitle.kt",
         "app/src/main/java/com/simplechat/app/data/Pricing.kt",
         "app/src/main/java/com/simplechat/app/data/archive/DeepSeekArchive.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekHistory.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekHistoryMessage.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekHistoryOpen.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekHistoryPlan.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekHistoryScan.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekMessageReader.kt",
-        "app/src/main/java/com/simplechat/app/data/import/DeepSeekShare.kt",
         "app/src/main/java/com/simplechat/app/net/NetworkErrors.kt",
         "app/src/main/java/com/simplechat/app/net/RequestBudget.kt",
         "app/src/main/java/com/simplechat/app/net/SearchAugmentation.kt",

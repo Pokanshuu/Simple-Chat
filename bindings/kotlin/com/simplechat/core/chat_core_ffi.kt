@@ -797,6 +797,14 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_user_content_json(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_archive_plan(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_branch_of(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_plan_session(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_func_deepseek_share_id(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_func_clamp_output_tokens(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_func_claude_adaptive_model(
@@ -1179,6 +1187,18 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn(
     ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_feed(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_finish(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_deepseeksessionscanner_feed(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_deepseeksessionscanner_finish(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_feed(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_finish(
+    ): Int
     external fun uniffi_chat_core_ffi_checksum_method_compactionbatch_call(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_method_compactionbatch_free(
@@ -1214,6 +1234,12 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_new(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_deepseekmessagereader_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_deepseeksessionscanner_new(
+    ): Int
+    external fun uniffi_chat_core_ffi_checksum_constructor_deepseeksharescanner_new(
     ): Int
     external fun uniffi_chat_core_ffi_checksum_constructor_speechpcmgate_new(
     ): Int
@@ -1281,6 +1307,36 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_push_stream(`ptr`: Long,`turnId`: RustBuffer.ByValue,`seq`: Long,`nowMillis`: Long,`deltas`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_method_conversationruntime_reset_turn(`ptr`: Long,`turnId`: RustBuffer.ByValue,`nowMillis`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_clone_deepseekmessagereader(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_deepseekmessagereader(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_deepseekmessagereader_new(`mode`: RustBuffer.ByValue,`planJson`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_deepseekmessagereader_feed(`ptr`: Long,`chunk`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_method_deepseekmessagereader_finish(`ptr`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_clone_deepseeksessionscanner(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_deepseeksessionscanner(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_deepseeksessionscanner_new(uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_deepseeksessionscanner_feed(`ptr`: Long,`chunk`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_deepseeksessionscanner_finish(`ptr`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_clone_deepseeksharescanner(`handle`: Long,uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_free_deepseeksharescanner(`handle`: Long,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_constructor_deepseeksharescanner_new(uniffi_out_err: Pointer,
+    ): Long
+    external fun uniffi_chat_core_ffi_fn_method_deepseeksharescanner_feed(`ptr`: Long,`chunk`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): Unit
+    external fun uniffi_chat_core_ffi_fn_method_deepseeksharescanner_finish(`ptr`: Long,`shareId`: RustBuffer.ByValue,`fallbackTitle`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_clone_compactionbatch(`handle`: Long,uniffi_out_err: Pointer,
     ): Long
@@ -1403,6 +1459,14 @@ internal object UniffiLib {
     external fun uniffi_chat_core_ffi_fn_func_tool_policy_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_user_content_json(`text`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_archive_plan(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_branch_of(`requestJson`: RustBuffer.ByValue,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_plan_session(`scanJson`: RustBuffer.ByValue,`sessionId`: RustBuffer.ByValue,`fallbackTitle`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: Pointer,
+    ): RustBuffer.ByValue
+    external fun uniffi_chat_core_ffi_fn_func_deepseek_share_id(`link`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
     external fun uniffi_chat_core_ffi_fn_func_clamp_output_tokens(`requested`: RustBuffer.ByValue,`maxOutputTokens`: RustBuffer.ByValue,uniffi_out_err: Pointer,
     ): RustBuffer.ByValue
@@ -1967,6 +2031,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_user_content_json() and 0xFFFF) != 39616) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_archive_plan() and 0xFFFF) != 61064) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_branch_of() and 0xFFFF) != 22685) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_plan_session() and 0xFFFF) != 18248) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_func_deepseek_share_id() and 0xFFFF) != 57316) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_func_clamp_output_tokens() and 0xFFFF) != 7155) {
@@ -2542,6 +2618,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_chat_core_ffi_checksum_method_conversationruntime_reset_turn() and 0xFFFF) != 22507) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_feed() and 0xFFFF) != 24301) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_deepseekmessagereader_finish() and 0xFFFF) != 44263) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_deepseeksessionscanner_feed() and 0xFFFF) != 26380) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_deepseeksessionscanner_finish() and 0xFFFF) != 58196) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_feed() and 0xFFFF) != 55082) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_method_deepseeksharescanner_finish() and 0xFFFF) != 57484) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_chat_core_ffi_checksum_method_compactionbatch_call() and 0xFFFF) != 48847) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2594,6 +2688,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_conversationruntime_with_limits() and 0xFFFF) != 4981) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_deepseekmessagereader_new() and 0xFFFF) != 31713) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_deepseeksessionscanner_new() and 0xFFFF) != 38330) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_chat_core_ffi_checksum_constructor_deepseeksharescanner_new() and 0xFFFF) != 6777) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_chat_core_ffi_checksum_constructor_speechpcmgate_new() and 0xFFFF) != 54836) {
@@ -4270,6 +4373,945 @@ public object FfiConverterTypeCrossChatMemory: FfiConverter<CrossChatMemory, Lon
     override fun allocationSize(value: CrossChatMemory) = 8UL
 
     override fun write(value: CrossChatMemory, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Pass 2 (export) or share import: feed payload/session chunks and receive a
+ * JSON array of `BackupMessage` drafts completed by each chunk.
+ *
+ * `mode`: `"EXPORT"` (root `messages` array; conversation scan plan) or
+ * `"SHARE"` (envelope `data.biz_data.messages`; share preview plan).
+ * `plan_json`: plan output from `deepseek_plan_session` (export) or the
+ * `plan` object from `DeepSeekShareScanner.finish` (share).
+ * `session_id`: raw id (`"s1"` or `"share-abc"`).
+ *
+ * Draft shape: `{id, parentId, variantIndex, active, role, content,
+ * reasoning?, status, thinkingMs?, timeline, stopReason?, createdAt,
+ * images:[{path,name?}]}`. The host resolves `images` to attachments.
+ */
+public interface DeepSeekMessageReaderInterface {
+
+    /**
+     * Consume one chunk and return the JSON array of drafts completed so far
+     * (`"[]"` when none). Messages are emitted the moment their closing brace
+     * is parsed; the host writes each one before feeding the next chunk.
+     */
+    fun `feed`(`chunk`: kotlin.String): kotlin.String
+
+    /**
+     * Validate end of document and release the reader state. Drafts are
+     * already delivered by `feed`.
+     */
+    fun `finish`()
+
+    companion object
+}
+
+/**
+ * Pass 2 (export) or share import: feed payload/session chunks and receive a
+ * JSON array of `BackupMessage` drafts completed by each chunk.
+ *
+ * `mode`: `"EXPORT"` (root `messages` array; conversation scan plan) or
+ * `"SHARE"` (envelope `data.biz_data.messages`; share preview plan).
+ * `plan_json`: plan output from `deepseek_plan_session` (export) or the
+ * `plan` object from `DeepSeekShareScanner.finish` (share).
+ * `session_id`: raw id (`"s1"` or `"share-abc"`).
+ *
+ * Draft shape: `{id, parentId, variantIndex, active, role, content,
+ * reasoning?, status, thinkingMs?, timeline, stopReason?, createdAt,
+ * images:[{path,name?}]}`. The host resolves `images` to attachments.
+ */
+open class DeepSeekMessageReader: Disposable, AutoCloseable, DeepSeekMessageReaderInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`mode`: kotlin.String, `planJson`: kotlin.String, `sessionId`: kotlin.String) :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_deepseekmessagereader_new(
+
+
+        FfiConverterString.lower(`mode`),
+        FfiConverterString.lower(`planJson`),
+        FfiConverterString.lower(`sessionId`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_deepseekmessagereader(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_deepseekmessagereader(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * Consume one chunk and return the JSON array of drafts completed so far
+     * (`"[]"` when none). Messages are emitted the moment their closing brace
+     * is parsed; the host writes each one before feeding the next chunk.
+     */
+    @Throws(DeepSeekException::class)override fun `feed`(`chunk`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(DeepSeekException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_deepseekmessagereader_feed(
+        it,
+
+        FfiConverterString.lower(`chunk`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Validate end of document and release the reader state. Drafts are
+     * already delivered by `feed`.
+     */
+    @Throws(DeepSeekException::class)override fun `finish`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(DeepSeekException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_deepseekmessagereader_finish(
+        it,
+        _status)
+}
+    }
+
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeepSeekMessageReader: FfiConverter<DeepSeekMessageReader, Long> {
+    override fun lower(value: DeepSeekMessageReader): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): DeepSeekMessageReader {
+        return DeepSeekMessageReader(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): DeepSeekMessageReader {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: DeepSeekMessageReader) = 8UL
+
+    override fun write(value: DeepSeekMessageReader, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Pass 1 of the official export import: feed session JSON chunks, then
+ * `finish()` to get the bounded scan JSON.
+ */
+public interface DeepSeekSessionScannerInterface {
+
+    /**
+     * Feed the next UTF-8 chunk. The host keeps UTF-16 surrogate pairs inside
+     * one chunk and reads in bounded blocks (16–64KB).
+     */
+    fun `feed`(`chunk`: kotlin.String)
+
+    /**
+     * Finish pass 1 and return the scan JSON. Consumes the scanner state.
+     */
+    fun `finish`(): kotlin.String
+
+    companion object
+}
+
+/**
+ * Pass 1 of the official export import: feed session JSON chunks, then
+ * `finish()` to get the bounded scan JSON.
+ */
+open class DeepSeekSessionScanner: Disposable, AutoCloseable, DeepSeekSessionScannerInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_deepseeksessionscanner_new(
+
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_deepseeksessionscanner(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_deepseeksessionscanner(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    /**
+     * Feed the next UTF-8 chunk. The host keeps UTF-16 surrogate pairs inside
+     * one chunk and reads in bounded blocks (16–64KB).
+     */
+    @Throws(DeepSeekException::class)override fun `feed`(`chunk`: kotlin.String)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(DeepSeekException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_deepseeksessionscanner_feed(
+        it,
+
+        FfiConverterString.lower(`chunk`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Finish pass 1 and return the scan JSON. Consumes the scanner state.
+     */
+    @Throws(DeepSeekException::class)override fun `finish`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(DeepSeekException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_deepseeksessionscanner_finish(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeepSeekSessionScanner: FfiConverter<DeepSeekSessionScanner, Long> {
+    override fun lower(value: DeepSeekSessionScanner): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): DeepSeekSessionScanner {
+        return DeepSeekSessionScanner(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): DeepSeekSessionScanner {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: DeepSeekSessionScanner) = 8UL
+
+    override fun write(value: DeepSeekSessionScanner, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Share preview: feed payload JSON chunks, then `finish(shareId,
+ * fallbackTitle, now)` returns `{title, messages, attachments, excerpt,
+ * plan}` or `ShareUnavailable` / `ShareNoText` / `Parse`.
+ */
+public interface DeepSeekShareScannerInterface {
+
+    fun `feed`(`chunk`: kotlin.String)
+
+    fun `finish`(`shareId`: kotlin.String, `fallbackTitle`: kotlin.String, `now`: kotlin.Long): kotlin.String
+
+    companion object
+}
+
+/**
+ * Share preview: feed payload JSON chunks, then `finish(shareId,
+ * fallbackTitle, now)` returns `{title, messages, attachments, excerpt,
+ * plan}` or `ShareUnavailable` / `ShareNoText` / `Parse`.
+ */
+open class DeepSeekShareScanner: Disposable, AutoCloseable, DeepSeekShareScannerInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor() :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_constructor_deepseeksharescanner_new(
+
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_chat_core_ffi_fn_free_deepseeksharescanner(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_chat_core_ffi_fn_clone_deepseeksharescanner(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+
+    @Throws(DeepSeekException::class)override fun `feed`(`chunk`: kotlin.String)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(DeepSeekException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_deepseeksharescanner_feed(
+        it,
+
+        FfiConverterString.lower(`chunk`),_status)
+}
+    }
+
+
+
+
+    @Throws(DeepSeekException::class)override fun `finish`(`shareId`: kotlin.String, `fallbackTitle`: kotlin.String, `now`: kotlin.Long): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(DeepSeekException) { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_method_deepseeksharescanner_finish(
+        it,
+
+        FfiConverterString.lower(`shareId`),
+        FfiConverterString.lower(`fallbackTitle`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeepSeekShareScanner: FfiConverter<DeepSeekShareScanner, Long> {
+    override fun lower(value: DeepSeekShareScanner): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): DeepSeekShareScanner {
+        return DeepSeekShareScanner(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): DeepSeekShareScanner {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: DeepSeekShareScanner) = 8UL
+
+    override fun write(value: DeepSeekShareScanner, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -7205,6 +8247,103 @@ public object FfiConverterTypeCatalogError : FfiConverterRustBuffer<CatalogExcep
             }
             is CatalogException.MissingCollection -> {
                 buf.putInt(2)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+
+/**
+ * Errors crossing the FFI boundary. The host maps `ShareUnavailable` /
+ * `ShareNoText` to its existing localized share messages and treats `Parse`
+ * as a malformed session/share payload.
+ */
+sealed class DeepSeekException: kotlin.Exception() {
+
+    class Parse(
+
+        val `detail`: kotlin.String
+        ) : DeepSeekException() {
+        override val message
+            get() = "detail=${ `detail` }"
+    }
+
+    class ShareUnavailable(
+        ) : DeepSeekException() {
+        override val message
+            get() = ""
+    }
+
+    class ShareNoText(
+        ) : DeepSeekException() {
+        override val message
+            get() = ""
+    }
+
+
+
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<DeepSeekException> {
+        override fun lift(error_buf: RustBuffer.ByValue): DeepSeekException = FfiConverterTypeDeepSeekError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeepSeekError : FfiConverterRustBuffer<DeepSeekException> {
+    override fun read(buf: ByteBuffer): DeepSeekException {
+
+
+        return when(buf.getInt()) {
+            1 -> DeepSeekException.Parse(
+                FfiConverterString.read(buf),
+                )
+            2 -> DeepSeekException.ShareUnavailable()
+            3 -> DeepSeekException.ShareNoText()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: DeepSeekException): ULong {
+        return when(value) {
+            is DeepSeekException.Parse -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`detail`)
+            )
+            is DeepSeekException.ShareUnavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is DeepSeekException.ShareNoText -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: DeepSeekException, buf: ByteBuffer) {
+        when(value) {
+            is DeepSeekException.Parse -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`detail`, buf)
+                Unit
+            }
+            is DeepSeekException.ShareUnavailable -> {
+                buf.putInt(2)
+                Unit
+            }
+            is DeepSeekException.ShareNoText -> {
+                buf.putInt(3)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -10584,6 +11723,84 @@ public object FfiConverterMapStringTypeRemoteModelMetadata: FfiConverterRustBuff
 
         FfiConverterString.lower(`text`),
         FfiConverterSequenceTypeAttachmentTokenInput.lower(`attachments`),_status)
+}
+    )
+    }
+
+
+        /**
+         * DeepSeek ZIP routing from the manifest/index texts and entry names.
+         *
+         * Request: `{manifestRaw?, indexRaw?, entries:[nonDirectoryNames]}`.
+         * Response: `{detected, open:"ok"|"not_deepseek"|"damaged"|"unrecognised"|
+         * "unsupported", version, expectedVersion, sessionEntries, expected,
+         * indexVerified, missing:[{id,title}], indexTitles}`.
+         */ fun `deepseekArchivePlan`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_archive_plan(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Linearize the current branch from `{messages:[{id,parentId}], currentId}`
+         * (raw parent edges, cycle guarded, current missing → largest id). Returns a
+         * JSON array of ids.
+         */ fun `deepseekBranchOf`(`requestJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_branch_of(
+
+
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Plan the conversation tree from the scan JSON produced by
+         * [`DeepSeekSessionScanner::finish`].
+         *
+         * `scan_json`: `{header:{...raw scalars...}, messages:[{id,parentId,role,
+         * requestHead}]}`; `session_id` is the raw id (without the `deepseek-`
+         * prefix); `fallback_title` is the host's localized fallback; `now` is the
+         * host clock used only when `inserted_at` is missing/invalid.
+         *
+         * Returns `{sessionId, header, kept:[{id,parentId}], variantIndex:[{id,
+         * variantIndex}], active:[ids], createdAt, repairs}` or `None` when the scan
+         * is malformed, has duplicate ids or an unreachable tree.
+         */ fun `deepseekPlanSession`(`scanJson`: kotlin.String, `sessionId`: kotlin.String, `fallbackTitle`: kotlin.String, `now`: kotlin.Long): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_plan_session(
+
+
+        FfiConverterString.lower(`scanJson`),
+        FfiConverterString.lower(`sessionId`),
+        FfiConverterString.lower(`fallbackTitle`),
+        FfiConverterLong.lower(`now`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Extract the share id from a public DeepSeek share link, or `None` when the
+         * URL is not exactly `https://chat.deepseek.com/share/<id>` (default port, no
+         * credentials, id = 1–128 ASCII letters/digits/underscore/hyphen).
+         */ fun `deepseekShareId`(`link`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_chat_core_ffi_fn_func_deepseek_share_id(
+
+
+        FfiConverterString.lower(`link`),_status)
 }
     )
     }
