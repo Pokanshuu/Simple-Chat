@@ -3,7 +3,10 @@ package com.simplechat.app.net
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -260,5 +263,61 @@ class AgentLoopResilienceTest {
             }
         }.toList()
         assertEquals(3, requests)
+    }
+
+    @Test
+    fun anthropicToolLoopReplaysCompleteAssistantContentInStreamOrder() = runBlocking {
+        var requests = 0
+        var assistantBlocks: JsonArray? = null
+        var toolResultId: String? = null
+        agentLoop(
+            session = null,
+            style = ApiStyle.ANTHROPIC,
+            nativeSearch = { AgentToolOutcome.success("evidence") },
+            runtime = { runtime() },
+        ) { history, _, _ ->
+            when (++requests) {
+                1 -> flowOf(
+                    StreamEvent.BlockStart(0, ReplyBlock.Thinking(thinking = "")),
+                    StreamEvent.ThinkingDelta(0, "plan "),
+                    StreamEvent.SignatureDelta(0, "sig-1"),
+                    StreamEvent.BlockStop(0),
+                    StreamEvent.BlockStart(1, ReplyBlock.Text(text = "")),
+                    StreamEvent.TextDelta(1, "Checking now."),
+                    StreamEvent.BlockStop(1),
+                    StreamEvent.ToolCallDelta(2, "call-1", IndependentSearchName, """{"query":"q"}"""),
+                    StreamEvent.BlockStop(2),
+                    StreamEvent.Stopped("tool_use"),
+                )
+                else -> {
+                    val assistant = history.messages.first { it.role == "assistant" }
+                    assistantBlocks = assistant.content.jsonArray
+                    val results = history.messages.first { it.role == "user" }.content.jsonArray
+                    toolResultId = results[0].jsonObject["tool_use_id"]?.jsonPrimitive?.content
+                    flowOf(
+                        StreamEvent.BlockStart(0, ReplyBlock.Text(text = "answer")),
+                        StreamEvent.Stopped("end_turn"),
+                        StreamEvent.Done,
+                    )
+                }
+            }
+        }.toList()
+
+        assertEquals("tool loop must make a second request", 2, requests)
+        val blocks = checkNotNull(assistantBlocks)
+        assertEquals(
+            listOf("thinking", "text", "tool_use"),
+            blocks.map { it.jsonObject.getValue("type").jsonPrimitive.content },
+        )
+        val thinking = blocks[0].jsonObject
+        assertEquals("plan ", thinking.getValue("thinking").jsonPrimitive.content)
+        assertEquals("sig-1", thinking.getValue("signature").jsonPrimitive.content)
+        assertEquals("Checking now.", blocks[1].jsonObject.getValue("text").jsonPrimitive.content)
+        val toolUse = blocks[2].jsonObject
+        assertEquals("tool_use", toolUse.getValue("type").jsonPrimitive.content)
+        assertEquals("call-1", toolUse.getValue("id").jsonPrimitive.content)
+        assertEquals(IndependentSearchName, toolUse.getValue("name").jsonPrimitive.content)
+        assertEquals("q", toolUse.getValue("input").jsonObject.getValue("query").jsonPrimitive.content)
+        assertEquals("call-1", toolResultId)
     }
 }

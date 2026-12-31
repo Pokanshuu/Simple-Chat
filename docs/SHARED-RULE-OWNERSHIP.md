@@ -5,7 +5,7 @@
 > [scripts/check_shared_rule_ownership.py](../scripts/check_shared_rule_ownership.py)（零依赖检查脚本）、
 > [scripts/tests/test_check_shared_rule_ownership.py](../scripts/tests/test_check_shared_rule_ownership.py)（27 个回归测试）。
 >
-> **快照**：2026-12-31 19:25 CST 复核（P0 全部完成；P1 批次 P1-1/P1-2 主体/P1-3/P2-6、P2 小规则批次 P1-5/P2-4/P2-5/P2-7/P2-10、并行批次 P1-4/P2-2/P2-3/P2-8/P2-9、收尾批次 P1-6/P2-1/P1-2 残余均已迁入 Rust）。`p13_content.rs` 已按域拆成 8 个 FFI 模块，收尾批次新增 `export_formats`/`share_render` 两个 FFI 模块；双实现探针 0 告警且 8/8 clear；文件数与 PENDING 会随迁移变化，**最终以 `python scripts/check_shared_rule_ownership.py --verbose` 的输出为准**；交接事项见 §7.5 与 §9。
+> **快照**：2026-12-31 20:40 CST 复核（P0 全部完成；P1/P2 收尾批次已使 PENDING 0）。Round 7 新增 `ui/chat/OpenAiReplay.kt`（G4 线协议适配）并登记为 `KEEP_PLATFORM(net-transport)`，文件总数 361；`p13_content.rs` 已按域拆成 8 个 FFI 模块，收尾批次新增 `export_formats`/`share_render` 两个 FFI 模块；双实现探针 0 告警且 8/8 clear；文件数与 PENDING 会随迁移变化，**最终以 `python scripts/check_shared_rule_ownership.py --verbose` 的输出为准**；交接事项见 §7.5 与 §9。
 >
 > 本守卫只读代码/绑定/清单，**不修改业务代码、不运行 Gradle/cargo/绑定生成/设备**。`docs/SHARED-RULES.md` 与 `docs/ARCHITECTURE.md` 的接线由 lead 汇总，本文件不改它们。
 
@@ -17,7 +17,7 @@ python scripts/check_shared_rule_ownership.py
 # 违规 → 退出码 1，stderr 逐条列出
 ```
 
-当前快照：**360** 个审计根生产 `.kt` 全部登记——`RUST_WRAPPER=84`、`KEEP_PLATFORM=187`、`UI_STATE=89`、`SHARED_RULE_PENDING=0`（冻结预算 0/0）。**通过**，**0 条双实现告警**（`--strict-duplicates` 通过）和 8 个精确双实现探针（**8/8 clear**）；65 个含「原 Rust / formerly Rust」标记的文件全部归入 `UI_STATE`/`KEEP_PLATFORM` 并写明 `rule-relocation` 理由。**PENDING 清单已清空，基线只能保持 0。**
+当前快照：**361** 个审计根生产 `.kt` 全部登记——`RUST_WRAPPER=84`、`KEEP_PLATFORM=188`、`UI_STATE=89`、`SHARED_RULE_PENDING=0`（冻结预算 0/0）。**通过**，**0 条双实现告警**（`--strict-duplicates` 通过）和 8 个精确双实现探针（**8/8 clear**）；65 个含「原 Rust / formerly Rust」标记的文件全部归入 `UI_STATE`/`KEEP_PLATFORM` 并写明 `rule-relocation` 理由。**PENDING 清单已清空，基线只能保持 0。**
 
 ## 1. 解决什么问题
 
@@ -57,8 +57,8 @@ python scripts/tests/test_check_shared_rule_ownership.py
 ### 2.2 输出示例（快照）
 
 ```text
-manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
+manifest: 361 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
+owners: RUST_WRAPPER=84, KEEP_PLATFORM=188, UI_STATE=89, SHARED_RULE_PENDING=0
 RUST_WRAPPER: 84 files verified (com.simplechat.core reference + 82 Rust module(s) exist under crates/ + 234 FFI name(s) exist in bindings/kotlin/com/simplechat/core/chat_core_ffi.kt)
 relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified as UI_STATE/KEEP_PLATFORM (rule-relocation), 0 tracked as SHARED_RULE_PENDING
 pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
@@ -79,7 +79,7 @@ FAIL: shared-rule ownership check found 1 violation(s):
 
 ### 2.3 覆盖范围
 
-- **审计根**（相对 `app/src/main/java/com/simplechat/app/`）：`data/**`、`net/**`、`ui/chat/**`、`ui/history/**`、`ui/settings/**`，当前共 **360** 个生产 `.kt`（按目录：data 82、net 37、ui/chat 168、ui/history 9、ui/settings 64）。
+- **审计根**（相对 `app/src/main/java/com/simplechat/app/`）：`data/**`、`net/**`、`ui/chat/**`、`ui/history/**`、`ui/settings/**`，当前共 **361** 个生产 `.kt`（按目录：data 82、net 37、ui/chat 169、ui/history 9、ui/settings 64；`ui/chat/OpenAiReplay.kt` 为 Round 7 新增的 G4 线协议适配文件，KEEP_PLATFORM(net-transport)）。
 - 只统计 `app/src/main` 生产代码；`app/src/test`、`app/src/androidTest` 不在清单内（测试不是规则实现）。
 - 不在范围：`db/**`、`ui/common/**`、`ui/favorites/**`、`ui/theme/**`、`ui/onboarding/**`、`ui/markdown/**`、`ui/RootScreen.kt` 等其他 root。它们不在 SHARED-RULES §5 的审计根里；`db/MessageTree`、`MessageTrashPlanner`、`ConversationForkPlanner`、`NativeTree` 已是 `chat-core-ffi` 的薄包装，若未来要扩范围，把 root 加入脚本的 `AUDIT_ROOTS` 并补登记即可。
 
@@ -245,10 +245,10 @@ app/src/main/java/com/simplechat/app/ui/chat/ChatPresentation.kt	UI_STATE	-	UI �
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `data/**` | 46 | 36 | 0 | 0 | 82 |
 | `net/**` | 26 | 11 | 0 | 0 | 37 |
-| `ui/chat/**` | 73 | 36 | 59 | 0 | 168 |
+| `ui/chat/**` | 74 | 36 | 59 | 0 | 169 |
 | `ui/history/**` | 6 | 0 | 3 | 0 | 9 |
 | `ui/settings/**` | 36 | 1 | 27 | 0 | 64 |
-| **合计** | **187** | **84** | **89** | **0** | **360** |
+| **合计** | **188** | **84** | **89** | **0** | **361** |
 
 - `RUST_WRAPPER` 校验：84 个文件、82 个不同 Rust 模块、234 个不同 FFI 名（顶层函数 + 对象方法）全部在 `crates/` 与生成绑定中找到。
 - 回迁审查：65 个文件带标记 → 全部为 `UI_STATE`/`KEEP_PLATFORM` 并写了 `rule-relocation`；`SHARED_RULE_PENDING` 0 个。
@@ -286,6 +286,7 @@ double implementation: 0 warning(s); 8 exact probe(s) armed
 3. **`ui/chat/CompactionResponse.kt`**：收尾批次后已是 `RUST_WRAPPER`（`netCompactionFailurePlan`），原 P1-2 残余已清零；若后续在 Flow 编排中发现新的共享分类规则，按新迁移项处理（基线 0 不可自行扩大）。
 4. **`ui/chat/ToolContractUx.kt`**：归 `UI_STATE`（见 §4.5），最终按 UI 状态定稿，不扩基线。
 5. **`ChatApi.kt` 的 `topP`/`adjustableTopP`**：与 `Provider.kt` 上条一并评估；当前 `KEEP_PLATFORM(net-transport)`，P0-6/P0-5 的 DTO/指令边界仍成立。
+6. **`ui/chat/OpenAiReplay.kt`（Round 7）**：G4 历史 `reasoning_content` 回放/缺失时禁工具提示的纯函数，归 `KEEP_PLATFORM(net-transport)`——它是 OpenAI Chat Completions **线协议适配**，与 Kotlin 网络层一起实现，不是共享业务规则；iOS Swift 网络层需按 [TOOLS-CONTEXT.md](TOOLS-CONTEXT.md) §10.6 实现同一契约。G5 的块组装在 `net/WebToolLoop*.kt`（同属平台网络层）。若后续决定把整套工具循环迁到 Rust，再把这两处规则一起收进去，并同步更新 iOS 契约。
 
 ### 7.5 P1 + P2 + 并行 + 收尾批次的交接（已由 lead 收尾）
 

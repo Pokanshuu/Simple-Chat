@@ -20,7 +20,7 @@ binding: top-level=258 objects=10 object-methods=39 records=35 enums=16 error-en
 1. **iOS 只写外壳与平台能力，不重写业务规则。** 共享规则都在 Rust `chat-core` / `chat-runtime`，经 `chat-core-ffi` 的 UniFFI 导出给 Swift；UI、DB、网络、文件、Keychain、音视频、分享、通知、本地化由 Swift 负责。Android 的 Kotlin 规则实现即使还在（PENDING），也**不能**作为 iOS 复用来源。
 2. **P0 全部迁移件在 Rust/FFI 中齐备**：P0-1（上下文统计口径）、P0-2（自有备份/归档）、P0-3（DeepSeek 导入/分享）、P0-4（Chatbox V3/V2）、P0-5（提示词/请求装配）、P0-6（Anthropic 流事件 + 工具契约）、P0-7（模型能力目录）均有对应 FFI 导出（§3、[IOS.md](IOS.md) §6.1）。P0-1 的输入收集/自动压缩编排、P0-2 的 ZIP/字节 IO 按设计留宿主，不是漏迁。
 3. **iOS 尚未在 Mac 编译/验收。** 当前仓库只有 SwiftUI 样例源码、XCFramework 脚本与 Swift 绑定；本计划与 `scripts/check_ios_smoke_contract.py` 是 Windows 上可做的静态契约检查，不能替代 Xcode 编译与模拟器/真机验收。
-4. **iOS 首个版本可以直接依赖的共享面**：设置/连接路由、模型目录、提示词与请求装配、回合工具策略/URL（P1-1）、错误分类/预算/压缩失败分类/费用（P1-2 + P2-6）、Anthropic/OpenAI 流事件解析、上下文统计与压缩计划、ConversationRuntime、自有备份/导入冲突计划（P1-3）/DeepSeek/Chatbox 导入、整会话 Markdown/DeepSeek 导出（P1-6）、分享图文本计划（P2-1）、复制/分叉/回收站、分享 Markdown/纯文本、WebDAV 路径与同步计划、语音与 PCM 对象。**当前 PENDING 为 0**，剩余风险集中在 §6 的协议缺口（G4/G5 等）与宿主边界（§4）。
+4. **iOS 首个版本可以直接依赖的共享面**：设置/连接路由、模型目录、提示词与请求装配、回合工具策略/URL（P1-1）、错误分类/预算/压缩失败分类/费用（P1-2 + P2-6）、Anthropic/OpenAI 流事件解析、上下文统计与压缩计划、ConversationRuntime、自有备份/导入冲突计划（P1-3）/DeepSeek/Chatbox 导入、整会话 Markdown/DeepSeek 导出（P1-6）、分享图文本计划（P2-1）、复制/分叉/回收站、分享 Markdown/纯文本、WebDAV 路径与同步计划、语音与 PCM 对象。**当前 PENDING 为 0**，剩余风险集中在 §6 的协议边界（G4/G5 已代码修复但真实 key 未实测、Swift 需实现同一契约）与宿主边界（§4）。
 5. **不要**在 Swift 里重写 P1/P2 规则：规则层已全部进 Rust（PENDING 0）。iOS 只做 DTO 解码、UI、网络、IO、平台能力；若发现某条行为缺 FFI，先补 Rust 导出与绑定/契约，不要在 Swift 复制实现。
 
 ## 2. 当前 UniFFI 导出盘点
@@ -433,9 +433,9 @@ TextLayoutError
 | 模型目录、选择器、能力解析 | `parseModelListing`、`knownModels`、`mergeModels`、`pickerModels`、`resolveModelInfo`、`compatibleBaseline`、`modernClaudeBaseline`、`modernGptBaseline`、`claudeAdaptiveModel`、`defaultContextWindow`、`providerModelListNeedsAuth`、`clampOutputTokens`、`resolveReasoningEffort`、`minimumRequiredEffort`、`disabledReasoningEffort` | 拉取 `/models`（`URLSession`）、缓存 `contextWindows`/`metadata`、保存用户手动 `overrides`；把 `ModelInfo` 映射到 SwiftUI 模型；`CatalogError` 展示 | P0-7 已迁；不复制内置表。`net/Provider.kt` 仍有 `adjustableTopP` / `ReasoningWire.offLevels` / `DEEPSEEK_FLASH/PRO` 常量残留（见 §5.3） |
 | 会话列表、新建、重命名、标题生成、自动标题 | `ConversationRuntime.createConversation`/`openConversation`/`activeConversation`/`checkpoint`/`load`、`titlePlan`、`titleCleanGenerated`、`titleDerived`、`titleIsAuto`、`chatConversationSettings*`、`chatFavorites*`、`chatFlags*`、`chatModels*`、`chatPresets*`、`chatTransient*`、`messageTreeQuery`、`treeIndices` | SQLite/GRDB/CoreData/SwiftData 持久化会话与消息；列表分组/置顶/搜索；本地化默认标题；UUID 生成；时间戳；导航与状态栏 | P2-10 新建会话归一已走 `conversationCreatePlan`；P2-2 消息索引/大纲已走 `messageIndex*`；P1-4 分享分组/多选删除已走 `chat*Response`；导入冲突已可走 `planSessionImport`（P1-3）；标题生成/清理/自动判定本身已走 Rust |
 | 发送消息、请求装配、历史投影 | `promptPlan`、`promptInstructionsPlan`、`anthropicContentPlan`、`anthropicRequestPlan`、`anthropicSamplingPlan`、`anthropicTurnsPlan`、`requestOrderingPlan`、`replyTimelinePlan`、`turnToolPolicyPlan`、`toolPolicyPlan`、`toolContextPlan`、`attachmentTokenSummary`、`userContentJson`、`messageIsSendableOutgoing`、`timeContext*`、`latestReminder*`、`message*` 时间线 helpers、`generatedImage*`、`imageIntentPlan` | 读 DB/附件组装入参；宿主时钟/时区/语言；HTTP SSE 连接；取消/重试；流式 `URLSession` 字节→chunk；UI 滚动/折叠；本地 Markdown 渲染；图片/视频/文件读取 | 整轮工具策略走 `turnToolPolicyPlan`（P1-1）；错误/预算/降级走 `net*`/`requestBudget*`（P1-2）；P2-4 续写准入走 `continuePolicyCanContinue`；P1-4 列表条目与分享分组、P2-3 文本/TTS 分块、P2-2 索引/大纲均已走 FFI；P2-1 分享图文本也已有 `shareRenderPlan` |
-| 流式回复、停止、重试、切分支 | `ConversationRuntime.beginTurn`/`pushStream`/`appendTurnBlocks`/`resetTurn`/`cancelTurn`/`finishTurn`/`pollEvents`/`latestCursor`/`pendingEventCount`/`messages`、`decodePayload`、`anthropicStreamDecodePayload`、`anthropicStreamErrorMessage`、`StreamDelta`/`MessageDelta`/`RuntimeEvent` | `URLSession.bytes`/SSE 分帧（`data:` 前缀、事件边界、`[DONE]`）；把结果喂给 `pushStream`；按 `pollEvents` 游标驱动 UI；把 `checkpoint` 写 DB；前后台切换、后台任务、断网恢复、蜂鸣/通知 | G4/G5（§6）属协议正确性缺口，iOS 不要绕过；错误分类/重试/预算已可走 `net*`/`requestBudget*`（P1-2 主体）；续写判定走 `continuePolicyCanContinue`（P2-4 已迁） |
+| 流式回复、停止、重试、切分支 | `ConversationRuntime.beginTurn`/`pushStream`/`appendTurnBlocks`/`resetTurn`/`cancelTurn`/`finishTurn`/`pollEvents`/`latestCursor`/`pendingEventCount`/`messages`、`decodePayload`、`anthropicStreamDecodePayload`、`anthropicStreamErrorMessage`、`StreamDelta`/`MessageDelta`/`RuntimeEvent` | `URLSession.bytes`/SSE 分帧（`data:` 前缀、事件边界、`[DONE]`）；把结果喂给 `pushStream`；按 `pollEvents` 游标驱动 UI；把 `checkpoint` 写 DB；前后台切换、后台任务、断网恢复、蜂鸣/通知 | G4/G5 已代码修复（§6；Swift 需实现同一协议契约，真实 key 未实测）；错误分类/重试/预算已可走 `net*`/`requestBudget*`（P1-2 主体）；续写判定走 `continuePolicyCanContinue`（P2-4 已迁） |
 | 上下文统计、阈值、自动压缩 UI | `contextStatsPlan`、`contextStatsDerive`、`contextSystemPresetPlan`、`tokenWeight`、`tokenEstimateFromWeight`、`contextCompact*`（6 个）、`compactionPlan`、`compactionBatchNew` + `CompactionBatch`、`compactionFingerprint` | 消息扫描与权重缓存；收集附件/工具/记忆/usage 输入；本地化标签/颜色/展开动画（`shouldAnimateThinkingExpand` 等）；自动压缩触发编排与请求；`CompactionBatch` 生命周期；阈值设置项 | P0-1 输入收集/编排留宿主（设计边界）；P2-9 压缩档位目标长度已迁（`compactionPlan` 的 `outputTarget`/`detailLevels`/`candidateTokenTotal`）；P1-2 压缩失败分类走 `netCompactionFailurePlan`（`INPUT_LIMIT`/`TRANSIENT`/`PERMANENT` + `inputLimit`）；费用走 `pricingCost`（P2-6）。统计/阈值公式/压缩计划已共享 |
-| 工具循环、联网搜索、跨对话记忆、生图意图 | `toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`turnToolPolicyPlan`、`publicUrl`、`webCandidateUrls`、`toolPolicyPlan`、`agentSearchRouteResolve`、`agentSessionPlan/Encode/Parse`、`webSearchStatePlan`、`imageIntentPlan`、`generatedImageHeadContext`/`RecentId`、`imageRequestPlan`/`imageResponse`/`imageModelListingPlan`/`imageHttpError`、`nativeImageAdapter`、`CrossChatMemory`、`crossChatMemoryPlan` | 实际 HTTP（搜索 API/网页抓取/生图 API）；SSE/流式解析外框；工具调用 UI 状态与权限；读取网页/URL 合法性最终校验；多媒体落盘；Token 注入 host 侧入参 | P1-1 整轮策略与 URL 已可走 `turnToolPolicyPlan`/`publicUrl`/`webCandidateUrls`；错误分类走 `net*`（P1-2 主体）；搜索一致性走 `search*`（P2-5 已迁）；G2/G3/G4/G5/G8/G14（§6） |
+| 工具循环、联网搜索、跨对话记忆、生图意图 | `toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`turnToolPolicyPlan`、`publicUrl`、`webCandidateUrls`、`toolPolicyPlan`、`agentSearchRouteResolve`、`agentSessionPlan/Encode/Parse`、`webSearchStatePlan`、`imageIntentPlan`、`generatedImageHeadContext`/`RecentId`、`imageRequestPlan`/`imageResponse`/`imageModelListingPlan`/`imageHttpError`、`nativeImageAdapter`、`CrossChatMemory`、`crossChatMemoryPlan` | 实际 HTTP（搜索 API/网页抓取/生图 API）；SSE/流式解析外框；工具调用 UI 状态与权限；读取网页/URL 合法性最终校验；多媒体落盘；Token 注入 host 侧入参 | P1-1 整轮策略与 URL 已可走 `turnToolPolicyPlan`/`publicUrl`/`webCandidateUrls`；错误分类走 `net*`（P1-2 主体）；搜索一致性走 `search*`（P2-5 已迁）；G2/G3/G8/G14 未修；G4/G5 已代码修复（§6） |
 | 状态快照/恢复（agent session、favorites、flags、transient、compaction、models、presets） | `chatAgentSessionDispatch`/`Restore`、`chatFavorites*`、`chatFlags*`、`chatTransient*`、`chatCompaction*`、`chatModels*`、`chatPresets*`、`ConversationRuntime.checkpoint`/`load`、`agentSessionEncode`/`Parse`/`Plan` | DB/UserDefaults 存 JSON 串；启动恢复；schema 版本与损坏修复；会话切换时释放旧 runtime 状态；UI 状态镜像 | P0-5/G1/G12 的 legacy/损坏快照策略见 `TOOLS-CONTEXT.md`；P2-10 建会话默认值已迁；P1-4 分享/删除分组已迁 |
 
 ### 3.2 数据、导入导出与分享
@@ -445,12 +445,12 @@ TextLayoutError
 | 自有备份导出（`.simplechat-backup` JSON / `.simplechat-archive` ZIP） | `ownBackupExportOpen`、`ownBackupExportConversationOpen`、`ownBackupExportMessagePlan`、`ownBackupExportConversationClose`、`ownBackupExportTail`、`ownBackupFileJson`、`ownBackupArchivePlan`、`ownBackupDocumentName`、`ownBackupAttachmentPlan` | 流式写文件、ZIP（`Archive`/`ZIPFoundation` 或宿主实现）、图片字节读取/Base64、临时目录与清理、进度回调；UI 文件导出/分享；安全作用域资源 | P0-2 已迁规则；P1-3 导入冲突已可走 `planSessionImport`（仅导出侧不涉及）；P1-6 整会话 Markdown/DeepSeek 导出已迁（`exportMarkdown*` / `deepseekExport*`；`ownBackupFileJson` 只做备份规范化）；P2-9 压缩档位影响摘要文本 |
 | 自有备份导入/恢复（兼容 Android 旧版本） | `ownBackupHeaderPlan`、`ownBackupFilePlan`、`ownBackupSessionHeaderPlan`、`ownBackupMessagePlan`、`ownBackupAttachmentPlan`、`ownBackupArchiveReadPlan`、`ownBackupRestorableCompactions`、`backupUniqueCopyTitle`、`backupFreshMessageRefs`、`backupFreshCompactionRefs`、`ownBackupFileJson`、`planSessionImport` | 解 ZIP/读字节；写附件文件、生成 UUID/时间；DB 事务与回滚；版本门错误本地化；文件选择器、iCloud/文件 App 导入；进度/取消 | P1-3 冲突/合并计划已迁：`planSessionImport` 返回 JSON 计划字符串（MERGE / REPLACE_SAME / RENAME / SYNC_APPLY、ID 重映射、标题唯一化），Swift 解析后执行 DB 事务/保护收藏草稿；`ownBackupRestorableCompactions` 提供 restorable；P1-6 Markdown 导出 |
 | Chatbox V2 / V3 备份导入 | `chatboxPlanArchive`、`chatboxPlanSession`、`chatboxV3ParseSession`、`chatboxV3IndexResources`、`chatboxV3ParseCopilots`、`chatboxParseCopilots`、`chatboxParseSession`、`chatboxResolveResources`、`chatboxImageKeys`、`chatboxIndexResources` | 解 ZIP、读 `resources.jsonl`/`manifest`/`sessions`；图片字节落盘；React/HTML 等未知 entry 忽略；DB 写入；错误汇总/本地化；`now` 用宿主毫秒 | P0-4 已迁；导入冲突由 `planSessionImport` 决定（P1-3 已迁）；`ExternalBackupRealFileTest` 依赖真实 fixture；iOS 无现成设备用例，需用仓库 fixture 建清单 |
-| DeepSeek 官方导出 ZIP 导入 + 分享链接 + 兼容导出 | `deepseekArchivePlan`、`DeepSeekSessionScanner`、`deepseekPlanSession`、`deepseekBranchOf`、`deepseekShareId`、`DeepSeekShareScanner`、`DeepSeekMessageReader`、`deepseekExportSessionPlan`/`ExportMessagePlan`/`ExportIndexPlan`/`ExportManifestPlan` | 解 ZIP/读 session JSON；64KB 块读取（不拆 UTF-16 代理对）；`feed`/`finish` 顺序；`reader.feed` 每批 drafts 立即写 DB/附件；图片流式落盘；分享 HTTP 拉取（`URLSession`）；`now`/fallbackTitle 宿主提供；本地化分享错误；导出时按 `deepseekExportSessionPlan` 节点流式写 ZIP entries | P0-3 已迁；P1-6 DeepSeek 兼容**导出**已迁（4 个 `deepseekExport*` 计划；ZIP/图片字节写由宿主）；导入冲突走 `planSessionImport`（P1-3）；G4/G5 与工具循环协议缺口见 §6 |
+| DeepSeek 官方导出 ZIP 导入 + 分享链接 + 兼容导出 | `deepseekArchivePlan`、`DeepSeekSessionScanner`、`deepseekPlanSession`、`deepseekBranchOf`、`deepseekShareId`、`DeepSeekShareScanner`、`DeepSeekMessageReader`、`deepseekExportSessionPlan`/`ExportMessagePlan`/`ExportIndexPlan`/`ExportManifestPlan` | 解 ZIP/读 session JSON；64KB 块读取（不拆 UTF-16 代理对）；`feed`/`finish` 顺序；`reader.feed` 每批 drafts 立即写 DB/附件；图片流式落盘；分享 HTTP 拉取（`URLSession`）；`now`/fallbackTitle 宿主提供；本地化分享错误；导出时按 `deepseekExportSessionPlan` 节点流式写 ZIP entries | P0-3 已迁；P1-6 DeepSeek 兼容**导出**已迁（4 个 `deepseekExport*` 计划；ZIP/图片字节写由宿主）；导入冲突走 `planSessionImport`（P1-3）；G4/G5 已代码修复、真实 key 未实测，见 §6 |
 | 复制对话 / 分叉 / 分支 | `conversationDuplicatePlan`、`conversationForkPlan`、`backupFreshMessageRefs`、`backupFreshCompactionRefs`、`backupUniqueCopyTitle`、`messageTreeQuery`、`treeIndices`、`ConversationRuntime` | DB 事务写新会话/消息；附件文件复制/引用计数；UUID 生成；复制进度；列表刷新/导航；壁纸/草稿/收藏按产品策略处理 | P0 复制规则已迁（`conversationDuplicatePlan`）；剩余策略是 DB/文件副作用；P1-4 分享/删除分组、P2-2 索引/大纲已可走 FFI |
 | 回收站、多选删除 | `messageTrashPlanChange`、`messageTrashPlanDelete`、`treeIndices` | SwiftUI 选择态/确认弹窗/撤销；DB 事务删除；清理附件/压缩引用；导航更新 | P1-4 多选删除/分享分组已迁（`chatDeletionMessageIdsResponse`/`chatShareGroupsResponse`/`chatSingleMessageGroupsResponse`）；删除范围扩展与压缩失效已共享 |
 | 收藏、草稿、预设目录、内置预设 | `favoriteDecodeNames`/`EncodeNames`、`favoriteNormalizeName`、`favoritePreview`、`repositoryDraftForStorage`、`repositoryTitleForStorage`、`presetCatalogDefaults`、`presetReconcileFingerprint`、`presetReconcilePlan` | 收藏/草稿 DB 读写；文本字段 UI；预设列表 UI/本地化；导入备份时的预设合并 | P2-8 已迁：`presetCatalogDefaults` 提供 4 内置/6 退役/6 条默认指纹（3 个 `cot-*` × 中英 2，旧文档的 9 已更正）；`presetReconcilePlan` 省略目录参数时用 Rust 默认；其余已共享 |
 | 分享（复制文本 / Markdown / 文件 / 分享图 / 整会话导出） | `shareFileName`、`shareMarkdown`、`sharePlainText`、`shareRenderPlan`、`shareSectionUsesMarkdown`、`chatShareGroupsResponse`/`chatDeletionMessageIdsResponse`、`exportMarkdownHeaderPlan`/`MessagePlan`/`Footer`、`deepseekExport*` | `UIActivityViewController` / `ShareLink`、`UIPasteboard`、写临时 `.md` 文件并清理；`UICollectionView`/SwiftUI 选消息；图片渲染（CoreGraphics/ImageRenderer）、相册保存；分享扩展权限；整会话导出文件/DeepSeek ZIP 组装 | P1-4 分享分组/多选删除已迁；P1-6 整会话 Markdown/DeepSeek 导出已迁（`exportMarkdown*`/`deepseekExport*`）；P2-1 分享图文本/分块已迁（`shareRenderPlan`/`shareSectionUsesMarkdown`），Canvas/CoreGraphics 渲染仍留宿主。iOS 需按 Android fixture 对拍输出 |
-| WebDAV / 同步 | `davJoinPath`、`davNormalizePath`、`davNormalizeEtag`、`davParseHttpDate`、`davParseMultistatus`、`davRelativePath`、`davShardFileName`、`syncPlan` | `URLSession` WebDAV PROPFIND/PUT/GET/DELETE/MKCOL；Basic Auth/Keychain 同步密码；TLS 校验；并发与重试、冲突 UI、后台同步；本地 DB 应用 actions | 同步传输与冲突 UI 是宿主职责；错误分类/重试走 `net*`（P1-2 主体）；P2-8 预设目录已迁；G4/G5 不直接影响同步 |
+| WebDAV / 同步 | `davJoinPath`、`davNormalizePath`、`davNormalizeEtag`、`davParseHttpDate`、`davParseMultistatus`、`davRelativePath`、`davShardFileName`、`syncPlan` | `URLSession` WebDAV PROPFIND/PUT/GET/DELETE/MKCOL；Basic Auth/Keychain 同步密码；TLS 校验；并发与重试、冲突 UI、后台同步；本地 DB 应用 actions | 同步传输与冲突 UI 是宿主职责；错误分类/重试走 `net*`（P1-2 主体）；P2-8 预设目录已迁；G4/G5 已代码修复，不直接影响同步 |
 
 ### 3.3 语音、图片与长尾
 
@@ -480,8 +480,8 @@ TextLayoutError
 
 ```text
 $ python scripts/check_shared_rule_ownership.py
-manifest: 360 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
-owners: RUST_WRAPPER=84, KEEP_PLATFORM=187, UI_STATE=89, SHARED_RULE_PENDING=0
+manifest: 361 production .kt files under audit roots (data, net, ui/chat, ui/history, ui/settings)
+owners: RUST_WRAPPER=84, KEEP_PLATFORM=188, UI_STATE=89, SHARED_RULE_PENDING=0
 RUST_WRAPPER: 84 files verified (com.simplechat.core reference + 82 Rust module(s) exist under crates/ + 234 FFI name(s) exist in bindings/kotlin/com/simplechat/core/chat_core_ffi.kt)
 relocation review: 65 file(s) carry a 'formerly/原 Rust' marker -> 65 justified as UI_STATE/KEEP_PLATFORM (rule-relocation), 0 tracked as SHARED_RULE_PENDING
 pending baseline: 0 / 0 (frozen allowlist 0 path(s); shrink-only)
@@ -489,7 +489,7 @@ double implementation: 0 warning(s); 8 exact probe(s) armed
 SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 ```
 
-- **迁移轨迹（32 → 0）**：任务下发时 `SHARED_RULE_PENDING=32` → 31（`P2-10 ConversationTitle.kt` 删 `AUTO_TITLES`）→ 24（P1 批次 `0166d61`：P1-1/P1-2 主体/P1-3/P2-6）→ 19（P2 小规则批次：P1-5/P2-4/P2-5/P2-7/P2-10）→ 5（并行批次 `1b63cef`：P1-4/P2-2/P2-3/P2-8/P2-9）→ **0（本批 P1-6 / P2-1 / P1-2 残余）**。8 个双实现探针 **8/8 clear**；`docs/SHARED-RULE-OWNERSHIP.md` 由 lead 同步为当前快照（360 文件 / RUST_WRAPPER 84 / KEEP 187 / UI_STATE 89 / PENDING 0）。
+- **迁移轨迹（32 → 0）**：任务下发时 `SHARED_RULE_PENDING=32` → 31（`P2-10 ConversationTitle.kt` 删 `AUTO_TITLES`）→ 24（P1 批次 `0166d61`：P1-1/P1-2 主体/P1-3/P2-6）→ 19（P2 小规则批次：P1-5/P2-4/P2-5/P2-7/P2-10）→ 5（并行批次 `1b63cef`：P1-4/P2-2/P2-3/P2-8/P2-9）→ **0（本批 P1-6 / P2-1 / P1-2 残余）**。8 个双实现探针 **8/8 clear**；`docs/SHARED-RULE-OWNERSHIP.md` 由 lead 同步为当前快照（361 文件 / RUST_WRAPPER 84 / KEEP 188 / UI_STATE 89 / PENDING 0）。
 - **本批新增共享面**（Swift 绑定 19:14 重生成）：`exportMarkdownFooter` / `exportMarkdownHeaderPlan` / `exportMarkdownMessagePlan`（整会话 Markdown 导出）；`deepseekExportIndexPlan` / `deepseekExportManifestPlan` / `deepseekExportMessagePlan` / `deepseekExportSessionPlan`（DeepSeek v3 导出）；`shareRenderPlan` / `shareSectionUsesMarkdown`（分享图文本/分块）；`netCompactionFailurePlan`（压缩摘要失败分类：`INPUT_LIMIT`/`TRANSIENT`/`PERMANENT` + `inputLimit`）。
 - **结论**：P0/P1/P2 规则层已全部进 Rust/FFI；历史 PENDING 项（P1-1…P1-6、P2-1…P2-10）现在都有对应导出，**不再有“等 Kotlin 规则迁移”的 iOS 阻断项**。仍属宿主职责的只有 §4 的 UI/网络/存储/平台能力与 P0-1 输入收集/编排、P0-2 IO 等设计边界。
 - 迁移历史与逐项对照仍可查 [SHARED-RULES.md](SHARED-RULES.md)、`git log -- scripts/shared-rule-ownership.tsv`；若脚本输出与本文不一致，以实时脚本为准。
@@ -522,16 +522,16 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 - **`net/Provider.kt` 残留**（`RUST_WRAPPER`，见 `SHARED-RULE-OWNERSHIP.md`）：`adjustableTopP`、`ReasoningWire.offLevels`（仅 UI 支持判断）、`DEEPSEEK_FLASH`/`DEEPSEEK_PRO` 常量仍在 Kotlin，未进 `model_registry` FFI。iOS 不要照抄这些常量；按 `ModelInfo` / `resolveReasoningEffort` 的返回行动；如果产品需要 `adjustableTopP`，等 Rust 迁移后再接。
 - **P0-1 残留边界**：输入收集（消息扫描/权重缓存、图像/模型切换/时间注记、usage 聚合）、自动压缩触发编排、`TokenEstimate.format` 与费用展示由宿主负责；统计/阈值/压缩计划/分组由 Rust 负责。
 - **P0-2 残留边界**：ZIP/字节/Base64/文件 IO、进度回调、临时文件；导入冲突策略（`planSessionImport`）与整会话 Markdown/DeepSeek 导出（`exportMarkdown*`/`deepseekExport*`）已迁，宿主只执行计划与文件写入。
-- **“规则全部迁移”不等于“iOS 功能全可用”**：剩余阻断来自 §6 的协议缺口（G4/G5 等）与尚未在 Mac 实跑的 iOS 外壳/网络/存储/导入导出；按 §7 逐阶段验收，不阻塞首个可聊天/可恢复的版本。
+- **“规则全部迁移”不等于“iOS 功能全可用”**：G4/G5 已有代码修复与单测（§6，真实 key 未实测），剩余工作主要是把协议契约在 Swift 侧实现并在 Mac 上完成外壳/网络/存储/导入导出与验收；按 §7 逐阶段验收，不阻塞首个可聊天/可恢复的版本。
 
-## 6. 已知协议缺口（G4、G5 等）
+## 6. 协议边界（G4/G5 已代码修复；真实 key 未实测）
 
-以下为 `docs/TOOLS-CONTEXT.md` 的现行结论（2026-12-31）；iOS 工具循环实现必须继承这些边界，不能假装已解决。
+以下为 `docs/TOOLS-CONTEXT.md` 的现行结论（2026-12-31 Round 7）；G4/G5 已有 Kotlin 网络层修复与 JVM 单测，但**尚未用真实 API key 实测**，且**修复逻辑目前在 Kotlin 网络层，Swift 需按 §10.6 契约自行实现同一规则**（或等后续抽到共享 Rust helper）。iOS 工具循环实现必须继承这些边界，不能假装已验证。
 
 | 缺口 | 当前状态与影响 | iOS 处理建议 |
 | --- | --- | --- |
-| **G4**（高）OpenAI 兼容 + `tools` + thinking 跨轮缺 `reasoning_content` | 官方 DeepSeek 要求带 tools 时所有历史轮次回传 `reasoning_content`，否则可能 400；仓库只在同一轮工具循环的 assistant(tool_calls) 里带，落库历史只发 `role+content`。默认官方 Anthropic 通道不受影响；显式选 OpenAI 兼容/第三方网关易触发 | iOS 若走 OpenAI 兼容，**不要**把 `tools` + thinking 同时默认打开；如必须，需等 Rust 修 G4 并实测。G4 修复后上下文统计可能需要新增“仅统计实际回传的思考”口径（见 `CONTEXT-STATS.md`） |
-| **G5**（高）Anthropic 同轮工具续写丢 thinking 块 | 官方要求 thinking 模式下继续工具调用保留 assistant 完整 content（thinking + tool_use，带 signature）；适配器只用 tool_use 重建，流里捕获的 thinking/signature 未进入 `AgentModelTurn.blocks`。`StreamDelta.signature` 虽在绑定中，但未串到续写 | iOS 做 Anthropic 客户端工具循环（生图工具/客户端搜索/读链桥）时，不能保证 thinking 连续性；先不要在该场景宣称稳定；等 Rust 修复并补契约测试 |
+| **G4**（已修，代码/单测；真实 key 未实测）OpenAI Chat Completions + `tools` + thinking | Kotlin 已实现：历史 assistant 回放非 inherited 思考块（或持久化 reasoning）；任一实际发送的 assistant 缺失可回放 reasoning 时，本轮禁用全部工具并显示 banner；非 thinking/无工具/Responses/Anthropic 不发该字段。细节与边界见 `TOOLS-CONTEXT.md` §10.6 | iOS 走 OpenAI Chat Completions 时必须实现同一规则（历史回放 + 缺失禁工具提示）；否则保持「不默认开启 tools+thinking」。真实端点是否 400 仍需 Mac/真实 key 验收；统计口径见 `CONTEXT-STATS.md` |
+| **G5**（已修，代码/单测；真实 key 未实测）Anthropic 同轮工具续写 content | Kotlin `agentLoop` 现已保留流式 thinking(+signature)、text、客户端 tool_use 的原始顺序；`AnthropicAgentAdapter` 发送完整 assistant content 后再发配对 user `tool_result`。服务端 web 工具块不回放 | iOS 做 Anthropic 客户端工具循环时，按 `TOOLS-CONTEXT.md` §10.6 保留完整 thinking/text/tool_use 顺序；契约可照搬。仍需真实 key 验证，不宜先宣称已解决 |
 | **G2**（高）Anthropic 工具说明拼进 `system`，随本轮工具集变化 | 声明 `deepseek_web_search`/`generate_image` 才追加对应说明；图片轮/搜索开关变化会改变 system 头，造成前缀缓存失配；follow-up 移除搜索说明但生图说明可能残留 | iOS 使用 `anthropicRequestPlan`/`promptPlan` 的输出原样发送，不要自行改 system；产品上不要把“缓存稳定”作为首版承诺 |
 | **G3**（高）图片工具按单轮意图暴露，工具表逐轮变化 | `generate_image` 仅在图片轮声明；官方 Flash 在图片轮还会切搜索路由；修改顶层工具会改前导提示导致缓存失配 | iOS 按 `toolPolicyPlan`/`imageIntentPlan` 结果发，不自行拼工具表；观测 `cacheHitRatio` 而非承诺命中率 |
 | **G8**（高）跨对话记忆三重门控与 UI 不一致 | 检索同时受快照、全局开关、会话开关约束；UI 只在全局开时显示会话开关，可能“拨了无效” | iOS 不要把 Kotlin 的“快照/全局/会话”三重门控照搬；G8 统一前先只保留全局开关或把会话级开关置灰，待 Rust 快照/门控边界明确后再接 |
@@ -542,7 +542,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ## 7. iOS 验收清单与执行顺序
 
-> 原则：先静态契约 → 再 smoke → 再外壳/存储 → 网络/流式 → 导入导出/压缩 → 工具循环/分享/设置 → 最后 22 套对等设备验收。每阶段有可复现证据才进入下一阶段；协议缺口（G4/G5）与尚未迁移的平台能力在验收单上单独标红，不要用“Android 已通过”替代 iOS 实跑。
+> 原则：先静态契约 → 再 smoke → 再外壳/存储 → 网络/流式 → 导入导出/压缩 → 工具循环/分享/设置 → 最后 22 套对等设备验收。每阶段有可复现证据才进入下一阶段；真实 key 协议验证（G4/G5 已代码修复，Swift 需实现同一契约）与宿主平台能力在验收单上单独标红，不要用“Android 已通过”替代 iOS 实跑。
 
 ### 阶段 0：任何机器（含 Windows）可做
 
@@ -578,7 +578,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 - [ ] `URLSession` + SSE 分帧；`decodePayload`（OpenAI）/`anthropicStreamDecodePayload`（Anthropic）接入；`anthropicStreamErrorMessage`；`[DONE]`/`message_stop` 处理。
 - [ ] `promptPlan`/`promptInstructionsPlan`/`anthropic*Plan`/`requestOrderingPlan`/`replyTimelinePlan` 接入；`toolPolicyPlan`/`toolContextPlan` 接入；`timeContext*`/`latestReminder*` 由宿主时钟/语言/时区提供入参。
 - [ ] `ConversationRuntime.beginTurn`→`pushStream`→`finishTurn`/`cancelTurn`/`resetTurn`；`pollEvents` 游标；断网/停止/重试/策略拒绝。
-- [ ] 工具循环：`toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`agentSearchRouteResolve`、`webSearchStatePlan`、`imageIntentPlan`；宿主执行真实 HTTP；**G4/G5 边界按 §6 处理**。
+- [ ] 工具循环：`toolDefinitionsPlan`、`toolRuntimeInstruction`、`toolWebTools`、`agentSearchRouteResolve`、`webSearchStatePlan`、`imageIntentPlan`；宿主执行真实 HTTP；**G4/G5 已代码修复，Swift 按 §6 与 TOOLS-CONTEXT §10.6 实现同一契约并真实 key 验收**。
 - [ ] 通过示例：本地 HTTP loopback（类似 `r6-rustFlow`）跑通 reasoning/emoji/Markdown/usage、停止、重试、切分支、重开 DB。
 
 ### 阶段 4：上下文统计与压缩
@@ -608,7 +608,7 @@ SHARED_RULE_OWNERSHIP_CHECKS_PASSED
 
 ### 阶段 7：22 套设备回归的 iOS 对等验收
 
-Android 侧最新证据：`artifacts/r6-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 19:19–19:31，API29 模拟器 heapgrowthlimit 调至 256MB 后执行）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
+Android 侧最新证据：`artifacts/r7-*.log`（22 个唯一套件 / 22 个文件；共 140 条 `PASS`，每份末尾 `ALL DEVICE REGRESSIONS PASSED`；记录时间 2026-12-31 20:27–20:37，Round 7 最终构建，API29 模拟器 heapgrowthlimit 调至 256MB 后执行）。iOS 必须逐项做对等验收并记录（不是复用 Android 结果）：
 
 | # | Android `final` 套件 | 覆盖 | iOS 对等验收（建议） |
 | --- | --- | --- | --- |
@@ -644,9 +644,9 @@ Android 侧最新证据：`artifacts/r6-*.log`（22 个唯一套件 / 22 个文�
 ## 8. 风险与开放问题
 
 1. **尚未编译/运行 Swift**：当前环境是 Windows，没有 `swiftc`；Smoke 只做了静态契约与代码审查，Xcode 首跑仍可能暴露 Swift 类型/API 细节问题（`JSONSerialization` 桥接、Swift 6 严格并发、`@unchecked Sendable` 警告、`precondition` 命中时无诊断输出）或链接问题。阶段 1 是明确闸门。
-2. **绑定漂移与并行开发**：若先生成绑定后改 Rust、或反之以手改绑定，都会让契约检查失真。必须坚持 `gen-bindings.sh` 重生成 + 契约脚本；`docs/SHARED-RULE-OWNERSHIP.md` 已同步为当前快照（360 文件 / RUST_WRAPPER 84 / KEEP 187 / UI_STATE 89 / PENDING 0），仍以脚本实时输出为准。
+2. **绑定漂移与并行开发**：若先生成绑定后改 Rust、或反之以手改绑定，都会让契约检查失真。必须坚持 `gen-bindings.sh` 重生成 + 契约脚本；`docs/SHARED-RULE-OWNERSHIP.md` 已同步为当前快照（361 文件 / RUST_WRAPPER 84 / KEEP 188 / UI_STATE 89 / PENDING 0），仍以脚本实时输出为准。
 3. **归属基线已收紧到 0**：2026-12-31 19:25 快照为 `PENDING 0 / baseline 0`。如果新增共享规则却先落在 Kotlin，必须先迁 Rust/FFI 再登记归属；基线只允许保持 0，不能重新放松。
-4. **G4/G5 是真实协议风险**：iOS 工具循环一旦上线，必须避开或明确标示；第三方网关/官方 OpenAI 兼容通道的 400 可能只在真实 key 下暴露。G4 修复后统计口径还要联动（仅统计实际回传的思考）。
+4. **G4/G5 已代码修复但仍需真实 key 验收**：Kotlin 侧已回放历史 reasoning_content（缺失则禁工具提示）并保留 Anthropic 同轮完整 content；Swift 网络层尚无共享 FFI helper，需按 TOOLS-CONTEXT §10.6 实现同一契约。第三方网关/官方 OpenAI 兼容通道的 400 可能只在真实 key 下暴露，验收时逐项记录。
 5. **JSON plan 契约无版本号**：`*Plan` 多为 JSON string，字段名/默认值/顺序是隐式契约；Swift 适配层需要集中 DTO 解码与 golden 测试（用 Rust 单测里的 fixture）。任何 Rust 侧字段变化会直接破坏 iOS；建议后续给关键 plan 加 schema version 或 typed UniFFI record（现有 `SettingsCore`/`ModelInfo` 是正面例子）。
 6. **`Optional` 语义与错误模型**：`nil` 可能表示“解析失败/不支持/已释放/空结果”，不同函数含义不同；Swift 必须逐函数处理（见清单注释和 Rust 单测），不能统一当空。`throws` 只覆盖 4 个顶层函数和 4 个对象；其余失败是 `nil` 或结果内 `Error`。
 7. **线程/生命周期**：scanner/reader 的 `feed` 顺序、`finish` 消费状态、`CompactionBatch`/`CrossChatMemory` 必须 `free()`；Swift 任务取消/后台挂起可能导致对象长持或调用乱序。建议每个对象配一个串行队列/actor 包装，并在 UI 层封装生命周期。

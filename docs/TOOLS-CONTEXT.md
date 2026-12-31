@@ -4,7 +4,7 @@
 >
 > 约定：`P` = 本机 DSH 安装内 `app.asar/dsh/node_modules/@deepseek-ai/`（只读查看）；仓库路径相对仓库根；行号是 2026-12-31 工作树快照（UI 目录有并行改造，行号可能漂移）。标注「推断/未验证」的结论不要当作已证实事实。
 
-> **更新（task-17 及历史投影后续，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。G4 仍未实现（见 §10.4）。
+> **更新（task-17 及历史投影后续 + Round 7 协议修复，2026-12-31，已实施）**：用户拍板「联网搜索、改模型、调思考档位是高频操作，必须实时无感；其余工具继续冻结」；随后又定下「工具调用不包含进上下文」，解决“搜索成功但模型答无法搜索”的上下文污染。现行行为以 **§10** 与 [`docs/LIVE-CONTROLS.md`](LIVE-CONTROLS.md) 为准；§4–§7 中把联网搜索当会话冻结项、建议“新开对话或新分段才能改”的结论仅保留为当时的研究记录。**G4/G5 已代码修复（§10.6）：** OpenAI Chat Completions + thinking + tools 回放历史 `reasoning_content`，历史缺失时整轮禁用工具并提示；Anthropic 同轮工具续写保留 thinking+signature+text+client tool_use 完整顺序。**仍未经真实 API key 实测**。
 
 ## 0. 结论摘要
 
@@ -120,8 +120,8 @@
 | G1 | 部分已修 | **冻结契约未绑定路由/模型/协议**（2026-12-31 后续：联网已改 live，见 §10；图片/记忆仍按快照，模型/协议切换不重算其契约）。快照保存 `providerId/modelId/apiStyleId`，但全仓库检索只在序列化/测试里出现，运行期门控只读 `enabledToolIds`；协议、模型、端点、思考强度均可中途改。模型切换还会改 API style（官方 DeepSeek↔第三方/Responses）与搜索路由。 | 快照字段：`AgentSession.kt:38-45`；门控只读 `allows`：`ChatViewModelPartsStream.kt:145-146`、`ChatViewModelPartsContextStats.kt:66-67,332-333`；`apiStyle` 随当前配置：`ChatViewModel.kt:322-326`；模型切换直接改 profile 设置：`ChatViewModelPartsSettings.kt:253-265`；模型行无确认：`InputPanelsParts1.kt:247-254`。影响：同一会话的工具声明/系统提示/缓存前缀可在「已冻结」状态下改变；快照声称可联网但新路由不支持、或快照禁止联网但新路由是自动搜索模型时，UI/行为不一致。 |
 | G2 | 高 | **Anthropic 通道把工具说明拼进 `system`**，且随本轮工具集变化：声明了 `deepseek_web_search` 才追加搜索说明，声明了 `generate_image` 才追加生图说明。与非图片轮相比，图片轮既有工具表变化又有 system 头部变化；follow-up 只移除搜索说明，生图说明在生图工具撤回后仍留在 system。与「system 只放稳定内容」的设计注释相矛盾。 | `crates/chat-runtime/src/anthropic_request.rs:172-197,199-232,254-270,420-436`；对比 `ChatApi.kt:132-145` 的设计注释。影响：官方默认通道（DeepSeek 官方→Anthropic）在图片意图/搜索开关变化时整段缓存前缀失配；「新建对话后一切稳定」并不成立。 |
 | G3 | 高 | **图片工具按单轮意图暴露，导致工具表逐轮变化**：`imageToolEnabled` 由 `imageGenerationIntent(question, ...)` 决定；官方 Flash 在图片轮还会把搜索路由从 `FLASH_NATIVE` 切到 `FLASH_BRIDGE`；`generate_image` 仅在图片轮声明。官方文档称修改顶层非延迟工具会改前导提示、可能使缓存失配。 | `TurnToolPolicy.kt:132-146`；`crates/chat-runtime/src/search_route.rs:76-103`；`net/WebToolLoopParts1.kt:43-58`（`imageOffered`）；`ChatViewModelPartsStreamAttempt.kt:328,484`；`ChatApi.kt:110-115,162-167,174-194`。影响：普通提问与生图提问交替、带 URL/不带 URL 交替、图片工具预算耗尽，都可能打断前缀；具体命中损失需用现有 `cacheHitRatio` 实测。 |
-| G4 | 高 | **OpenAI 兼容通道跨轮不回传 `reasoning_content`**。官方要求带 `tools` 时所有历史轮次回传，否则 400；本仓库只在同一轮工具循环的 assistant(tool_calls) 里带 `reasoningContent`，落库历史构造只发 `role+content`。思考档位是 profile 级、可随时改，改完下一轮即带 tools+thinking。 | 官方 [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)；本仓库 `WebToolLoop.kt:207-213`（轮内带）；`ChatViewModelPartsRequest.kt:322-404`（历史不带）；`ChatModels.kt:117-132`；`Entities.kt:151` 注明 reasoning 仅本地展示、构造请求时不回传。影响：官方端点显式选 OpenAI 兼容通道、或网关强制该规则时 400；第三方网关行为不一，**需实测**。 |
-| G5 | 高 | **Anthropic 同一轮工具续写丢失 thinking 块**：官方要求 thinking 模式下继续工具调用保留 assistant 完整 content（thinking + tool_use）；适配器只用 tool_use 重建 assistant 消息，流里捕获的 thinking/signature 没有进入 `AgentModelTurn.blocks`（`contents` 从未写入）。 | 官方 [Anthropic API](https://api-docs.deepseek.com/guides/anthropic_api/)；`WebToolLoop.kt:178-190`；`WebToolLoopParts1.kt:80-84,120-124,305-312`。影响：thinking + 客户端工具（生图工具、客户端搜索、读链桥）时可能触发服务端「恢复失败→400」；官方称可能恢复，**未实测**。 |
+| G4 | 已修（代码/单测；真实 key 未实测） | **OpenAI 兼容通道跨轮回传 `reasoning_content`**。带 `tools` + thinking 的 Chat Completions 请求现在：① 历史 assistant 从**自有非 inherited 思考块**（timeline）或 `reasoning` 字段提取 reasoning_content；② 若任一实际发送的 assistant 缺少可回放 reasoning（旧数据/只带编辑沿用链/不完整历史），本轮**禁用全部工具**并用 banner 说明，不冒险发半套历史；③ 非 thinking、无工具、Responses/Anthropic 路径不发送该字段，保持旧字节。半轮内的 tool loop 仍由 `ChatCompletionsAgentAdapter` 带 reasoning。 | 官方 [Anthropic 兼容说明-工具结果](https://api-docs.deepseek.com/guides/anthropic_api/)（同轮完整 content）与 [Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)；实现见 §10.6、`OpenAiReplay.kt`、`ChatViewModelPartsRequest.kt`、`ChatViewModelPartsStreamAttempt.kt`。**未用真实 API key 对 400 场景实测**。 |
+| G5 | 已修（代码/单测；真实 key 未实测） | **Anthropic 同一轮工具续写保留完整 assistant content**：`agentLoop` 现在按流式块序号组装 thinking（含 signature）、text、客户端 `tool_use`；`AnthropicAgentAdapter` 用完整块数组发 assistant 消息，后接配对的 user `tool_result`。服务端 web 工具块（`server_tool_use`/搜索结果）按 DeepSeek Web Tools 多轮语义不回放。 | 官方 [Anthropic API · Returning tool results](https://api-docs.deepseek.com/guides/anthropic_api/)；实现见 §10.6、`WebToolLoopParts1.kt`、`WebToolLoop.kt`。**未用真实 API key 实测**。 |
 | G6 | 已修 | **官方 Flash 扩展路径曾回放历史思考并让思考开关改变历史前缀**。后续历史投影改为纯正文后，历史 thinking 不再回传，思考档位不再改变历史；当前轮续写 `prefix` 仍保留本轮 thinking。 | `crates/chat-runtime/src/anthropic_request.rs`（history 只留 text；prefix 保留 thinking）；见 §10.5；官方 [Web Tools](https://api-docs.deepseek.com/guides/web_tools/)、[chat-demo reply.ts](https://github.com/deepseek-ai/chat-demo/blob/main/src/services/chat/reply.ts)。 |
 | G7 | 已按决策处理 | **思考档位可中途修改但无「下一条生效」提示**：滑块直接 `updateSettings` → 写 profile 级设置；本轮的 `options` 在 `startStream` 已快照，所以运行中改只影响下一轮；UI 未说明。用户明确要“无感”，运行中改档下一轮生效属预期行为，故不加提示（§10）。 | `InputPanelsParts1.kt:183-198`；`ChatViewModelPartsSettings.kt:253-265`；`ChatViewModelPartsStream.kt:152`；文案只有「档位越高越慢越贵」(`res/values/strings.xml:677`)。影响：用户以为立即生效；与（legacy 会话）联网开关「吐正文前可重发」的语义也不一致。 |
 | G8 | 高 | **跨对话记忆的三重门控与 UI 不一致**：检索同时要求（快照允许 `cross_chat_memory`）∧（当前全局 `crossChatMemory`）∧（当前会话 `memoryEnabled`）。面板只在全局开时显示会话开关；若快照冻结为「否」（创建时全局关），之后全局打开且会话开关也开，检索仍被快照拒绝；若快照为「是」但全局关，同样不检索。 | `ChatViewModelPartsStreamAttempt.kt:319-322`；`ChatViewModelPartsAttachments.kt:202-207`；`ChatViewModel.kt:189-191`；`ChatScreen.kt:2080-2082`；`ChatDao.kt:51-52`。影响：用户拨动开关却无效；跨会话记忆的「会话级」语义混乱。 |
@@ -252,8 +252,8 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 ## 8. 未验证项与限制
 
 - **代码行号**：基于 2026-12-31 工作树；`ChatScreen.kt`、`InputPanels*`、`GptToolPanel.kt`、`ChatModels.kt`、`ContextStats*` 等正在被并行 UI 任务修改，合并后需按符号名重新定位。
-- **G4 实际触发面**：官方文档要求已确认、本仓库不带 `reasoning_content` 已确认；但官方 DeepSeek 默认走 Anthropic 通道，显式选 OpenAI 兼容或第三方网关是否严格 400 **未在本机实测**（本轮不操作设备/网络请求）。
-- **G5 服务端恢复**：DeepSeek 文档称缺 thinking 时可能按 tool_call_id 恢复；实际是否总能恢复、恢复是否影响内容/签名 **未实测**。
+- **G4 实际触发面**：官方文档要求已确认；本仓库现已回放 `reasoning_content` 并在历史缺失时禁用工具 + 提示。官方 DeepSeek 默认走 Anthropic 通道，显式选 OpenAI 兼容或第三方网关是否严格 400 **仍未用真实 key 实测**。
+- **G5 服务端恢复**：本仓库现已保留完整 assistant content（thinking+signature+text+客户端 tool_use）；是否仍会触发服务端恢复、以及真实 key 下行为 **未实测**。
 - **G6 历史思考是否计费/影响缓存**：文档称历史思考不进入后续上下文，本仓库实际仍把它放在 assistant content 中发送；服务端是否忽略、是否计入输入 token/缓存前缀 **未验证**，以实测为准。
 - **G2/G3 缓存损失幅度**：只做规则推导（前导提示/工具变化 → 可能失配），未跑真实长对话 A/B；需按 §6.6 用 `prompt_cache_hit_tokens` 实测后再决定 always-declare 图片工具、`tool_choice` 降级等优化是否值得。
 - **DSH 旧工具回放**：preset 切换后旧工具调用在新 preset 下的实际回放/展示只做了源码与文档核对，未做 UI 实测；`ptc` 是否暴露 `cordis_inspect` 未在 patch 中找到。
@@ -355,9 +355,9 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 ### 10.4 剩余风险与未做项
 
-1. **G4（高，本轮未做，明确保留）**：OpenAI 兼容（Chat Completions）+ `tools` + thinking 时，官方 DeepSeek 要求**所有历史轮次**回传 `reasoning_content`，本仓库跨轮历史仍只发 `role+content`（`ChatViewModelPartsRequest.buildRequestMessagesImpl` 构造 assistant 时不带 reasoning）。本轮没有为 G4 增加“历史缺 reasoning 就禁用 tools”的保护，也没有在官方 DeepSeek OpenAI 兼容 / 第三方网关上实测 400。**默认官方 DeepSeek Anthropic 通道不受影响**；显式把官方 DeepSeek 切到 OpenAI 兼容协议、且同时开启思考 + 工具（现在联网可随时打开，因此更容易触发）时仍可能 400。建议下一轮按 §6.3 第 4 条实现并实测。
+1. **G4（已修，代码/单测；真实 key/网关未实测）**：OpenAI Chat Completions + `tools` + thinking 现在会在历史中回放每个 assistant 的 `reasoning_content`；任一实际发送的 assistant 缺可回放 reasoning 时，本轮工具全部关闭并弹出说明 banner（`openai_tools_disabled_missing_reasoning`），下一轮重新评估。`inherited`（编辑沿用）思考不算可回放 reasoning。实现见 §10.6。**仍需在官方 OpenAI 兼容端点与第三方网关上用真实 key 复测**；默认官方 DeepSeek Anthropic 通道不受影响。
 2. **G6（已修，历史投影）**：lead 随后已实现“历史只保留最终回答正文”（见 §10.5）：`anthropic_request.rs` 的历史循环固定 `assistant_message(message, false, false)`，不再回放历史 thinking/search/签名 `read_link` 工具块；`outgoingToolHistoryTokens` 恒为 0；当前轮 `prefix` / `follow_up` 保持原样。已污染的历史在请求投影时自动清洗，不需要迁移数据库。
-3. **G5（高，既有）**：Anthropic 同轮工具续写缺少 thinking/signature 块；本轮未处理。
+3. **G5（已修，代码/单测；真实 key 未实测）**：Anthropic 同轮工具续写现在保留 thinking + signature、text 与客户端 tool_use 的完整顺序；见 §10.6。仍需真实 key 复测，尤其 thinking + 客户端工具组合。
 4. **缓存/成本（既有 G2/G3 邻域）**：联网开关、模型切换、思考档位改动都会改变 `tools`/模型/尾部参数，下一次请求可能整段前缀未命中（官方缓存 best-effort）。本轮未做长对话 `prompt_cache_hit_tokens` A/B 实测；用户接受“下一条立即生效”的代价，但费用/首 token 影响应继续观测。
 5. **`web_search` 快照位成为历史字段**：新会话仍按创建时状态写入 `enabledToolIds` 的 `web_search`；旧读取方若仍用 `allows(TOOL_WEB_SEARCH)` 做门控会误拦——本仓库已 grep 清除所有生产调用；后续如做快照 v2 建议将其改名为 provenance 字段或移除门控语义。
 6. **自动搜索**：自动搜索模型恒开、开关不可拨（沿用现有路由语义）；切到自动搜索模型后无法手动关闭联网，属于预期产品行为而非本轮回归。
@@ -393,3 +393,44 @@ TurnToolSnapshot {                   // 每次用户发送一行；重试/多步
 
 - Rust：`cargo test -p chat-runtime anthropic` 29 passed（新增 `history_projection_sends_only_final_text_without_thinking_or_tool_blocks`、`prefix_keeps_current_turn_thinking_and_signed_read_link_blocks`，更新 outgoing token 用例）；`request_ordering` 5 passed（新增 `context_excluded_rows_never_enter_history_or_model_switch_source`）；`compaction_plan` 8 passed（候选排除 `contextExcluded`）。
 - Kotlin：`SearchConsistencyTest`、`RequestOrderingTest`、`ContextCompactionTest`、`ContextUsageTest`、`AnthropicRequestBuilderTest` 定向运行通过（含历史纯正文、signed `read_link` 仅续写保留、守卫提示识别与排除、tool history token 为 0）。
+
+### 10.6 协议修复：G4 历史 reasoning 回放 + G5 同轮完整 Anthropic content（Round 7）
+
+> 触发：`完成所有任务为ios平台移植打好基础` Round 7。iOS 工具循环若要可用，G4/G5 是最后两项已知协议阻断；本轮先修代码并用 JVM 单测锁定，真实 API key 场景仍待 Mac/真机验收。
+
+**官方依据（2026-12-31 重新核对）**
+
+- [DeepSeek Anthropic API · Returning tool results](https://api-docs.deepseek.com/guides/anthropic_api/)：「When continuing tool calls in thinking mode, preserve and pass back the assistant's complete `content` array, including `thinking` and tool-use blocks. If thinking content is omitted, the service may recover it using the tool-call IDs; if recovery is required but fails, the request returns a `400` error. Do not rely on automatic recovery.」
+- [DeepSeek Anthropic API · Tool Fields / Message Fields](https://api-docs.deepseek.com/guides/anthropic_api/)：`thinking`、`tool_use`、`tool_result` 均受支持；`search_result` 不支持；`server_tool_use` / `web_search_tool_result` / `web_fetch_tool_result` 仅用于服务端 web 工具流程。
+- 多轮历史仍遵循 §10.5 的约定：跨轮只回放最终回答文本（不再把旧 tool_use/tool_result 塞回历史）；G4 回放的只是 OpenAI 兼容通道在 thinking+工具下要求的 `reasoning_content` 字段，**不是**工具调用轨迹。
+
+**G4 实现（OpenAI Chat Completions + thinking + tools）**
+
+| 位置 | 行为 |
+| --- | --- |
+| `ui/chat/OpenAiReplay.kt`（新，纯函数） | `replayableAssistantReasoning(message)`：仅 assistant；优先拼接 `timeline` 中**非 inherited** 的 `ReplyBlock.Thinking`；没有自有思考块且存在 inherited 块 → `null`（编辑沿用链不回放）；否则退回持久化 `reasoning` 字段（空串视为缺失）。`outgoingReasoningByMessageId` 建映射；`openAiToolReplayGuard` 只在 `ApiStyle.OPENAI && thinkingEnabled && toolsWouldBeOffered` 时检查实际发送的 assistant id；任何缺失 → `toolsDisabled`。`AgentRuntimeState.mayOfferTools()` 汇总 web/自动搜索/原生读链/生图工具能力，保守判断。 |
+| `ChatViewModelPartsRequest.kt` | `buildRequestMessagesImpl` 返回 `OutgoingRequest(messages, reasoningByMessageId, sendableAssistantIds)`；按 prompt plan 过滤后的 message id 给 assistant 的 `OutMessageDto.reasoningContent` 赋值。这样 `inherited` 链、被上下文排除的守卫提示、未发送的空消息都不会污染判断。 |
+| `ChatViewModelPartsStreamAttempt.kt` | 请求 start 时算 `g4 = openAiToolReplayGuard(...)`：① 通过且确为「Chat Completions + thinking + 可能发工具」→ 保留 `reasoningContent`；② 否则（无工具/非 thinking/Responses/guard 失败）→ 全部 `copy(reasoningContent = null)`，线上 JSON 因 `ChatApi.defaultJson().explicitNulls=false` 完全省略字段，非工具请求字节与旧版一致；③ guard 失败 → 设置 `host.banner = R.string.openai_tools_disabled_missing_reasoning`，并把 agent loop 的 `runtime` 换成全 false 的 `AgentRuntimeState()`（本轮所有轮次不再声明/执行任何工具），下一轮重新评估历史。 |
+| `res/values*/strings.xml` | 新增 `openai_tools_disabled_missing_reasoning` 中英文说明，复用现有 `BannerBar` 可关闭提示。 |
+
+**G5 实现（Anthropic 同轮工具续写保留完整 content）**
+
+- `WebToolLoopParts1.kt`（`agentLoop`）：在流处理中记录 `thinkingIndices` / `textIndices`（来自 `BlockStart`）以及 `signatures`、`parts`；轮末按「thinking / text / 客户端 tool_use」的流式 index 排序构造 `contents: Map<Int, JsonObject>`，作为 `AgentModelTurn.blocks` 交给适配器：
+  - thinking：`{type:thinking, thinking:<拼接后的文本>, signature:<拼接后的 signature>}`（空白文本跳过）；
+  - text：`{type:text, text:<BlockStart+TextDelta>}`（空白跳过）；
+  - tool_use：`{type:tool_use, id, name, input}`（`input` 从流式参数 JSON 解析，坏 JSON 退化为 `{}`，与旧适配器一致）。
+- `WebToolLoop.kt`（`AnthropicAgentAdapter.appendToolTurn`）：assistant 消息的 content 直接取 `turn.blocks` 按 index 排序后的完整数组（只有手工构造且 `blocks` 为空时才回退到 tool_use-only 重建）；随后追加配对的 user `tool_result` 数组。`ChatCompletionsAgentAdapter` / `ResponsesAgentAdapter` 不使用 `blocks`，行为不变。
+- 不发服务端 web 块（`server_tool_use` / `web_search_tool_result` / `web_fetch_tool_result`）到下一轮：DeepSeek Web Tools 多轮语义不要求回放；且 `ReplyBlock.SearchResult` 不含原始完整 wire 结构，重建有失真风险。若真实 key 测试显示某些组合需要它们，再单独设计保留原始块 JSON 的扩展。
+
+**测试（本轮）**
+
+- `OpenAiReplayTest`（7 项）：自有 thinking 拼接；inherited/混合链排除与回退；user/空 reasoning 返回 null；映射只含 assistant；guard 仅在 OPENAI+thinking+工具+缺失时触发（Responses/Anthropic/无工具/无历史不触发）；仅检查实际 sendable 的 assistant id；`mayOfferTools` 各能力组合；`ChatApi.defaultJson()` 下 `reasoning_content` 存在时带引号字段、为 null 时完全省略。
+- `AgentLoopResilienceTest.anthropicToolLoopReplaysCompleteAssistantContentInStreamOrder`：模拟 Anthropic 流（thinking delta + signature delta + text delta + client tool call），断言第二次请求的 assistant content 顺序为 `thinking → text → tool_use`，thinking 文本/`signature` 正确，tool_use id/name/input 正确，user 的 `tool_result.tool_use_id` 配对。
+- 全量 JVM 结果见 [ARCHITECTURE.md](ARCHITECTURE.md) §6；设备回归（22 套）见同一节。
+
+**剩余风险（诚实保留）**
+
+1. **未用真实 API key 实测**：官方 DeepSeek OpenAI 兼容端点、第三方网关、Anthropic 客户端工具 + thinking 组合均未跑真网；本轮只按官方文档 + 单测验证。尤其要实测：① 带历史 reasoning 的 OpenAI Chat Completions 多轮是否 200；② 历史缺失时本轮禁工具 + banner 后是否仍正常回答；③ thinking + 客户端工具同轮续写是否不再 400。
+2. **旧数据/编辑链的代价**：历史中只要有任一实际发送的 assistant 缺少可回放 reasoning，OpenAI+thinking 工具就会整轮禁用并提示；这比冒险发半套历史安全，但用户可能看到「联网暂不可用」。下一轮重新评估，若缺失持续存在则需对历史做修复/清理策略（不在本轮）。
+3. **当前轮工具循环内**：`ChatCompletionsAgentAdapter` 仅在某轮 `turn.reasoning` 非空时带 `reasoning_content`；若服务端在 thinking+tools 下返回空 reasoning，下一轮可能仍触发 400。可在后续把「当前轮 reasoning 为空则用空串补齐」纳入真实 key 测试后再定，以免影响非 thinking 网关。
+4. **G5 服务端块**：当前仅保证 thinking/text/客户端工具块；服务端 web 检索/读链块在跨轮仍按 §10.5 只留正文。若官方端点在同轮同时返回服务端工具块 + 客户端工具并要求完整回放，需进一步保留原始块 JSON。

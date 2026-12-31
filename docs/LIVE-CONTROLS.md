@@ -37,7 +37,7 @@
 
 ## 5. 剩余风险（与本轮改动相关的已知项）
 
-- **G4：OpenAI 兼容通道 + thinking + tools 的历史 `reasoning_content`**。官方 DeepSeek 的 Chat Completions 在请求带 `tools` 且开启 thinking 时要求所有历史轮次回传 `reasoning_content`，本仓库跨轮历史仍未回放；本轮未实现。默认官方 Anthropic 通道不受影响；显式选择 OpenAI 兼容协议（尤其官方 DeepSeek OpenAI 兼容）并同时开启思考与工具（含联网）时仍可能 400，需实测。详见 `docs/TOOLS-CONTEXT.md`。
+- **G4（已代码修复，真实 key 未实测）：OpenAI 兼容通道 + thinking + tools 的历史 `reasoning_content`**。官方 DeepSeek 的 Chat Completions 在请求带 `tools` 且开启 thinking 时要求所有历史轮次回传 `reasoning_content`。现在 Chat Completions 历史会回放可用的 reasoning；任一实际发送的 assistant 缺失可回放 reasoning 时，本轮禁用全部工具并用 banner 说明，下一轮重新评估。详见 `docs/TOOLS-CONTEXT.md` §10.6；默认官方 Anthropic 通道不受影响。**仍需用真实 API key 实测官方 OpenAI 兼容与第三方网关。**
 - **已污染历史中的正文**：历史投影能自动去除工具块与守卫提示，但不会改写更早的模型正文；若模型已被旧回答带偏，用「重新生成 / 编辑重发 / 从该条新建分支」或新开对话重建上下文（旧摘要若已被污染也需重建）。
 - **缓存/首 token 成本**：联网开关与模型切换会改变工具声明/模型，下一次请求的前缀可能整体未命中（官方缓存为 best-effort）；这是“下一条立即生效”的固有代价，未在本轮做长对话缓存 A/B 实测。
 - **自动搜索**：自动搜索模型恒开、不可关；这是现有路由语义，不属于可拨开关。

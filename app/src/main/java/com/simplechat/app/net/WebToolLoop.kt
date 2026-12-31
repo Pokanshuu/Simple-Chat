@@ -132,17 +132,35 @@ internal interface AgentModelAdapter {
 
 internal object AnthropicAgentAdapter : AgentModelAdapter {
     override fun appendToolTurn(history: WebToolHistory, turn: AgentModelTurn) {
-        turn.calls.forEach { (i, call) -> turn.blocks[i] = buildJsonObject {
-            put("type", "tool_use"); put("id", call.id); put("name", call.name)
-            put("input", runCatching { Json.parseToJsonElement(call.args.toString()).jsonObject }
-                .getOrElse { JsonObject(emptyMap()) })
-        } }
-        history.messages += AnthropicMessageParam("assistant", JsonArray(turn.blocks.values.toList()))
+        /*
+         * Anthropic requires the assistant's complete content array when continuing
+         * tool calls in thinking mode: thinking blocks (with their signature), text
+         * blocks and client tool_use blocks, in the original stream order. The agent
+         * loop now fills `blocks` from the same stream; only fall back to rebuilding
+         * tool_use-only content for callers that construct an AgentModelTurn by hand.
+         */
+        val blocks = if (turn.blocks.isNotEmpty()) {
+            turn.blocks.toSortedMap().values.toList()
+        } else {
+            turn.calls.toSortedMap().values.map { call ->
+                anthropicToolUseBlock(call)
+            }
+        }
+        history.messages += AnthropicMessageParam("assistant", JsonArray(blocks))
         history.messages += AnthropicMessageParam("user", JsonArray(turn.calls.map { (i, call) -> buildJsonObject {
             put("type", "tool_result"); put("tool_use_id", call.id); put("content", turn.results.getValue(i).message)
             if (turn.results.getValue(i).status !in setOf(AgentToolStatus.SUCCESS, AgentToolStatus.EMPTY)) put("is_error", true)
         } }))
     }
+}
+
+/** Anthropic client `tool_use` block rebuilt from the streamed call arguments. */
+internal fun anthropicToolUseBlock(call: AgentToolCallWire): JsonObject = buildJsonObject {
+    put("type", "tool_use")
+    put("id", call.id)
+    put("name", call.name)
+    put("input", runCatching { Json.parseToJsonElement(call.args.toString()).jsonObject }
+        .getOrElse { JsonObject(emptyMap()) })
 }
 
 

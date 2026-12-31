@@ -1,24 +1,24 @@
 # 文件行数台账（>500 行）
 
-- 更新：2026-12-31（PENDING 0 收尾批次 + 居中缩小/加号面板修正后重测）。
+- 更新：2026-12-31（Round 7：G4/G5 修复 + 侧滑遮罩/上下带背景修正后重测）。
 - 口径：`app/src/main/java` 的 `.kt`；per-file 行数 = 文件总行数，全局行数 = 非空行。UniFFI 生成绑定不计入手写 500 行门槛。
-- 实测：Kotlin main **483 文件 / 95,954 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
+- 实测：Kotlin main **484 文件 / 96,258 行（非空）**；**10 个文件 >500 行（其中 2 个 >1000 行）**。
 
 | 行数 | 文件 |
 | ---: | --- |
-| 2315 | `app/src/main/java/com/simplechat/app/ui/chat/ChatScreen.kt` |
-| 1138 | `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt` |
+| 2344 | `app/src/main/java/com/simplechat/app/ui/chat/ChatScreen.kt` |
+| 1224 | `app/src/main/java/com/simplechat/app/ui/chat/RevealScaffold.kt` |
 | 876 | `app/src/main/java/com/simplechat/app/ui/RootScreen.kt` |
 | 787 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModel.kt` |
 | 669 | `app/src/main/java/com/simplechat/app/ui/chat/InputBar.kt` |
+| 618 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModelPartsStreamAttempt.kt` |
 | 594 | `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts1.kt` |
-| 577 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModelPartsStreamAttempt.kt` |
+| 589 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModelPartsRequest.kt` |
 | 576 | `app/src/main/java/com/simplechat/app/ui/history/HistoryDrawer.kt` |
 | 572 | `app/src/main/java/com/simplechat/app/ui/settings/SettingsScreenParts8.kt` |
-| 570 | `app/src/main/java/com/simplechat/app/ui/chat/ChatViewModelPartsRequest.kt` |
 
 - `ChatScreen.kt`、`RevealScaffold.kt` 两个 >1000 行文件；`RevealScaffold.kt` 因平板大纲覆盖层、缩放/阻尼/回弹等手势改造超过 1000 行。
-- `HistoryDrawer.kt`、`ChatViewModelPartsRequest.kt` 本轮进入 >500 行；`ChatViewModelPartsStreamAttempt.kt` 因 P1-2 错误/预算委托缩到 577 行；后续可选择继续拆分（不阻塞功能/iOS）。
+- Round 7 新增 `OpenAiReplay.kt`（88 行）与 `OpenAiReplayTest.kt`（178 行，测试不计入 main 统计）；`ChatViewModelPartsRequest.kt`（589）与 `ChatViewModelPartsStreamAttempt.kt`（618）因 G4 回放/守卫接线仍在 >500 行列表；`RevealScaffold.kt` 因 band backdrop 与 scrim 增到 1,224 行；后续可选择继续拆分（不阻塞功能/iOS）。
 - `chat-ui`、`android-bridge`、`NativeCore` 已删除；不再有对应行数项。
 
 ## 生成绑定（UniFFI，不计入门槛）

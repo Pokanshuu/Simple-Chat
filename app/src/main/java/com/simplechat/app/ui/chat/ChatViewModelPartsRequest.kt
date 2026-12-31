@@ -403,7 +403,7 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
     research: String, route: StoredSettings, options: ConversationSettings,
     omitAttachmentsAndTools: Boolean, memoryText: String,
     visualFollowUp: Attachment? = null,
-): List<OutMessageDto> {
+): OutgoingRequest {
     skippedNoVision = 0; skippedUnreadable = 0; skippedUnsupportedFiles = 0
     /*
      * 压缩摘要以 system 身份插在最前，并跳过被它覆盖的那些 slot。
@@ -420,6 +420,12 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
         route,
         timeoutMillis = 4_000,
     )
+    /*
+     * G4: carry replayable assistant reasoning through the same filtered history
+     * projection that builds the request. `inherited` (edited-reply) thinking is
+     * excluded by `replayableAssistantReasoning`.
+     */
+    val reasoningByMessageId = outgoingReasoningByMessageId(outgoingMessages)
     val lastUser = outgoingMessages.lastOrNull { it.role == MessageRole.USER }
     val lastUserId = lastUser?.id
     val prepared = outgoingMessages.map { message ->
@@ -462,6 +468,9 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
         )
     )
     val sendablePrepared = prepared.filter { it.first.sendable }
+    val sendableAssistantIds = sendablePrepared
+        .filter { it.first.role == "assistant" }
+        .map { it.first.id }
     val request = mutableListOf<OutMessageDto>()
     promptPlan.systemBlocks.forEach { block ->
         request += OutMessageDto(role = block.role, content = MessageContent.text(block.text))
@@ -480,11 +489,21 @@ internal suspend fun ChatViewModel.buildRequestMessagesImpl(
             } else {
                 userContent(message.text, sendablePrepared[index].second)
             },
+            /*
+             * G4 payload. The caller keeps this field only when the current
+             * Chat Completions request actually sends tools in thinking mode and
+             * every historical assistant turn has reasoning; otherwise it strips it.
+             */
+            reasoningContent = if (message.role == "assistant") reasoningByMessageId[message.id] else null,
         )
     }
 
     if (!promptPlan.hasUser) throw com.simplechat.app.data.AppTextException(R.string.error_no_sendable_messages)
-    return request
+    return OutgoingRequest(
+        messages = request,
+        reasoningByMessageId = reasoningByMessageId,
+        sendableAssistantIds = sendableAssistantIds,
+    )
 }
 
 // ---------------------------------------------------------------------------

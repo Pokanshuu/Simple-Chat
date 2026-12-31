@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -88,16 +89,18 @@ import kotlin.math.tanh
  * 底部板由 [RevealEndCornerBackdrop] 复刻。见 [revealCornerOverhangPx] 的几何证明。
  *
  * 手势动效（用户第 3 项）：
- * - 前景「缩小 + 下沉 + 降透明」：p = clamp(fraction, 0, 1)；
+ * - 前景「居中缩小 + 半透明遮罩」：p = clamp(fraction, 0, 1)；
  *   scaleX = scaleY = 1 − [RevealScaleReduction]·p（1.0 → 0.90）；
- *   alpha = 1 − [RevealAlphaReduction]·p（1.0 → 0.80，由 fraction 逐帧驱动、越界钳制）；
+ *   前景 alpha 恒为 1（不再做不透明变化）；改为在聊天页内叠加黑色半透明遮罩，
+ *   scrimAlpha = [RevealForegroundScrimStrength]·p（0 → 0.20，由 fraction 逐帧
+ *   驱动、越界钳制），只盖前景页、不盖抽屉/underlay；
  *   没有 translationY。缩放原点的 X 取「贴着侧栏的那条边」（START 物理起点 / END
  *   物理终点，RTL 镜像，见 [revealForegroundOriginX]），Y 取**页面中心**（0.5）：
  *   全开时页面向中心收到 90%，上下各留 5%H 的根背景带（左/右仍贴侧栏），形成
  *   「居中缩小」的下沉感，而不是整页向下平移；横向贴边让页面不从侧栏脱开，圆角
  *   缺口仍由补片无缝填充。收起后回到 100%、alpha 1、零位移。
- *   alpha 只作用于前景聊天页这一层（内容 + 壁纸 + hairline/阴影），不影响 underlay
- *   抽屉、系统导航/状态栏图标与输入法窗口。
+ *   遮罩画在前景页内部（内容与壁纸之上、hairline 之下），不影响 underlay 抽屉、
+ *   系统导航/状态栏图标与输入法窗口。
  * - 越界阻尼：fraction 在 [0,1] 内等于手指行程；越过 0/1 时按
  *   overshoot = [RevealOverscrollLimit] · tanh([RevealOverscrollResistance] · excess /
  *   [RevealOverscrollLimit]) 压缩，初始只跟手约 30%，最多越界 8%（[revealRubberBand]）。
@@ -107,11 +110,12 @@ import kotlin.math.tanh
  *   fraction 被精确写成 0 或 1，并同步 dragFraction（[revealRubberBandInverse]），
  *   不会泄漏到下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、
  *   800dp fling、取消手势回到起始状态）。
- * - 居中缩小会在地平线上下各露出 5%H 的根背景带（上下对称，没有整页下移），越界拖开时
+ * - 居中缩小会在地平线上下各露出 5%H 的带（上下对称，没有整页下移），越界拖开时
  *   还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应透过圆角缺口
- *   可见；[revealPoseGeometry] / [revealStripMaskRects] 计算补片落在页面包围盒之外的
- *   条带（顶部带、越界侧缝），并在 underlay 与前景之间用根背景色遮掉，避免壁纸/玻璃
- *   在这些地方露出窄条。底部圆角缺口仍在屏幕底边，由补片（与抽屉底栏渐变一致）填充。
+ *   可见；[revealPoseGeometry] / [revealStripMaskRects] 先算出补片落在页面包围盒之外的
+ *   条带（顶部带、底部带、越界侧缝）并用根背景色遮掉，避免壁纸/玻璃漏出窄条。
+ *   随后 `bandBackdrop` 在页面 x 范围内把顶部/底部两条带重画成聊天页自己的背景/壁纸
+ *   （调用方传入；未传时保留根背景色），这样居中缩小不会在底部/顶部露出侧栏底色。
  *
  * 右侧「对话大纲」（MessageIndex）的默认宽度为 [RevealEndFraction]（0.40）；左侧历史
  * 抽屉仍由 `startFraction` 决定（通常 0.78，搜索展开到 1）。
@@ -187,12 +191,13 @@ internal const val RevealEndFraction = .40f
 internal const val RevealScaleReduction = .10f
 
 /**
- * Foreground opacity drop at a fully revealed drawer: 1 − [RevealAlphaReduction] = 0.80.
- * Applied to the whole foreground layer (chat content + wallpaper + hairline/shadow) and
- * driven directly by the reveal fraction — no separate fade animation, so it tracks the
- * drag 1:1 and saturates with the scale on overscroll.
+ * Black overlay scrim over the chat page at a fully revealed drawer: 20%.
+ * Replaces the old foreground opacity change (alpha used to drop to 0.80). The chat
+ * page keeps alpha = 1; the scrim is a pure function of the reveal fraction, so it
+ * tracks the drag/spring 1:1 and saturates on overscroll. Only the foreground page is
+ * dimmed (the underlay drawer, system bars and IME stay untouched).
  */
-internal const val RevealAlphaReduction = .20f
+internal const val RevealForegroundScrimStrength = .20f
 
 /**
  * Vertical transform origin: the page's **centre** (0.5). Shrinking to 90% keeps the page
@@ -228,12 +233,19 @@ internal fun revealForegroundScale(fraction: Float): Float =
     1f - RevealScaleReduction * revealTransformProgress(fraction)
 
 /**
- * Foreground opacity: 1 at rest → 1 − [RevealAlphaReduction] (0.80) when fully open.
- * A pure function of the same clamped progress as the scale, so the fade is frame-locked
- * to the drag (and to the settle spring) and stays within [0.80, 1] on overscroll.
+ * Foreground alpha: always 1. The current requirement is a **scrim overlay** instead
+ * of changing the page's opacity, so this stays 1 at every fraction and is kept as a
+ * named helper for callers/tests that assert the no-opacity-change rule.
  */
-internal fun revealForegroundAlpha(fraction: Float): Float =
-    1f - RevealAlphaReduction * revealTransformProgress(fraction)
+internal fun revealForegroundAlpha(@Suppress("UNUSED_PARAMETER") fraction: Float): Float = 1f
+
+/**
+ * Overlay scrim alpha: 0 at rest → [RevealForegroundScrimStrength] (0.20) when fully
+ * open. Pure function of the same clamped progress as the scale, so it is frame-locked
+ * to drag/spring and clamps on overscroll.
+ */
+internal fun revealForegroundScrimAlpha(fraction: Float): Float =
+    RevealForegroundScrimStrength * revealTransformProgress(fraction)
 
 /**
  * Horizontal transform origin of the foreground (fraction of page width) for [side].
@@ -396,6 +408,30 @@ internal fun revealStripMaskRects(pose: RevealPoseGeometry, screenHeight: Float)
     return rects
 }
 
+/**
+ * The top/bottom bands between the centered/scaled page and the screen edges, limited
+ * to the page's horizontal span. `bandBackdrop` fills these with the chat page's own
+ * background/wallpaper so a centered shrink never exposes the sidebar/root colour at
+ * the bottom (or top) of the screen. Empty when the page fills the full height or is
+ * horizontally off-screen; side seams are intentionally excluded (they keep the
+ * overlay/backdrop colour used to hide the corner strip).
+ */
+internal fun revealPageBandRects(
+    pose: RevealPoseGeometry,
+    screenWidth: Float,
+    screenHeight: Float,
+): List<Rect> {
+    val left = maxOf(0f, pose.pageLeft)
+    val right = minOf(screenWidth, pose.pageRight)
+    if (right <= left) return emptyList()
+    val top = pose.pageTop.coerceIn(0f, screenHeight)
+    val bottom = pose.pageBottom.coerceIn(0f, screenHeight)
+    val rects = ArrayList<Rect>(2)
+    if (top > 0f) rects += Rect(left, 0f, right, top)
+    if (bottom < screenHeight) rects += Rect(left, bottom, right, screenHeight)
+    return rects
+}
+
 // ── tablet / wide-screen END overlay ────────────────────────────────────────────────
 
 /**
@@ -456,6 +492,8 @@ internal data class RevealPageMotion(
     val fraction: Float,
     val scale: Float,
     val alpha: Float,
+    /** Black scrim opacity painted over the chat page; 0 in overlay/identity mode. */
+    val scrimAlpha: Float = 0f,
 )
 
 internal fun revealPageMotion(side: RevealSide?, fraction: Float, endOverlay: Boolean): RevealPageMotion {
@@ -466,6 +504,7 @@ internal fun revealPageMotion(side: RevealSide?, fraction: Float, endOverlay: Bo
         fraction = active,
         scale = revealForegroundScale(active),
         alpha = revealForegroundAlpha(active),
+        scrimAlpha = revealForegroundScrimAlpha(active),
     )
 }
 
@@ -657,6 +696,13 @@ fun RevealScaffold(
      * the corner outline visible instead of vanishing into the page colour.
      */
     backdropColor: Color = pageColor,
+    /**
+     * Optional painter for the top/bottom bands left by the centered shrink. The host
+     * passes the same page background/wallpaper used inside the chat page; RevealScaffold
+     * clips it to [revealPageBandRects] above the strip mask and below the foreground.
+     * When null, the bands keep [backdropColor].
+     */
+    bandBackdrop: (DrawScope.(Rect) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val sign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
@@ -842,6 +888,43 @@ fun RevealScaffold(
                 }
             })
         }
+        /*
+         * Centered shrink leaves 5%H top/bottom bands. After the strip mask hides any
+         * underlay wallpaper strip, repaint those bands (within the page's horizontal
+         * span) with the chat page's own background/wallpaper so the bottom never
+         * "leaks" the sidebar/root colour. Drawn above the mask and below the
+         * foreground; side seams are deliberately not painted here.
+         */
+        if (bandBackdrop != null && state.side != null && !overlayEndActive) {
+            val paintBands = bandBackdrop
+            Box(Modifier.matchParentSize().drawBehind {
+                val side = state.side ?: return@drawBehind
+                val drawerWidthPx = (size.width * if (side == RevealSide.START) startPart() else endPart())
+                    .roundToInt().toFloat()
+                val pose = revealPoseGeometry(
+                    side = side,
+                    fraction = state.fraction,
+                    screenWidth = size.width,
+                    screenHeight = size.height,
+                    drawerWidthPx = drawerWidthPx,
+                    cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
+                    ltr = sign > 0f,
+                )
+                val bandScrim = revealForegroundScrimAlpha(state.fraction)
+                for (rect in revealPageBandRects(pose, size.width, size.height)) {
+                    paintBands(rect)
+                    // Same scrim as the foreground page so the bands (page wallpaper/
+                    // colour extension) don't stay bright while the page darkens.
+                    if (bandScrim > 0f) {
+                        drawRect(
+                            color = Color.Black.copy(alpha = bandScrim),
+                            topLeft = Offset(rect.left, rect.top),
+                            size = Size(rect.width, rect.height),
+                        )
+                    }
+                }
+            })
+        }
         Box(Modifier.fillMaxSize().graphicsLayer {
             val side = state.side
             // Pure page motion: identity when END is presented as a tablet overlay (or when
@@ -858,10 +941,8 @@ fun RevealScaffold(
             )
             scaleX = motion.scale
             scaleY = motion.scale
-            // Fade the whole chat page with the same clamped progress, frame-locked to
-            // the drag/spring: 100% closed → 80% fully open. Only this foreground layer
-            // is faded; underlays (drawer/outline), system bars and the IME are siblings
-            // or outside this scaffold and stay untouched.
+            // The page itself never changes opacity: the reveal dims the chat page with
+            // a black scrim drawn inside the clipped layer (see drawWithContent below).
             alpha = motion.alpha
             // 0 for the stationary END overlay; otherwise the existing ±travel, using the
             // raw fraction so rubber-band overscroll still moves the page.
@@ -894,6 +975,11 @@ fun RevealScaffold(
             drawContent()
             val motion = revealPageMotion(state.side, state.fraction, endOverlay)
             if (motion.transforms && motion.fraction > 0f) {
+                // Scrim overlay instead of reducing foreground alpha. Inside the clipped
+                // sheet, so it follows the scaled/rounded page and never covers the drawer.
+                if (motion.scrimAlpha > 0f) {
+                    drawRect(Color.Black.copy(alpha = motion.scrimAlpha))
+                }
                 // Drawn inside the clipped sheet so only the inner hairline shows.
                 drawRoundRect(
                     color = sheetRim,

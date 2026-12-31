@@ -79,6 +79,8 @@ internal fun agentLoop(
         val calls = sortedMapOf<Int, AgentToolCallWire>()
         val text = StringBuilder(); val reasoning = StringBuilder()
         val contents = sortedMapOf<Int, JsonObject>()
+        val thinkingIndices = sortedSetOf<Int>()
+        val textIndices = sortedSetOf<Int>()
         val output = sortedMapOf<Int, JsonObject>()
         val parts = mutableMapOf<Int, StringBuilder>()
         val signatures = mutableMapOf<Int, StringBuilder>()
@@ -119,10 +121,14 @@ internal fun agentLoop(
                         is StreamEvent.CitationDelta -> hasCitations = true
                         is StreamEvent.BlockStart -> when (val block = event.block) {
                             is ReplyBlock.Thinking -> {
+                                thinkingIndices += event.index
                                 signatures[event.index] = StringBuilder(block.signature.orEmpty())
                                 parts[event.index] = StringBuilder(block.thinking)
                             }
-                            is ReplyBlock.Text -> parts[event.index] = StringBuilder(block.text)
+                            is ReplyBlock.Text -> {
+                                textIndices += event.index
+                                parts[event.index] = StringBuilder(block.text)
+                            }
                             is ReplyBlock.SearchResult -> {
                                 val outcome = when {
                                     block.failed -> AgentWebOutcome.FAILED
@@ -302,6 +308,33 @@ internal fun agentLoop(
             status = if (allToolsFailed) "all_tools_failed" else "tool_results_available",
             detail = "${results.size} tool result(s)",
         ))
+        /*
+         * G5: preserve the assistant's complete Anthropic content for the next
+         * tool-loop request — thinking (+ signature), text and client tool_use in
+         * stream order. Server-side web blocks are intentionally not replayed here:
+         * DeepSeek's web-tools protocol treats those as within-turn server work;
+         * client tool loops only require thinking/tool_use pairing.
+         */
+        for (index in (thinkingIndices + textIndices + calls.keys).sorted()) {
+            when {
+                index in thinkingIndices -> {
+                    val thinking = parts[index]?.toString().orEmpty()
+                    if (thinking.isNotBlank()) contents[index] = buildJsonObject {
+                        put("type", "thinking")
+                        put("thinking", thinking)
+                        put("signature", signatures[index]?.toString().orEmpty())
+                    }
+                }
+                index in textIndices -> {
+                    val blockText = parts[index]?.toString().orEmpty()
+                    if (blockText.isNotBlank()) contents[index] = buildJsonObject {
+                        put("type", "text")
+                        put("text", blockText)
+                    }
+                }
+                else -> calls[index]?.let { call -> contents[index] = anthropicToolUseBlock(call) }
+            }
+        }
         agentModelAdapter(style).appendToolTurn(history, AgentModelTurn(
             calls = calls,
             results = results,

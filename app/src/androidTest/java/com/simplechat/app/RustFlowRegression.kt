@@ -119,6 +119,10 @@ internal object RustFlowRegression {
             checkNotNull(repo.favoriteMessage(result.id))
             repo.saveDraft(cid,"draft 🦀")
             withContext(Dispatchers.Main) { chat.viewModelScope.cancel() }
+            // Let Room finish cancelling its favorite/flow observers before the test
+            // closes the database; Room deliberately throws if a query is still
+            // awaiting a connection while `close()` runs (observed teardown race).
+            delay(300)
             db.close(); db=AppDatabase.build(ctx,name)
             val reopened=ChatRepository(db,ctx)
             check(reopened.loadActivePath(cid).last().content==reply)
@@ -156,6 +160,7 @@ internal object RustFlowRegression {
         } finally {
             finish.complete(Unit);server.close();responder.cancel()
             withContext(NonCancellable + Dispatchers.Main) { vm?.stop();vm?.viewModelScope?.cancel() }
+            withContext(NonCancellable) { delay(300) }
             scope.cancel();db.close();context.deleteDatabase(name);root.deleteRecursively()
         }
     }
