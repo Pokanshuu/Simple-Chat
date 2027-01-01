@@ -807,12 +807,13 @@ fun RevealScaffold(
     start: (@Composable () -> Unit)? = null,
     end: (@Composable () -> Unit)? = null,
     /**
-     * Full-screen static layer composed behind the START reveal's underlay and
-     * page. The host passes the drawer's own plate (wallpaper source + the same
+     * Full-screen static layer shown behind the START reveal's underlay and page.
+     * The host passes the drawer's own plate (wallpaper source + the same
      * glass/tint + footer fade) so the system-bar bands and overscroll gaps show
-     * the same surface as the drawer for any wallpaper/theme. Composed once but
-     * drawn only while [RevealState.side] is START (checked in the draw phase,
-     * no recomposition per frame). Null keeps the scaffold's plain backdrop.
+     * the same surface as the drawer for any wallpaper/theme. Like main's
+     * `drawerVisible` gate it is composed only while [RevealState.side] is START
+     * (Round 35): while the drawer is closed no hidden wallpaper/Haze source stays
+     * mounted. Null keeps the scaffold's plain backdrop.
      */
     startBackdrop: (@Composable () -> Unit)? = null,
     /**
@@ -962,11 +963,16 @@ fun RevealScaffold(
             }
         },
     ) {
-        if (startBackdrop != null) {
+        /*
+         * Like main's `drawerVisible` gate, only compose the static drawer glass
+         * (wallpaper source + full-screen Haze) while START is actually on screen.
+         * Keeping the Haze source/effect mounted behind a closed drawer made the
+         * whole app feel blurrier/slower; after closing, the backdrop is disposed
+         * and only the pre-composed underlay list stays ready.
+         */
+        if (startBackdrop != null && state.side == RevealSide.START) {
             val backdropContent = startBackdrop
-            Box(Modifier.matchParentSize().drawWithContent {
-                if (state.side == RevealSide.START) drawContent()
-            }) { backdropContent() }
+            Box(Modifier.matchParentSize()) { backdropContent() }
         }
         val endWidth = maxWidth * endPart()
         val paneWidthPx = with(LocalDensity.current) { maxWidth.toPx() }

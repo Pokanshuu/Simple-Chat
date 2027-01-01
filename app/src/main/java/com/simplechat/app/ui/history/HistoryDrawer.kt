@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,11 +95,24 @@ import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.ui.theme.floatingSurface
-import com.simplechat.app.ui.theme.floatingGlassOverBlur
+import com.simplechat.app.ui.theme.floatingGlassBackground
+import com.simplechat.app.ui.theme.recordBackdrop
+import com.simplechat.app.ui.theme.rememberBackdropSource
+import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.sidebarFooterAcrylicActive
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.data.InterfaceControl
 
+
+/**
+ * 抽屉是否正在屏幕上（START reveal 已开始）。底栏按钮的 Haze 源只在该值为 true
+ * 时建立：抽屉预热/关闭时保留 HistoryDrawerContent 的组合，但不再让隐藏的按钮
+ * 持续持有 Haze source/effect（与 main 的 drawerVisible 门控一致）。
+ */
+internal val LocalDrawerFooterBlurActive = compositionLocalOf { true }
+
+/** 无实时模糊能力时，底栏玻璃按钮的近似不透明底色（避免底下文字透出）。 */
+private const val FooterBlurFallbackAlpha = .94f
 
 
 /**
@@ -208,18 +222,31 @@ fun HistoryDrawerContent(
     /*
      * 底栏三个按钮（设置 / 收藏 / 新对话）和输入栏、菜单等悬浮控件走同一套
      * 规则：底色 = footerTint 经「界面 → 高级选项 → 侧边栏底部按钮」行的
-     * 不透明度 / 主题色处理。亚克力不再给按钮单独挂 Haze（移动层里重采样），
-     * 而是用 floatingGlassOverBlur 压一层很薄的底色，让底下已经模糊、着色、
-     * 带噪点的静态抽屉底板透出来——这样按钮真正「吃到」下面的模糊，也把
-     * 移动层里的 Haze 节点去掉。条件不满足时退回原来的实色/普通半透明底色。
+     * 不透明度 / 主题色处理。Round 35 按用户反馈恢复真模糊：按钮以「底下整块
+     * 抽屉内容（底板 + 被淡出的列表行）」为 Haze 源做实时模糊，而不是采样原始
+     * 壁纸或用薄透明层露字；源与按钮同在移动的 underlay 内，相对坐标不随视差
+     * 变化。只有抽屉可见时才建立源/效果，避免隐藏的预热抽屉拖慢全局。
+     * 无实时模糊能力时退回高不透明度底色，保证不会把底下文字透出来。
      */
     val footerSurfaceColor = floatingSurface(footerTint, InterfaceControl.SIDEBAR_FOOTER)
     val footerAcrylicActive = sidebarFooterAcrylicActive()
-    val footerGlass = Modifier.floatingGlassOverBlur(
-        base = footerTint,
-        control = InterfaceControl.SIDEBAR_FOOTER,
-        surface = footerSurfaceColor,
+    val footerSource = rememberBackdropSource(
+        footerAcrylicActive &&
+            LocalDrawerFooterBlurActive.current &&
+            rememberLiveBlurAvailable(),
     )
+    val footerGlass = when {
+        footerSource != null -> Modifier.floatingGlassBackground(
+            base = footerTint,
+            control = InterfaceControl.SIDEBAR_FOOTER,
+            surface = footerSurfaceColor,
+            source = footerSource,
+        )
+        footerAcrylicActive -> Modifier.background(
+            footerSurfaceColor.copy(alpha = maxOf(footerSurfaceColor.alpha, FooterBlurFallbackAlpha)),
+        )
+        else -> Modifier.background(footerTint)
+    }
     /*
      * 与输入栏同一个投影族（shadow.panel：16dp 大范围、5%/8% 淡黑 + 2dp 贴边层）。
      * 顺序必须是 surfaceShadow → clip → 底色：投影挂在形状外侧，先画影子再
@@ -396,7 +423,8 @@ fun HistoryDrawerContent(
 
     Box(modifier.fillMaxSize()) {
         // Capture the whole rendered plate and its rows, never the overlay.
-        Box(Modifier.matchParentSize()) {
+        // 底栏按钮的 Haze 源：包含底板 + 列表内容（不含按钮自身，避免自我模糊）。
+        Box(Modifier.matchParentSize().recordBackdrop(footerSource)) {
             Box(Modifier.matchParentSize(), content = backdrop)
             if (searchOverlay == null) {
                 fadedHistoryBody()

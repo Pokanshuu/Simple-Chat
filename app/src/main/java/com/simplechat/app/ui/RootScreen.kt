@@ -94,6 +94,7 @@ import com.simplechat.app.ui.history.ConversationSearchPage
 import com.simplechat.app.ui.history.FooterActionSize
 import com.simplechat.app.ui.history.FooterGap
 import com.simplechat.app.ui.history.HistoryDrawerContent
+import com.simplechat.app.ui.history.LocalDrawerFooterBlurActive
 import com.simplechat.app.ui.favorites.FavoritesScreen
 import com.simplechat.app.ui.favorites.FavoritesViewModel
 import com.simplechat.app.ui.history.HistoryViewModel
@@ -561,6 +562,7 @@ internal fun ChatRootContent(
         sidebarBlur = sidebarBlur,
         configuration = configuration,
         drawerFraction = { sheetFraction.value },
+        drawerVisible = { reveal.side == RevealSide.START },
         drawer = drawer,
     )
     Box(modifier = Modifier.fillMaxSize()) {
@@ -737,6 +739,7 @@ private fun rememberHistoryRevealLayers(
     sidebarBlur: Boolean,
     configuration: Configuration,
     drawerFraction: () -> Float,
+    drawerVisible: () -> Boolean,
     drawer: @Composable (Boolean, @Composable BoxScope.() -> Unit) -> Unit,
 ): HistoryRevealLayers {
     val colors = LocalChatColors.current
@@ -748,8 +751,8 @@ private fun rememberHistoryRevealLayers(
     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
     val bitmap = rememberWallpaperBitmap(wallpaper)
     val source = rememberBackdropSource(sidebarBlur && bitmap != null)
-    // Footer glass no longer consumes Haze itself; it lets the plate's blur show
-    // through a thin fill, so the plate's phone footer fade must step aside too.
+    // 底部三按钮显示真模糊时，手机端不再在它们背后铺 card 渐变（否则只会透出
+    // 一条不透明卡片色）；源/效果只在抽屉可见时建立（见 LocalDrawerFooterBlurActive）。
     val footerAcrylicActive = sidebarFooterAcrylicActive()
     // 底栏渐变高度与 HistoryDrawerContent.footerFadeHeight 对齐：footerClearance + 28dp；
     // 普通态 = 导航栏 + FooterActionSize + 2*FooterGap，多选态再 +29dp。
@@ -770,7 +773,10 @@ private fun rememberHistoryRevealLayers(
             val contentWidth = (maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp)
             Box(Modifier.align(Alignment.CenterStart).width(contentWidth).fillMaxHeight()) {
                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
-                    CompositionLocalProvider(LocalBackdropSource provides source) {
+                    CompositionLocalProvider(
+                        LocalBackdropSource provides source,
+                        LocalDrawerFooterBlurActive provides drawerVisible(),
+                    ) {
                         // 背景板已由全屏静态 backdrop 提供；这里只画抽屉内容，
                         // 空 backdrop 让 HistoryDrawerContent 自己的背景保持透明。
                         drawer(false) {}
