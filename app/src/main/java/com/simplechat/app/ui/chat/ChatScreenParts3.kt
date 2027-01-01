@@ -30,7 +30,6 @@ import com.simplechat.app.ui.theme.GlassForeground
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
-import com.simplechat.app.ui.theme.sidebarBackground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -254,7 +253,7 @@ internal fun ChatMessageIndexPanel(
         // 对话页是直角”的观感由 RevealScaffold 的裁剪决定）；平板覆盖层模式下，
         // 圆角/投影由 RevealScaffold 包在整块面板外层的 layer 统一处理，这里保持
         // 全尺寸直边即可，不重复切角。
-        Box(Modifier.matchParentSize().floatingGlassBackground(colors.sidebarBackground, InterfaceControl.MESSAGE_INDEX, surface, source = null)
+        Box(Modifier.matchParentSize().floatingGlassBackground(colors.card, InterfaceControl.MESSAGE_INDEX, surface, source = null)
             .statusBarsPadding().navigationBarsPadding()) {
             GlassForeground(InterfaceControl.MESSAGE_INDEX, surface) {
                 MessageIndexContent(entries, listState, messageRows) { entry ->

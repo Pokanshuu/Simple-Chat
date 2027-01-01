@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,14 +92,10 @@ import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.surfaceShadow
-import dev.chrisbanes.haze.HazePerformanceMode
 import com.simplechat.app.ui.theme.LocalChatColors
-import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.GlassForeground
-import com.simplechat.app.ui.theme.LocalFloatingBaseOpacity
 import com.simplechat.app.ui.theme.floatingSurface
 import com.simplechat.app.ui.theme.floatingGlassBackground
-import com.simplechat.app.ui.theme.footerGlassTintAlpha
 import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.rememberBackdropSource
@@ -109,13 +104,6 @@ import com.simplechat.app.ui.theme.sidebarFooterAcrylicActive
 import com.simplechat.app.ui.theme.tokens.AppTheme
 import com.simplechat.app.data.InterfaceControl
 
-
-/**
- * 抽屉是否正在屏幕上（START reveal 已开始）。底栏按钮的 Haze 源只在该值为 true
- * 时建立：抽屉预热/关闭时保留 HistoryDrawerContent 的组合，但不再让隐藏的按钮
- * 持续持有 Haze source/effect（与 main 的 drawerVisible 门控一致）。
- */
-internal val LocalDrawerFooterBlurActive = compositionLocalOf { true }
 
 /** 无实时模糊能力时，底栏玻璃按钮的近似不透明底色（避免底下文字透出）。 */
 private const val FooterBlurFallbackAlpha = .94f
@@ -133,25 +121,6 @@ internal val DrawerInset = Space.Screen
 internal val FooterActionSize = 48.dp
 
 internal val FooterGap = 8.dp
-
-/**
- * 深色模式下底栏按钮底色在 `colors.card` 上混入的白量。
- *
- * 只提亮一档（7%）：与抽屉底色（设置页同款 #151517）拉开层次。默认深色
- * `card`（#1A1A1C）按 Oklab 混白 7% 后约为 #272729，`onSurface`（#E8E8EA）
- * 压在它上面仍有约 12.2:1 的对比度（原卡片上约 14.2:1）。
- */
-internal const val DrawerFooterDarkLift = 0.07f
-
-/**
- * 抽屉底栏按钮（设置 / 收藏胶囊、新对话圆钮）的底色。
- *
- * 浅色沿用卡片白（不做任何偏移）；深色在卡片色里混入少量白，让按钮比
- * 抽屉底色略亮一档，配合投影形成「浮起」的层次。抽成纯函数便于单测。
- */
-internal fun drawerFooterTint(card: Color, dark: Boolean): Color =
-    if (dark) lerp(card, Color.White, DrawerFooterDarkLift) else card
-
 
 /** 块内文字的左边界（搜索框占位符、分组标题、会话标题共用，保证一条竖线对齐）。 */
 internal val DrawerTextInset = Space.Screen + Space.Inline
@@ -218,37 +187,20 @@ fun HistoryDrawerContent(
     search: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalChatColors.current
-    val dark = LocalIsDarkTheme.current
     /*
-     * 底栏按钮底色：浅色 card（白），深色 card 混 7% 白略微提亮。
-     * 普通态胶囊 / 圆钮以它为底色（可再按高级选项叠加不透明度 / 亚克力 /
-     * 主题色），多选态卡片保持实色；切换时底部视觉重量一致。
+     * 与 main 的菜单 / 输入栏 / 回到底部钮同一套浮层规则：
+     *   surfaceShadow → clip(shape) → floatingGlassBackground(base=colors.card,
+     *   control, surface) → border(1dp, colors.outline) → content。
+     * 底色用 colors.card（深色不再额外提亮 7%，也不再把面板底色压成 22% 薄底）。
+     * 底栏按钮的 Haze 源 =「对话框底板 + 未遮罩列表行」：底板垫在源内部且不透明，
+     * 模糊结果才能盖住按钮下方清晰列表；手机窄抽屉不提前淡出，行保持清晰直到
+     * 真正滚到按钮下面，列表视口在按钮下缘截止。源/效果随预热后的抽屉常驻，
+     * 不在拖动第一帧才创建（否则起手要额外组合 Haze，手感会慢半拍）。
      */
-    val footerTint = drawerFooterTint(colors.card, dark)
-    /*
-     * 底栏三个按钮（设置 / 收藏 / 新对话）和输入栏、菜单等悬浮控件走同一套
-     * 规则：底色 = footerTint 经「界面 → 高级选项 → 侧边栏底部按钮」行的
-     * 不透明度 / 主题色处理。Round 36 按用户反馈把按钮的 Haze 源改回「列表行」：
-     * 只采样壁纸会让按钮吃不到列表文字的模糊。手机窄抽屉**不再**给列表加提前
-     * 淡出蒙版——上一版「屏幕行提前淡出、源里保留原文」会让按钮模糊一层屏幕上
-     * 已经消失的文字，自相矛盾。现在行保持完整可见，直到真正滚到按钮下面；
-     * 按钮的 Haze 源由「抽屉底板 + 屏幕上这份未遮罩的列表内容」组成：底板必须
-     * 垫在源内部且不透明，否则模糊结果只有文字、背景透明，盖不住下方那份清晰
-     * 列表（按钮看起来就像没模糊）。底板用与全屏静态底幕相同的 wallpaper 映射
-     * 在 underlay 里再画一份，所以既无接缝，按钮吃的也确实是其下方的真实内容。
-     * 手机窄抽屉的按钮源=本文件内层列表源；宽屏/平板仍用 RootScreen 的整块侧栏
-     * 源（已含底板+列表）并保留原有的底部内容蒙版。仅在抽屉可见时建立/挂载，
-     * 避免隐藏的预热抽屉拖慢全局。
-     * 按钮压在已经着色的底板之上，若再叠完整的 78% 面板底色会变成双重着色，
-     * 空行区域只剩 ~4% 壁纸；因此实时模糊路径的按钮底层用「与面板透明度互补」的
-     * 薄底（默认 22%），空行处仍能透出底板的模糊壁纸，有行处则叠上模糊文字。
-     * 无实时模糊能力/无源时退回高不透明度底色，避免透字。
-     */
+    val footerTint = colors.card
     val footerSurfaceColor = floatingSurface(footerTint, InterfaceControl.SIDEBAR_FOOTER)
     val footerAcrylicActive = sidebarFooterAcrylicActive()
-    val footerLive = footerAcrylicActive &&
-        LocalDrawerFooterBlurActive.current &&
-        rememberLiveBlurAvailable()
+    val footerLive = footerAcrylicActive && rememberLiveBlurAvailable()
     /*
      * 手机窄抽屉：单独录一份「抽屉底板 + 列表行」源，内容不淡出（见下方 scene 结构）。
      * 宽屏/平板：RootScreenParts1 的外层源已经覆盖壁纸+列表，直接沿用。
@@ -259,15 +211,12 @@ fun HistoryDrawerContent(
         footerLive -> LocalBackdropSource.current
         else -> null
     }
-    // 实时模糊按钮压在已着色的底板上，薄底让底板的模糊仍可见；随用户面板不透明度联动。
-    val footerLiveTintAlpha = footerGlassTintAlpha(LocalFloatingBaseOpacity.current)
     val footerGlass = when {
         footerSource != null -> Modifier.floatingGlassBackground(
             base = footerTint,
             control = InterfaceControl.SIDEBAR_FOOTER,
-            surface = footerSurfaceColor.copy(alpha = footerLiveTintAlpha),
+            surface = footerSurfaceColor,
             source = footerSource,
-            performanceMode = HazePerformanceMode.Performance,
         )
         footerAcrylicActive -> Modifier.background(
             footerSurfaceColor.copy(alpha = maxOf(footerSurfaceColor.alpha, FooterBlurFallbackAlpha)),
@@ -275,17 +224,13 @@ fun HistoryDrawerContent(
         else -> Modifier.background(footerTint)
     }
     /*
-     * 与输入栏同一个投影族（shadow.panel：16dp 大范围、5%/8% 淡黑 + 2dp 贴边层）。
-     * 顺序必须是 surfaceShadow → clip → 底色：投影挂在形状外侧，先画影子再
-     * 画按钮底色（实色或玻璃），才不会从按钮内部透出来。投影分别挂在胶囊、圆钮、多选
-     * 卡片上，不挂到整条 Row / Column（否则会连底栏留白一起投影）。
-     *
-     * 底栏的 AnimatedVisibility / Column / Row 都不裁剪绘制，所以影子可以从
-     * 按钮下缘越出 8dp 的 footerGap 落到导航栏区域和渐变层之上（底栏渐变 Box
-     * 在 Column 之前绘制，位于阴影下层）。左右两侧最多约 19dp 的半影，只有
-     * 靠屏幕左缘的胶囊最外侧淡尾会被窗口裁掉。
+     * 与 main 同一投影族：小控件（胶囊 / 圆钮）用 shadow.floating，多选整条卡片
+     * 用 shadow.panel；双层（大范围柔影 + 贴边接触层）由 restored 的 surfaceShadow
+     * 统一绘制。顺序必须是 surfaceShadow → clip → 玻璃 → border → content：
+     * 投影挂在形状外侧，先画影子再画按钮底色，才不会从按钮内部透出来。
      */
-    val footerShadow = AppTheme.tokens.shadow.panel
+    val footerButtonShadow = AppTheme.tokens.shadow.floating
+    val footerPanelShadow = AppTheme.tokens.shadow.panel
     // 会话行长按菜单目标归页面级 RowMenuStateController 所有（单句柄）。
     val rowMenu = remember { RowMenuStateController() }
     DisposableEffect(rowMenu) { onDispose { rowMenu.close() } }
@@ -562,11 +507,12 @@ fun HistoryDrawerContent(
                                 .padding(horizontal = footerInset, vertical = footerGap)
                                 .surfaceShadow(
                                     shape = PillShape,
-                                    spec = footerShadow,
+                                    spec = footerPanelShadow,
                                     opacity = footerTint.alpha,
                                 )
                                 .clip(PillShape)
-                                .background(footerTint),
+                                .background(footerTint)
+                                .border(1.dp, colors.outline, PillShape),
                             actions = listOf(
                                 SelectionAction(
                                     label = stringResource(R.string.action_pin),
@@ -592,17 +538,17 @@ fun HistoryDrawerContent(
                         Row(Modifier.fillMaxWidth().padding(horizontal = footerInset, vertical = footerGap),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
-                            // Mode-owned neutral surface, same as the header actions:
-                            // dark card (lifted by 7% white) + light icon in dark mode,
-                            // white card + dark icon in light mode.
+                            // Standard floating glass chain (same as main menu / input bar):
+                            // shadow outside the shape, then clip → glass → 1dp outline border.
                             Row(Modifier.height(footerSize)
                                 .surfaceShadow(
                                     shape = PillShape,
-                                    spec = footerShadow,
-                                    opacity = footerTint.alpha,
+                                    spec = footerButtonShadow,
+                                    opacity = footerSurfaceColor.alpha,
                                 )
                                 .clip(PillShape)
-                                .then(footerGlass)) {
+                                .then(footerGlass)
+                                .border(1.dp, colors.outline, PillShape)) {
                                 GlassForeground(InterfaceControl.SIDEBAR_FOOTER, footerSurfaceColor) {
                                     DrawerFooterAction(AppIcons.Settings, stringResource(R.string.settings_title), onOpenSettings)
                                     DrawerFooterAction(AppIcons.Star, stringResource(R.string.favorites_title), onOpenFavorites)
@@ -612,11 +558,12 @@ fun HistoryDrawerContent(
                                 Box(Modifier.size(footerSize)
                                     .surfaceShadow(
                                         shape = CircleShape,
-                                        spec = footerShadow,
-                                        opacity = footerTint.alpha,
+                                        spec = footerButtonShadow,
+                                        opacity = footerSurfaceColor.alpha,
                                     )
                                     .clip(CircleShape)
                                     .then(footerGlass)
+                                    .border(1.dp, colors.outline, CircleShape)
                                     .styledClickable(footerTint, onClick = onNewConversation),
                                     contentAlignment = Alignment.Center) {
                                     GlassForeground(InterfaceControl.SIDEBAR_FOOTER, footerSurfaceColor) {

@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -73,15 +72,12 @@ internal fun floatingSurface(base: Color, control: InterfaceControl): Color {
 @Composable
 internal fun floatingPanelSurface(control: InterfaceControl): Color {
     val colors = LocalChatColors.current
-    // Menus sit one surface level above cards in the dark palette. Sidebars
-    // (history drawer / message index) use the subtle secondary surface so
-    // they differ from the chat page without a hard edge; this contrast is also
-    // what keeps the chat page's rounded corners visible when a reveal is
-    // fully expanded.
+    // Same surface family as main: menus sit one level above cards; everything
+    // else (input bar, scroll button, sidebar / message index, footer buttons)
+    // tints from colors.card, then applies the per-control opacity/accent rules.
     val base = when (control) {
         InterfaceControl.MENU -> colors.menuBackground
         InterfaceControl.USER_BUBBLE -> colors.userBubble
-        InterfaceControl.SIDEBAR, InterfaceControl.MESSAGE_INDEX -> colors.sidebarBackground
         else -> colors.card
     }
     return floatingSurface(base, control)
@@ -205,7 +201,7 @@ internal fun MenuBackdropHost(content: @Composable () -> Unit) {
 
 /**
  * 弹出菜单的亚克力表面：有实时模糊源时走 Haze（与 main 同款半径/无噪点）；
- * 无模糊能力时退回静态亚克力（提高底色不透明度保证可读性）。
+ * 无模糊能力 / 无源时退回与 main 相同的静态亚克力底色（surface 原不透明度）。
  * 边框、圆角、投影与 GlassForeground 对比不变。
  */
 @Composable
@@ -217,7 +213,7 @@ internal fun Modifier.menuGlassBackground(base: Color): Modifier {
     val mix = acrylicMixColor(base, strength)
     val recipe = rememberFluentAcrylicRecipe(strength)
     val state = LocalMenuBackdrop.current
-        ?: return acrylicTint(mix, surface.copy(alpha = maxOf(surface.alpha, MenuStaticMinAlpha)))
+        ?: return acrylicTint(mix, surface)
     return this
         .hazeBlur(
             input = HazeInput.Sources(state = state),
@@ -225,8 +221,6 @@ internal fun Modifier.menuGlassBackground(base: Color): Modifier {
         )
         .acrylicTint(mix, surface)
 }
-
-private const val MenuStaticMinAlpha = .97f
 
 /**
  * Tint over a live Haze blur: mix + base surface only.
@@ -252,7 +246,6 @@ internal fun Modifier.floatingGlassBackground(
     surface: Color = floatingPanelSurface(control),
     source: BackdropSource? = LocalBackdropSource.current,
     extendIntoBottomInset: Int = 0,
-    performanceMode: HazePerformanceMode? = null,
 ): Modifier {
     val acrylic = LocalAcrylicEnabled.current
     if (!acrylic || !LocalControlEffects.current.usesAcrylic(control) || surface.alpha == 1f) return background(surface)
@@ -264,7 +257,6 @@ internal fun Modifier.floatingGlassBackground(
         .hazeBlur(
             input = HazeInput.Sources(state = state),
             style = rememberGlassBlurStyle(recipe.blur, recipe.noise),
-            performanceMode = performanceMode,
         )
         .acrylicTint(mix, surface)
 }
@@ -281,17 +273,6 @@ internal fun sidebarFooterAcrylicActive(): Boolean {
         effects.usesAcrylic(InterfaceControl.SIDEBAR_FOOTER) &&
         effects.usesOpacity(InterfaceControl.SIDEBAR_FOOTER) &&
         LocalFloatingBaseOpacity.current < 1f
-}
-
-/**
- * 底栏按钮压在已经着色的抽屉底板上时的薄底不透明度：与用户设置的面板
- * 不透明度互补（78% 面板 → 22% 薄底），夹在 14%..45% 之间。这样按钮里既
- * 能透出底板的模糊壁纸，也能让 Haze 采样到的模糊列表文字透出来，而不会因为
- * 在底板上再叠一层 78% 底色变成"实心胶囊"。
- */
-internal fun footerGlassTintAlpha(panelOpacity: Float): Float {
-    val opacity = if (panelOpacity.isFinite()) panelOpacity.coerceIn(0f, 1f) else 1f
-    return (1f - opacity).coerceIn(.14f, .45f)
 }
 
 private data class FluentAcrylicRecipe(val blur: Dp, val opacity: Float, val noise: Float, val saturation: Float)

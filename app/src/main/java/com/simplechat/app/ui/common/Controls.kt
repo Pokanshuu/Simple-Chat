@@ -109,13 +109,11 @@ val ContainerShape
 
 
 /**
- * 输入栏与输入面板共用的描边强度。
- *
- * 两块容器使用同一个形状和面板投影；全局 outline 直接画上去会显得抢，
- * 统一降到 80% 后展开面板时上下边框观感一致。
+ * 输入栏描边强度：与 main 一致用 60% outline（输入面板用完整 outline）。
+ * 输入栏的描边还会乘 composerReveal 淡入，避免动画期间先闪一圈边。
  */
 
-internal const val InputSurfaceBorderAlpha = 0.80f
+internal const val InputSurfaceBorderAlpha = 0.60f
 
 
 /** 消息气泡：靠近发出侧的一角收紧，给内容一个方向感。 */

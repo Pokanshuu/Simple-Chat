@@ -914,6 +914,13 @@ fun RevealScaffold(
                 var width = 0f
                 var direction = 1f
                 val slop = viewConfiguration.touchSlop
+                /*
+                 * 横向起手阈值比系统 touchSlop 低（约 55%），抓到方向后直接用
+                 * 「按住点以来的总位移」换算 fraction（不再扣掉 slop）。这样手指
+                 * 划过几 dp 抽屉就开始跟手，位置也与手指对齐，而不是永远落后半个 slop。
+                 * 纵向仍用完整 slop 优先判给列表滚动。
+                 */
+                val horizontalSlop = slop * 0.55f
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -930,7 +937,7 @@ fun RevealScaffold(
                         y += delta.y
                         if (picked == null) {
                             if (abs(y) > slop && abs(y) >= abs(x)) break
-                            if (abs(x) <= slop || abs(x) <= abs(y) * 1.15f) continue
+                            if (abs(x) <= horizontalSlop || abs(x) <= abs(y) * 1.15f) continue
                             val choice = initialSide ?: if (x > 0f) RevealSide.START else RevealSide.END
                             if (choice == RevealSide.START && !startAllowed || choice == RevealSide.END && !endAllowed) break
                             width = size.width * if (choice == RevealSide.START) startPartNow else endPart()
@@ -940,7 +947,7 @@ fun RevealScaffold(
                             captured()
                             // Deltas accumulate on the unresisted drag position; the state
                             // applies the rubber band, so overdrag unwinds without hysteresis.
-                            state.drag(choice, state.dragFraction + (x - if (x > 0f) slop else -slop) * direction / width)
+                            state.drag(choice, state.dragFraction + x * direction / width)
                         } else {
                             state.drag(picked, state.dragFraction + delta.x * sign * direction / width)
                         }
@@ -964,15 +971,17 @@ fun RevealScaffold(
         },
     ) {
         /*
-         * Like main's `drawerVisible` gate, only compose the static drawer glass
-         * (wallpaper source + full-screen Haze) while START is actually on screen.
-         * Keeping the Haze source/effect mounted behind a closed drawer made the
-         * whole app feel blurrier/slower; after closing, the backdrop is disposed
-         * and only the pre-composed underlay list stays ready.
+         * The START backdrop is static pre-blurred wallpaper (no Haze), so after
+         * `prepared` we keep it composed and only gate its draw on `side == START`.
+         * Composing it for the first time when the finger starts dragging added a
+         * first-frame hitch (felt as "不跟手"); draw gating keeps the opening
+         * gesture 1:1 without paying for it while the chat page is visible.
          */
-        if (startBackdrop != null && state.side == RevealSide.START) {
+        if (startBackdrop != null && (prepared || state.side == RevealSide.START)) {
             val backdropContent = startBackdrop
-            Box(Modifier.matchParentSize()) { backdropContent() }
+            Box(Modifier.matchParentSize().drawWithContent {
+                if (state.side == RevealSide.START) drawContent()
+            }) { backdropContent() }
         }
         val endWidth = maxWidth * endPart()
         val paneWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
@@ -1032,32 +1041,35 @@ fun RevealScaffold(
          * 底幕是同一表面，因此跳过遮盖（否则会在系统栏区留下根背景色的灰带）。
          * 下面只在绘制阶段读 fraction/side，拖动/回弹不会让 scaffold 重组。
          */
-        if (state.side != null && !overlayEndActive) {
-            Box(Modifier.matchParentSize().drawBehind {
-                val side = state.side ?: return@drawBehind
-                // With the shared START drawer surface painted behind the page
-                // (startBackdrop), the 28dp corner patch is the same drawer
-                // surface as that backdrop — including the footer fade. Masking
-                // it with the root backdrop colour would put a grey seam back
-                // into the system-bar band, so only the END path keeps the mask.
-                if (startBackdrop != null && side == RevealSide.START) return@drawBehind
-                val drawerWidthPx = (size.width * if (side == RevealSide.START) startPart() else endPart())
-                    .roundToInt().toFloat()
-                val pose = revealPoseGeometry(
-                    side = side,
-                    fraction = state.fraction,
-                    screenWidth = size.width,
-                    screenHeight = size.height,
-                    drawerWidthPx = drawerWidthPx,
-                    cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
-                    ltr = sign > 0f,
-                    fitScale = cardFitScale,
-                )
-                for (rect in revealStripMaskRects(pose, size.height)) {
-                    drawRect(backdropColor, Offset(rect.left, rect.top), Size(rect.width, rect.height))
-                }
-            })
-        }
+        /*
+         * 常驻组合、只在绘制阶段读 side/fraction：否则第一次拖动改 side 时会在
+         * 组合阶段重组 scaffold，起手慢半拍。START 有 startBackdrop 时跳过遮盖。
+         */
+        Box(Modifier.matchParentSize().drawBehind {
+            val side = state.side ?: return@drawBehind
+            if (endOverlayNow && side == RevealSide.END) return@drawBehind
+            // With the shared START drawer surface painted behind the page
+            // (startBackdrop), the 28dp corner patch is the same drawer
+            // surface as that backdrop — including the footer fade. Masking
+            // it with the root backdrop colour would put a grey seam back
+            // into the system-bar band, so only the END path keeps the mask.
+            if (startBackdrop != null && side == RevealSide.START) return@drawBehind
+            val drawerWidthPx = (size.width * if (side == RevealSide.START) startPart() else endPart())
+                .roundToInt().toFloat()
+            val pose = revealPoseGeometry(
+                side = side,
+                fraction = state.fraction,
+                screenWidth = size.width,
+                screenHeight = size.height,
+                drawerWidthPx = drawerWidthPx,
+                cornerPx = RevealUnderlayOverhang.roundToPx().toFloat(),
+                ltr = sign > 0f,
+                fitScale = cardFitScale,
+            )
+            for (rect in revealStripMaskRects(pose, size.height)) {
+                drawRect(backdropColor, Offset(rect.left, rect.top), Size(rect.width, rect.height))
+            }
+        })
         /*
          * Compatibility band painter from Round 7–10 (when the page shrank by 10% and
          * left 5%H bands). The final reveal fits the whole page between the system

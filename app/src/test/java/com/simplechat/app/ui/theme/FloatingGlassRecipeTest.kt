@@ -6,8 +6,7 @@ import org.junit.Test
 
 /**
  * Fluent Acrylic 4 元组配方，Round 35 对齐 main：半径按强度在 4..24dp 插值，
- * Haze 关闭额外噪点（noise = 0），深/浅色底色不透明度保持。Round 36 增加底栏
- * 按钮压在底板上时的薄底不透明度规则测试。
+ * Haze 关闭额外噪点（noise = 0），深/浅色底色不透明度保持。
  */
 class FloatingGlassRecipeTest {
 
@@ -47,14 +46,4 @@ class FloatingGlassRecipeTest {
         }
     }
 
-    @Test
-    fun `footer glass tint is complementary to panel opacity and clamped`() {
-        // 默认 78% 面板 → 22% 薄底：按钮里还能看到底板的模糊壁纸和模糊文字。
-        assertEquals(0.22f, footerGlassTintAlpha(0.78f), 0.000001f)
-        assertEquals(0.40f, footerGlassTintAlpha(0.60f), 0.000001f)
-        // 面板很透/很实时不把薄底推到会伤可读性或完全消失的范围。
-        assertEquals(0.45f, footerGlassTintAlpha(0.20f), 0.000001f)
-        assertEquals(0.14f, footerGlassTintAlpha(1f), 0.000001f)
-        assertEquals(0.14f, footerGlassTintAlpha(Float.NaN), 0.000001f)
-    }
 }

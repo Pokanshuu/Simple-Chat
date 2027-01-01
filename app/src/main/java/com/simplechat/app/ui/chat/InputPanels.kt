@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.ui.common.FoldAnimMs
-import com.simplechat.app.ui.common.InputSurfaceBorderAlpha
 import com.simplechat.app.ui.common.MotionDurationMs
 import com.simplechat.app.ui.common.MotionEasing
 import com.simplechat.app.ui.common.surfaceShadow
@@ -173,11 +172,7 @@ fun InputPanel(
                             .clip(shape)
                             // 悬浮玻璃（docs/32 §32.3.3），与输入栏同一个值、同一套下限
                             .floatingGlassBackground(colors.card, InterfaceControl.INPUT_PANEL, surface)
-                            .border(
-                                1.dp,
-                                colors.outline.copy(alpha = colors.outline.alpha * InputSurfaceBorderAlpha),
-                                shape,
-                            )
+                            .border(1.dp, colors.outline, shape)
                             // 高度上限挂在外壳上：切页时由内部 AnimatedContent 的 SizeTransform
                             // 驱动外壳高度（投影随之平滑伸缩），长页在本页的滚动容器里滚动。
                             .heightIn(max = maxHeight),

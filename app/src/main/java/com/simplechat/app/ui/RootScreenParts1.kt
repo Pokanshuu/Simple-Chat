@@ -48,7 +48,6 @@ import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
-import com.simplechat.app.ui.theme.sidebarBackground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -259,9 +258,9 @@ internal fun RootWideSidebarContent(
                 Box(Modifier.matchParentSize()
                     .then(
                         if (bitmap != null) {
-                            Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                            Modifier.background(colors.card.copy(alpha = WideSidebarWallpaperTint))
                         } else {
-                            Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source)
+                            Modifier.floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source)
                         },
                     ))
                 CompositionLocalProvider(LocalBackdropSource provides source) {
@@ -294,9 +293,9 @@ internal fun RootWideSidebarContent(
                     Box(
                         Modifier.matchParentSize().then(
                             if (bitmap != null) {
-                                Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                                Modifier.background(colors.card.copy(alpha = WideSidebarWallpaperTint))
                             } else {
-                                Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, source = source)
+                                Modifier.floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, source = source)
                             },
                         ),
                     )

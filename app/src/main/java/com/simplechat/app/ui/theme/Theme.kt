@@ -131,16 +131,6 @@ data class ChatColors(
 )
 
 
-/**
- * 侧栏（会话历史 / 消息索引）底色：与对话页底色只差轻一档 ——
- * 浅色比白底略深（设置页同款浅灰），深色比近黑底略亮，不抢内容也不突兀。
- * 它同时是抽屉完全展开时对话页圆角缺口里露出的底色：同色会让圆角消失，
- * 所以侧栏与对话页必须保留这层细微差。自定义主题覆盖 settingsBackground 时一并生效。
- */
-
-val ChatColors.sidebarBackground: Color get() = settingsBackground
-
-
 internal val LightChatColors = ChatColors(
     userBubble = UserBubbleLight,
     onUserBubble = TextPrimaryLight,

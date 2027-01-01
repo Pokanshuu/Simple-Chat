@@ -60,7 +60,6 @@ import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.theme.floatingGlassBackground
 import com.simplechat.app.ui.theme.floatingPanelSurface
 import com.simplechat.app.ui.theme.sidebarFooterAcrylicActive
-import com.simplechat.app.ui.theme.sidebarBackground
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
 import com.simplechat.app.ui.theme.LocalWallpaper
@@ -95,7 +94,6 @@ import com.simplechat.app.ui.history.ConversationSearchPage
 import com.simplechat.app.ui.history.FooterActionSize
 import com.simplechat.app.ui.history.FooterGap
 import com.simplechat.app.ui.history.HistoryDrawerContent
-import com.simplechat.app.ui.history.LocalDrawerFooterBlurActive
 import com.simplechat.app.ui.favorites.FavoritesScreen
 import com.simplechat.app.ui.favorites.FavoritesViewModel
 import com.simplechat.app.ui.history.HistoryViewModel
@@ -563,7 +561,6 @@ internal fun ChatRootContent(
         sidebarBlur = sidebarBlur,
         configuration = configuration,
         drawerFraction = { sheetFraction.value },
-        drawerVisible = { reveal.side == RevealSide.START },
         drawer = drawer,
     )
     Box(modifier = Modifier.fillMaxSize()) {
@@ -740,7 +737,6 @@ private fun rememberHistoryRevealLayers(
     sidebarBlur: Boolean,
     configuration: Configuration,
     drawerFraction: () -> Float,
-    drawerVisible: () -> Boolean,
     drawer: @Composable (Boolean, @Composable BoxScope.() -> Unit) -> Unit,
 ): HistoryRevealLayers {
     val colors = LocalChatColors.current
@@ -752,7 +748,7 @@ private fun rememberHistoryRevealLayers(
     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
     val bitmap = rememberWallpaperBitmap(wallpaper)
     // 底部三按钮显示真模糊时，手机端不再在它们背后铺 card 渐变（否则只会透出
-    // 一条不透明卡片色）；源/效果只在抽屉可见时建立（见 LocalDrawerFooterBlurActive）。
+    // 一条不透明卡片色）；底栏 Haze 随预热后的抽屉常驻，起手不再临时组合。
     val footerAcrylicActive = sidebarFooterAcrylicActive()
     // 底栏渐变高度与 HistoryDrawerContent.footerFadeHeight 对齐：footerClearance + 28dp；
     // 普通态 = 导航栏 + FooterActionSize + 2*FooterGap，多选态再 +29dp。
@@ -793,24 +789,22 @@ private fun rememberHistoryRevealLayers(
             val contentWidth = (maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp)
             Box(Modifier.align(Alignment.CenterStart).width(contentWidth).fillMaxHeight()) {
                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
-                    CompositionLocalProvider(
-                        LocalDrawerFooterBlurActive provides drawerVisible(),
-                    ) {
-                        /*
+                    /*
                          * 抽屉内容自己再画一份与全屏静态底幕同坐标的底板，垫在列表
                          * 下面并一起进入底栏按钮的 Haze 源。源必须不透明：否则按钮
                          * 的模糊结果只有文字、背景透明，挡不住下面那份清晰列表文字
                          * （看起来就像按钮没模糊）。这份底板与静态底幕使用同一
-                         * wallpaper 映射（fullWidth/fullHeight），视觉上无接缝。
+                         * wallpaper 映射（整窗 fullWidth/fullHeight，抽屉只是左侧裁片），
+                         * 视觉上无接缝，也不会在右侧缺一条。
                          */
-                        drawer(false) {
+                    drawer(false) {
                             Box(
                                 Modifier.matchParentSize()
                                     .clipToBounds()
                                     .drawBehind {
                                         drawRect(colors.pageBackground)
                                         bitmap?.let {
-                                            val baseWidth = fullWidthPx * drawerFraction().coerceIn(0f, 1f)
+                                            val baseWidth = fullWidthPx
                                             drawSidebarWallpaper(
                                                 it,
                                                 staticBackdropWallpaper,
@@ -821,35 +815,33 @@ private fun rememberHistoryRevealLayers(
                                         }
                                     }
                                     .floatingGlassBackground(
-                                        colors.sidebarBackground,
+                                        colors.card,
                                         InterfaceControl.SIDEBAR,
                                         surface,
                                         source = null,
                                     ),
                             )
-                        }
                     }
-                }
             }
         }
+    }
     }
     val backdrop: @Composable () -> Unit = {
         val tabletWallpaperSidebar = configuration.screenWidthDp >= 600 && bitmap != null
         Box(Modifier.fillMaxSize()) {
-            // 1) 静态预模糊壁纸：沿用按抽屉宽适配的映射并延续到整屏宽度。
+            // 1) 静态预模糊壁纸：按整窗宽度适配，铺满全屏；抽屉内是同一张图的左侧裁片。
             Box(Modifier.matchParentSize().drawBehind {
                 drawRect(colors.pageBackground)
                 bitmap?.let {
-                    val baseWidth = size.width * drawerFraction().coerceIn(0f, 1f)
-                    drawSidebarWallpaper(it, staticBackdropWallpaper, colors.pageBackground, baseWidthPx = baseWidth)
+                    drawSidebarWallpaper(it, staticBackdropWallpaper, colors.pageBackground, baseWidthPx = size.width)
                 }
             })
             // 2) 与抽屉完全相同的表面层：静态亚克力 tint（不再采样 Haze）或平板壁纸 tint。
             Box(Modifier.matchParentSize().then(
                 if (tabletWallpaperSidebar) {
-                    Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
+                    Modifier.background(colors.card.copy(alpha = WideSidebarWallpaperTint))
                 } else {
-                    Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source = null)
+                    Modifier.floatingGlassBackground(colors.card, InterfaceControl.SIDEBAR, surface, source = null)
                 },
             ))
             // 3) 手机窄屏底栏渐变：抽屉内容在自己宽度内已画一份；底幕只补抽屉
