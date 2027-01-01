@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMe
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -137,6 +139,10 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import androidx.compose.foundation.lazy.items
 
+
+/** Long-press menu-open hover tint: one soft wash over content + action bar. */
+private const val MessageHoverAlpha = .08f
+private val MessageHoverCorner = 14.dp
 
 @Composable
 internal fun CompactionBoundaryMarker() {
@@ -276,6 +282,19 @@ internal fun MessageRow(
 
     // 长按落点：菜单跟手从这里弹出，而不是从内容左边缘
     val (pressPosition, pressListener) = rememberPressPosition()
+    /*
+     * 长按菜单打开期间，整行（对话内容 + 操作栏）盖一层很淡的 hover 矩形，
+     * 让用户一眼看出来「菜单属于哪条消息」。以前按下反馈只画在气泡/正文卡片
+     * 上，操作栏不包含在内；这里按用户给出的橙框改成整行圆角矩形，覆盖
+     * 内容、间距和操作栏。用绘制层叠加而不是背景：正文卡片本身有底色，
+     * 背景会被挡住；同时不产生裁剪层，超长消息的命中不受影响。
+     */
+    val hoverAlpha by animateFloatAsState(
+        targetValue = if (menuOpen) 1f else 0f,
+        animationSpec = tween(durationMillis = 120),
+        label = "messageHover",
+    )
+    val hoverTint = MaterialTheme.colorScheme.onSurface
 
     // 菜单作为**插槽**注入内容内部：Popup 以父节点为锚，
     // 落点坐标因此与锚点同坐标系，直接相加即可。
@@ -358,7 +377,20 @@ internal fun MessageRow(
     // Coordinate tracking is needed only after this row enters selection, not during normal scrolling.
     CompositionLocalProvider(com.simplechat.app.ui.markdown.LocalSelectionTextHits provides selectionHits.takeIf { selecting }) {
     SearchHighlightHost(search, onDismissSearch) {
-    Column(modifier = Modifier.fillMaxWidth().then(windowPressListener)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(windowPressListener)
+            .drawWithContent {
+                drawContent()
+                if (hoverAlpha > 0f) {
+                    drawRoundRect(
+                        color = hoverTint.copy(alpha = MessageHoverAlpha * hoverAlpha),
+                        cornerRadius = CornerRadius(MessageHoverCorner.toPx(), MessageHoverCorner.toPx()),
+                    )
+                }
+            },
+    ) {
         when (message.role) {
             MessageRole.USER -> {
                 val userContent: @Composable () -> Unit = {

@@ -8,30 +8,29 @@ import android.os.Build
 import android.os.Bundle
 import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.simplechat.app.data.AppLanguage
 import com.simplechat.app.data.LocaleHelper
 import com.simplechat.app.data.StoredSettings
-import com.simplechat.app.data.WallpaperFiles
 import com.simplechat.app.ui.RootScreen
 import com.simplechat.app.ui.common.LocalUseSimpleCatIcon
 import com.simplechat.app.ui.theme.AccentColor
 import com.simplechat.app.ui.theme.ApplySystemBarAppearance
-import com.simplechat.app.ui.theme.applyInitialSystemBarAppearance
 import com.simplechat.app.ui.theme.LocalAssistantFontFamily
 import com.simplechat.app.ui.theme.LocalUserFontFamily
 import com.simplechat.app.ui.theme.LocalFloatingBaseOpacity
@@ -43,24 +42,12 @@ import com.simplechat.app.data.MaxPanelAccentOpacity
 import com.simplechat.app.ui.theme.LocalWallpaper
 import com.simplechat.app.ui.theme.MenuBackdropHost
 import com.simplechat.app.ui.theme.WallpaperState
-import com.simplechat.app.ui.theme.WallpaperImageCache
 import com.simplechat.app.ui.theme.SimpleChatTheme
 import com.simplechat.app.ui.theme.fontFamilyOf
 import com.simplechat.app.ui.theme.ThemeMode
 import com.simplechat.app.ui.theme.InputStylePreset
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
-
-    /**
-     * False until the first cold-start frame has both the stored settings and the
-     * wallpaper bitmap ready (and RootScreen has drawn a few frames). The splash
-     * screen's keep condition reads this flag; the exit listener then cross-fades
-     * the splash away over [SplashExitFadeMs] so the interface + wallpaper appear
-     * together instead of popping in.
-     */
-    @Volatile
-    private var startupContentReady: Boolean = false
 
     override fun attachBaseContext(newBase: Context) {
         // composable 的 `stringResource` 走这里的 resources，所以语言也得在这包一层。
@@ -72,23 +59,23 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         if (coldStart) {
-            splashScreen.setKeepOnScreenCondition { !startupContentReady }
+            // No keep condition: the system splash exits as soon as the first
+            // frame is ready (fast start, like main). The listener only softens
+            // the hand-off with a short cross-fade over the already-drawn UI.
             splashScreen.setOnExitAnimationListener { provider ->
                 provider.view.animate()
                     .alpha(0f)
                     .setDuration(SplashExitFadeMs)
                     .setInterpolator(DecelerateInterpolator())
-                    .withEndAction { provider.remove() }
+                    .withEndAction {
+                        provider.remove()
+                    }
                     .start()
             }
-        } else {
-            // Rotation / language recreate: do not hold a splash over an already
-            // running UI and skip this fade.
-            startupContentReady = true
         }
-        // 与 ApplySystemBarAppearance 同一套透明样式：一开始就关掉导航栏对比度兜底，
-        // 不在 onCreate 先用 enableEdgeToEdge() 默认 auto 样式打开、再等首帧关掉。
-        applyInitialSystemBarAppearance(this)
+        // 与 main 相同的最轻启动路径；首屏组合后由 ApplySystemBarAppearance 写最终
+        // 透明系统栏样式（早期自定义样式会多写几组 window flag）。
+        enableEdgeToEdge()
 
         // 诊断日志的第一条：从进程启动起算，排查时能看出"这一场"是什么时候开始的
         com.simplechat.app.data.Diagnostics.log(
@@ -103,62 +90,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             RequestNotificationPermission()
 
-            val stored by settingsStore.flow.collectAsStateWithLifecycle(
-                initialValue = null,
-            )
+            // Keep the settings flow collected while the Activity is stopped:
+            // re-subscribing on every START re-reads DataStore and runs the
+            // UniFFI decode again, which made warm starts ~30ms slower than main.
+            val stored by settingsStore.flow.collectAsState(initial = null)
 
             val current = stored
 
             /*
-             * Cold start: keep the system splash until stored settings are ready,
-             * RootScreen is composing, the wallpaper bitmap is in the shared cache
-             * and the first themed frames have drawn. RootScreen composition starts
-             * as soon as settings arrive so it overlaps wallpaper decode instead of
-             * blocking the splash on both. A timeout only exists to avoid being stuck
-             * forever if the settings flow never emits.
+             * Startup: compose immediately (defaults are replaced when settings
+             * arrive under the splash fade) and never hold the splash on
+             * settings/frames/wallpaper. Holding it could keep the splash forever
+             * when there was no custom wallpaper.
              */
-            var launchCompose by remember { mutableStateOf(!coldStart) }
-            var wallpaperWarm by remember { mutableStateOf(!coldStart) }
-            if (coldStart) {
-                LaunchedEffect(current != null) {
-                    if (current != null) launchCompose = true
-                }
-                LaunchedEffect(current?.wallpaperPath) {
-                    if (current == null) return@LaunchedEffect
-                    val path = current.wallpaperPath?.takeIf { it.isNotBlank() }
-                    if (path != null) {
-                        runCatching {
-                            WallpaperImageCache.load(WallpaperFiles.fileOf(this@MainActivity, path))
-                        }
-                    }
-                    wallpaperWarm = true
-                }
-                LaunchedEffect(Unit) {
-                    delay(SplashWaitTimeoutMs)
-                    // Only force the fallback if settings themselves never arrived;
-                    // do not cut short a slow wallpaper preload once RootScreen is
-                    // already composing (that would show the interface before the
-                    // wallpaper and bring the abrupt pop back).
-                    if (stored == null) {
-                        launchCompose = true
-                        wallpaperWarm = true
-                    }
-                }
-                LaunchedEffect(launchCompose, wallpaperWarm) {
-                    if (launchCompose && wallpaperWarm) {
-                        // Let the first themed composition draw its chrome (and let
-                        // rememberWallpaperBitmap read the preloaded cache) before the
-                        // splash starts fading; the fade covers the handoff.
-                        withFrameNanos { }
-                        withFrameNanos { }
-                        delay(LaunchContentSettleMs)
-                        withFrameNanos { }
-                        startupContentReady = true
-                    }
-                }
-            }
-            if (launchCompose) {
-
             // 设置里换了语言：改完缓存整页重建，两个 context（App / Activity）重包一遍。
             // 首帧 `current` 还是 null（异步未到），那不是"语言变了"，不能重建。
             LaunchedEffect(current?.languageId) {
@@ -172,6 +116,15 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(current?.useSimpleCatIcon) {
                 current?.let { updateLauncherIcon(it.useSimpleCatIcon) }
+            }
+
+            if (current == null) {
+                // First frame is only a lightweight placeholder: no theme tokens,
+                // fonts, wallpaper or backdrop host to build before the frame is
+                // committed. The real tree composes as soon as settings arrive,
+                // under the splash cross-fade (same hand-off as main).
+                Box(Modifier.fillMaxSize())
+                return@setContent
             }
 
             val themeMode = runCatching {
@@ -274,7 +227,6 @@ class MainActivity : ComponentActivity() {
                     MenuBackdropHost { RootScreen() }
                 }
             }
-            }
         }
     }
 
@@ -314,12 +266,6 @@ class MainActivity : ComponentActivity() {
 
 /** Duration of the cold-start splash cross-fade. */
 private const val SplashExitFadeMs = 320L
-
-/** Extra settle time after the first themed frame before the splash starts fading. */
-private const val LaunchContentSettleMs = 80L
-
-/** Safety upper bound; never keep the splash forever if settings fail to load. */
-private const val SplashWaitTimeoutMs = 2200L
 
 /**
  * Android 13+ 的「正在生成回复」通知需要运行时权限。

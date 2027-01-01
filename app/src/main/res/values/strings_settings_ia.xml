@@ -15,6 +15,9 @@
     <!-- 通用状态值 -->
     <string name="settings_state_on">已开启</string>
     <string name="settings_state_off">已关闭</string>
+    <!-- 折叠行（高级选项等）的无障碍展开/折叠状态 -->
+    <string name="settings_disclosure_expanded">已展开</string>
+    <string name="settings_disclosure_collapsed">已折叠</string>
 
     <!-- 二级：对话体验 -->
     <string name="settings_group_reply_thinking">回复与思考</string>

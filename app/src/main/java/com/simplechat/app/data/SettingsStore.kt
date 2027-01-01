@@ -5,7 +5,9 @@ import com.simplechat.core.SettingsCore
 import com.simplechat.app.net.ProviderKind
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -24,8 +26,15 @@ class SettingsStore(
     internal val context: Context,
     internal val preferences: DataStore<Preferences> = context.settingsDataStore,
 ) {
-    /** UniFFI settings owner: decode/plan + stored-settings state live in chat-runtime. */
-    internal val settingsCore = SettingsCore(null)
+    /**
+     * UniFFI settings owner: decode/plan + stored-settings state live in chat-runtime.
+     *
+     * Lazily created: constructing [SettingsCore] loads the native library and
+     * verifies every UniFFI checksum, which was a measurable cold-start cost
+     * paid in `Application.onCreate` before any UI existed. The first settings
+     * read now pays it after the first frame, under the splash fade.
+     */
+    internal val settingsCore by lazy { SettingsCore(null) }
 
     val flow: Flow<StoredSettings> = preferences.data.map { prefs ->
         val payload = buildJsonObject {
@@ -36,7 +45,7 @@ class SettingsStore(
         }
         val decoded = settingsCore.decode(payload.toString())
         apiProfileJson.decodeFromString<StoredSettings>(decoded)
-    }
+    }.flowOn(Dispatchers.IO)
 
     suspend fun setProvider(providerId: String, baseUrl: String, modelId: String) = setProviderImpl(providerId, baseUrl, modelId)
     suspend fun setBaseUrl(baseUrl: String) = setBaseUrlImpl(baseUrl)

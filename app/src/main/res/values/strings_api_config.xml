@@ -17,6 +17,6 @@
     <string name="api_flow_summary_output">最大输出 %1$s</string>
     <string name="api_flow_summary_vision">视觉</string>
     <string name="api_flow_summary_thinking">思考</string>
-    <string name="api_flow_advanced">高级设置</string>
+    <string name="api_flow_advanced">高级选项</string>
     <string name="api_flow_pro_search_hint">Pro 需启用独立搜索 API；内置搜索请改用 Flash。</string>
 </resources>

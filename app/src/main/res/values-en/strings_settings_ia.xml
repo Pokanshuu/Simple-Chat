@@ -15,6 +15,9 @@
     <!-- Shared state values -->
     <string name="settings_state_on">On</string>
     <string name="settings_state_off">Off</string>
+    <!-- Accessibility expanded/collapsed state for disclosure rows (e.g. Advanced options) -->
+    <string name="settings_disclosure_expanded">Expanded</string>
+    <string name="settings_disclosure_collapsed">Collapsed</string>
 
     <!-- Level 2: Chat experience -->
     <string name="settings_group_reply_thinking">Replies &amp; reasoning</string>

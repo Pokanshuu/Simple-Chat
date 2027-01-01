@@ -45,6 +45,10 @@ class App : Application() {
         // 把 v1.7 之前留在 DataStore 里的**明文** API Key 就地加密。
         // 一次性动作，放在进程启动时做，不与任何界面竞争。
         CoroutineScope(Dispatchers.IO).launch {
+            // 这两个迁移都会走到 UniFFI 设置核心（首次访问会加载 8.6MB
+            // 原生库并校验全部绑定）。让首帧先画出来，别让冷启动为一次性
+            // 数据迁移买单；延迟到 Splash 淡出之后再跑。
+            kotlinx.coroutines.delay(1500)
             runCatching {
                 container.settingsStore.migrateLegacyApiKey()
                 container.settingsStore.migrateApiProfiles()

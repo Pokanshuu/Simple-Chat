@@ -5,12 +5,11 @@ import com.simplechat.app.R
 /*
  * 平板/宽屏设置浮层的纯导航规则（JVM 单测锁定）。
  *
- * 这里只描述“打开哪一页 / 返回去哪 / 左栏高亮哪一项”，不持有 Compose 状态：
- * 真正的页面切换仍走现有 `SettingsNavController`（SettingsPage / parent 表未改）。
+ * 这里只描述“打开哪一页 / 返回去哪 / 左栏高亮哪一项 / 转场方向”，不持有 Compose 状态：
+ * 真正的页面切换仍走现有 `SettingsNavController`（SettingsPage / parent 表）。
  *
- * 与枚举 parent 表唯一的差异：`MEMORY` 在枚举里 parent=ROOT（手机端历史行为），
- * 但在界面上它从「对话体验」进入，所以浮层里按 CHAT 的子页处理（返回回 CHAT、
- * 左栏高亮 CHAT）；手机 COMPACT 仍走原 parent/返回逻辑，不受影响。
+ * 视觉父级与枚举 parent 完全一致：`MEMORY` 的入口在「对话体验 → 搜索与记忆」，
+ * 其 parent 也就是 CHAT（手机、单栏、双栏共用；不再有 ROOT 特判）。
  */
 
 /** `SettingsScreen` 现有的深链 key（来自 startAtImageApi / startAtApiProfiles）。 */
@@ -37,6 +36,13 @@ internal fun settingsOpenPage(
     mode == SettingsLayoutMode.FLOATING_TWO -> SettingsPage.USAGE
     else -> SettingsPage.ROOT
 }
+
+/**
+ * 页面转场方向：目标页比当前页更深就是前进（新页从右进、旧页向左退），
+ * 否则按返回处理（新页从左进）。`MEMORY` 的 parent 已是 CHAT，因此
+ * `CHAT -> MEMORY` 为前进、`MEMORY -> CHAT` 为后退。
+ */
+internal fun settingsForward(from: SettingsPage, to: SettingsPage): Boolean = to.depth > from.depth
 
 /**
  * `SettingsScreen` 在 `(active, deepLinkKey)` 变化帧里要不要重置当前页；返回 null 表示保留当前页。
@@ -73,15 +79,12 @@ internal fun settingsOpenTargetOnFrame(
 }
 
 /**
- * 浮层里页面的“视觉父级”：返回再去哪一页、左栏高亮哪一项。
- * 除了 `MEMORY` 归到 `CHAT` 之外，完全沿用 [SettingsPage.parent]。
+ * 页面的“视觉父级”：返回再去哪一页、左栏高亮哪一项。
+ * 与 [SettingsPage.parent] 完全一致（保留该函数作为浮层导航的单一读取入口）。
  */
-internal fun settingsVisualParent(page: SettingsPage): SettingsPage? = when (page) {
-    SettingsPage.MEMORY -> SettingsPage.CHAT
-    else -> page.parent
-}
+internal fun settingsVisualParent(page: SettingsPage): SettingsPage? = page.parent
 
-/** 是否一级入口（直接挂在一级目录 ROOT 下面）。`MEMORY` 在视觉上属于 CHAT，不算一级入口。 */
+/** 是否一级入口（直接挂在一级目录 ROOT 下面）。`MEMORY` 属于 CHAT，不算一级入口。 */
 internal fun settingsIsRootLevel(page: SettingsPage): Boolean =
     page != SettingsPage.ROOT && settingsVisualParent(page) == SettingsPage.ROOT
 
@@ -112,8 +115,8 @@ internal data class SettingsBackPlan(
  * 共同规则：深链直接打开的 `IMAGE_API` / `API_PROFILES` 返回关闭浮层（沿用现有
  * `previousPage` 的深链早退，回到聊天页）；`ROOT` 返回关闭浮层。
  *
- * - COMPACT：普通页沿用枚举 parent（`MEMORY → ROOT`，手机现状）。
- * - FLOATING_SINGLE：一级入口返回回一级目录 `ROOT`；子页返回回父页（`MEMORY → CHAT`）。
+ * - COMPACT：普通页沿用枚举 parent（`MEMORY → CHAT`，与显示归属一致）。
+ * - FLOATING_SINGLE：一级入口返回回一级目录 `ROOT`；子页返回回父页。
  * - FLOATING_TWO：一级入口（及其子页回到一级后）再返回关闭浮层；子页返回回父页。
  */
 internal fun settingsBackPlan(

@@ -120,7 +120,7 @@ internal fun ColumnScope.SettingsPageHost(
         val navigation = updateTransition(page, label = "settingsNavigation")
         navigation.AnimatedContent(
             transitionSpec = {
-                screenTransform(forward = targetState.depth > initialState.depth)
+                screenTransform(forward = settingsForward(initialState, targetState))
             },
             modifier = Modifier
                 .widthIn(max = contentMaxWidth)

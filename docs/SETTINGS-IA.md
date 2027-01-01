@@ -2,13 +2,13 @@
 
 > 对应问题 6：「现在的设置界面功能有点多了，交互动线混乱，你帮我重新设计下交互，哪些放一级哪些放二级，怎么安排」。
 > 本文描述设置页的**入口与层级**。API 配置页内部的分步表单由 `docs/API-CONFIG-FLOW.md` 专项说明；本文只负责它在设置里的位置与入口。
-> 改动不涉及设置持久化、状态机、`SettingsPage` 枚举与 `parent` 关系。
+> 改动不涉及设置持久化与状态机。Round 38 仅修正 `SettingsPage.MEMORY` 的 `parent`（`ROOT` → `CHAT`），使返回/转场与它在「对话体验 → 搜索与记忆」的显示归属一致；其余 `SettingsPage` 与 `parent` 关系不变（见 §5）。
 
 ## 1. 结论
 
 设置首页按「我现在想改什么」收成 **4 组、9 行**：连接与数据 → 对话 → 外观与显示 → 关于。
 一级只放主题级入口、一个即时选择（语言）与状态摘要；所有开关、列表与危险操作都下沉到二级页，二级页内再用小节卡片分组。
-导航完全复用现有 `SettingsPage`：**没有新增页面，没有改返回路径**。
+导航完全复用现有 `SettingsPage`：**没有新增页面**（Round 38 仅把 `MEMORY` 的返回从旧的 `ROOT` 改为其实际父页 `CHAT`）。
 用户后续反馈「设置切得有点太细，数据和 API 可以放一块、主题色可以单独一块」后做了两点收敛：① 把最初的「模型与账户」与「数据」并回 **连接与数据**（5 组 → 4 组，行数不变）；② 外观页的 **主题色** 从「主题」卡里拆出，独立成节 + 独立卡片（主题 → 主题色 → 界面 → 字体与壁纸）。
 
 ## 2. 一级：设置首页（4 组 9 行）
@@ -180,7 +180,9 @@
 - **每次打开**：浮层模式的普通入口每次打开都回到本模式默认页（单栏 `ROOT`、双栏 `USAGE`）；本次打开内记住当前页；Activity 重建（换语言）不重置。手机 `COMPACT` 保持“深链变化才跳页、普通重开保留上次页”的既有语义。
 - **深链**：`startAtImageApi → IMAGE_API`、`startAtApiProfiles → API_PROFILES` 在所有模式下仍优先于默认页；深链页返回仍关闭浮层回聊天（沿用现有 `previousPage` 早退）。
 - **左栏**：分组/顺序与根页一致——连接与数据（数据、API 配置、账户余额/用量统计）、对话（对话体验、语音与朗读、预设）、外观与显示（外观、语言行内菜单）、关于（关于）。子页高亮所属一级入口（`TRASH → DATA`、`API_PROFILE → API_PROFILES`、`CHAT` 子页 → `CHAT`、`VOICE_API → VOICE`、`LICENSES/DIAGNOSTICS → ABOUT`）。
-- **`MEMORY`**：枚举 `parent` 仍为 `ROOT`（不改锁定表）；手机保持旧回 `ROOT`，浮层里按从「对话体验」进入的 CHAT 子页处理（返回 `CHAT`、左栏高亮 `CHAT`）。
+- **`MEMORY`**：枚举 `parent = CHAT`（Round 38；入口在「对话体验 → 搜索与记忆」）；手机、单栏浮层、双栏左栏统一按 CHAT 子页处理——返回 `CHAT`、左栏高亮 `CHAT`，进入为前进转场、返回为后退转场。旧的「手机回 `ROOT`、浮层特判 CHAT」已删除。`SettingsNavControllerTest` / `SettingsTabletNavigationTest` 已同步锁定。
+- **可点区域 = 视觉行（Round 38）**：主题编辑器的 `TextSwitch` 行改为整行 `toggleable(role=Switch)`、最小高度 48dp，右侧开关只保留视觉与拖拽手势（`clearAndSetSemantics {}`），不再出现「只有 38×22dp 开关能点、标签是死的」；展开/折叠行补 `stateDescription`（已展开/已折叠），API 与主题编辑器统一文案为「高级选项 / Advanced options」。
+- **服务页返回校验有可见反馈（Round 38）**：`IMAGE_API` / `SEARCH_API` / `FILES_API` 的「返回时自动保存」若被校验拒绝（如启用生图 API 但未选模型 `error_no_model`），页面保持不离开，并在行内错误之外补一条 Toast（`ServiceApiDialog.kt`），不再出现「点返回没反应也没有提示」；截图 `07-03-image-api-error.png`。
 - **不改设置内容**：`SettingsPageHost` 是唯一页面接线（只新增可选 `contentMaxWidth`，手机仍 640dp）；对话框、导入导出、主题编辑器、语言切换、回收站、API 编辑/工具 API、预设、诊断全部复用原实现。新增文案只有 `strings_tablet_settings.xml` 的 `settings_close`（关闭设置 / Close settings）。
 - **壁纸/背景**：浮层模式下设置层透明、聊天层不做视差，整屏 scrim 统一压暗聊天页 + 宽屏侧栏，壁纸连续可见；面板内才用主题表面。手机全屏设置与收藏页的过渡不变。
 - 测试：`SettingsLayoutTest`（断点/几何/scrim）+ `SettingsTabletNavigationTest`（默认页/打开重置/深链/返回策略/左栏高亮与覆盖）为 JVM 纯测试；设备截图与既有窄屏回归由 lead 统一验收。

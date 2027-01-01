@@ -1,5 +1,6 @@
 package com.simplechat.app.ui.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +93,7 @@ internal fun ImageGenApiPage(
     val original = remember { stored.imageGenApi }
     val initial = if (original.enabled) original.copy(nativeResponsesEnabled = false) else original
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val imageApi = remember { ImageGenerationApi() }
     var draft by remember { mutableStateOf(initial) }
     var secret by remember { mutableStateOf("") }
@@ -281,6 +283,10 @@ internal fun ImageGenApiPage(
         LaunchedEffect(form.errorAttempt) {
             withFrameNanos { }
             requester.bringIntoView()
+            // Back may have triggered validation after the page was scrolled
+            // away from the inline note; the Toast guarantees the user sees why
+            // the page did not close.
+            form.error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         }
     }
 }
@@ -314,6 +320,7 @@ private fun ServiceApiForm(
     onBackAction: ((() -> Unit)?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var enabled by remember { mutableStateOf(original.enabled) }
     var base by remember { mutableStateOf(original.baseUrl) }
     var reuse by remember { mutableStateOf(original.reuseChatKey) }
@@ -395,6 +402,7 @@ private fun ServiceApiForm(
         LaunchedEffect(form.errorAttempt) {
             withFrameNanos { }
             errorRequester.bringIntoView()
+            form.error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
         }
     }
 

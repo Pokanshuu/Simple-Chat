@@ -17,6 +17,7 @@
 - 追加 ⑫（2027-01-01 Round 35）：用户反馈「为啥模糊效果这么卡，你看 main 上同样是满血模糊一点都不卡」「长按菜单咋没模糊了」「侧边栏下的按钮也没模糊还把底下文字透出来了」「冷启动时界面和壁纸突然出现、没有过渡」。**对齐 main 的模糊配方**：废弃固定 18dp + Haze 噪点 + 每面 4px 噪点循环 + `HazePerformanceMode.Performance` 的折中；改为半径 `lerp(4, 24, strength)dp`、`noiseFactor(0f)`、默认质量、`needsLiveSurface` 要求面板不透明度 <100%。**恢复实时模糊**：弹窗菜单重新以内容树为 Haze 源（无实时模糊设备才退回 ≥97% 静态可读底色）；底栏三按钮以「底板 + 列表行」为 Haze 源做实时模糊（`LocalDrawerFooterBlurActive` 仅在 `reveal.side == START` 时建源；无实时模糊退回 ≥94% 不透明底色），保留内容淡出蒙版避免露字。**START 底幕门控**：`startBackdrop` 只在 `state.side == START` 时组合（对齐 main 的 `drawerVisible`），关闭后不保留隐藏的全屏 wallpaper source / Haze effect。**冷启动**：`MainActivity` 用系统 Splash 的 `setKeepOnScreenCondition` 等设置到达、RootScreen 开始组合、壁纸缓存完成、首屏画完，再用 `setOnExitAnimationListener` 320ms 交叉淡出 Splash，界面与壁纸一起出现；返回/旋转/语言 recreate 不重复。验证：`artifacts/r46-cold.mp4` / `r46-cold-contact.jpg`（逐帧）、`r46-gfx-menu.txt`（菜单 live Haze 13–16 janky/107–115、p95 34–61ms；旧版 19–27/98–105、p95 73–133ms）、`r46-gfx-drawer.txt`、`r46-gfx-drag-steady.txt`（按住拖动 2 janky/108、p50 34ms、p99 48ms）、`r46-footer-haze-crop.png`（按钮不再露字）、`r46-menu-haze.png`；全量 JVM 241/2699（`r46-jvm-full.log`）。
 - 追加 ⑬（2027-01-01 Round 36）：用户反馈「我们的水波纹看起来是自绘的，尤其是弹出菜单」「按钮直接采样壁纸的 Haze 源，就吃不到文字的模糊了」「侧边栏的背景不用实时模糊吧」「滑动看侧边栏依旧卡顿」「文字提前消失了按钮还能吃到 backdrop」「侧边栏右下角缺一块」「API 配置界面 1/2/3 是啥、为什么按钮套在卡片里」。① **水波纹**：main 构建关闭 Rust 桥接，实际走平台 `clickable` 默认 `LocalIndication`；本分支默认自绘 `SimpleRipple` 造成差异。`simpleRowClick`/`AppButtons` 默认改回平台波纹（`sample = LocalRippleSampler.current`，默认 null），删除默认 `nativeAppRippleSampler`；弹出菜单现在是 Material 圆角块波纹（`artifacts/r48-ripple-platform.jpg`）。② **底栏按钮真·文字模糊**：之前只采样壁纸吃不到文字；改成列表源后又因源背景透明，Haze 的模糊图层盖不住下方清晰列表，看起来像没模糊。最终源 =「抽屉底板 + 未遮罩列表行」：`RootScreen` underlay 按整窗 wallpaper 映射（`LocalWindowInfo.containerSize` + `drawSidebarWallpaper(frameSize=…)`）在源内部不透明地再画一份底板（与静态底幕同坐标，右下角无缝）；屏幕行不再提前淡出，行保持完整清晰直到真正滚到按钮下面才被模糊，列表视口在按钮下缘截止。按钮薄底 `footerGlassTintAlpha`（78%→22%，夹 .14–.45）避免双层着色；底栏 Haze 用 `Performance` 模式、仅 START 可见时挂载。③ **侧栏底板**：背后是静态壁纸，窄抽屉改用 `WallpaperImage.levels` 的预模糊位图（`staticSidebarWallpaperBlur` 按亚克力强度 16–76，并保留用户更高模糊）+ 静态 tint；不再为壁纸跑整屏实时 Haze。手机 Haze 只剩弹窗（内容）与底栏按钮（底板+列表）两处。④ **API 配置页**：去掉 `1 · / 2 · / 3 ·` 编号（中英文），测试连接改为卡片内普通动作行、结果作行副标题（失败红字），不再嵌大胶囊按钮。验证：`r53-drawer.png` / `r53-footer-full-crop.png`（行 14–17 清晰、行 18 在按钮内被模糊、按钮外仍清晰；右下角 `r53-bottomright-crop.png` 无缺块/接缝）、`r48-ripple-platform.jpg`、`r49-apipage2.png` / `r49-apitest-crop.png`；`r53-gfx-drawer.txt`（开合 6–10 janky/97–99、p50 36–38、p95 61–65）、`r53-gfx-drag.txt`（稳定拖动 1–3/118–119、p50 32–34、p95 38–42）；全量 JVM 242/2703（`r53-jvm-full.log`）。
 - 追加 ⑭（2027-01-01 Round 37）：用户要求「再对照 main 的思路看看浮层的模糊、边框、阴影、底色」并明确「我们不需要双层投影，其他的要还原 main 的思路」。逐项对照后：**保持单层投影**（不回 main 的宽影+贴边接触层）；其余对齐 main——`floatingPanelSurface` 回到 `colors.card`（菜单 `menuBackground`、用户气泡 `userBubble`），删除 `sidebarBackground`；底栏按钮底色从 `card` 取（去掉深色 7% 提亮和 22% 薄底），表面不透明度用用户设置（`floatingSurface`），Haze 改回默认质量（去掉底栏 `Performance`）；胶囊/圆钮加 `1dp colors.outline` 描边、阴影用 `shadow.floating`，多选条用 `shadow.panel`，顺序为 `surfaceShadow → clip → glass → border → content`；输入面板边框恢复完整 outline（原 0.8），输入栏描边 0.80→0.60。菜单 `menuGlassBackground` 的无源兜底去掉 97% 下限，改回 main 的 surface 原 alpha。**侧滑跟手**：横向起手阈值改为 0.55×touchSlop（纵向仍完整 slop 优先让给列表滚动），抓到方向后直接用按住点以来的总位移换算 fraction（不再扣 slop），手指与抽屉位移 1:1；START 静态底幕预热后常驻、只在绘制阶段按 `side==START` 绘制（不再第一帧临时组合），底栏 Haze 源/效果随预热抽屉常驻（移除 `LocalDrawerFooterBlurActive` 首帧门控），圆角遮盖层常驻、绘制阶段读 side。慢拖中段 `r56-mid1.png`/`r56-mid2.png`、右滑大纲 `r56-end-mid.png`。保留本分支的「抽屉底板+未遮罩列表行」Haze 源、静态预模糊底幕与列表按钮下缘截止。验证：`r54-drawer.png` / `r54-footer-crop.png` / `r54-pill-zoom.png` / `r54-dark-footer-crop.png`（描边、单层投影、card 底色、模糊）、`r54-menu.png` / `r54-panel.png`（菜单与输入面板链路）；`r54-gfx-drawer.txt` 开合 5–8 janky/105–107、p50 31–36、p95 34–48，`r54-gfx-drag.txt` 稳定拖动 0–1/119、p50 29–30、p95 32–34；全量 JVM 241/2698（`r54-jvm-full.log`）。
+- 追加 ⑮（2027-01-02 Round 38）：用户反馈「关闭侧滑需要拖很多，小幅拖动或轻甩就应该关闭」。`RevealCloseThreshold = .18f`（打开→关闭按从全开的回拉量判断，拉回 18% 即关；关闭→打开仍用 `.25`），`RevealFlingThreshold = 400.dp`（旧 800dp，对齐 main），松手速度仅在方向与目标一致时作为 `initialVelocity` 传入落位弹簧，轻甩更跟手、自然收尾。模拟器验证：打开后回拉 80px 仍保持打开（`r60-close-small.png`），回拉 200px 已关闭（`r60-close-moderate.png`）；`RevealGeometryTest` 更新并通过。同轮另修启动黑屏与冷启动（见 README Round 38）。
 - 平板响应式补充（task-26）：「注意平板下的壁纸是能延伸到侧边栏的，右侧边栏（对话大纲）变为聊天界面不动，在上一级盖上来」。→ 平板/宽屏（窗口 ≥600dp）的 END 大纲改为**覆盖层**，聊天页恒等不动；手机窄屏保留下面的 Reveal 动效。详见 §12。
 
 对应代码与测试：
@@ -112,17 +113,19 @@ raw < 0         : fraction = −(0.08 · tanh(0.30 · (−raw) / 0.08))
 
 ## 4. 松手判定
 
-`revealReleaseOpen(fraction, velocityPxPerSec, flingThresholdPx, released, initialOpen)` 与原实现逐条一致：
+`revealReleaseOpen(fraction, velocityPxPerSec, flingThresholdPx, released, initialOpen)`（Round 38 调整关闭判定）：
 
 1. 未收到 up（手势被取消）：回到起始状态 `initialOpen`；
-2. 速度绝对值 ≥ 800dp 的 fling：按方向开/关；
-3. 否则 `fraction ≥ .25` 开、否则关（`RevealOpenThreshold = .25f`，对越界值饱和后判断：`>1` 开、`<0` 关）。
+2. 速度绝对值 ≥ **400dp/s**（`RevealFlingThreshold = 400.dp`，对齐 main）的 fling：按方向开/关；
+3. 否则按方向分别判断（`revealTransformProgress(fraction)` 饱和到 `[0,1]`）：
+   - 关闭 → 打开：`fraction ≥ .25` 才开（`RevealOpenThreshold = .25f`）；
+   - 打开 → 关闭：按「从全开拉回了多少」判断，`(1 − fraction) ≥ .18` 即关（`RevealCloseThreshold = .18f`；含 `1e-5` 浮点容差），拖到 `fraction ≤ .82` 就关。
 
-`16dp` 边缘让位、`1.15×` 斜向阈值、每帧 `consume()`、`yieldAt`（输入栏/滚动条区域不抢手势）、`canDrag`、`canStart/canEnd`、`onDragCaptured` 均未改。
+因此小幅回拉（约 18% 抽屉宽）或轻甩（≥400dp/s）即可关闭，不再像旧版必须从 `fraction=1` 拖过全局 `.25` 才关。松手速度与目标方向一致时会作为 `initialVelocity` 交给 `settle()` 弹簧（见 §5），轻甩不会在松手点停住。`16dp` 边缘让位、`1.15×` 斜向阈值、横向起手阈值 `0.55×touchSlop`（Round 37；抓到方向后用按住点以来的总位移换算，不再扣 slop）、每帧 `consume()`、`yieldAt`（输入栏/滚动条区域不抢手势）、`canDrag`、`canStart/canEnd`、`onDragCaptured` 均未改。
 
 ## 5. 落位弹簧（Round 34：普通松手不回弹，仅手动越界回弹）
 
-`settle(side, open)`：
+`settle(side, open, initialVelocity = 0f)`：
 
 ```
 manuallyOverscrolled = fraction < 0f || fraction > 1f
@@ -132,6 +135,7 @@ spec = spring(dampingRatio = damping, stiffness = 400f,
 Animatable(fraction).animateTo(
     targetValue = if (open) 1f else 0f,
     animationSpec = spec,
+    initialVelocity = initialVelocity,   // 仅与目标方向一致的松手速度（fraction/秒）
 ) {
     fraction = value                 // 不 clamp：手动越界释放仍允许越过目标再回来
     rawFraction = revealRubberBandInverse(value)
@@ -247,7 +251,7 @@ if (!open) side = null
 - 几何：`revealPoseGeometry` 默认 `fitScale=1` 时保持旧全高断言（START/END/RTL 4 组合 × 11 个 fraction：垂直对称、圆角缺口覆盖、遮罩 = 补片在页面包围盒外的部分、f=1 有两条等高遮罩带）；生产传 `fitScale` + 系统栏偏移后 `pageTop = (1−s)·H/2 + offset`、`pageBottom = H − (1−s)·H/2 + offset`，全开对齐系统栏（`fit scale and centre offset ...` 用例）。
 - 大纲宽度：`.40`、比 `.36` 宽 `0.04W`、END 几何使用新宽度、START 抽屉宽度不变。
 - 橡皮筋：区间内恒等、越界初始 ~30%、上限 8%、连续单调、逆函数往返（含饱和尾部 round-trip）、`dragFraction` 无粘滞。
-- 释放规则：`.25` 阈值、fling（≥800dp 按方向）、取消手势回到起始、越界 release。
+- 释放规则：打开 `.25` 阈值、关闭 `.18` 回拉阈值（`.82` fraction）、fling（≥400dp/s 按方向）、取消手势回到起始、越界 release。
 - 落位弹簧：普通释放 ζ=1（无过冲）；手动越界释放 ζ ∈ [0.72, 0.82]、k=400、理论超调 1%–5%，并断言阈值降到 1e-4。
 - `RevealState`（真实 `Animatable` + 假 `MonotonicFrameClock`）：普通开/关释放无过冲并精确落 1/0（scrim 随之单调到 0.40 / 0；关闭后清 `side/target`）；手动越界打开会轻微越过 1 再落 1、手动越界关闭会越过 0 再落 0；取消手势回到起始；`reset()` 清 `fraction/dragFraction`；回弹中再抓连续且旧动画不再推进。
 - **平板 END 覆盖层（8 项）**：`END becomes an overlay from 600dp window width and phones keep the reveal`（599→false、600→true 边界）；`tablet END keeps the chat page completely stationary at every fraction`（END + endOverlay 在 -0.075..1.075 每档 × LTR/RTL：`transforms=false`、scale=1、alpha=1、fraction=0、translationX=0；null side 同样恒等）；`phone END still uses the reveal motion and tablet START keeps it too`（手机 END 仍 1−.1f / 1−.2f / −W·.4·f；START 在两种 endOverlay 下仍缩放/透明/位移；`revealTransformsPage` 矩阵）；`tablet END panel slides in from the end edge and rests flush at fully open`（面板宽 = pane·.40、LTR rest [W−pw,W] / closed [W,W+pw]、RTL 镜像、.5 半程、越界钳在两端、0..1 单调且始终贴边、不同 pane 宽度与奇数宽度）；`END overlay scrim covers only the chat pane and fades with the drag`（scrim=[0,pane] 恒定、0→.17→.34、越界钳制、单调、不覆盖 pane 之外）；`END overlay is layered above the chat page with rounded leading corners and one shadow`（`ScrimZ>0`、`PanelZ>ScrimZ`、28dp 圆角、12dp 单层投影、仅平板 END 恒等）；`tablet END drag drags the panel out, and closing by drag or back lands exactly closed`（拖到 .5 面板半程、松手弹到 1 并贴边、拖回 .2 松手 < .25 关闭、`close()`/返回路径滑出并精确落 0、全程聊天页恒等）；`tablet END overdrag follows the rubber band in state while panel and scrim clamp at the edges`（>1 / <0 越界 state 仍在 ±8% 内、面板/scrim 钳在两端、松手精确回 1/0、聊天页恒等）。
@@ -367,12 +371,12 @@ panelRight = panelLeft + panelWidth
 ### 12.6 层级、手势与关闭路径
 
 - 绘制顺序（自下而上）：START underlay（z=0，此时 inactive/离屏）→ 隐藏的 END 手机 underlay 不参与（overlay 下不组合）→ 补片遮罩不参与（overlay END 时跳过）→ 聊天页前景（z=0，恒等）→ scrim（z=1）→ 大纲面板（z=2）。没有 root backdrop 侧条、没有底部留白问题——聊天页从未离开原位，面板/遮罩都在它上面。
-- 打开：右侧向左滑动（沿用根手势：16dp 边缘让位、1.15× 斜向阈值、`yieldAt` 输入栏/横向滚动区保护、`canDrag`）→ 同一个 `RevealState` 的 fraction / 橡皮筋 / `.25` 阈值 / 800dp fling；面板随手指滑入、scrim 随手指变暗；普通松手用临界阻尼（ζ=1，无回弹）落到 1；手动拖过 1 再松手才保留欠阻尼回弹（ζ=.76）。面板边缘始终贴着页面边缘。
-- 拖动关闭：在面板（任何位置，包括覆盖在聊天输入栏上的区域——覆盖层打开时 `yieldAt` 不再否决）或 scrim 上向右拖 → fraction 1→0，面板滑出、scrim 变淡；松手低于 `.25` 或反向 fling → 弹簧落 0 并清 `side/target`。手机/START 的 `yieldAt` 行为不变。
+- 打开：右侧向左滑动（沿用根手势：16dp 边缘让位、1.15× 斜向阈值、横向起手 0.55×touchSlop、`yieldAt` 输入栏/横向滚动区保护、`canDrag`）→ 同一个 `RevealState` 的 fraction / 橡皮筋 / `.25` 打开阈值 / 400dp/s fling；面板随手指滑入、scrim 随手指变暗；普通松手用临界阻尼（ζ=1，无回弹）落到 1；手动拖过 1 再松手才保留欠阻尼回弹（ζ=.76）。面板边缘始终贴着页面边缘。
+- 拖动关闭：在面板（任何位置，包括覆盖在聊天输入栏上的区域——覆盖层打开时 `yieldAt` 不再否决）或 scrim 上向右拖 → fraction 1→0，面板滑出、scrim 变淡；松手时回拉 ≥18%（fraction ≤ .82）或反向 fling（≥400dp/s）→ 弹簧落 0 并清 `side/target`，否则弹回 1。手机/START 的 `yieldAt` 行为不变。
 - 点击 scrim / 点聊天区域 → `state::close()`；系统返回 → `RevealEndBackHandler`（`target == END` → `reveal.close()`）；选中条目 → `ChatMessageIndexPanel` 的 `onClose`（→ `reveal.close()`）后按行 key 滚动聊天列表并 `onScrolledAwayFromBottom` —— 全部沿用原有回调与语义；关闭动画滑出后 `side == null`，scrim 卸载、面板离屏隐藏、聊天页一直是恒等状态，无恢复跳变。
 - 打开时前景聊天页的 a11y 子树继续被 `RevealForegroundPage` 的 `clearAndSetSemantics {}` 清掉；面板/条目/scrim 语义正常。`onDragCaptured`（开合拖拽起手）仍会收起输入面板/键盘。
 - 左侧常驻侧栏在宽屏下不被 scrim 遮挡、保持可点：若用户在「对话大纲」打开期间从左侧栏切换/新建了会话，`ChatScreen` 的 `LaunchedEffect(vm.currentConversationId)` 会 `reveal.close()` 收起覆盖层（避免大纲盖着新会话停在上一级）；手机 END 打开时侧栏不可达、点大纲条目只滚动当前会话，不会触发。
-- `.25` 阈值、800dp fling、16dp 边缘、每帧 `consume()`、取消手势回起始、`reset()`、`open()`/`close()` 语义全部未改。
+- 打开 `.25` / 关闭回拉 `.18` 阈值、400dp/s fling、16dp 边缘、每帧 `consume()`、取消手势回起始、`reset()`、`open()`/`close()` 语义（Round 38 阈值与速度交接见 §4/§5）。
 
 ### 12.7 断点切换
 

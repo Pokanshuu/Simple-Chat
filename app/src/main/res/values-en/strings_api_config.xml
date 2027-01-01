@@ -17,6 +17,6 @@
     <string name="api_flow_summary_output">Max output %1$s</string>
     <string name="api_flow_summary_vision">Vision</string>
     <string name="api_flow_summary_thinking">Thinking</string>
-    <string name="api_flow_advanced">Advanced</string>
+    <string name="api_flow_advanced">Advanced options</string>
     <string name="api_flow_pro_search_hint">Pro needs a separate Search API. Use Flash for built-in search.</string>
 </resources>

@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.simplechat.app.data.InterfaceControl
 import com.simplechat.app.ui.common.screenTransform
 import com.simplechat.app.ui.common.controlPalette
@@ -148,9 +149,14 @@ internal fun PanelControls(panels: PanelAppearance, liveBlur: Boolean, onChange:
 @Composable
 internal fun AdvancedControlOptions(panels: PanelAppearance, onChange: (PanelAppearance) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val expandedState = stringResource(
+        if (expanded) R.string.settings_disclosure_expanded else R.string.settings_disclosure_collapsed,
+    )
     RowDivider(inset = Space.Screen)
     Row(
-        Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 48.dp).padding(horizontal = Space.Screen),
+        Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 48.dp)
+            .semantics { stateDescription = expandedState }
+            .padding(horizontal = Space.Screen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.theme_advanced), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)

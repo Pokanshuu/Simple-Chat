@@ -68,7 +68,8 @@ internal fun SyncSettingsPage(
             value = stored.syncBaseUrl.ifBlank { notSet },
             onClick = { sheets.editField(SyncField.Server) },
         )
-        RowDivider(inset = Space.Screen)
+        // 首行（服务器地址）带 Globe 图标，文字左缘在 46dp：分隔线跟随该行缩进。
+        RowDivider()
         SettingsNavRow(
             icon = null,
             label = stringResource(R.string.sync_username),

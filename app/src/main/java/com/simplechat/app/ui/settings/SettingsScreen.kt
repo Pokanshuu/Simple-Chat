@@ -213,7 +213,8 @@ enum class SettingsPage(private val parentName: String?) {
     FILES_API("API_PROFILES"),
     IMAGE_API("API_PROFILES"),
     PRESETS("ROOT"),
-    MEMORY("ROOT"),
+    /** 跨对话记忆：显示入口在「对话体验 → 搜索与记忆」，parent 与显示归属一致为 CHAT。 */
+    MEMORY("CHAT"),
     /** 外观：主题模式、主题色、字体大小入口。 */
     APPEARANCE("ROOT"),
     /** 对话行为：思考折叠、搜索范围等开关。 */

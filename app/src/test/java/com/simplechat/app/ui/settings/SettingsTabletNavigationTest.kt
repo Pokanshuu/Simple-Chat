@@ -36,7 +36,7 @@ class SettingsTabletNavigationTest {
         SettingsPage.ABOUT,
     )
 
-    /** Visual parent in the floating panel: same as SettingsPage.parent except MEMORY -> CHAT. */
+    /** Subpage -> parent map (now identical to SettingsPage.parent; MEMORY is a CHAT child in every mode). */
     private val subpageParent = mapOf(
         SettingsPage.TRASH to SettingsPage.DATA,
         SettingsPage.SYNC to SettingsPage.DATA,
@@ -329,8 +329,9 @@ class SettingsTabletNavigationTest {
                 assertEquals("compact $page", page.parent ?: SettingsPage.ROOT, plan.target)
             }
         }
-        // Phone keeps the historical MEMORY -> ROOT jump; only floating treats it as CHAT's child.
-        assertEquals(SettingsPage.ROOT, backPlan(SettingsPage.MEMORY, SettingsLayoutMode.COMPACT).target)
+        // MEMORY follows its visible home in every mode, including phone: back goes to CHAT, not ROOT.
+        assertEquals(SettingsPage.CHAT, SettingsPage.MEMORY.parent)
+        assertEquals(SettingsPage.CHAT, backPlan(SettingsPage.MEMORY, SettingsLayoutMode.COMPACT).target)
     }
 
     @Test
@@ -366,17 +367,48 @@ class SettingsTabletNavigationTest {
     }
 
     @Test
-    fun memoryIsAChildOfChatInFloatingButNotInCompact() {
-        for (mode in listOf(SettingsLayoutMode.FLOATING_SINGLE, SettingsLayoutMode.FLOATING_TWO)) {
+    fun memoryIsAChildOfChatInEveryMode() {
+        for (mode in allModes) {
             val plan = backPlan(SettingsPage.MEMORY, mode)
-            assertFalse(plan.closeOverlay)
-            assertEquals(SettingsPage.CHAT, plan.target)
-            assertFalse(settingsIsRootLevel(SettingsPage.MEMORY))
+            assertFalse("$mode: MEMORY returns to CHAT", plan.closeOverlay)
+            assertEquals("$mode: MEMORY -> CHAT", SettingsPage.CHAT, plan.target)
+            assertFalse("$mode: MEMORY is not a root-level entry", settingsIsRootLevel(SettingsPage.MEMORY))
+            assertEquals("$mode: sidebar highlights CHAT", SettingsPage.CHAT, settingsRootAncestor(SettingsPage.MEMORY))
         }
-        assertEquals(SettingsPage.ROOT, backPlan(SettingsPage.MEMORY, SettingsLayoutMode.COMPACT).target)
-        // The locked enum parent table is untouched.
-        assertEquals(SettingsPage.ROOT, SettingsPage.MEMORY.parent)
+        // The enum parent now matches the visible home, so compact no longer jumps to ROOT.
+        assertEquals(SettingsPage.CHAT, SettingsPage.MEMORY.parent)
+        assertEquals(2, SettingsPage.MEMORY.depth)
         assertEquals(SettingsPage.CHAT, settingsVisualParent(SettingsPage.MEMORY))
+    }
+
+    @Test
+    fun compactChatToMemoryReturnsToChatAndAnimatesForward() {
+        // Phone path: CHAT -> MEMORY -> back. MEMORY lives under CHAT, so back must land on
+        // CHAT (not ROOT), and entering MEMORY must be a forward (right-to-left) transition.
+        var state = SettingsNavStateDto(page = SettingsPage.CHAT.wire)
+        state = state.apply(SettingsNavEvent.Open(SettingsPage.MEMORY))
+        assertEquals(SettingsPage.MEMORY, SettingsPage.fromWire(state.page))
+        assertTrue("CHAT -> MEMORY is forward", settingsForward(SettingsPage.CHAT, SettingsPage.MEMORY))
+        val plan = backPlan(SettingsPage.MEMORY, SettingsLayoutMode.COMPACT)
+        assertFalse("compact MEMORY stays inside settings", plan.closeOverlay)
+        assertEquals(SettingsPage.CHAT, plan.target)
+        val back = state.apply(SettingsNavEvent.Back)
+        assertEquals(SettingsPage.CHAT, SettingsPage.fromWire(back.page))
+        assertFalse("MEMORY -> CHAT is backward", settingsForward(SettingsPage.MEMORY, SettingsPage.CHAT))
+        // The old ROOT jump must not come back.
+        assertFalse(settingsForward(SettingsPage.MEMORY, SettingsPage.ROOT))
+    }
+
+    @Test
+    fun transitionDirectionFollowsDepth() {
+        assertTrue(settingsForward(SettingsPage.ROOT, SettingsPage.CHAT))
+        assertFalse(settingsForward(SettingsPage.CHAT, SettingsPage.ROOT))
+        assertTrue(settingsForward(SettingsPage.CHAT, SettingsPage.MEMORY))
+        assertFalse(settingsForward(SettingsPage.MEMORY, SettingsPage.CHAT))
+        assertTrue(settingsForward(SettingsPage.API_PROFILES, SettingsPage.API_PROFILE))
+        assertFalse(settingsForward(SettingsPage.API_PROFILE, SettingsPage.API_PROFILES))
+        assertFalse(settingsForward(SettingsPage.CHAT, SettingsPage.VOICE))
+        assertFalse(settingsForward(SettingsPage.MEMORY, SettingsPage.MEMORY))
     }
 
     @Test

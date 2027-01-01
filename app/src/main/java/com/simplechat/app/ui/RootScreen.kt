@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -156,7 +157,9 @@ private const val WideChatMinWidthDp = 720
 @Composable
 fun RootScreen(chat: ChatViewModel? = null, history: HistoryViewModel? = null) {
     val container = (LocalContext.current.applicationContext as App).container
-    val onboarding by container.settingsStore.flow.collectAsStateWithLifecycle(initialValue = null)
+    // Same reason as MainActivity: don't tear down the settings collector on STOP
+    // and pay another DataStore read + UniFFI decode when returning to foreground.
+    val onboarding by container.settingsStore.flow.collectAsState(initial = null)
     if (onboarding == null) return
     if (onboarding?.onboardingComplete == false) {
         OnboardingScreen(

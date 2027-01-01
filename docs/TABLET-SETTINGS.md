@@ -232,13 +232,12 @@ settingsOpenPage(mode, startAtImageApi, startAtApiProfiles) =
 | `API_PROFILE` / `SEARCH_API` / `FILES_API` / `IMAGE_API`（非深链） | `API_PROFILES` | `API_PROFILES` | `API_PROFILES` |
 | `IMAGE_API`（`startAtImageApi` 深链） | 关闭 | 关闭 | 关闭 |
 | `API_PROFILES`（`startAtApiProfiles` 深链） | 关闭 | 关闭 | 关闭 |
-| `MEMORY` | `ROOT`（枚举 parent，手机历史行为） | **`CHAT`** | **`CHAT`** |
+| `MEMORY` | `CHAT`（枚举 parent，Round 38 起与入口一致） | `CHAT` | `CHAT` |
 | `AUTO_COMPACT` / `COT_STYLE` / `THINKING` / `SEARCH_SETTINGS` / `LOADING_WORDS` | `CHAT` | `CHAT` | `CHAT` |
 | `VOICE_API` | `VOICE` | `VOICE` | `VOICE` |
 | `LICENSES` / `DIAGNOSTICS` | `ABOUT` | `ABOUT` | `ABOUT` |
 
-- `SettingsPage` 枚举与 `parent` 表**未改**（`SettingsNavControllerTest` 的锁定表保持）。
-  `MEMORY` 是唯一视觉父级差异：浮层里它从「对话体验」进入，所以返回 `CHAT`、左栏高亮 `CHAT`。
+- `SettingsPage.parent` 唯一变化是 Round 38 将 `MEMORY` 从 `ROOT` 改为 `CHAT`（入口本来就在「对话体验 → 搜索与记忆」）；不再有视觉父级特判。手机、单栏、双栏统一返回 `CHAT`，左栏高亮 `CHAT`，进入/返回转场按 `settingsForward`（`to.depth > from.depth`）为前进/后退。`SettingsNavControllerTest` 与 `SettingsTabletNavigationTest` 的锁定表已同步。
 - 系统返回：`BackHandler(enabled = floatingLayout || page != ROOT)` → `requestBack()`；
   浮层所有页面（含 ROOT）由此处理；手机 ROOT 仍交给 `RootScreen` 路由返回。
   导入/导出/读取备份进行中由后注册的 `BackHandler` 吞掉返回（原逻辑）。
@@ -333,8 +332,8 @@ lead 在模拟器统一验收，结论：**平板悬浮设置通过**（单栏 R
 - **旋转/展开时的当前页**：平板浮层打开时从双栏切到单栏（或反之）不会重置当前页，
   只换外壳：例如双栏在 `USAGE` 时旋转到单栏，会停在 `USAGE`（单栏里可返回 ROOT 目录）；
   手机切到浮层时若当前是 `ROOT`，双栏右栏会显示 `ROOT` 首页（左栏仍在）。
-- **`MEMORY` 的视觉父级**：枚举 `parent=ROOT` 保留（锁定测试），浮层里按 CHAT 子页返回；
-  手机仍是原 `ROOT`。若将来统一手机行为需另开任务并更新 `SettingsNavControllerTest`。
+- **`MEMORY` 的视觉父级**：Round 38 已统一为 `parent=CHAT`（`SettingsNavControllerTest` /
+  `SettingsTabletNavigationTest` 同步更新）；手机与平板不再有行为差异。
 - **IME 与矮分屏的短边判定**：`settingsLayoutMode` 用 `min(width, max(height, smallestWidthDp))`
   区分「IME 临时压缩高度」与「窗口本身很矮」。这依赖 Android 在分屏/多窗口下把
   `smallestScreenWidthDp` 更新为窗口短边（现代版本如此）；若个别旧系统不更新，

@@ -93,6 +93,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.AnnotatedString
@@ -212,7 +213,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 分区标题不编号（与设置首页一致）；「测试连接并获取模型列表」是卡片里的
  * 一条普通动作行，测试结果作为该行副标题显示（失败为危险色），不再在卡片
  * 里嵌一个大胶囊按钮。
- * 协议通道、智能搜索、地区等按需项收进默认折叠的「高级设置」。
+ * 智能搜索、地区等按需项收进默认折叠的「高级选项」。
  *
  * 持久化仍是即时保存：所有行只发原有回调，没有新增保存/完成按钮。
  */
@@ -356,13 +357,16 @@ internal fun ApiPage(
     Spacer(Modifier.size(16.dp))
 
     /*
-     * 高级设置（默认折叠）。
+     * 高级选项（默认折叠，与主题编辑器同名；展开状态通过 stateDescription 暴露给无障碍）。
      *
      * 协议已在「基础信息」里可选，这里只放按需调整的联网与地区 ——
      * 不重复展示同一设置，折叠也让首屏只保留主路径。
      * 联网搜索的显示条件与回调保持原样：只有扩展通道才有意义，
      * OpenAI 兼容通道不显示一个打开了也没用的开关。
      */
+    val advancedState = stringResource(
+        if (advancedExpanded) R.string.settings_disclosure_expanded else R.string.settings_disclosure_collapsed,
+    )
     SettingsCard {
         SettingsValueRow(
             icon = null,
@@ -370,6 +374,7 @@ internal fun ApiPage(
             value = null,
             trailingIcon = if (advancedExpanded) AppIcons.ChevronUp else AppIcons.ChevronDown,
             onClick = { advancedExpanded = !advancedExpanded },
+            modifier = Modifier.semantics { stateDescription = advancedState },
         )
         Column(Modifier.fillMaxWidth()) {
             AnimatedVisibility(visible = advancedExpanded) {

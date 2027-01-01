@@ -225,7 +225,7 @@ internal fun SettingsScreen(
      *
      * 手机 COMPACT 保持原逻辑（深链页早退、其余 nav.back()）；浮层按纯函数
      * `settingsBackPlan` 走：单栏一级页回目录、双栏一级页关闭、子页回父页
-     * （MEMORY 在浮层里按 CHAT 子页处理），深链页返回关闭浮层。
+     * （含 MEMORY：它的 parent 与显示归属一致为 CHAT），深链页返回关闭浮层。
      */
     fun previousPage() {
         if (apiState.savingService) return

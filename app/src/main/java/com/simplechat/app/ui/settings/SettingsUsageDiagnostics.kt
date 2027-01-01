@@ -280,7 +280,7 @@ internal fun DiagnosticsPage(
                 }
             }
         }
-        RowDivider()
+        RowDivider(inset = Space.Screen)
         SettingsActionRow(
             label = stringResource(R.string.diagnostics_clear),
             hint = null,

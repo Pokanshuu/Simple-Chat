@@ -356,6 +356,7 @@ internal fun SettingsValueRow(
     value: String?,
     trailingIcon: ImageVector,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // 行高/图标/文字权重/值省略与中性按压遮罩全部在共享 SimpleSettingsValueRow；
     // App 只提供图标、文案与 settingsStyle（titleSmall/bodyMedium/主题色）。
@@ -366,6 +367,7 @@ internal fun SettingsValueRow(
         trailingIcon = trailingIcon,
         onClick = onClick,
         style = settingsStyle(),
+        modifier = modifier,
     )
 }
 

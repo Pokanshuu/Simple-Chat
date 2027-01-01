@@ -265,7 +265,7 @@ internal fun DataPage(
                 }
             }
         }
-        RowDivider()
+        RowDivider(inset = Space.Screen)
         SettingsActionRow(
             label = stringResource(R.string.settings_export_deepseek),
             hint = null,

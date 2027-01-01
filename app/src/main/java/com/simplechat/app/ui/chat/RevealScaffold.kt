@@ -247,8 +247,20 @@ internal const val RevealSettleDamping = 1f
 internal const val RevealOverscrollReboundDamping = .76f
 internal const val RevealSettleStiffness = 400f
 
-/** Fraction threshold that decides open vs close when the release is not a fling. */
+/** Opening from closed: drag at least 25% of the drawer width to commit open. */
 internal const val RevealOpenThreshold = .25f
+
+/**
+ * Closing from open: the decision is based on how far the finger has pulled the
+ * drawer away from fully open, not on the absolute fraction. A small 18% pull (or
+ * a light flick over the lowered fling threshold) commits closed — previously the
+ * absolute `.25` threshold required dragging ~75% of the way before it would close,
+ * so reversing a tiny amount felt like it always snapped back.
+ */
+internal const val RevealCloseThreshold = .18f
+
+/** Fling speed that decides direction regardless of distance (400dp/s, like main). */
+internal val RevealFlingThreshold = 400.dp
 
 /**
  * Rubber-band shape past either end: initial resistance (share of finger travel that
@@ -393,8 +405,10 @@ private fun revealOverscrollInverse(overshoot: Float): Float {
  * Release decision, preserving the pre-motion rules exactly:
  * - a cancelled gesture (`!released`) returns to the state it started from;
  * - a fling of at least [flingThresholdPx] opens/closes by its direction;
- * - otherwise the fraction decides against [RevealOpenThreshold] (so overdrag past 1
- *   opens and overdrag below 0 closes).
+ * - otherwise the drag distance decides: opening needs [RevealOpenThreshold] of
+ *   the drawer width; closing only needs [RevealCloseThreshold] pulled away from
+ *   fully open (so a small reverse drag commits closed, and overdrag past 1/0
+ *   still opens/closes).
  */
 internal fun revealReleaseOpen(
     fraction: Float,
@@ -405,7 +419,13 @@ internal fun revealReleaseOpen(
 ): Boolean {
     if (!released) return initialOpen
     if (abs(velocityPxPerSec) >= flingThresholdPx) return velocityPxPerSec > 0f
-    return revealTransformProgress(fraction) >= RevealOpenThreshold
+    return if (initialOpen) {
+        // A tiny epsilon so an exact 18% pull (fraction .82) reliably closes
+        // despite Float rounding of 1f - .82f.
+        !((1f - revealTransformProgress(fraction)) >= RevealCloseThreshold - 1e-5f)
+    } else {
+        revealTransformProgress(fraction) >= RevealOpenThreshold
+    }
 }
 
 /**
@@ -735,7 +755,7 @@ class RevealState internal constructor(private val scope: CoroutineScope) {
         fraction = revealRubberBand(rawFraction)
     }
 
-    internal fun settle(side: RevealSide, open: Boolean) {
+    internal fun settle(side: RevealSide, open: Boolean, initialVelocity: Float = 0f) {
         motion?.cancel()
         this.side = side
         target = if (open) side else null
@@ -756,7 +776,7 @@ class RevealState internal constructor(private val scope: CoroutineScope) {
         // A grab during the spring continues from what is on screen.
         rawFraction = revealRubberBandInverse(fraction)
         motion = scope.launch {
-            Animatable(fraction).animateTo(end, spec) {
+            Animatable(fraction).animateTo(end, spec, initialVelocity = initialVelocity) {
                 // Deliberately not coerced: a manual overscroll release with ζ < 1
                 // rebounds past the target before landing exactly on 0/1.
                 fraction = value
@@ -956,7 +976,7 @@ fun RevealScaffold(
                 } finally {
                     picked?.let {
                         val speed = if (released) velocity.calculateVelocity().x * sign * direction else 0f
-                        val fling = 800.dp.toPx()
+                        val fling = RevealFlingThreshold.toPx()
                         val open = revealReleaseOpen(
                             fraction = state.fraction,
                             velocityPxPerSec = speed,
@@ -964,7 +984,15 @@ fun RevealScaffold(
                             released = released,
                             initialOpen = initialOpen,
                         )
-                        state.settle(it, open)
+                        // Hand the release velocity to the settle spring (only in
+                        // the direction it is already heading) so a flick continues
+                        // naturally instead of stalling at the release point.
+                        val alignedSpeed = when {
+                            open && speed > 0f -> speed
+                            !open && speed < 0f -> speed
+                            else -> 0f
+                        }
+                        state.settle(it, open, initialVelocity = alignedSpeed / width)
                     }
                 }
             }

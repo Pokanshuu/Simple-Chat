@@ -333,7 +333,7 @@ internal fun ThinkingDisplayControls(
                 selected = thinking.during == ThinkingDuring.FULL,
                 onClick = { onSetThinkingDisplay(thinking.copy(during = ThinkingDuring.FULL)) },
             )
-            RowDivider()
+            RowDivider(inset = Space.Screen)
             SettingsChoiceRow(
                 icon = null,
                 label = stringResource(R.string.settings_thinking_during_partial),
@@ -350,7 +350,7 @@ internal fun ThinkingDisplayControls(
                 selected = thinking.after == ThinkingAfter.EXPAND,
                 onClick = { onSetThinkingDisplay(thinking.copy(after = ThinkingAfter.EXPAND)) },
             )
-            RowDivider()
+            RowDivider(inset = Space.Screen)
             SettingsChoiceRow(
                 icon = null,
                 label = stringResource(R.string.settings_thinking_after_collapse),

@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -28,6 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.simplechat.app.R
 import com.simplechat.app.data.FontSlot
@@ -154,7 +159,11 @@ internal fun ThemeTextEditor(
                     }
                 }
             }
+            val advancedState = stringResource(
+                if (advanced) R.string.settings_disclosure_expanded else R.string.settings_disclosure_collapsed,
+            )
             Row(Modifier.fillMaxWidth().clickable { advanced = !advanced }.heightIn(min = Space.Row)
+                .semantics { stateDescription = advancedState }
                 .padding(horizontal = Space.Screen), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.theme_advanced), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Icon(if (advanced) AppIcons.ChevronUp else AppIcons.ChevronDown, null)
@@ -174,17 +183,21 @@ internal fun ThemeTextEditor(
 
 @Composable
 private fun TextSwitch(label: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    // 与设置页的单行开关同一套行高（Space.Row）：这里原来只有左右内边距，
-    // 行高被内容撑成 ~22dp，夹在字体选择行和「高级选项」之间看起来像两行小字。
+    // 与设置页开关行同一交互：整行可点（≥48dp），点标签即可切换。
+    // 右侧 AppSwitch 只保留视觉与拖拽手势，无障碍语义合并到行上，
+    // 避免标签/开关出现两个重复焦点（开关本体不再单独暴露语义）。
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = Space.Row)
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = Space.Screen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = if (enabled) MaterialTheme.colorScheme.onSurface else LocalChatColors.current.placeholder)
-        AppSwitch(checked, onChange, enabled = enabled)
+        Box(Modifier.clearAndSetSemantics {}) {
+            AppSwitch(checked, onChange, enabled = enabled)
+        }
     }
 }
 

@@ -59,7 +59,7 @@ class SettingsNavControllerTest {
             PageRow(SettingsPage.FILES_API, "files_api", SettingsPage.API_PROFILES, 2),
             PageRow(SettingsPage.IMAGE_API, "image_api", SettingsPage.API_PROFILES, 2),
             PageRow(SettingsPage.PRESETS, "presets", SettingsPage.ROOT, 1),
-            PageRow(SettingsPage.MEMORY, "memory", SettingsPage.ROOT, 1),
+            PageRow(SettingsPage.MEMORY, "memory", SettingsPage.CHAT, 2),
             PageRow(SettingsPage.APPEARANCE, "appearance", SettingsPage.ROOT, 1),
             PageRow(SettingsPage.CHAT, "chat", SettingsPage.ROOT, 1),
             PageRow(SettingsPage.AUTO_COMPACT, "auto_compact", SettingsPage.CHAT, 2),
@@ -516,6 +516,18 @@ class SettingsNavControllerTest {
         var cursor = state(SettingsPage.CHAT, "p-1", 3)
         repeat(5) { cursor = cursor.apply(SettingsNavEvent.Back) }
         assertEquals(state(SettingsPage.ROOT, "p-1", 3), cursor)
+    }
+
+    @Test
+    fun chatToMemoryReturnsToChat() {
+        // 跨对话记忆的显示入口在「对话体验 → 搜索与记忆」，parent 必须同为 CHAT：
+        // 手机从 CHAT 进入 MEMORY 后，返回应回到 CHAT（不再跳回 ROOT）。
+        assertEquals(SettingsPage.CHAT, SettingsPage.MEMORY.parent)
+        assertEquals(2, SettingsPage.MEMORY.depth)
+        val atMemory = state(SettingsPage.CHAT, null, 0).apply(SettingsNavEvent.Open(SettingsPage.MEMORY))
+        assertEquals(SettingsPage.MEMORY, SettingsPage.fromWire(atMemory.page))
+        val back = atMemory.apply(SettingsNavEvent.Back)
+        assertEquals(SettingsPage.CHAT, SettingsPage.fromWire(back.page))
     }
 
     @Test

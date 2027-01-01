@@ -2,6 +2,7 @@ package com.simplechat.app.ui.chat
 
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -537,12 +538,16 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `release keeps the quarter threshold, the fling override and the cancel rule`() {
+    fun `release uses a quarter open threshold, an eager close threshold, fling override and cancel rule`() {
         val fling = 2100f
-        // .25 threshold when the release is not a fling.
+        // Opening from closed: .25 of the drawer width when the release is not a fling.
         assertFalse(revealReleaseOpen(.24f, 0f, fling, released = true, initialOpen = false))
         assertTrue(revealReleaseOpen(.25f, 0f, fling, released = true, initialOpen = false))
-        assertTrue(revealReleaseOpen(.6f, 0f, fling, released = true, initialOpen = true))
+        // Closing from open: judge how far the finger pulled away from open.
+        // A small 18% pull commits closed; a 16% nudge returns to open.
+        assertFalse(revealReleaseOpen(.82f, 0f, fling, released = true, initialOpen = true))
+        assertTrue(revealReleaseOpen(.84f, 0f, fling, released = true, initialOpen = true))
+        assertFalse(revealReleaseOpen(.6f, 0f, fling, released = true, initialOpen = true))
         // Fling wins over the fraction and is decided by direction (>= threshold).
         assertTrue(revealReleaseOpen(.10f, fling, fling, released = true, initialOpen = false))
         assertTrue(revealReleaseOpen(.10f, fling * 2f, fling, released = true, initialOpen = false))
@@ -557,6 +562,9 @@ class RevealGeometryTest {
         assertFalse(revealReleaseOpen(1f, 0f, fling, released = false, initialOpen = false))
         assertTrue(revealReleaseOpen(1.07f, -9999f, fling, released = false, initialOpen = true))
         assertEquals(.25f, RevealOpenThreshold, 0f)
+        assertEquals(.18f, RevealCloseThreshold, 0f)
+        // main-like 400dp/s fling threshold, not the old sluggish 800dp/s.
+        assertEquals(400.dp, RevealFlingThreshold)
     }
 
     @Test
