@@ -5,7 +5,7 @@
 
 ## 1. 覆盖总览
 
-- 截图目录 PNG：**160** 张；与 `manifest.csv` 文件名逐字匹配：**150 / 531**（其余 10 张为 `extra-*` 或补充变体，见 §4）。
+- 截图目录 PNG：**158** 张；与 `manifest.csv` 文件名逐字匹配：**150 / 531**（其余 8 张为 `extra-*` 或补充变体，见 §4）。
 - 界面单元（`Sxx-yy`）：**99 / 137**（72%）至少有一张对应截图。
 - 覆盖优先保证每个可到达界面至少一张；P0 中依赖真实 API/TTS/外网/预置消息数据或瞬时动效的条目未强行伪造，逐项原因见 §3。
 
@@ -92,8 +92,6 @@
 - `extra-data-export-system-picker.png`
 - `extra-data-import-system-picker.png`
 - `extra-onboarding-backup-system-picker.png`
-- `tmp-current.png`
-- `tmp-wide.png`
 
 实际观察（与文档/清单不一致处，已同步到 `14-screenshots-checklist.md` §7）：
 
