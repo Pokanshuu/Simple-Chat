@@ -2,9 +2,9 @@
     <!-- API profile page (ApiPage) progressive flow. Keys share the api_flow_ prefix; keep unique. -->
     <!-- Default name for "New profile"; uniqueProfileName appends " 2", " 3"… on collision. -->
     <string name="api_profile_default_name">New profile</string>
-    <string name="api_flow_section_basics">1 · Basics</string>
-    <string name="api_flow_section_auth">2 · Authentication</string>
-    <string name="api_flow_section_connection">3 · Connection &amp; model</string>
+    <string name="api_flow_section_basics">Basics</string>
+    <string name="api_flow_section_auth">Authentication</string>
+    <string name="api_flow_section_connection">Connection &amp; model</string>
     <string name="api_flow_profile_name">Profile name</string>
     <string name="api_flow_protocol">API protocol</string>
     <string name="api_flow_unset">Not set</string>

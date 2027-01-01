@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.dp
  * [width] 即为胶囊形。
  *
  * - 静止：非空 [background] 铺底色；[outlined] 画 1dp 描边；
- * - 点击：普通点击走 `simpleRowClick`（本地 native 采样波纹）；有 [onLongClick] 时用
- *   `combinedClickable` + 共享 `styledIndication`（native 采样）；
+ * - 点击：普通点击走 `simpleRowClick`（平台/Material 波纹，与 main 一致）；有
+ *   [onLongClick] 时用 `combinedClickable` + 共享 `styledIndication`；
  * - [animateIcon]：图标切换 160ms 淡入，`contentDescription` 留在图标节点上；
  * - [tint] 默认 onSurface，禁用时 placeholder；[outlineColor] 默认 outline。
  */
@@ -74,7 +74,8 @@ fun SimpleIconCircleButton(
         !enabled -> palette.placeholder
         else -> palette.onSurface
     }
-    val ripple = LocalRippleSampler.current ?: nativeAppRippleSampler
+    // null → platform ripple (main's build also falls back to the default clickable ripple).
+    val ripple = LocalRippleSampler.current
     Box(
         modifier = modifier
             .size(width = width, height = size)
@@ -139,7 +140,7 @@ fun SimpleIconCircleButton(
  *
  * 静止态就是普通实色/描边胶囊：选中铺 `selectedContainer`、描边用 primary，
  * 禁用用 placeholder/divider；文字单行省略，可选 leading（16dp）与 trailing（14dp）图标。
- * 点击走 `simpleRowClick`（本地 native 采样波纹）。
+ * 点击走 `simpleRowClick`（平台/Material 波纹）。
  */
 @Composable
 fun SimpleCapsuleButton(

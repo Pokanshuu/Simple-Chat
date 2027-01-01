@@ -28,7 +28,7 @@ import com.simplechat.app.ui.common.SimpleIconCircleButton
  * B4 回迁：Simple_UI `SimpleBannerBar.kt` 的 Simple 路径。宿主提供形状（App
  * soft shape）、容器/文字/关闭颜色、字体、关闭图标与无障碍文案；可选的 [action]
  * 槽位排在关闭钮之前。Liquid-only 的 `backdrop` 形参已删除（无调用点传它）；
- * 关闭钮复用本地 [SimpleIconCircleButton]（26dp 圆 / 15dp 图标 / native 采样波纹）。
+ * 关闭钮复用本地 [SimpleIconCircleButton]（26dp 圆 / 15dp 图标 / 平台波纹）。
  */
 @Composable
 fun SimpleBannerBar(

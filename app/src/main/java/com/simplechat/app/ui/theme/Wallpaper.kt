@@ -139,6 +139,21 @@ internal fun wallpaperBlurLevel(blur: Float): Float {
     return blurStops.lastIndex.toFloat()
 }
 
+/**
+ * 侧栏静态底板的模糊档位：不跑实时 Haze，复用 [WallpaperImage.levels] 的预模糊
+ * 位图。按亚克力强度模拟 4..24dp 的视觉模糊（强≈60..76）；用户自己把壁纸
+ * 模糊调得更高时保留用户值，不把用户的模糊调低。
+ */
+internal fun staticSidebarWallpaperBlur(wallpaperBlur: Float, acrylicStrength: Float): Float {
+    val strength = if (acrylicStrength.isFinite()) acrylicStrength.coerceIn(0f, 1f) else 0f
+    val requested = if (wallpaperBlur.isFinite()) {
+        wallpaperBlur.coerceIn(0f, MaxWallpaperBlur)
+    } else {
+        0f
+    }
+    return maxOf(requested, 16f + 60f * strength)
+}
+
 private data class WallpaperVersion(val path: String, val modified: Long, val size: Long) {
     constructor(file: File) : this(file.absolutePath, file.lastModified(), file.length())
 }

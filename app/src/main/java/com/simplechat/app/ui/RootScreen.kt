@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onSizeChanged
@@ -62,13 +63,12 @@ import com.simplechat.app.ui.theme.sidebarFooterAcrylicActive
 import com.simplechat.app.ui.theme.sidebarBackground
 import com.simplechat.app.ui.theme.needsLiveSurface
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
-import com.simplechat.app.ui.theme.rememberBackdropSource
-import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.LocalWallpaper
-import com.simplechat.app.ui.theme.LocalBackdropSource
+import com.simplechat.app.ui.theme.LocalFloatingGlass
 import com.simplechat.app.ui.theme.drawWallpaper
 import com.simplechat.app.ui.theme.drawWallpaperImage
 import com.simplechat.app.ui.theme.rememberWallpaperBitmap
+import com.simplechat.app.ui.theme.staticSidebarWallpaperBlur
 import com.simplechat.app.ui.theme.WallpaperImage
 import com.simplechat.app.ui.theme.WallpaperState
 import androidx.compose.ui.geometry.Size
@@ -79,6 +79,7 @@ import android.graphics.RectF
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -750,7 +751,6 @@ private fun rememberHistoryRevealLayers(
     }
     val wallpaper = conversationWallpaper?.toWallpaperState(LocalContext.current) ?: LocalWallpaper.current
     val bitmap = rememberWallpaperBitmap(wallpaper)
-    val source = rememberBackdropSource(sidebarBlur && bitmap != null)
     // 底部三按钮显示真模糊时，手机端不再在它们背后铺 card 渐变（否则只会透出
     // 一条不透明卡片色）；源/效果只在抽屉可见时建立（见 LocalDrawerFooterBlurActive）。
     val footerAcrylicActive = sidebarFooterAcrylicActive()
@@ -768,18 +768,66 @@ private fun rememberHistoryRevealLayers(
         animationSpec = tween(MotionDurationMs, easing = MotionEasing),
         label = "historyCornerFooterFade",
     )
+    /*
+     * 侧栏底板背后是静态壁纸，不需要实时 Haze：Haze 只保留给底栏按钮（模糊
+     * 滚过去的列表文字）与弹出菜单。这里用 WallpaperImage 预先算好的模糊档位
+     * 画静态底板（强度映射到 ~4..24dp 的视觉模糊），拖动抽屉时不会再重录/
+     * 重算一整屏模糊。sidebarBlur 为 false（亚克力关闭 / 面板不透明 / 旧系统）
+     * 时保持原有壁纸参数，不额外加模糊。
+     */
+    val acrylicStrength = LocalFloatingGlass.current
+    val staticBackdropWallpaper = remember(wallpaper, sidebarBlur, acrylicStrength) {
+        if (sidebarBlur) {
+            wallpaper.copy(blur = staticSidebarWallpaperBlur(wallpaper.blur, acrylicStrength))
+        } else {
+            wallpaper
+        }
+    }
     val underlay: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            // 整窗尺寸（不是 underlay 槽位宽）：抽屉底板与全屏底幕必须同一套
+            // wallpaper 映射/原点，否则右下角会拼不上。
+            val windowSize = LocalWindowInfo.current.containerSize
+            val fullWidthPx = windowSize.width.toFloat()
+            val fullHeightPx = windowSize.height.toFloat()
             val contentWidth = (maxWidth - RevealUnderlayOverhang).coerceAtLeast(0.dp)
             Box(Modifier.align(Alignment.CenterStart).width(contentWidth).fillMaxHeight()) {
                 GlassForeground(InterfaceControl.SIDEBAR, surface) {
                     CompositionLocalProvider(
-                        LocalBackdropSource provides source,
                         LocalDrawerFooterBlurActive provides drawerVisible(),
                     ) {
-                        // 背景板已由全屏静态 backdrop 提供；这里只画抽屉内容，
-                        // 空 backdrop 让 HistoryDrawerContent 自己的背景保持透明。
-                        drawer(false) {}
+                        /*
+                         * 抽屉内容自己再画一份与全屏静态底幕同坐标的底板，垫在列表
+                         * 下面并一起进入底栏按钮的 Haze 源。源必须不透明：否则按钮
+                         * 的模糊结果只有文字、背景透明，挡不住下面那份清晰列表文字
+                         * （看起来就像按钮没模糊）。这份底板与静态底幕使用同一
+                         * wallpaper 映射（fullWidth/fullHeight），视觉上无接缝。
+                         */
+                        drawer(false) {
+                            Box(
+                                Modifier.matchParentSize()
+                                    .clipToBounds()
+                                    .drawBehind {
+                                        drawRect(colors.pageBackground)
+                                        bitmap?.let {
+                                            val baseWidth = fullWidthPx * drawerFraction().coerceIn(0f, 1f)
+                                            drawSidebarWallpaper(
+                                                it,
+                                                staticBackdropWallpaper,
+                                                colors.pageBackground,
+                                                baseWidthPx = baseWidth,
+                                                frameSize = Size(fullWidthPx, fullHeightPx),
+                                            )
+                                        }
+                                    }
+                                    .floatingGlassBackground(
+                                        colors.sidebarBackground,
+                                        InterfaceControl.SIDEBAR,
+                                        surface,
+                                        source = null,
+                                    ),
+                            )
+                        }
                     }
                 }
             }
@@ -788,20 +836,20 @@ private fun rememberHistoryRevealLayers(
     val backdrop: @Composable () -> Unit = {
         val tabletWallpaperSidebar = configuration.screenWidthDp >= 600 && bitmap != null
         Box(Modifier.fillMaxSize()) {
-            // 1) 壁纸源：沿用按抽屉宽适配的映射，并延续到整屏宽度（Haze 的源）。
-            Box(Modifier.matchParentSize().recordBackdrop(source).drawBehind {
+            // 1) 静态预模糊壁纸：沿用按抽屉宽适配的映射并延续到整屏宽度。
+            Box(Modifier.matchParentSize().drawBehind {
                 drawRect(colors.pageBackground)
                 bitmap?.let {
                     val baseWidth = size.width * drawerFraction().coerceIn(0f, 1f)
-                    drawSidebarWallpaper(it, wallpaper, colors.pageBackground, baseWidthPx = baseWidth)
+                    drawSidebarWallpaper(it, staticBackdropWallpaper, colors.pageBackground, baseWidthPx = baseWidth)
                 }
             })
-            // 2) 与抽屉完全相同的表面层：玻璃（Haze/亚克力 + tint）或平板壁纸 tint。
+            // 2) 与抽屉完全相同的表面层：静态亚克力 tint（不再采样 Haze）或平板壁纸 tint。
             Box(Modifier.matchParentSize().then(
                 if (tabletWallpaperSidebar) {
                     Modifier.background(colors.sidebarBackground.copy(alpha = WideSidebarWallpaperTint))
                 } else {
-                    Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source)
+                    Modifier.floatingGlassBackground(colors.sidebarBackground, InterfaceControl.SIDEBAR, surface, source = null)
                 },
             ))
             // 3) 手机窄屏底栏渐变：抽屉内容在自己宽度内已画一份；底幕只补抽屉
@@ -848,12 +896,14 @@ private fun DrawScope.drawSidebarWallpaper(
     baseColor: Color,
     /** Drawer's own width; the mapping is anchored to it and continued across the rest. */
     baseWidthPx: Float = (size.width - RevealUnderlayOverhang.toPx()).coerceAtLeast(0f),
+    /** Full-screen frame that the mapping is anchored to; defaults to this draw scope. */
+    frameSize: Size = size,
 ) {
-    val baseWidth = baseWidthPx.coerceIn(0f, size.width)
-    val overhang = (size.width - baseWidth).coerceAtLeast(0f)
-    val height = size.height
+    val baseWidth = baseWidthPx.coerceIn(0f, frameSize.width)
+    val overhang = (frameSize.width - baseWidth).coerceAtLeast(0f)
+    val height = frameSize.height
     if (baseWidth <= 0f) {
-        drawWallpaper(image, wallpaper, baseColor, area = Size(size.width, height))
+        drawWallpaper(image, wallpaper, baseColor, area = Size(frameSize.width, height))
         return
     }
     val ltr = layoutDirection == LayoutDirection.Ltr

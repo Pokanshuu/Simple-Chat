@@ -205,6 +205,8 @@ fun SimpleSettingsActionRow(
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    /** 说明行用危险色（连接测试失败等），默认中性提示色。 */
+    hintIsError: Boolean = false,
 ) {
     Row(
         modifier = modifier
@@ -231,7 +233,7 @@ fun SimpleSettingsActionRow(
             if (hint != null) {
                 BasicText(
                     text = hint,
-                    style = style.hintStyle.copy(color = style.muted),
+                    style = style.hintStyle.copy(color = if (hintIsError) style.danger else style.muted),
                 )
             }
         }

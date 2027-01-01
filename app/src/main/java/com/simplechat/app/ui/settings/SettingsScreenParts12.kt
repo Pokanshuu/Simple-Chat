@@ -380,6 +380,8 @@ internal fun SettingsActionRow(
     /** 导入进行中之类的"暂时不能点"。 */
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    /** 说明是失败结果（危险色），默认中性。 */
+    hintIsError: Boolean = false,
 ) {
     SimpleSettingsActionRow(
         label = label,
@@ -389,6 +391,7 @@ internal fun SettingsActionRow(
         style = settingsStyle(),
         destructive = destructive,
         enabled = enabled,
+        hintIsError = hintIsError,
     )
 }
 

@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -91,11 +93,15 @@ import com.simplechat.app.ui.common.SelectionCountLabel
 import com.simplechat.app.ui.common.SoftShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.common.surfaceShadow
+import dev.chrisbanes.haze.HazePerformanceMode
 import com.simplechat.app.ui.theme.LocalChatColors
 import com.simplechat.app.ui.theme.LocalIsDarkTheme
 import com.simplechat.app.ui.theme.GlassForeground
+import com.simplechat.app.ui.theme.LocalFloatingBaseOpacity
 import com.simplechat.app.ui.theme.floatingSurface
 import com.simplechat.app.ui.theme.floatingGlassBackground
+import com.simplechat.app.ui.theme.footerGlassTintAlpha
+import com.simplechat.app.ui.theme.LocalBackdropSource
 import com.simplechat.app.ui.theme.recordBackdrop
 import com.simplechat.app.ui.theme.rememberBackdropSource
 import com.simplechat.app.ui.theme.rememberLiveBlurAvailable
@@ -222,25 +228,46 @@ fun HistoryDrawerContent(
     /*
      * 底栏三个按钮（设置 / 收藏 / 新对话）和输入栏、菜单等悬浮控件走同一套
      * 规则：底色 = footerTint 经「界面 → 高级选项 → 侧边栏底部按钮」行的
-     * 不透明度 / 主题色处理。Round 35 按用户反馈恢复真模糊：按钮以「底下整块
-     * 抽屉内容（底板 + 被淡出的列表行）」为 Haze 源做实时模糊，而不是采样原始
-     * 壁纸或用薄透明层露字；源与按钮同在移动的 underlay 内，相对坐标不随视差
-     * 变化。只有抽屉可见时才建立源/效果，避免隐藏的预热抽屉拖慢全局。
-     * 无实时模糊能力时退回高不透明度底色，保证不会把底下文字透出来。
+     * 不透明度 / 主题色处理。Round 36 按用户反馈把按钮的 Haze 源改回「列表行」：
+     * 只采样壁纸会让按钮吃不到列表文字的模糊。手机窄抽屉**不再**给列表加提前
+     * 淡出蒙版——上一版「屏幕行提前淡出、源里保留原文」会让按钮模糊一层屏幕上
+     * 已经消失的文字，自相矛盾。现在行保持完整可见，直到真正滚到按钮下面；
+     * 按钮的 Haze 源由「抽屉底板 + 屏幕上这份未遮罩的列表内容」组成：底板必须
+     * 垫在源内部且不透明，否则模糊结果只有文字、背景透明，盖不住下方那份清晰
+     * 列表（按钮看起来就像没模糊）。底板用与全屏静态底幕相同的 wallpaper 映射
+     * 在 underlay 里再画一份，所以既无接缝，按钮吃的也确实是其下方的真实内容。
+     * 手机窄抽屉的按钮源=本文件内层列表源；宽屏/平板仍用 RootScreen 的整块侧栏
+     * 源（已含底板+列表）并保留原有的底部内容蒙版。仅在抽屉可见时建立/挂载，
+     * 避免隐藏的预热抽屉拖慢全局。
+     * 按钮压在已经着色的底板之上，若再叠完整的 78% 面板底色会变成双重着色，
+     * 空行区域只剩 ~4% 壁纸；因此实时模糊路径的按钮底层用「与面板透明度互补」的
+     * 薄底（默认 22%），空行处仍能透出底板的模糊壁纸，有行处则叠上模糊文字。
+     * 无实时模糊能力/无源时退回高不透明度底色，避免透字。
      */
     val footerSurfaceColor = floatingSurface(footerTint, InterfaceControl.SIDEBAR_FOOTER)
     val footerAcrylicActive = sidebarFooterAcrylicActive()
-    val footerSource = rememberBackdropSource(
-        footerAcrylicActive &&
-            LocalDrawerFooterBlurActive.current &&
-            rememberLiveBlurAvailable(),
-    )
+    val footerLive = footerAcrylicActive &&
+        LocalDrawerFooterBlurActive.current &&
+        rememberLiveBlurAvailable()
+    /*
+     * 手机窄抽屉：单独录一份「抽屉底板 + 列表行」源，内容不淡出（见下方 scene 结构）。
+     * 宽屏/平板：RootScreenParts1 的外层源已经覆盖壁纸+列表，直接沿用。
+     */
+    val footerListSource = rememberBackdropSource(footerLive && !maskFooterContent)
+    val footerSource = when {
+        !maskFooterContent -> footerListSource
+        footerLive -> LocalBackdropSource.current
+        else -> null
+    }
+    // 实时模糊按钮压在已着色的底板上，薄底让底板的模糊仍可见；随用户面板不透明度联动。
+    val footerLiveTintAlpha = footerGlassTintAlpha(LocalFloatingBaseOpacity.current)
     val footerGlass = when {
         footerSource != null -> Modifier.floatingGlassBackground(
             base = footerTint,
             control = InterfaceControl.SIDEBAR_FOOTER,
-            surface = footerSurfaceColor,
+            surface = footerSurfaceColor.copy(alpha = footerLiveTintAlpha),
             source = footerSource,
+            performanceMode = HazePerformanceMode.Performance,
         )
         footerAcrylicActive -> Modifier.background(
             footerSurfaceColor.copy(alpha = maxOf(footerSurfaceColor.alpha, FooterBlurFallbackAlpha)),
@@ -272,16 +299,30 @@ fun HistoryDrawerContent(
     val footerGap = FooterGap
     val footerInset = DrawerInset
     val footerClearance = maxOf(measuredFooter, footerSize + footerGap * 2)
+    /*
+     * 手机底栏亚克力：内容不提前淡出，但也不能一路画到导航栏下面。把列表
+     * 视口在按钮下缘（导航栏之上）裁掉，行就能完整走到按钮顶边、在按钮带里
+     * 被 Haze 模糊/从按钮间隙经过，最后在按钮下缘干净消失。
+     */
+    val navBarInsetDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val footerClipActive = footerAcrylicActive && !maskFooterContent
+    val footerBottomClip = footerGap + navBarInsetDp
+    val listBottomPadding = if (footerClipActive) {
+        // 视口已少掉 footerBottomClip，底距同步减少，保持「最后一行停在按钮上方两格」。
+        (footerClearance - navBarInsetDp).coerceAtLeast(footerSize + footerGap * 2)
+    } else {
+        footerClearance + footerGap
+    }
     val searchOverlay = search
     val searchShown = showingSearch && searchOverlay != null
     // 与旧 edge 渐变同高：底栏净空 + 28dp 过渡带。
     val footerFadeHeight = footerClearance + 28.dp
     /*
-     * 手机窄抽屉在「侧边栏底部按钮亚克力」开启时，也改用内容淡出蒙版：底下的
-     * 静态底板已经是模糊玻璃，若仍铺 card→94% 渐变，按钮即使透明也只会透出
-     * 一条不透明卡片色，看起来仍是实心药丸。关闭该亚克力时保持原来的渐变。
+     * 仅平板/宽屏（`maskFooterContent=true`）保留内容淡出蒙版。手机窄抽屉在
+     * 底栏亚克力开启时不淡出也不铺 card 渐变：行直接滚到按钮下面，由按钮的
+     * Haze 实时模糊；关闭该亚克力时仍铺原来的 card→94% 渐变。
      */
-    val useFooterMask = maskFooterContent || footerAcrylicActive
+    val useFooterMask = maskFooterContent
     /*
      * 仅平板/宽屏启用：列表内容底部淡出蒙版。渐隐的是“行”本身，不是背景——
      * 这样壁纸/玻璃始终连续可见（与 ChatScreen 有壁纸时的底部渐隐同一套 DstIn 做法）。
@@ -337,7 +378,7 @@ fun HistoryDrawerContent(
                 state = historyList,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     top = 2.dp,
-                    bottom = footerClearance + footerGap,
+                    bottom = listBottomPadding,
                 ),
             ) {
                 if (selectionMode) item(key = "selection-header") { SelectionHeader(count = selectedIds.size) }
@@ -412,36 +453,60 @@ fun HistoryDrawerContent(
         }
     }
 
-    // 蒙版版列表：只让滚动内容淡出，露出背后壁纸/玻璃；手机实色模式（useFooterMask=false）原样。
-    val fadedHistoryBody: @Composable () -> Unit = {
-        if (useFooterMask) {
-            Box(Modifier.fillMaxSize().then(footerContentMask)) { historyBody() }
-        } else {
+    val sceneBody: @Composable () -> Unit = {
+        if (searchOverlay == null) {
             historyBody()
+        } else {
+            Crossfade(
+                targetState = showingSearch,
+                modifier = Modifier.fillMaxSize(),
+                animationSpec = tween(MotionDurationMs, easing = MotionEasing),
+                label = "historySearchContent",
+            ) { searching ->
+                if (searching) {
+                    Box(Modifier.fillMaxSize()) { searchOverlay() }
+                } else {
+                    historyBody()
+                }
+            }
+        }
+    }
+    /*
+     * 手机窄抽屉：把「底板 + 未遮罩的列表内容」登记为底栏按钮的 Haze 源；
+     * 屏幕显示的列表与源是同一份内容（行保持完整可见，滚到按钮下面才被模糊）。
+     * 列表视口在按钮下缘截止，内容不会伸进导航栏。
+     */
+    val sceneWithSource: @Composable () -> Unit = {
+        /*
+         * 底板必须画在 Haze 源**内部**：列表源带不透明底板，模糊结果才能盖住
+         * 按钮下面那份清晰的列表文字。宽屏/平板的底板也走这里（其外层源已在
+         * RootScreenParts1 包住整块侧栏）。
+         *
+         * 底板铺满整高、不跟着列表一起裁——否则抽屉移动时底栏下方会露出另一份
+         * 不动的底幕，看起来像缺一块；只把列表视口在按钮下缘裁掉。
+         */
+        val content: @Composable () -> Unit = {
+            Box(Modifier.fillMaxSize(), content = backdrop)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(bottom = if (footerClipActive && !searchShown) footerBottomClip else 0.dp),
+            ) {
+                sceneBody()
+            }
+        }
+        if (footerListSource != null) {
+            Box(Modifier.fillMaxSize().recordBackdrop(footerListSource)) { content() }
+        } else {
+            Box(Modifier.fillMaxSize()) { content() }
         }
     }
 
     Box(modifier.fillMaxSize()) {
-        // Capture the whole rendered plate and its rows, never the overlay.
-        // 底栏按钮的 Haze 源：包含底板 + 列表内容（不含按钮自身，避免自我模糊）。
-        Box(Modifier.matchParentSize().recordBackdrop(footerSource)) {
-            Box(Modifier.matchParentSize(), content = backdrop)
-            if (searchOverlay == null) {
-                fadedHistoryBody()
-            } else {
-                Crossfade(
-                    targetState = showingSearch,
-                    modifier = Modifier.fillMaxSize(),
-                    animationSpec = tween(MotionDurationMs, easing = MotionEasing),
-                    label = "historySearchContent",
-                ) { searching ->
-                    if (searching) {
-                        Box(Modifier.fillMaxSize()) { searchOverlay() }
-                    } else {
-                        fadedHistoryBody()
-                    }
-                }
-            }
+        if (useFooterMask && !searchShown) {
+            Box(Modifier.matchParentSize().then(footerContentMask)) { sceneWithSource() }
+        } else {
+            sceneWithSource()
         }
 
         AnimatedVisibility(
@@ -464,10 +529,10 @@ fun HistoryDrawerContent(
         }
 
         /*
-         * 底栏渐隐：手机实色模式仍铺 card 渐变（原视觉）；平板/宽屏或手机亚克力
-         * 模式启用内容蒙版时不再铺实色渐变——否则壁纸透出的侧栏底部会出现一条卡片色带。
+         * 底栏渐隐：手机实色模式仍铺 card 渐变（原视觉）；平板/宽屏内容蒙版模式
+         * 或手机底栏亚克力模式不再铺实色渐变，避免在壁纸/模糊按钮后压一条卡片色带。
          */
-        val edge = if (useFooterMask) {
+        val edge = if (useFooterMask || footerAcrylicActive) {
             Modifier
         } else {
             Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, colors.card.copy(alpha = .94f))))

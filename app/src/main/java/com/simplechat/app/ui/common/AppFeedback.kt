@@ -29,13 +29,12 @@ import kotlin.math.hypot
 /*
  * 本地按压反馈（B1 回迁，Simple 路径）。
  *
- * 对应 Simple_UI PressFeedback.kt / SimpleDialogs.kt 的 Simple 分支：
- * - 采样器是本地 Kotlin [sampleRipple]（P3-1c 从 chat-ui::ripple 原样回迁），
- *   默认即启用，不依赖 ThemeParts1 的旧 LocalRippleSampler provider；
- * - styledIndication 的 `sample == null` 语义保持原样：回落到 LocalIndication
- *   （平台波纹），所以旧调用点换 import 后观感不变；
- * - simpleRowClick 显式走本地采样器（旧实现经旧 LocalRippleSampler 拿到同一个
- *   nativeRippleSampler），因此行/按钮的波纹与迁移前逐帧一致。
+ * Round 36 对齐 main 的默认行为：main 构建关闭了 Rust 桥接，其
+ * simpleRowClick 实际走的是 `clickable(onClick)` 的**平台/Material 指示器**，
+ * 而不是自绘圆。本分支之前强制使用本地 [sampleRipple] 自绘圆，行/菜单按钮的
+ * 水波纹因此与 main 明显不同、看起来像"手画的"。
+ * 现在默认回落到 [LocalIndication]（平台波纹）；只有宿主显式提供
+ * [LocalRippleSampler] 时才使用自绘采样器，[sampleRipple] 保留给该兼容路径。
  */
 
 /**
@@ -47,13 +46,9 @@ fun interface RippleSampler {
 }
 
 /**
- * 本地采样器入口。默认 null：`simpleRowClick` 直接使用 [nativeAppRippleSampler]，
- * 与旧 `ThemeParts1` 注入的 `nativeRippleSampler` 采样同一套 Simple 波纹公式。
+ * 可选的自绘采样器入口。默认 null = 使用平台波纹（与 main 一致）。
  */
 val LocalRippleSampler = compositionLocalOf<RippleSampler?> { null }
-
-/** 与旧 SimpleFeedback.nativeRippleSampler 等价的本地实例（B1 起本地控件默认使用）。 */
-internal val nativeAppRippleSampler = RippleSampler(::sampleRipple)
 
 private const val RippleExpandMs = 260f
 private const val RippleAttackMs = 75f
@@ -177,15 +172,16 @@ fun Modifier.styledToggleable(
 )
 
 /**
- * Shared row/button press wiring for the Simple path: the local native frame
- * sampler (or a host-provided [LocalRippleSampler] override).
+ * Shared row/button press wiring for the Simple path. Defaults to the platform
+ * ripple (like main's clickable fallback); a host may still inject
+ * [LocalRippleSampler] for the legacy self-drawn sampler.
  */
 @Composable
 fun Modifier.simpleRowClick(ink: Color, onClick: () -> Unit, enabled: Boolean = true): Modifier =
     styledClickable(
         ink = ink,
         enabled = enabled,
-        sample = LocalRippleSampler.current ?: nativeAppRippleSampler,
+        sample = LocalRippleSampler.current,
         onClick = onClick,
     )
 

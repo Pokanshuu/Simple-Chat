@@ -43,7 +43,7 @@ import com.simplechat.app.ui.theme.LocalChatColors
  *   focus/返回/点外部关闭行为；
  * - SimpleDialogTextAction / SimpleDialogActionButton 保留同名同参（仅去掉 Simple_UI
  *   Liquid 专属的 backdrop 参数，无任何调用点传它），供 B2–B4 只换 import；
- * - Simple 路径 = 实色胶囊 + simpleRowClick（本地 native 采样波纹）；Liquid 的
+ * - Simple 路径 = 实色胶囊 + simpleRowClick（平台/Material 波纹）；Liquid 的
  *   玻璃卡片/进出场动效不移植。
  */
 
@@ -255,7 +255,7 @@ internal fun DialogTextAction(
 /**
  * 弹窗/浮层内的小文字动作（B1 回迁 Simple_UI `SimpleDialogTextAction` 的 Simple 路径）。
  *
- * 胶囊裁剪 + `simpleRowClick`（本地 native 采样波纹）+ 16dp/9dp 内边距；`ink` 与
+ * 胶囊裁剪 + `simpleRowClick`（平台/Material 波纹）+ 16dp/9dp 内边距；`ink` 与
  * `style` 由宿主从主题选，`maxLines` 允许宽松动作换行。B2–B4 把原来的库 import 换成
  * `com.simplechat.app.ui.common.SimpleDialogTextAction`，调用参数不变。
  */

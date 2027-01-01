@@ -97,7 +97,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -148,7 +147,6 @@ import com.simplechat.app.ui.common.AppMenu
 import com.simplechat.app.ui.common.AppMenuCheck
 import com.simplechat.app.ui.common.AppMenuDivider
 import com.simplechat.app.ui.common.AppMenuItem
-import com.simplechat.app.ui.common.CapsuleButton
 import com.simplechat.app.ui.common.styledClickable
 import com.simplechat.app.ui.chat.Preset
 import com.simplechat.app.ui.chat.SpeechVoice
@@ -209,8 +207,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 二级：单个 API 配置档。
  *
  * 动线按「先定义连什么，再认证，再连接取模型，最后按需调参」排：
- * 1 基础信息（名称 / 服务商 / API 协议 / Base URL）→ 2 认证（API Key）→
- * 3 连接与模型（测试连接并获取模型列表 → 选择模型 → 模型能力与参数）。
+ * 基础信息（名称 / 服务商 / API 协议 / Base URL）→ 认证（API Key）→
+ * 连接与模型（测试连接并获取模型列表 → 选择模型 → 模型能力与参数）。
+ * 分区标题不编号（与设置首页一致）；「测试连接并获取模型列表」是卡片里的
+ * 一条普通动作行，测试结果作为该行副标题显示（失败为危险色），不再在卡片
+ * 里嵌一个大胶囊按钮。
  * 协议通道、智能搜索、地区等按需项收进默认折叠的「高级设置」。
  *
  * 持久化仍是即时保存：所有行只发原有回调，没有新增保存/完成按钮。
@@ -313,34 +314,22 @@ internal fun ApiPage(
         )
     }
 
-    // ── 3 连接与模型：先测通拿到列表，再选模型，最后才调能力 ──
+    // ── 连接与模型：先测通拿到列表，再选模型，最后才调能力 ──
     SettingsSectionLabel(stringResource(R.string.api_flow_section_connection))
     SettingsCard {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // 主操作：唯一一个主色胶囊按钮；testing 时禁用并切换为进行中文案。
-            CapsuleButton(
-                text = if (testing) stringResource(R.string.api_flow_testing_models)
-                    else stringResource(R.string.api_flow_test_models),
-                onClick = onTest,
-                selected = true,
-                enabled = !testing,
-                leadingIcon = AppIcons.Refresh,
-                modifier = Modifier.heightIn(min = 48.dp),
-            )
-            testResult?.let { result ->
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    text = result,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (failurePrefix.isNotEmpty() && result.startsWith(failurePrefix)) colors.danger else colors.placeholder,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Screen),
-                )
-            }
-        }
+        /*
+         * 动作行：外观与「选择模型」「模型能力与参数」同一条列表节奏。
+         * 测试中禁用并显示进行中文案；结果直接作为该行副标题（失败红字）。
+         */
+        SettingsActionRow(
+            label = if (testing) stringResource(R.string.api_flow_testing_models)
+                else stringResource(R.string.api_flow_test_models),
+            hint = if (testing) null else testResult,
+            hintIsError = !testing && testResult != null &&
+                failurePrefix.isNotEmpty() && testResult.startsWith(failurePrefix),
+            onClick = onTest,
+            enabled = !testing,
+        )
         RowDivider(inset = 16.dp)
         SettingsNavRow(
             icon = null,
