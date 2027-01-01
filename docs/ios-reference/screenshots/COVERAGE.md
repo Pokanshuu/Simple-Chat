@@ -5,8 +5,8 @@
 
 ## 1. 覆盖总览
 
-- 截图目录 PNG：**158** 张；与 `manifest.csv` 文件名逐字匹配：**150 / 531**（其余 8 张为 `extra-*` 或补充变体，见 §4）。
-- 界面单元（`Sxx-yy`）：**99 / 137**（72%）至少有一张对应截图。
+- 截图目录 PNG：**159** 张；与 `manifest.csv` 文件名逐字匹配：**151 / 531**（其余 8 张为 `extra-*` 或补充变体，见 §4）。
+- 界面单元（`Sxx-yy`）：**100 / 137**（72%）至少有一张对应截图。
 - 覆盖优先保证每个可到达界面至少一张；P0 中依赖真实 API/TTS/外网/预置消息数据或瞬时动效的条目未强行伪造，逐项原因见 §3。
 
 | 模块 | 名称 | manifest 张数 | 已拍匹配张数 | P0 已拍/总 | 单元已拍/总 |
@@ -14,7 +14,7 @@
 | 00 | 启动与引导 | 28 | 5 | 5/7 | 5/9 |
 | 01 | 主聊天 | 59 | 5 | 5/16 | 5/16 |
 | 02 | 输入栏与面板 | 68 | 8 | 8/18 | 8/15 |
-| 03 | 抽屉/搜索/大纲 | 54 | 17 | 12/15 | 15/18 |
+| 03 | 抽屉/搜索/大纲 | 54 | 18 | 13/15 | 16/18 |
 | 04 | 消息操作/分享/导出 | 51 | 10 | 10/16 | 9/13 |
 | 05 | 收藏 | 36 | 12 | 11/19 | 11/12 |
 | 06 | 设置：外壳/外观/对话/语音/预设 | 70 | 35 | 26/31 | 15/16 |
@@ -28,7 +28,7 @@
 - **00 启动与引导**（5）：`00-03-onboarding-welcome.png`、`00-04-onboarding-key-empty.png`、`00-06-onboarding-backup-idle.png`、`00-08-onboarding-theme.png`、`00-09-onboarding-features.png`
 - **01 主聊天**（5）：`01-01-chat-topbar-auto-read.png`、`01-02-chat-empty.png`、`01-03-chat-conversation.png`、`01-14-chat-back-to-bottom.png`、`01-16-chat-search-highlight.png`
 - **02 输入栏与面板**（8）：`02-01-composer-classic-empty.png`、`02-02-composer-concise-empty.png`、`02-03-composer-editing-user.png`、`02-08-panel-classic-attach.png`、`02-09-panel-concise-root.png`、`02-10-panel-thinking.png`、`02-11-panel-context.png`、`02-12-panel-conversation-settings.png`
-- **03 抽屉/搜索/大纲**（17）：`03-01-drawer-dark.png`、`03-01-drawer-default.png`、`03-02-drawer-empty.png`、`03-03-drawer-no-pinned.png`、`03-03-drawer-pinned-collapsed.png`、`03-04-drawer-multiselect.png`、`03-05-drawer-row-menu.png`、`03-06-drawer-rename-dialog.png`、`03-07-drawer-delete-confirm.png`、`03-08-drawer-batch-delete-confirm.png`、`03-09-search-initial.png`、`03-10-search-no-result.png`、`03-11-search-results.png`、`03-12-search-row-menu.png`、`03-13-search-load-more.png`、`03-14-wide-sidebar.png`、`03-15-wide-sidebar-search-empty.png`
+- **03 抽屉/搜索/大纲**（18）：`03-01-drawer-dark.png`、`03-01-drawer-default.png`、`03-02-drawer-empty.png`、`03-03-drawer-no-pinned.png`、`03-03-drawer-pinned-collapsed.png`、`03-04-drawer-multiselect.png`、`03-05-drawer-row-menu.png`、`03-06-drawer-rename-dialog.png`、`03-07-drawer-delete-confirm.png`、`03-08-drawer-batch-delete-confirm.png`、`03-09-search-initial.png`、`03-10-search-no-result.png`、`03-11-search-results.png`、`03-12-search-row-menu.png`、`03-13-search-load-more.png`、`03-14-wide-sidebar.png`、`03-15-wide-sidebar-search-empty.png`、`03-16-outline-phone.png`
 - **04 消息操作/分享/导出**（10）：`04-01-actionbar-full.png`、`04-02-longpress-assistant-menu.png`、`04-02-longpress-user-menu.png`、`04-03-share-select-mode.png`、`04-04-delete-select-confirm.png`、`04-05-share-image-options.png`、`04-06-share-preview-long.png`、`04-08-ai-edit-dialog.png`、`04-09-delete-message-dialog-assistant.png`、`04-12-favorite-folders-sheet.png`
 - **05 收藏**（12）：`05-01-favorites-default.png`、`05-02-favorites-empty-dark.png`、`05-02-favorites-empty.png`、`05-03-favorites-folder-empty.png`、`05-04-favorites-group-by-folder.png`、`05-05-favorites-filter-menu.png`、`05-06-favorites-batch-delete-confirm.png`、`05-07-favorites-row-menu.png`、`05-08-favorites-folders-choose.png`、`05-09-favorites-folders-manage.png`、`05-10-favorites-new-folder.png`、`05-11-favorites-delete-confirm.png`
 - **06 设置：外壳/外观/对话/语音/预设**（35）：`06-01-settings-root-dark.png`、`06-01-settings-root.png`、`06-02-settings-language-menu.png`、`06-03-settings-tablet-single-child.png`、`06-03-settings-tablet-single-root.png`、`06-04-settings-tablet-two-appearance.png`、`06-06-appearance-dark-selected.png`、`06-06-appearance-icon-style-menu.png`、`06-06-appearance-input-style-menu.png`、`06-06-appearance.png`、`06-07-chat-experience.png`、`06-08-thinking-off.png`、`06-08-thinking-on.png`、`06-09-cot-style.png`、`06-10-auto-compact.png`、`06-11-search-settings.png`、`06-12-memory-off.png`、`06-12-memory-on.png`、`06-13-loading-words-add-dialog.png`、`06-13-loading-words-delete-confirm.png`、`06-13-loading-words-edit-dialog.png`、`06-13-loading-words-empty.png`、`06-13-loading-words-list.png`、`06-14-voice-error.png`、`06-14-voice-off.png`、`06-14-voice-on-system.png`、`06-15-voice-api-adapter-menu.png`、`06-15-voice-api-add-voice.png`、`06-15-voice-api-baseurl-dialog.png`、`06-15-voice-api-disabled.png`、`06-15-voice-api-enabled.png`、`06-15-voice-api-model-dialog.png`、`06-16-preset-delete-confirm.png`、`06-16-preset-editor-new.png`、`06-16-presets-list.png`
@@ -63,7 +63,6 @@
 | S02-13 | panel image models empty | `02-13-panel-image-models.png` | 生图模型面板：需生图 API 配置/模型目录。 |
 | S02-14 | panel image ratios dashscope | `02-14-panel-image-ratios.png` | DashScope 画幅列表：需启用千问生图适配器。 |
 | S02-15 | panel open mid | `02-15-panel-open-mid.png` | 面板开合中间帧（动效，需录屏）。 |
-| S03-16 | outline phone dark | `03-16-outline-phone.png` | 手机大纲：多次从右缘左滑未触发大纲（停留在聊天页），未取得有效截图。 |
 | S03-17 | outline tablet empty | `03-17-outline-tablet.png` | 平板大纲空态（本轮右缘手势未成功触发大纲，未抓）。 |
 | S03-18 | reveal end mid | `03-18-reveal-end-mid.png` | Reveal END 中间帧（动效，需录屏）。 |
 | S04-07 | excerpt error | `04-07-excerpt-error.png` | 摘录错误（需文本选择/超限状态，未抓）。 |

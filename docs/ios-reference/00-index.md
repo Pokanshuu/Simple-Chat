@@ -4,7 +4,7 @@
 >
 > **并发变更提示**：盘点期间其他代理仍在修改工作区（非本子代理改动）。本套文档在成稿前已按最新工作区核对，行为相关的差异包括：① `SettingsPage.MEMORY` 的 parent 由 `ROOT` 改为 `CHAT`（手机/单栏/双栏返回统一回「对话体验」）；② API 配置页折叠行文案由「高级设置」改为「高级选项」/`Advanced options`，并补了无障碍展开/折叠状态（`已展开`/`已折叠`，`settings_disclosure_expanded/collapsed`，同样用于主题编辑器的“高级选项”折叠行）；③ 长按菜单 hover 蒙版为 `onSurface` 8%（`MessageHoverAlpha=.08`）、圆角 14dp；④ Reveal 松手判定：打开需 ≥抽屉宽 25%，已打开时反向拉离 ≥18% 即关闭，速度 ≥400dp/s 按方向判定，并把松手速度带入落位弹簧；⑤ 冷启动 Splash 不再等待设置/壁纸（首帧即退出，320ms 淡出）；设置 store 的 native 初始化改为懒加载。若后续再有改动，以交付时的源码为准并按 14 文档“差异记录”更新。
 >
-> **截图已拍（2027-01-02）**：主代理在 `emulator-5554`（Pixel_8_Pro AVD，Android 14）实际拍摄 **158 张 PNG / 99 个界面单元**；逐模块覆盖、缺项与原因、与文档不一致的实际观察见 [screenshots/COVERAGE.md](screenshots/COVERAGE.md)，分模块勾选见 [14-screenshots-checklist.md](14-screenshots-checklist.md)。缺失项集中在需真实 API/TTS/外网/预置消息数据、动效中间帧与系统选择器；未伪造截图。
+> **截图已拍（2027-01-02）**：主代理在 `emulator-5554`（Pixel_8_Pro AVD，Android 14）实际拍摄 **159 张 PNG / 100 个界面单元**；逐模块覆盖、缺项与原因、与文档不一致的实际观察见 [screenshots/COVERAGE.md](screenshots/COVERAGE.md)，分模块勾选见 [14-screenshots-checklist.md](14-screenshots-checklist.md)。缺失项集中在需真实 API/TTS/外网/预置消息数据、动效中间帧与系统选择器；未伪造截图。
 > 适用对象：正在做 iOS（SwiftUI）复刻的实现者与负责统一截图的主代理。
 > 盘点方式：只读 `app/src/main/java/com/simplechat/app/**`、`app/src/main/res/values*/strings*.xml`、`app/src/main/res/values*/themes*.xml` 与既有设计文档；**未使用 adb、模拟器或真机**。所有“代码确认”均指源码可验证，不代表已在设备上看过像素。
 
