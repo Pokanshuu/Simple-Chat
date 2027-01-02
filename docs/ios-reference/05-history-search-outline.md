@@ -23,7 +23,7 @@
 - 顶部固定搜索框 `SearchBox`：全宽、左右 16dp、上下 8dp；高约 44dp 的胶囊（`fieldBackground` 底、圆角 50%）；左 17dp `Search`（`placeholder`）+ 8dp + 占位 `搜索对话内容…`（`bodyMedium`、`placeholder`，单行省略，不折行）；整条可点 → 进入搜索。下方列表加 `fadeTopContent`（滚动时顶部内容淡出，覆盖高度约搜索框高度）。`[C]`
 - 列表（`LazyColumn`，顶部 2dp、底部 = footer 留白 + 8dp；有序分组）：
   - 多选态时最上方是 `SelectionHeader`（`已选择 N 项`，主题色 `labelMedium`，左右 16dp 上下 6dp）。
-  - **置顶组**：`PinnedGroupHeader`：左侧胶囊（高约 34dp、`onSurfaceVariant` 文字 `置顶` `labelMedium` + 14dp 上/下箭头；整行热区 48dp、点击折叠/展开、`hasPinned=false` 时禁用、hover 时胶囊有 8%/12% 墨色底）；右侧（非多选时）48dp 圆形 `ListChecks` 17dp 图标，`contentDescription=多选管理`，点击进入多选（即使没有置顶项也可用，用于批量管理）；`hasPinned=false` 时置顶行仍显示但不可点（`[V]` 需截图确认没有置顶时的视觉）。
+  - **置顶组**：`PinnedGroupHeader`：左侧胶囊（高约 34dp、`onSurfaceVariant` 文字 `置顶` `labelMedium` + 14dp 上/下箭头；整行热区 48dp、点击折叠/展开、`hasPinned=false` 时禁用、按下时胶囊有 12% 墨色状态层并叠加**裁剪在胶囊内的平台 ripple 动画**、hover/焦点 8% 墨色底）；右侧（非多选时）48dp 圆形 `ListChecks` 17dp 图标，`contentDescription=多选管理`，点击进入多选（即使没有置顶项也可用，用于批量管理）；`hasPinned=false` 时置顶行仍显示但不可点（`[V]` 需截图确认没有置顶时的视觉）。
   - 置顶行下方展开/收起有 220ms 高度+淡入淡出；收起时行仍占位不参与滚动锚点（动画高度到 0）。`[C]`
   - 其他分组标题 `GroupHeader`：`labelMedium`、`onSurfaceVariant`，左右 16dp、上下约 8dp；文案顺序：`今天`、`昨天`、`7 天内`、`更早`（`group_today/yesterday/week/older`）。`[C]`
   - 会话行 `ConversationRow`：外层左右 16dp；内层圆角 14dp、最小高 46dp、左右 12dp（有收藏星标时右 34dp）；当前会话底 `capsuleSelected`、标题主题色；选中（多选中）底 `fieldBackground`；普通透明；行距 10dp（图标/选择框与文字）；标题 `bodyMedium` 单行省略，默认 `onSurface`（当前为主题色）；未命名显示 `未命名会话`；若该会话含已收藏消息，右上角 18dp 圆（`capsuleSelected` 底）内 12dp `StarFilled`（主题色），`contentDescription=已收藏`。`[C]`

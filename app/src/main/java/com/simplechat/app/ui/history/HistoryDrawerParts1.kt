@@ -10,6 +10,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -36,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -128,10 +130,10 @@ internal fun PinnedGroupHeader(expanded: Boolean, hasPinned: Boolean, onClick: (
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val stateLabel = stringResource(if (expanded) R.string.hist_pinned_expanded else R.string.hist_pinned_collapsed)
     /*
-     * 用户要的是「置顶按钮的 hover 小一点、改成胶囊」：
-     * 旧实现把 clickable 铺在 48dp 高的整行上，ripple 是一块 48dp 的 SoftShape 圆角矩形。
-     * 现在 48dp 只当热区（无 indication），反馈由内层 34dp 的 PillShape 胶囊按同一个
-     * interactionSource 自己画：按下 12% ink、hover/焦点 8% ink，静止时完全透明。
+     * 用户要的是「置顶按钮的 hover 小一点、改成胶囊」，同时保留水波纹动画：
+     * 外层 48dp 只当热区（无 indication），内层 34dp 的 PillShape 胶囊按同一个
+     * interactionSource 自己画状态层（按下 12% ink、hover/焦点 8% ink），并叠加
+     * 裁剪在胶囊内的平台 ripple 动画；静止时完全透明。
      */
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -160,6 +162,7 @@ internal fun PinnedGroupHeader(expanded: Boolean, hasPinned: Boolean, onClick: (
                     .height(PinnedTogglePillHeight)
                     .clip(PillShape)
                     .background(ink.copy(alpha = layerAlpha))
+                    .indication(interaction, ripple(color = ink))
                     .padding(horizontal = Space.Inline),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

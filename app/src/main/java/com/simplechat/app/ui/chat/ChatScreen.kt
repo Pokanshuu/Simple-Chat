@@ -821,6 +821,10 @@ fun ChatScreen(
     var stickyClipPx by remember { mutableStateOf(0f) }
     // 可拖拽滚动条 + 跟随胶囊（docs/41）：状态在绘制期读，拖动时不逐帧重组。
     val scrollBarState = remember { ChatScrollBarState() }
+    // True while a finger is inside the scrollbar hit band (incl. before a long
+    // press becomes a drag): rows suppress their hover so grabbing the bar never
+    // flashes a message highlight / menu.
+    val scrollBarTouch = remember { mutableStateOf(false) }
     val scrollBarPreviewLabels = remember { ScrollBarPreviewLabels() }
     /**
      * 路径重建的一次性滚动锚点归纯 Kotlin `PathScrollMachine` 所有（原 Rust
@@ -1428,11 +1432,11 @@ fun ChatScreen(
                             // 拖到底且没有搜索定位时恢复跟底（与 DragInteraction.Stop 同一语义）。
                             if (listState.isAtBottom() && vm.searchTarget == null) resumeFollowing()
                         },
-                        // 拖动跨行不逐行震动：每次震动都是一次 IPC，快速拖动时会和列表
-                        // 重排叠加成掉帧；只保留按住变粗时的一次确认震动。
-                        onDetent = {},
+                        // 拖动跨过一条消息时逐行给一次轻触觉（与 main 相同）。
+                        onDetent = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         // 细条上按住变粗 → 一次闷声震动（与新建对话同档）
                         onHold = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                        onBandTouch = { scrollBarTouch.value = it },
                         enabled = {
                             !shareSelection.active && !textSelection.isActive && !reveal.active &&
                                 panel == InputPanelState.NONE
@@ -1584,6 +1588,7 @@ fun ChatScreen(
                                     }
                                 },
                             contentPadding = messagePadding,
+                            scrollBarTouchActive = scrollBarTouch.value,
                             onCopy = { message -> copyToClipboard(context, message.content) },
                             onRegenerate = { message ->
                                 /*

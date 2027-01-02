@@ -234,6 +234,8 @@ fun MessageList(
     favoriteIds: Set<String> = emptySet(),
     onFavorite: ((UiMessage) -> Unit)? = null,
     onFavoriteLongPress: ((UiMessage) -> Unit)? = null,
+    /** 手指在滚动条命中带内时，消息行抑制自己的 hover/按压反馈，避免和滚动条抢手感。 */
+    scrollBarTouchActive: Boolean = false,
 ) {
     /*
      * 「谁被碰过」。
@@ -385,6 +387,7 @@ fun MessageList(
                 message = message,
                 rowMenu = rowMenu,
                 menuKey = "message:${message.id}",
+                scrollBarTouchActive = scrollBarTouchActive,
                 onThinkingPanelBounds = reportThinkingBounds,
                 loadingLabel = if (message.streaming) loadingLabelFor(message.id) else null,
                 loadingWordsUseThemeColor = message.streaming && loadingWordsUseThemeColor,

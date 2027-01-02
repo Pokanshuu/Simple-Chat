@@ -154,6 +154,8 @@ fun UserBubble(
     menu: @Composable () -> Unit = {},
     /** 旁听落点用（不消费事件），菜单据此跟手弹出。 */
     pressListener: Modifier = Modifier,
+    /** 手指在滚动条命中带内：关掉气泡自己的 ripple/按压底色，避免和滚动条手势冲突。 */
+    suppressPressFeedback: Boolean = false,
     /** 用户展开 / 收起这条气泡时调用 —— 原样转达给外层（见 `MessageList` 的 `onFoldToggle`）。 */
     onFoldToggle: () -> Unit = {},
 ) {
@@ -200,7 +202,7 @@ fun UserBubble(
              * 无 clip 的「按下铺底色」——那种高度挂裁剪图形层会让气泡下半点不动
              * （实测 1 万行 / 13.6 万 px；见本段注释与设计文档 §31）。
              */
-            val rippleEnabled = interactive && message.content.length <= RIPPLE_SAFE_CHARS
+            val rippleEnabled = interactive && !suppressPressFeedback && message.content.length <= RIPPLE_SAFE_CHARS
             val fadePx = with(LocalDensity.current) { UserBubbleFadeRadius.toPx() }
             /*
              * 折叠状态要在**气泡这一层**就用到（底部那条渐隐画在气泡上），
@@ -229,7 +231,7 @@ fun UserBubble(
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
                 // 按下时的浅色层：垫在正文**下面**，正文颜色不受影响
-                if (pressed && !rippleEnabled) {
+                if (pressed && !rippleEnabled && !suppressPressFeedback) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()

@@ -45,7 +45,6 @@ import com.simplechat.app.ui.common.PillShape
 import com.simplechat.app.ui.common.Space
 import com.simplechat.app.ui.theme.LocalChatColors
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -102,14 +101,6 @@ internal class ChatScrollBarState {
      * 不判重的话每一帧都会请求一次列表重排，拖动就会发涩。
      */
     var dragRow: Int = -1
-    /** Last row actually requested from the list (coalesced jump target). */
-    var appliedRow: Int = -1
-    /** Latest target row not yet applied by the per-frame coalescer. */
-    var pendingRow: Int = -1
-    /** Coalescer job; plain field (never read in composition). */
-    var jumpJob: Job? = null
-    /** Throttle for detent haptics so a fast drag cannot vibrate every event. */
-    var lastDetentAt: Long = 0L
 
     /**
      * 滑块长度用的「可见比例」（0..1），**滚动期间冻结**。
@@ -160,10 +151,6 @@ internal class ChatScrollBarState {
     val interactive: Boolean get() = mode == ScrollBarMode.READY || mode == ScrollBarMode.DRAGGING
 
     fun endDrag() {
-        jumpJob?.cancel()
-        jumpJob = null
-        pendingRow = -1
-        appliedRow = -1
         dragUnit = null
         previewText = null
         dragRow = -1
@@ -187,9 +174,9 @@ internal data class ScrollBarGeometry(
 internal val ScrollBarThinWidth = 3.dp
 internal val ScrollBarReadyWidth = 6.dp
 internal val ScrollBarReadyMinThumb = 48.dp
-internal val ScrollBarHitWidth = 32.dp
+internal val ScrollBarHitWidth = 44.dp
 internal val ScrollBarEndMargin = 3.dp
-internal val ScrollBarThinSlop = 12.dp
+internal val ScrollBarThinSlop = 20.dp
 
 internal const val ScrollBarReadyDelayMs = 150L
 internal const val ScrollBarThinFadeMs = 700L
@@ -198,21 +185,6 @@ internal const val ScrollBarFadeAnimMs = 200L
 
 /** 停手 / 内容变化后，滑块长度向真实比例靠拢的速度（每帧约 5 帧到位）。 */
 internal const val ScrollBarFractionFollow = 0.2f
-
-/**
- * How long the finger must rest on a row before the heavy list is repositioned
- * while the thumb is still held. Continuous sliding only moves the thumb and
- * preview capsule (no per-row LazyList remeasure = no dropped frames); the list
- * catches up when the finger pauses for this long and again on release.
- * Measured per-jump frames on long Markdown rows were 100–150ms
- * (`artifacts/r36-gfx-scrollbar.txt`), so jumping during active sliding can
- * never be smooth.
- */
-internal const val ScrollBarIdleCommitMs = 600L
-
-/** Minimum interval between detent haptics while dragging across rows. */
-internal const val ScrollBarDetentIntervalMs = 60L
-
 
 /** 比例≈1 说明内容还不到一屏，这个值没有意义，不参与冻结。 */
 internal const val ScrollBarFullFraction = 0.995f
@@ -223,7 +195,7 @@ internal const val ScrollBarExtentSamples = 4096
 /**
  * 胶囊右缘与轨道右缘的距离（px 由调用处换算）。
  *
- * 至少让开整条 [ScrollBarHitWidth]（32dp 命中带）+ 两侧各一个 [Space.Gap]：
+ * 至少让开整条 [ScrollBarHitWidth]（44dp 命中带）+ 两侧各一个 [Space.Gap]：
  * 手指按在条上时，拇指宽度会把条左侧的区域盖住 —— 胶囊贴着条放，等于一按就看不见。
  */
 internal val ScrollBarCapsuleClearance = ScrollBarHitWidth + Space.Gap * 2f

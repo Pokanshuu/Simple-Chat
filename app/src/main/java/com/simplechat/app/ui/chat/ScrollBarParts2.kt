@@ -272,9 +272,9 @@ internal class ScrollBarContentEstimator {
 /**
  * 命中测试。
  *
- * - `Ready` / `Dragging`：整条 32dp 命中带，滑块内是 [ScrollBarHit.THUMB]，
+ * - `Ready` / `Dragging`：整条 44dp 命中带，滑块内是 [ScrollBarHit.THUMB]，
  *   其余是 [ScrollBarHit.TRACK]（点轨道直接跳）；
- * - `Thin`：只有滑块中心 ±（半高 + 12dp）算 THUMB，其余不拦截 ——
+ * - `Thin`：只有滑块中心 ±（半高 + 20dp）算 THUMB，其余不拦截 ——
  *   保证"轻滑"时右缘的普通滚动/点击不被抢走。
  */
 internal fun scrollBarHitTest(

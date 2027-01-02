@@ -225,6 +225,8 @@ internal fun MessageRow(
     onRetryWithoutAttachmentsAndTools: (() -> Unit)?,
     onFoldToggle: () -> Unit,
     onThinkingPanelBounds: ((Rect) -> Unit)? = null,
+    /** Fingers on the scrollbar band: suppress row/hover feedback so the bar owns the gesture. */
+    scrollBarTouchActive: Boolean = false,
 ) {
     // Per-row derived state: opening row A's menu must only recompose A (and the
     // previously open row), not every visible message row.
@@ -294,7 +296,7 @@ internal fun MessageRow(
      */
     val assistantInteraction = remember { MutableInteractionSource() }
     val assistantPressed by assistantInteraction.collectIsPressedAsState()
-    val assistantHover = !isUser && (menuOpen || assistantPressed)
+    val assistantHover = !isUser && !scrollBarTouchActive && (menuOpen || assistantPressed)
     val hoverAlpha by animateFloatAsState(
         targetValue = if (assistantHover) 1f else 0f,
         animationSpec = tween(durationMillis = 120),
@@ -415,6 +417,7 @@ internal fun MessageRow(
                         onOpenImage = onOpenImage,
                         menu = menu,
                         pressListener = pressListener,
+                        suppressPressFeedback = scrollBarTouchActive,
                         onFoldToggle = onFoldToggle,
                     )
                 }
