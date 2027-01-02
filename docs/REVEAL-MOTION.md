@@ -229,8 +229,8 @@ if (!open) side = null
 | 场景 | 行为 |
 | --- | --- |
 | 拖动 0 → 1 | 线性平移 + 整页等比缩到 fitScale + 纵向偏移到系统栏之间 + 页内遮罩 0→0.40（p 线性）；投影随进度 0→12dp 从第一帧就在；侧边栏全程不压暗；圆角补片随视差移动并继续填角 |
-| 松手开（≥.25 或 fling 正向） | 欠阻尼弹簧冲过 1.0 约 2.5% 位移后精确落 1；scale/scrim 在越界期间钳在 0.9/0.40；越界只体现在平移/遮罩接缝 |
-| 松手关（<.25 或 fling 反向） | 弹簧到 0，可能短暂 <0（页面略向左/右弹），精确落 0 并清 `side`；scrim 精确回 0、页面 alpha 恒 1 |
+| 松手开（≥.18 或 fling 正向） | 临界阻尼（ζ=1、k=260）单调落到 1，无过冲；scale/scrim 随 fraction 到 fitScale/0.40 |
+| 松手关（<.18 或 fling 反向） | 临界阻尼单调落到 0 并清 `side`，不回弹；scrim 精确回 0、页面 alpha 恒 1 |
 | 越界开（>1） | 视觉 fraction 上限 1.08；反向拖立即回卷；松手弹回 1 |
 | 越界关（<0） | 视觉 fraction 下限 −0.08；松手弹回 0；期间缩放/透明度保持 100%/1.0 |
 | 回弹中再抓 | `dragFraction = inverse(fraction)`，首帧拖动连续、无跳变；旧弹簧被取消 |
@@ -252,10 +252,10 @@ if (!open) side = null
 - 几何：`revealPoseGeometry` 默认 `fitScale=1` 时保持旧全高断言（START/END/RTL 4 组合 × 11 个 fraction：垂直对称、圆角缺口覆盖、遮罩 = 补片在页面包围盒外的部分、f=1 有两条等高遮罩带）；生产传 `fitScale` + 系统栏偏移后 `pageTop = (1−s)·H/2 + offset`、`pageBottom = H − (1−s)·H/2 + offset`，全开对齐系统栏（`fit scale and centre offset ...` 用例）。
 - 大纲宽度：`.40`、比 `.36` 宽 `0.04W`、END 几何使用新宽度、START 抽屉宽度不变。
 - 橡皮筋：区间内恒等、越界初始 ~30%、上限 8%、连续单调、逆函数往返（含饱和尾部 round-trip）、`dragFraction` 无粘滞。
-- 释放规则：打开 `.25` 阈值、关闭 `.18` 回拉阈值（`.82` fraction）、fling（≥400dp/s 按方向）、取消手势回到起始、越界 release。
-- 落位弹簧：普通释放 ζ=1（无过冲）；手动越界释放 ζ ∈ [0.72, 0.82]、k=400、理论超调 1%–5%，并断言阈值降到 1e-4。
+- 释放规则：打开/关闭均 `.18` 阈值（关闭等价于 `.82` fraction）、fling（≥400dp/s 按方向）、取消手势回到起始、越界 release。
+- 落位弹簧：普通释放 ζ=1、k=260（无过冲）；手动越界释放 ζ ∈ [0.72, 0.82]、k=260、理论超调 1%–5%，并断言阈值降到 1e-4。
 - `RevealState`（真实 `Animatable` + 假 `MonotonicFrameClock`）：普通开/关释放无过冲并精确落 1/0（scrim 随之单调到 0.40 / 0；关闭后清 `side/target`）；手动越界打开会轻微越过 1 再落 1、手动越界关闭会越过 0 再落 0；取消手势回到起始；`reset()` 清 `fraction/dragFraction`；回弹中再抓连续且旧动画不再推进。
-- **平板 END 覆盖层（8 项）**：`END becomes an overlay from 600dp window width and phones keep the reveal`（599→false、600→true 边界）；`tablet END keeps the chat page completely stationary at every fraction`（END + endOverlay 在 -0.075..1.075 每档 × LTR/RTL：`transforms=false`、scale=1、alpha=1、fraction=0、translationX=0；null side 同样恒等）；`phone END still uses the reveal motion and tablet START keeps it too`（手机 END 仍 1−.1f / 1−.2f / −W·.4·f；START 在两种 endOverlay 下仍缩放/透明/位移；`revealTransformsPage` 矩阵）；`tablet END panel slides in from the end edge and rests flush at fully open`（面板宽 = pane·.40、LTR rest [W−pw,W] / closed [W,W+pw]、RTL 镜像、.5 半程、越界钳在两端、0..1 单调且始终贴边、不同 pane 宽度与奇数宽度）；`END overlay scrim covers only the chat pane and fades with the drag`（scrim=[0,pane] 恒定、0→.17→.34、越界钳制、单调、不覆盖 pane 之外）；`END overlay is layered above the chat page with rounded leading corners and one shadow`（`ScrimZ>0`、`PanelZ>ScrimZ`、28dp 圆角、12dp 单层投影、仅平板 END 恒等）；`tablet END drag drags the panel out, and closing by drag or back lands exactly closed`（拖到 .5 面板半程、松手弹到 1 并贴边、拖回 .2 松手 < .25 关闭、`close()`/返回路径滑出并精确落 0、全程聊天页恒等）；`tablet END overdrag follows the rubber band in state while panel and scrim clamp at the edges`（>1 / <0 越界 state 仍在 ±8% 内、面板/scrim 钳在两端、松手精确回 1/0、聊天页恒等）。
+- **平板 END 覆盖层（8 项）**：`END becomes an overlay from 600dp window width and phones keep the reveal`（599→false、600→true 边界）；`tablet END keeps the chat page completely stationary at every fraction`（END + endOverlay 在 -0.075..1.075 每档 × LTR/RTL：`transforms=false`、scale=1、alpha=1、fraction=0、translationX=0；null side 同样恒等）；`phone END still uses the reveal motion and tablet START keeps it too`（手机 END 仍 1−.1f / 1−.2f / −W·.4·f；START 在两种 endOverlay 下仍缩放/透明/位移；`revealTransformsPage` 矩阵）；`tablet END panel slides in from the end edge and rests flush at fully open`（面板宽 = pane·.40、LTR rest [W−pw,W] / closed [W,W+pw]、RTL 镜像、.5 半程、越界钳在两端、0..1 单调且始终贴边、不同 pane 宽度与奇数宽度）；`END overlay scrim covers only the chat pane and fades with the drag`（scrim=[0,pane] 恒定、0→.17→.34、越界钳制、单调、不覆盖 pane 之外）；`END overlay is layered above the chat page with rounded leading corners and one shadow`（`ScrimZ>0`、`PanelZ>ScrimZ`、28dp 圆角、12dp 单层投影、仅平板 END 恒等）；`tablet END drag drags the panel out, and closing by drag or back lands exactly closed`（拖到 .5 面板半程、松手弹到 1 并贴边、拖回 .2 松手 < .18 关闭、`close()`/返回路径滑出并精确落 0、全程聊天页恒等）；`tablet END overdrag follows the rubber band in state while panel and scrim clamp at the edges`（>1 / <0 越界 state 仍在 ±8% 内、面板/scrim 钳在两端、松手精确回 1/0、聊天页恒等）。
 
 运行：
 
@@ -372,12 +372,12 @@ panelRight = panelLeft + panelWidth
 ### 12.6 层级、手势与关闭路径
 
 - 绘制顺序（自下而上）：START underlay（z=0，此时 inactive/离屏）→ 隐藏的 END 手机 underlay 不参与（overlay 下不组合）→ 补片遮罩不参与（overlay END 时跳过）→ 聊天页前景（z=0，恒等）→ scrim（z=1）→ 大纲面板（z=2）。没有 root backdrop 侧条、没有底部留白问题——聊天页从未离开原位，面板/遮罩都在它上面。
-- 打开：右侧向左滑动（沿用根手势：16dp 边缘让位、1.15× 斜向阈值、横向起手 0.55×touchSlop、`yieldAt` 输入栏/横向滚动区保护、`canDrag`）→ 同一个 `RevealState` 的 fraction / 橡皮筋 / `.25` 打开阈值 / 400dp/s fling；面板随手指滑入、scrim 随手指变暗；普通松手用临界阻尼（ζ=1，无回弹）落到 1；手动拖过 1 再松手才保留欠阻尼回弹（ζ=.76）。面板边缘始终贴着页面边缘。
+- 打开：右侧向左滑动（沿用根手势：16dp 边缘让位、1.15× 斜向阈值、横向起手 0.55×touchSlop、`yieldAt` 输入栏/横向滚动区保护、`canDrag`）→ 同一个 `RevealState` 的 fraction / 橡皮筋 / `.18` 打开阈值 / 400dp/s fling；面板随手指滑入、scrim 随手指变暗；普通松手用临界阻尼（ζ=1，k=260，无回弹）落到 1；手动拖过 1 再松手才保留欠阻尼回弹（ζ=.76）。面板边缘始终贴着页面边缘。
 - 拖动关闭：在面板（任何位置，包括覆盖在聊天输入栏上的区域——覆盖层打开时 `yieldAt` 不再否决）或 scrim 上向右拖 → fraction 1→0，面板滑出、scrim 变淡；松手时回拉 ≥18%（fraction ≤ .82）或反向 fling（≥400dp/s）→ 弹簧落 0 并清 `side/target`，否则弹回 1。手机/START 的 `yieldAt` 行为不变。
 - 点击 scrim / 点聊天区域 → `state::close()`；系统返回 → `RevealEndBackHandler`（`target == END` → `reveal.close()`）；选中条目 → `ChatMessageIndexPanel` 的 `onClose`（→ `reveal.close()`）后按行 key 滚动聊天列表并 `onScrolledAwayFromBottom` —— 全部沿用原有回调与语义；关闭动画滑出后 `side == null`，scrim 卸载、面板离屏隐藏、聊天页一直是恒等状态，无恢复跳变。
 - 打开时前景聊天页的 a11y 子树继续被 `RevealForegroundPage` 的 `clearAndSetSemantics {}` 清掉；面板/条目/scrim 语义正常。`onDragCaptured`（开合拖拽起手）仍会收起输入面板/键盘。
 - 左侧常驻侧栏在宽屏下不被 scrim 遮挡、保持可点：若用户在「对话大纲」打开期间从左侧栏切换/新建了会话，`ChatScreen` 的 `LaunchedEffect(vm.currentConversationId)` 会 `reveal.close()` 收起覆盖层（避免大纲盖着新会话停在上一级）；手机 END 打开时侧栏不可达、点大纲条目只滚动当前会话，不会触发。
-- 打开 `.25` / 关闭回拉 `.18` 阈值、400dp/s fling、16dp 边缘、每帧 `consume()`、取消手势回起始、`reset()`、`open()`/`close()` 语义（Round 38 阈值与速度交接见 §4/§5）。
+- 打开/关闭均 `.18` 阈值、400dp/s fling、16dp 边缘、每帧 `consume()`、取消手势回起始、`reset()`、`open()`/`close()` 语义（Round 38/39 阈值、刚度与速度交接见 §4/§5）。
 
 ### 12.7 断点切换
 
