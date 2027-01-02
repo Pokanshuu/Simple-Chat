@@ -79,7 +79,7 @@
 
 ## S02-03 编辑已发送的用户消息（输入栏态）
 
-**截图**：`02-03-composer-editing-user.png`（主：标题行“修改输入”+ 取消圆钮；底部左侧 ✦▾；右侧“仅保存”胶囊 + 发送箭头）；变体：`02-03-composer-editing-user-with-attachments.png`（P2 带附件预览）、`02-03-composer-editing-user-dark.png`（P1）。
+**截图**：`02-03-composer-editing-user.png`（主：标题行“修改输入”+ 取消圆钮；经典底部左侧 ✦▾，简洁同版式但左下为纯加号；右侧“仅保存”胶囊 + 发送箭头）；变体：`02-03-composer-editing-user-with-attachments.png`（P2 带附件预览）、`02-03-composer-editing-user-dark.png`（P1）。
 **入口**：点用户气泡；或长按用户气泡菜单 →「编辑」。`[C]`
 **布局/状态**
 - 进入编辑：编辑框自动填充该消息文本（光标落末尾），自动聚焦并弹键盘；待发附件为该消息附件（可增删；简洁编辑左下加号可新增/管理）；顶部标题行 `修改输入`（`labelMedium`、`placeholder`）+ 右侧 26dp 圆钮（`Close`，14dp，`processText`，`contentDescription=取消编辑`）；标题行下 6dp 再是编辑区。`[C]`
