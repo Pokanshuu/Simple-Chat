@@ -538,11 +538,11 @@ class RevealGeometryTest {
     }
 
     @Test
-    fun `release uses a quarter open threshold, an eager close threshold, fling override and cancel rule`() {
+    fun `release uses eager symmetric thresholds, fling override and cancel rule`() {
         val fling = 2100f
-        // Opening from closed: .25 of the drawer width when the release is not a fling.
-        assertFalse(revealReleaseOpen(.24f, 0f, fling, released = true, initialOpen = false))
-        assertTrue(revealReleaseOpen(.25f, 0f, fling, released = true, initialOpen = false))
+        // Opening from closed: .18 of the drawer width when the release is not a fling.
+        assertFalse(revealReleaseOpen(.17f, 0f, fling, released = true, initialOpen = false))
+        assertTrue(revealReleaseOpen(.18f, 0f, fling, released = true, initialOpen = false))
         // Closing from open: judge how far the finger pulled away from open.
         // A small 18% pull commits closed; a 16% nudge returns to open.
         assertFalse(revealReleaseOpen(.82f, 0f, fling, released = true, initialOpen = true))
@@ -561,7 +561,7 @@ class RevealGeometryTest {
         assertTrue(revealReleaseOpen(0f, 0f, fling, released = false, initialOpen = true))
         assertFalse(revealReleaseOpen(1f, 0f, fling, released = false, initialOpen = false))
         assertTrue(revealReleaseOpen(1.07f, -9999f, fling, released = false, initialOpen = true))
-        assertEquals(.25f, RevealOpenThreshold, 0f)
+        assertEquals(.18f, RevealOpenThreshold, 0f)
         assertEquals(.18f, RevealCloseThreshold, 0f)
         // main-like 400dp/s fling threshold, not the old sluggish 800dp/s.
         assertEquals(400.dp, RevealFlingThreshold)
@@ -575,7 +575,7 @@ class RevealGeometryTest {
         // manual rubber-band overscroll visibly rebounds.
         assertTrue("overscroll rebound must be in the requested 0.72-0.82 band", RevealOverscrollReboundDamping in .72f..0.82f)
         assertTrue(RevealOverscrollReboundDamping < 1f)
-        assertEquals(400f, RevealSettleStiffness, 0f)
+        assertEquals(260f, RevealSettleStiffness, 0f)
         // First overshoot of a unit step: exp(-pi*zeta/sqrt(1-zeta^2)).
         val zeta = RevealOverscrollReboundDamping
         val overshoot = (-Math.PI * zeta / kotlin.math.sqrt(1f - zeta * zeta)).toFloat().let { Math.E.toFloat().pow(it) }

@@ -302,10 +302,11 @@ internal fun ComposerEditingHeader(
     editingLabel: String,
     imageMode: Boolean,
     onCancelEdit: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalChatColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

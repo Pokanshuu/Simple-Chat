@@ -114,6 +114,8 @@ fun PromptComposer(
     editor: @Composable () -> Unit,
     actions: @Composable () -> Unit,
     topContent: (@Composable () -> Unit)? = null,
+    /** Editing header above already supplies the gap; don't add a second one. */
+    editingHeader: Boolean = false,
 ) {
     val gpt = style == ComposerStyle.CHATGPT
     val progress by animateFloatAsState(
@@ -139,7 +141,15 @@ fun PromptComposer(
         val stacked = if (gpt && bar != null) progress.coerceIn(0f, 1f) else 1f
         val gap = if (bar != null) metrics.gap.dp.roundToPx() else 0
         val pad = if (gpt) (8.dp.toPx() * stacked + 48.dp.toPx() * (1f - stacked)).roundToInt() else 0
-        val fieldWidth = (width - 2 * pad).coerceAtLeast(0)
+        // Text is not a box: the glyph's ink starts inside its line box. In the
+        // classic card the toolbar circles sit on the 12dp geometric inset; the
+        // text needs a slightly larger left inset (≈15.4dp ink) while its top ink
+        // should sit a little closer to the edge than its left (≈14.2dp), matching
+        // the optical balance of the reference. Only the editor layer moves; the
+        // toolbar keeps its 12dp geometry and remains concentric with the corner.
+        val opticalX = if (!gpt) (-3.7f).dp.roundToPx() else 0
+        val opticalY = if (!gpt) 4.5f.dp.roundToPx() else 0
+        val fieldWidth = (width - 2 * pad + opticalX).coerceAtLeast(0)
         val room = if (constraints.hasBoundedHeight) (constraints.maxHeight - row - gap).coerceAtLeast(0)
             else screenHeight.roundToPx()
         val reserveEditor = metrics.editorMin.dp.roundToPx().coerceAtMost(room)
@@ -147,8 +157,12 @@ fun PromptComposer(
             loose.copy(maxHeight = (room - reserveEditor).coerceAtLeast(0)),
         ) else null
         val headerHeight = header?.height ?: 0
-        val gapAboveEditor = if (headerHeight > 0) 8.dp.roundToPx()
-            else if (gpt && bar != null) (10.dp.toPx() * stacked).roundToInt() else 0
+        val gapAboveEditor = when {
+            headerHeight > 0 -> 8.dp.roundToPx()
+            editingHeader -> 0
+            gpt && bar != null -> (10.dp.toPx() * stacked).roundToInt()
+            else -> 0
+        }
         val top = gapAboveEditor.coerceAtMost((room - reserveEditor - headerHeight).coerceAtLeast(0))
         val fieldSpace = if (constraints.hasBoundedHeight) {
             (constraints.maxHeight - row - gap - top - headerHeight).coerceAtLeast(0)
@@ -163,8 +177,8 @@ fun PromptComposer(
             val offset = (totalWidth - width) / 2
             header?.placeRelative(offset, 0)
             field.placeRelative(
-                offset + pad,
-                headerHeight + top + promptComposerSlotOffset(field.height, row, stacked),
+                offset + pad - opticalX,
+                headerHeight + top + promptComposerSlotOffset(field.height, row, stacked) - opticalY,
             )
             bar?.placeRelative(offset, height - row)
         }

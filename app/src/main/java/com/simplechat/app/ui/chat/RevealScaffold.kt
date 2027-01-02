@@ -75,8 +75,8 @@ import kotlin.math.tanh
  *
  * 保留的历史资产（不要简化掉）：
  * - 前景页整页缩放/平移 + 圆角裁剪 + 从拖动第一帧随进度增长的 12dp 投影 / 1dp 轮廓线；
- * - 16dp 边缘让位（不抢 Android 系统返回手势）、每帧 consume、800dp fling 阈值、
- *   `.25` 开合阈值、拖到一半松手取消时回到原状态；
+ * - 16dp 边缘让位（不抢 Android 系统返回手势）、每帧 consume、400dp fling 阈值、
+ *   对称 `.18` 开合阈值、拖到一半松手取消时回到原状态；
  * - 两层 underlay 预热：首帧后再等两帧挂载，避免首次打开时 100–200ms 的组合卡顿；
  * - 前景被覆盖时 `clearAndSetSemantics {}` 清空整棵 a11y 子树，关闭层带 closeLabel；
  * - underlay 隐藏时 `hideFromAccessibility()` 并移出指针视口（只做变换、不重测）。
@@ -116,8 +116,8 @@ import kotlin.math.tanh
  *   （[RevealSettleDamping] = 1）落位，**关闭/打开都不再回弹**；只有手动拖过
  *   0/1 的越界松手才用欠阻尼 spring（[RevealOverscrollReboundDamping]）保留
  *   可见的回弹。动画结束后 fraction/ dragFraction 精确写成 0 或 1，不会泄漏到
- *   下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（.25 阈值、800dp
- *   fling、取消手势回到起始状态）。
+ *   下一次手势。开合判定仍由 [revealReleaseOpen] 保留原规则（对称 .18 阈值、
+ *   400dp fling、取消手势回到起始状态）。
  * - 整页缩小后页面上下缩到系统栏边界之间（露出的是系统栏区域，后面是抽屉背景），
  *   越界拖开时还会在页面与抽屉之间露缝。补片（underlay 的 28dp 圆角背景延伸）只应
  *   透过圆角缺口可见；[revealPoseGeometry] / [revealStripMaskRects] 按同一 fitScale
@@ -133,7 +133,7 @@ import kotlin.math.tanh
  * 无位移 / 无圆角裁剪、hairline 与投影），大纲面板从物理终点侧滑入盖在聊天页之上，左侧
  * 一条 scrim 只覆盖本 scaffold（= 聊天区；宽屏布局下就是聊天 pane，不盖左侧常驻侧栏及其
  * 壁纸）。面板内侧（朝向聊天的一边）28dp 圆角、单层 12dp 投影、1dp rim，风格与前景 sheet
- * 一致；手势/弹簧/橡皮筋/fling/.25 阈值/返回键/选中条目关闭全部复用同一个 [RevealState]。
+ * 一致；手势/弹簧/橡皮筋/fling/.18 阈值/返回键/选中条目关闭全部复用同一个 [RevealState]。
  * 手机窄屏（窗口 < 600dp）的 END 仍走上面的 Reveal 动效；START 在任何宽度都走 Reveal
  * （宽屏常驻侧栏由 RootScreen 负责，本文件不参与）。
  */
@@ -245,10 +245,15 @@ internal const val RevealSettleDamping = 1f
  * visibly rebounds. In-range releases never bounce.
  */
 internal const val RevealOverscrollReboundDamping = .76f
-internal const val RevealSettleStiffness = 400f
+internal const val RevealSettleStiffness = 260f
 
-/** Opening from closed: drag at least 25% of the drawer width to commit open. */
-internal const val RevealOpenThreshold = .25f
+/**
+ * Opening from closed: drag at least 18% of the drawer width to commit open.
+ * Symmetric with [RevealCloseThreshold] so opening/closing do not have different
+ * "critical points" (a 25% open threshold made short drags feel sluggish and then
+ * snap open; a 260f settle spring keeps the post-release curve from rushing).
+ */
+internal const val RevealOpenThreshold = .18f
 
 /**
  * Closing from open: the decision is based on how far the finger has pulled the

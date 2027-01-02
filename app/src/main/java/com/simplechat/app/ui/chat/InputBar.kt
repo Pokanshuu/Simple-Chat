@@ -348,25 +348,46 @@ internal fun InputBar(
                         // 触发无意义的整条输入栏重组（也会让展开按钮的点击更稳）。
                         .onSizeChanged {
                             if (gpt && cardHeightPx != it.height) cardHeightPx = it.height
-                        }
-                        .padding(horizontal = metrics.inset.dp, vertical = metrics.vertical.dp)
-                        // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
-                        .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
+                        },
                 ) {
                     // ── 「修改输入」标题行 ─────────────────────────
+                    // 标题与正文用同一条左光学基线：经典正文右移了约 4dp，
+                    // 简洁正文在卡片内还有 8dp 的输入区缩进。关闭键单独收到右上角，
+                    // 不再跟着正文内边距一起退到里面。
                     if (editingLabel != null) {
                         ComposerEditingHeader(
                             editingLabel = editingLabel,
                             imageMode = imageMode,
                             onCancelEdit = onCancelEdit,
+                            modifier = Modifier.padding(
+                                start = metrics.inset.dp + if (gpt) 8.dp else 4.dp,
+                                end = if (gpt) 8.dp else 9.dp,
+                                // 经典编辑态：标题/关闭键顶距从 12dp 收到 7dp，
+                                // 抵消 26dp 关闭键内部图标/字体行盒的视觉下沉，
+                                // 让墨迹顶部落在约 14dp 的光学基线上。
+                                top = if (gpt) metrics.vertical.dp else (metrics.vertical - 5).dp,
+                            ),
                         )
                     }
 
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = metrics.inset.dp,
+                                end = metrics.inset.dp,
+                                top = if (editingLabel != null) 0.dp else metrics.vertical.dp,
+                                bottom = metrics.vertical.dp,
+                            )
+                            // 量的是内边距以内的内容高度；录音态用它顶住卡片高度（见 restingContentHeight）
+                            .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
+                    ) {
                     PromptComposer(
                         style = inputStyle,
                         occupied = occupied,
                         showActions = !voiceState.active,
                         topContent = attachmentContent.takeUnless { voiceState.active },
+                        editingHeader = editingLabel != null,
                         editor = {
                             Box(Modifier.fillMaxWidth()) {
                                 if (voiceState.active) {
@@ -582,6 +603,7 @@ internal fun InputBar(
                             }
                         },
                     )
+                    }
             }
         }
     }
