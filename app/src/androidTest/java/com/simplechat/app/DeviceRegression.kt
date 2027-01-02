@@ -139,7 +139,7 @@ class DeviceRegression : Instrumentation() {
              * single-top reuse of the prelaunched MainActivity does not block
              * Instrumentation.startActivitySync.
              */
-            getUiAutomation().executeShellCommand("am start -n com.simplechat.rust/com.simplechat.app.MainActivity").close()
+            getUiAutomation().executeShellCommand("am start -n com.simplechat.app/com.simplechat.app.MainActivity").close()
             Thread.sleep(1500)
         }
         try {

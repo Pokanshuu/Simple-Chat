@@ -28,7 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
-/** adb shell am instrument -w -e pathScroll true com.simplechat.rust.test/com.simplechat.app.DeviceRegression */
+/** adb shell am instrument -w -e pathScroll true com.simplechat.app.test/com.simplechat.app.DeviceRegression */
 internal object PathScrollRegression {
     suspend fun run(instrumentation: Instrumentation, status: (String) -> Unit) {
         val context = instrumentation.targetContext

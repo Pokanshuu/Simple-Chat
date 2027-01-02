@@ -73,7 +73,7 @@
 | S06-05 | settings phone mid slide | `06-05-settings-phone-mid-slide.png` | 手机设置滑入中间帧（动效，需录屏）。 |
 | S08-04 | data import done | `08-04-data-import-mode-dialog.png` | 点击「导入备份」直接进入系统 DocumentsUI；未出现应用内导入方式弹窗（系统截图见 extra-data-import-system-picker.png）。 |
 | S08-05 | deepseek share done | `08-05-deepseek-share-link.png` | DeepSeek 分享完成态：需外网生成分享链接；本轮未抓（数据页导出/导入入口与 DeepSeek 导出入口已抓）。 |
-| S09-06 | update available cached | `09-06-update-available.png` | 新版本可用：迁移版未开放独立更新；点击「检查更新」只更新副标题为迁移版说明（见 09-05-update-updating/up-to-date 图），无新版本对话框。 |
+| S09-06 | update available cached | `09-06-update-available.png` | 新版本可用：预览版未开放应用内更新；点击「检查更新」只更新副标题为更新通道说明（见 09-05-update-updating/up-to-date 图），无新版本对话框。 |
 | S09-07 | update downloading | `09-07-update-downloading.png` | 下载中：同上，当前构建无下载路径。 |
 | S10-07 | theme editor color picker | `10-07-theme-editor-color-picker.png` | 自定义颜色行可切换并显示当前文字色，但未出现独立 HSV 取色器，未取得取色器画面。 |
 | S10-09 | conversation wallpaper adjust | `10-09-conversation-wallpaper-adjust.png` | 会话壁纸编辑：本轮未抓（全局主题编辑器已抓）。 |
@@ -95,7 +95,7 @@
 实际观察（与文档/清单不一致处，已同步到 `14-screenshots-checklist.md` §7）：
 
 1. **图标切换无重启确认框**：外观 →「图标风格」选「经典图标」/「Simple Cat」会直接切换启动器图标并退出到桌面（无对话框）；`06-06-appearance-icon-switched-launcher.png` 即切换后的桌面证据。`06-06-appearance-icon-restart.png` 不存在对应界面。
-2. **检查更新无独立更新**：迁移版点击「检查更新」只把副标题改为「当前是 Simple Chat R 迁移版，尚未开放独立更新。请勿使用原版安装包升级。」，不弹更新/已是最新对话框（`09-05-update-checking.png` / `09-05-update-up-to-date.png` 为同一页面状态）。
+2. **检查更新无应用内更新**：预览版点击「检查更新」只把副标题改为「当前版本尚未开放应用内更新。请从 GitHub Releases 下载新版本。」，不弹更新/已是最新对话框（`09-05-update-checking.png` / `09-05-update-up-to-date.png` 为同一页面状态；截图拍摄于旧文案，交互一致）。
 3. **导入/导出使用系统 DocumentsUI**：点击「导出 SimpleChat 备份」→ 选 JSON/ZIP → 系统保存面板；「导入备份」直接打开系统文件选择器，没有应用内“导入方式”弹窗。系统面板截图以 `extra-*.png` 保存，iOS 只应参考应用内状态与文件名/格式提示。
 4. **服务页返回校验**：生图 API 启用但未选模型时按返回，保存被拒绝（`error_no_model`），页面保留并在底部弹 Toast；截图 `07-03-image-api-error.png`。
 5. **长按 hover**：仅 AI 回复在内容+间距+操作栏上覆 8% `onSurface` 全宽**直角**矩形（补齐 16dp 内边距、无圆角；`04-02-longpress-assistant-menu.png`）；用户气泡保留自身按压/hover，但只覆盖整个气泡形状并做深浅过渡、不铺整行（`04-02-longpress-user-menu.png`）；消息气泡自身 ripple/pressed 关闭，单层；聊天消息不使用 Material 水波纹。

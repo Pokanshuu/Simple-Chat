@@ -12,8 +12,8 @@ plugins {
 // The Rust application is the only product module. Legacy :app has been retired:
 // one version source, one database. The shared Rust core is chat-core-ffi's
 // cdylib (`libchat_core_ffi.so`), loaded through the generated UniFFI binding.
-val appVersionCode = 200
-val appVersionName = "2.0.0-r"
+val appVersionCode = 83
+val appVersionName = "1.3.0-beta.1"
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
@@ -34,7 +34,10 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.simplechat.rust"
+        // Match the 1.2.x release channel so 1.3.0-beta.1 can replace an
+        // installed 1.2.8 build and keep its data (the Rust migration branch
+        // used com.simplechat.rust only as an internal preview package).
+        applicationId = "com.simplechat.app"
         minSdk = 26
         targetSdk = 37
         versionCode = appVersionCode

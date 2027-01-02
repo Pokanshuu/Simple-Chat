@@ -234,7 +234,7 @@ internal fun AboutPage(
         updateNotice = context.getString(R.string.update_cache_cleared, formatSize(freed))
     }
 
-    /** R 迁移版尚未开放独立更新通道：不请求原版发布源，只给出提示。 */
+    /** 预览版尚未开放应用内更新通道：不请求发布源，只给出提示。 */
     fun beginUpdateCheck() {
         updateNotice = context.getString(R.string.rust_update_channel_unavailable)
     }

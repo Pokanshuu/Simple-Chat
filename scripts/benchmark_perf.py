@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ADB = r"D:\Android\platform-tools\adb.exe"
 
-OURS_PKG = "com.simplechat.rust"
+OURS_PKG = "com.simplechat.app"
 MAIN_PKG = "com.simplechat.rust.main"
 
 # Device pixels on the reference Pixel 8 Pro emulator (1344x2992).

@@ -9,7 +9,7 @@
 | 项 | 本分支 | main 对照 |
 | --- | --- | --- |
 | 包名 | `com.simplechat.rust` | `com.simplechat.rust.main`（仅为并排安装的本地 benchmark worktree 修改，**未提交**） |
-| 版本 | `2.0.0-r` (200) | `1.2.7-beta.2-r1` (76) |
+| 版本 | `1.3.0-beta.1` (83)（测量时构建为 `2.0.0-r` (200)） | `1.2.7-beta.2-r1` (76) |
 | 构建 | `:android-app:assembleRelease`（R8，release） | 同左，本地改为 debug 签名并改 `applicationId`，其余同 main `ef47da38` |
 | 数据 | 清空会话 DB；DataStore/壁纸为同一份初始设置副本 | 同左（DB 由 main 自己的 schema 创建，v18） |
 | 权限 | `POST_NOTIFICATIONS` 已授予 | 同左 |

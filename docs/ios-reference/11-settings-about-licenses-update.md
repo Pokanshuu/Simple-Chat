@@ -9,8 +9,8 @@
 **入口**：ROOT → `关于 SimpleChat`；标题 `关于`（`settings_about`）。`[C]`
 **布局**（自上而下；`AboutPage`）
 1) 标签 `版本`；卡片：
-- `InfoRow`：`版本` → `<versionName> (<versionCode>)`（当前分支构建为 `2.0.0-r (200)`，见 `android-app/build.gradle.kts` 的 `appVersionName`/`appVersionCode`；右侧值视觉 `[V]`）；
-- 分隔线；`InfoRow`：`包名` → `com.simplechat.rust`（`BuildConfig.APPLICATION_ID`；`[C]` 见 `android-app/build.gradle.kts` 的 `applicationId`）；
+- `InfoRow`：`版本` → `<versionName> (<versionCode>)`（当前发布构建为 `1.3.0-beta.1 (83)`，见 `android-app/build.gradle.kts` 的 `appVersionName`/`appVersionCode`；右侧值视觉 `[V]`）；
+- 分隔线；`InfoRow`：`包名` → `com.simplechat.app`（`BuildConfig.APPLICATION_ID`；`[C]` 见 `android-app/build.gradle.kts` 的 `applicationId`）；
    - 分隔线；`SettingsActionRow`：`检查更新`（副标题 `当前 v<versionName>`；`enabled = !updateState.isBusy`）→ 打开检查更新弹窗 S09-05。
    - 其下（`updateNotice` 非空时）：一行 `labelSmall`、`placeholder`，左 4dp、上 8dp（缓存清理、更新通知等；如 `已清理 <大小>`）。
 2) 标签 `项目`；卡片：
