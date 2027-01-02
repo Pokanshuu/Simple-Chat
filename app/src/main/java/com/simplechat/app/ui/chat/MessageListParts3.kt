@@ -155,6 +155,13 @@ fun AssistantBlock(
     onRetryWithoutAttachmentsAndTools: (() -> Unit)? = null,
     menu: @Composable () -> Unit = {},
     pressListener: Modifier = Modifier,
+    /** Parent-provided interaction source so it can also drive the row-wide hover. */
+    interactionSource: MutableInteractionSource? = null,
+    /**
+     * false = parent draws one row-wide hover; suppress this block's own
+     * ripple / pressed background so long-press never shows two hover layers.
+     */
+    pressFeedback: Boolean = true,
     /**
      * 用户展开 / 收起思考面板时调用 —— 原样转达给 `ChatScreen`（见 `MessageList` 的同名参数）。
      */
@@ -247,18 +254,18 @@ fun AssistantBlock(
      * AI 回复也可能很长，一层带裁剪的图形层同样会让下半部分点不动。
      * 按压反馈改用「按下时给同形状的背景上色」，不产生图形层。
      */
-    val interaction = remember { MutableInteractionSource() }
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     /*
      * 普通长度 AI 回复恢复 Material 水波纹；超长正文才退回无 clip 的按下底色，
      * 避免裁剪图形层让长回复下半部失去命中（与 UserBubble 同一判据）。
      */
-    val rippleEnabled = interactive && message.content.length <= RIPPLE_SAFE_CHARS
+    val rippleEnabled = pressFeedback && interactive && message.content.length <= RIPPLE_SAFE_CHARS
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                if (pressed && !rippleEnabled) LocalChatColors.current.fieldBackground else Color.Transparent,
+                if (pressFeedback && pressed && !rippleEnabled) LocalChatColors.current.fieldBackground else Color.Transparent,
                 SoftShape,
             )
             .then(if (rippleEnabled) Modifier.clip(SoftShape) else Modifier)

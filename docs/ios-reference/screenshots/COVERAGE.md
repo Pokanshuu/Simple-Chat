@@ -98,5 +98,5 @@
 2. **检查更新无独立更新**：迁移版点击「检查更新」只把副标题改为「当前是 Simple Chat R 迁移版，尚未开放独立更新。请勿使用原版安装包升级。」，不弹更新/已是最新对话框（`09-05-update-checking.png` / `09-05-update-up-to-date.png` 为同一页面状态）。
 3. **导入/导出使用系统 DocumentsUI**：点击「导出 SimpleChat 备份」→ 选 JSON/ZIP → 系统保存面板；「导入备份」直接打开系统文件选择器，没有应用内“导入方式”弹窗。系统面板截图以 `extra-*.png` 保存，iOS 只应参考应用内状态与文件名/格式提示。
 4. **服务页返回校验**：生图 API 启用但未选模型时按返回，保存被拒绝（`error_no_model`），页面保留并在底部弹 Toast；截图 `07-03-image-api-error.png`。
-5. **长按 hover**：消息长按期间整行（内容+操作栏）覆 8% `onSurface`、14dp 圆角（`04-02-longpress-assistant-menu.png`、`04-02-longpress-user-menu.png`）。
+5. **长按 hover**：仅 AI 回复在内容+间距+操作栏上覆 8% `onSurface` 全宽**直角**矩形（补齐 16dp 内边距、无圆角；`04-02-longpress-assistant-menu.png`）；用户气泡保留自身按压反馈、无整行蒙版（`04-02-longpress-user-menu.png`）；AI 回复自身 ripple/pressed 关闭，单层。
 

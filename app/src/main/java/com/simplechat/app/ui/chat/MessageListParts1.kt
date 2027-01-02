@@ -79,7 +79,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -140,9 +139,13 @@ import java.util.Locale
 import androidx.compose.foundation.lazy.items
 
 
-/** Long-press menu-open hover tint: one soft wash over content + action bar. */
+/*
+ * Long-press menu-open hover for AI replies: one flat wash over the content,
+ * gap and action bar. Full width (bleeds over the list's 16dp horizontal
+ * content padding) and square corners.
+ */
 private const val MessageHoverAlpha = .08f
-private val MessageHoverCorner = 14.dp
+private val MessageHoverBleed = 16.dp
 
 @Composable
 internal fun CompactionBoundaryMarker() {
@@ -283,14 +286,17 @@ internal fun MessageRow(
     // 长按落点：菜单跟手从这里弹出，而不是从内容左边缘
     val (pressPosition, pressListener) = rememberPressPosition()
     /*
-     * 长按菜单打开期间，整行（对话内容 + 操作栏）盖一层很淡的 hover 矩形，
-     * 让用户一眼看出来「菜单属于哪条消息」。以前按下反馈只画在气泡/正文卡片
-     * 上，操作栏不包含在内；这里按用户给出的橙框改成整行圆角矩形，覆盖
-     * 内容、间距和操作栏。用绘制层叠加而不是背景：正文卡片本身有底色，
-     * 背景会被挡住；同时不产生裁剪层，超长消息的命中不受影响。
+     * 只有 AI 回复有整行 hover：长按进入菜单时，从内容区到操作栏盖一层很淡的
+     * 全宽直角矩形。用户气泡不参与（保留气泡自己的按压/水波纹反馈）；AI 回复
+     * 自己的按压/水波纹在 AssistantBlock 里关闭，由这一层统一承担，避免两层叠加。
+     * 矩形横向补齐列表的 16dp contentPadding，使其贴到屏幕/聊天 pane 两侧；
+     * 用 drawWithContent 叠加，不产生裁剪层，超长消息命中不受影响。
      */
+    val assistantInteraction = remember { MutableInteractionSource() }
+    val assistantPressed by assistantInteraction.collectIsPressedAsState()
+    val assistantHover = !isUser && (menuOpen || assistantPressed)
     val hoverAlpha by animateFloatAsState(
-        targetValue = if (menuOpen) 1f else 0f,
+        targetValue = if (assistantHover) 1f else 0f,
         animationSpec = tween(durationMillis = 120),
         label = "messageHover",
     )
@@ -381,15 +387,19 @@ internal fun MessageRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(windowPressListener)
-            .drawWithContent {
-                drawContent()
-                if (hoverAlpha > 0f) {
-                    drawRoundRect(
-                        color = hoverTint.copy(alpha = MessageHoverAlpha * hoverAlpha),
-                        cornerRadius = CornerRadius(MessageHoverCorner.toPx(), MessageHoverCorner.toPx()),
-                    )
-                }
-            },
+            .then(
+                if (isUser) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    if (hoverAlpha > 0f) {
+                        val bleed = MessageHoverBleed.toPx()
+                        drawRect(
+                            color = hoverTint.copy(alpha = MessageHoverAlpha * hoverAlpha),
+                            topLeft = Offset(-bleed, 0f),
+                            size = Size(size.width + bleed * 2f, size.height),
+                        )
+                    }
+                },
+            ),
     ) {
         when (message.role) {
             MessageRole.USER -> {
@@ -436,6 +446,8 @@ internal fun MessageRow(
                 onRetryWithoutAttachmentsAndTools = onRetryWithoutAttachmentsAndTools,
                 menu = menu,
                 pressListener = pressListener,
+                interactionSource = assistantInteraction,
+                pressFeedback = false,
                 // 与用户气泡同一条补偿：展开思考内容时"上方固定、向下展开"
                 onFoldToggle = onFoldToggle,
                 ) }

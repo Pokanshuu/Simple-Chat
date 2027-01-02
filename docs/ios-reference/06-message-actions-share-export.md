@@ -43,7 +43,7 @@
 ## S04-02 消息长按菜单
 
 **截图**：`04-02-longpress-user-menu.png`（用户消息）；`04-02-longpress-assistant-menu.png`（助手：多“重新生成/继续生成”）；变体：`04-02-longpress-user-favorited.png`（已收藏 → “管理收藏”，P1）、`04-02-longpress-assistant-full.png`（P1 全部项）、`04-02-longpress-dark.png`（P1）。
-**入口**：长按消息本体（用户气泡/助手正文或附件，非流式、非选择态、非分享多选）。菜单从**手指落点**弹出；整行同时叠一层 `onSurface` 8% 圆角 hover 底（`MessageHoverAlpha=.08`、圆角 14dp；`hoverAlpha` 120ms 淡入；覆盖内容+操作栏），点外部/滚动/关闭菜单后消失。`[C]`
+**入口**：长按消息本体（用户气泡/助手正文或附件，非流式、非选择态、非分享多选）。菜单从**手指落点**弹出；**仅 AI 回复**在按下到菜单打开期间，内容+间距+操作栏叠一层 `onSurface` 8% 的**全宽直角** hover 矩形（`MessageHoverAlpha=.08`；横向补齐 16dp `contentPadding`，贴到屏幕/聊天 pane 两侧，无圆角；`hoverAlpha` 120ms 淡入），并关闭该块自身 ripple/pressed 以保证只有一层；**用户气泡不铺整行**，保持自身按压/水波纹。点外部/滚动/关闭菜单后消失。`[C]`
 **菜单项（自上而下；按条件显示）**：
 1. `复制`（Copy）→ 复制消息正文。
 2. `选择文本`（TextSelect）→ 进入该条“选择文本”态（S02-07）；菜单关闭后选区从按下的位置开始生长。
