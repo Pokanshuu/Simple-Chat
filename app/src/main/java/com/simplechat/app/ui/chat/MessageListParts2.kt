@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMe
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
@@ -31,7 +32,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -70,8 +70,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -79,6 +80,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -136,9 +139,6 @@ import java.util.Locale
 import androidx.compose.foundation.lazy.items
 
 
-/** Above this many characters a bubble can be tall enough that a clipped ripple layer breaks hit-testing. */
-internal const val RIPPLE_SAFE_CHARS = 12_000
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UserBubble(
@@ -154,13 +154,19 @@ fun UserBubble(
     menu: @Composable () -> Unit = {},
     /** 旁听落点用（不消费事件），菜单据此跟手弹出。 */
     pressListener: Modifier = Modifier,
-    /** 手指在滚动条命中带内：关掉气泡自己的 ripple/按压底色，避免和滚动条手势冲突。 */
+    /**
+     * 长按菜单是否打开中。用户气泡不做整行 hover，只在自身气泡形状内做
+     * 深浅过渡（菜单打开期间保持；父级整行 hover 只给 AI 回复）。
+     */
+    hovered: Boolean = false,
+    /** true = 气泡不画自己的按下/hover 过渡（手指在滚动条命中带内）。 */
     suppressPressFeedback: Boolean = false,
     /** 用户展开 / 收起这条气泡时调用 —— 原样转达给外层（见 `MessageList` 的 `onFoldToggle`）。 */
     onFoldToggle: () -> Unit = {},
 ) {
     val palette = LocalChatColors.current
     val surface = floatingPanelSurface(InterfaceControl.USER_BUBBLE)
+    val bubbleShape = BubbleShapeOut
     val foreground = glassContrastForeground(surface, palette.pageBackground, MaterialTheme.colorScheme.onSurface)
     val colors = palette.copy(onUserBubble = foreground)
     /*
@@ -196,13 +202,20 @@ fun UserBubble(
              */
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
+            val hoverActive = (pressed || hovered) && !suppressPressFeedback
+            val hoverAlpha by animateFloatAsState(
+                targetValue = if (hoverActive) 1f else 0f,
+                animationSpec = tween(durationMillis = 120),
+                label = "userBubbleHover",
+            )
             /*
-             * 普通长度的气泡恢复 Material 水波纹：`clip` 让 ripple 裁成气泡圆角，
-             * 命中测试在常规高度完全正常。只有超长正文（> RIPPLE_SAFE_CHARS）才退回
-             * 无 clip 的「按下铺底色」——那种高度挂裁剪图形层会让气泡下半点不动
-             * （实测 1 万行 / 13.6 万 px；见本段注释与设计文档 §31）。
+             * 按下反馈统一用 main 的「按下铺底色」，不挂 Material ripple / `clip` 层：
+             * - Material ripple 会在整个长按期间持续请求重绘，和菜单弹出动画叠加后
+             *   实测长按弹菜单约 90 帧、p99 117–150ms；改成按下底色后仅 19 帧、p99 57ms
+             *   （与 main 一致）。
+             * - 不挂 `clip` 也避免超长气泡的裁剪图形层导致下半部分点击/长按失效
+             *   （实测 1 万行 / 13.6 万 px；见本段注释与设计文档 §31）。
              */
-            val rippleEnabled = interactive && !suppressPressFeedback && message.content.length <= RIPPLE_SAFE_CHARS
             val fadePx = with(LocalDensity.current) { UserBubbleFadeRadius.toPx() }
             /*
              * 折叠状态要在**气泡这一层**就用到（底部那条渐隐画在气泡上），
@@ -218,26 +231,30 @@ fun UserBubble(
             Box(
                 modifier = Modifier
                     .widthIn(max = maxBubbleWidth)
-                    .userBubbleBackground(BubbleShapeOut, surface)
-                    .then(if (rippleEnabled) Modifier.clip(BubbleShapeOut) else Modifier)
+                    .userBubbleBackground(bubbleShape, surface)
+                    // 覆盖整个气泡（含 padding 圆角区）的按压/hover 浅色层：
+                    // 用透明度做深浅过渡；不用 Material ripple / clip，长按期间不持续重绘。
+                    .drawWithCache {
+                        val hoverPath = Path().apply {
+                            addOutline(bubbleShape.createOutline(size, layoutDirection, this@drawWithCache))
+                        }
+                        onDrawBehind {
+                            if (hoverAlpha > 0f) {
+                                drawPath(hoverPath, colors.onUserBubble.copy(alpha = 0.07f * hoverAlpha))
+                            }
+                        }
+                    }
                     .then(pressListener)
                     .combinedClickable(
                         interactionSource = interaction,
-                        indication = if (rippleEnabled) ripple() else null,
+                        // No Material ripple: its long-press invalidation loop stalls the menu animation.
+                        indication = null,
                         enabled = interactive,
                         onClick = onClick,
                         onLongClick = onLongClick,
                     )
                     .padding(horizontal = 14.dp, vertical = 11.dp),
             ) {
-                // 按下时的浅色层：垫在正文**下面**，正文颜色不受影响
-                if (pressed && !rippleEnabled && !suppressPressFeedback) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(colors.onUserBubble.copy(alpha = 0.07f), BubbleShapeOut),
-                    )
-                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     /*
                      * 附件排在文字**上面**：图片是"我给它看的东西"，

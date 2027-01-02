@@ -30,11 +30,12 @@ import kotlinx.coroutines.delay
 
 /**
  * Optional focused check (`-e ripple true`) that pressing a normal user bubble
- * and a normal AI reply body produces visible Material ripple feedback and
- * still fires the click callback on release.
+ * and a normal AI reply body produces visible pressed-tint feedback and still
+ * fires the click callback on release.
  *
- * Long messages (>RIPPLE_SAFE_CHARS) intentionally use the no-clip pressed-tint
- * fallback; their hit-testing is covered by LargeMessageUiRegression.
+ * Chat bubbles intentionally avoid Material ripple: a hold kept invalidating
+ * the bubble during the popup animation (~90 frames vs 19 without ripple).
+ * Large-message hit-testing is covered by LargeMessageUiRegression.
  */
 internal object RippleRegression {
     suspend fun run(instrumentation: Instrumentation, passed: (String) -> Unit) {
@@ -58,7 +59,7 @@ internal object RippleRegression {
                                 .padding(20.dp),
                         ) {
                             UserBubble(
-                                message = UiMessage("ripple-user", MessageRole.USER, "按住用户气泡看水波纹"),
+                                message = UiMessage("ripple-user", MessageRole.USER, "按住用户气泡看按下底色"),
                                 modifier = Modifier.onGloballyPositioned {
                                     val r = it.boundsInWindow()
                                     userRect.set(Rect(r.left + origin[0], r.top + origin[1], r.right + origin[0], r.bottom + origin[1]))
@@ -68,7 +69,7 @@ internal object RippleRegression {
                             )
                             Spacer(Modifier.height(24.dp))
                             AssistantBlock(
-                                message = UiMessage("ripple-ai", MessageRole.ASSISTANT, "按住 AI 回复正文看水波纹"),
+                                message = UiMessage("ripple-ai", MessageRole.ASSISTANT, "按住 AI 回复正文看按下底色"),
                                 modifier = Modifier.onGloballyPositioned {
                                     val r = it.boundsInWindow()
                                     aiRect.set(Rect(r.left + origin[0], r.top + origin[1], r.right + origin[0], r.bottom + origin[1]))
@@ -139,15 +140,15 @@ internal object RippleRegression {
                 val userDiff = differingPixels(userPressed, user)
                 userPressed.recycle()
                 check(clicks.get() == 1) { "user bubble click did not fire: clicks=${clicks.get()}, diff=$userDiff" }
-                check(userDiff > 40) { "user bubble press produced no visible ripple (differing pixels=$userDiff, clicks=${clicks.get()})" }
+                check(userDiff > 40) { "user bubble press produced no visible feedback (differing pixels=$userDiff, clicks=${clicks.get()})" }
 
                 val aiPressed = press(ai, 0.5f)
                 val aiDiff = differingPixels(aiPressed, ai)
                 aiPressed.recycle()
                 check(clicks.get() == 2) { "AI reply click did not fire: clicks=${clicks.get()}, diff=$aiDiff" }
-                check(aiDiff > 40) { "AI reply press produced no visible ripple (differing pixels=$aiDiff, clicks=${clicks.get()})" }
+                check(aiDiff > 40) { "AI reply press produced no visible feedback (differing pixels=$aiDiff, clicks=${clicks.get()})" }
 
-                passed("normal user bubble + AI reply body show press ripple; both clicks fire (user diff=$userDiff, ai diff=$aiDiff)")
+                passed("normal user bubble + AI reply body show pressed feedback; both clicks fire (user diff=$userDiff, ai diff=$aiDiff)")
             } finally {
                 baseline.recycle()
             }

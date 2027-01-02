@@ -244,7 +244,7 @@
 |---|---|---|
 | 顶栏双击 | 两次轻点顶栏 → 列表滚到顶部（非程序动画，`scrollToItem(0)`） | 同手势 + `.scrollTo(0)`；同时承担“回顶”无障碍动作 |
 | 点顶栏 | 收键盘、清焦点（文本选择中除外） | 同 |
-| 长按消息 | 触觉反馈后弹菜单；**仅 AI 回复**在内容+间距+操作栏上叠 `onSurface` 8% 全宽**直角** hover 矩形（`MessageHoverAlpha=.08`，120ms 淡入；横向补齐 16dp contentPadding 贴两侧；无圆角）；用户气泡保留自身按压态不加整行蒙版；AI 回复自身 ripple/pressed 被关闭（单层） | `UIImpactFeedbackGenerator(.medium)` 或 `.rigid`；AI 回复菜单打开时整行矩形高亮，用户气泡不起整行高亮 |
+| 长按消息 | 触觉反馈后弹菜单；**AI 回复**在内容+间距+操作栏上叠 `onSurface` 8% 全宽**直角** hover 矩形（`MessageHoverAlpha=.08`，120ms 淡入；横向补齐 16dp contentPadding 贴两侧；无圆角）；**用户气泡**不做整行蒙版，只在整个气泡形状内做按压/hover 深浅过渡（120ms 透明度渐变）；消息气泡不再使用 Material ripple，也无自身 ripple 叠层 | `UIImpactFeedbackGenerator(.medium)` 或 `.rigid`；AI 回复菜单打开时整行矩形高亮；用户气泡只有气泡内高亮，不起整行高亮 |
 | 长按新建对话/按住滚动条/按住说话 | `HapticFeedbackType.LongPress`（沉） | `UIImpactFeedbackGenerator(style: .medium)` |
 | 拖动滚动条跨过一条消息 | `HapticFeedbackType.TextHandleMove`（轻） | `UISelectionFeedbackGenerator().selectionChanged()` |
 | 上滑取消语音 | `TextHandleMove` 轻刻度 | `UISelectionFeedbackGenerator().selectionChanged()` |

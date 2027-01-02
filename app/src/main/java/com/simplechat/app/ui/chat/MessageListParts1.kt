@@ -289,8 +289,9 @@ internal fun MessageRow(
     val (pressPosition, pressListener) = rememberPressPosition()
     /*
      * 只有 AI 回复有整行 hover：长按进入菜单时，从内容区到操作栏盖一层很淡的
-     * 全宽直角矩形。用户气泡不参与（保留气泡自己的按压/水波纹反馈）；AI 回复
-     * 自己的按压/水波纹在 AssistantBlock 里关闭，由这一层统一承担，避免两层叠加。
+     * 全宽直角矩形。用户气泡不参与整行蒙版，只在自己的气泡形状内做深浅过渡
+     * （见 UserBubble 的按下滑块，已无 Material 水波纹）。AI 回复自己的按下底色
+     * 在 AssistantBlock 里关闭，由这一层统一承担，避免两层叠加。
      * 矩形横向补齐列表的 16dp contentPadding，使其贴到屏幕/聊天 pane 两侧；
      * 用 drawWithContent 叠加，不产生裁剪层，超长消息命中不受影响。
      */
@@ -417,6 +418,7 @@ internal fun MessageRow(
                         onOpenImage = onOpenImage,
                         menu = menu,
                         pressListener = pressListener,
+                        hovered = menuOpen && !scrollBarTouchActive,
                         suppressPressFeedback = scrollBarTouchActive,
                         onFoldToggle = onFoldToggle,
                     )

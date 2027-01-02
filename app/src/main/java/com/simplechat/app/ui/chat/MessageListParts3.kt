@@ -31,7 +31,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.ripple
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +69,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
@@ -159,7 +157,7 @@ fun AssistantBlock(
     interactionSource: MutableInteractionSource? = null,
     /**
      * false = parent draws one row-wide hover; suppress this block's own
-     * ripple / pressed background so long-press never shows two hover layers.
+     * pressed background so long-press never shows two hover layers.
      */
     pressFeedback: Boolean = true,
     /**
@@ -256,23 +254,18 @@ fun AssistantBlock(
      */
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    /*
-     * 普通长度 AI 回复恢复 Material 水波纹；超长正文才退回无 clip 的按下底色，
-     * 避免裁剪图形层让长回复下半部失去命中（与 UserBubble 同一判据）。
-     */
-    val rippleEnabled = pressFeedback && interactive && message.content.length <= RIPPLE_SAFE_CHARS
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                if (pressFeedback && pressed && !rippleEnabled) LocalChatColors.current.fieldBackground else Color.Transparent,
+                if (pressFeedback && pressed) LocalChatColors.current.fieldBackground else Color.Transparent,
                 SoftShape,
             )
-            .then(if (rippleEnabled) Modifier.clip(SoftShape) else Modifier)
             .then(pressListener)
             .combinedClickable(
                 interactionSource = interaction,
-                indication = if (rippleEnabled) ripple() else null,
+                // No Material ripple: long-press uses the row hover / pressed tint only.
+                indication = null,
                 enabled = interactive,
                 onClick = onClick,
                 onLongClick = onLongClick,
