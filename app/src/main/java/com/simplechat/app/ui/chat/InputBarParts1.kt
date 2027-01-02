@@ -378,20 +378,24 @@ internal fun AttachToolbarButton(
     gpt: Boolean,
     attachPanelOpen: Boolean,
     onClick: () -> Unit,
+    /** Concise edit reuses the classic 32dp row but keeps the plain plus icon. */
+    compact: Boolean = false,
 ) {
     val spin by animateFloatAsState(
         targetValue = if (attachPanelOpen) 45f else 0f,
         animationSpec = tween(200, easing = MotionEasing),
         label = "attachSpin",
     )
-    val icon = ImageVector.vectorResource(if (gpt) R.drawable.ic_lucide_plus else R.drawable.ic_lucide_circle_plus)
+    val icon = ImageVector.vectorResource(
+        if (gpt || compact) R.drawable.ic_lucide_plus else R.drawable.ic_lucide_circle_plus,
+    )
     val label = stringResource(when {
         attachPanelOpen -> R.string.input_attach_collapse
-        gpt -> R.string.input_tools
+        gpt && !compact -> R.string.input_tools
         else -> R.string.input_attach_add
     })
     Box(
-        Modifier.size(if (gpt) 44.dp else RowButtonSize)
+        Modifier.size(if (gpt && !compact) 44.dp else RowButtonSize)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

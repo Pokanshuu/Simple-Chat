@@ -162,7 +162,16 @@ internal fun InputBar(
     val visualLines = textLayout?.lineCount ?: 0
     val inputStyle = if (imageMode) InputStylePreset.SIMPLE else LocalInputStyle.current
     val gpt = inputStyle == InputStylePreset.CHATGPT
-    val metrics = inputStyle.metrics
+    /*
+     * Concise edit (修改输入) reuses the classic card geometry: same outer inset,
+     * same 12dp content padding, same header/body spacing and same 32dp row.
+     * Only the bottom-left action stays concise: a plain plus instead of the
+     * thinking star. This removes the special-case spacing that kept making
+     * concise edit look different from the (approved) classic edit layout.
+     */
+    val conciseEdit = gpt && editingLabel != null
+    val layoutGpt = gpt && !conciseEdit
+    val metrics = if (conciseEdit) ComposerStyle.SIMPLE.metrics else inputStyle.metrics
     var cardHeightPx by remember { mutableStateOf(0) }
     val occupied = text.isNotEmpty() || expanded || pendingCount > 0 || attachmentContent != null || editingLabel != null
     /*
@@ -177,7 +186,7 @@ internal fun InputBar(
     )
     // 简洁 "+" 的圆角同圆心位移（dp）；经典风格不做位移。用实测卡片高度算实际
     // 圆角半径，避免过渡帧/字体缩放时按钮停在中间高度而偏出角圆心。
-    val gptPlusShift = if (gpt) {
+    val gptPlusShift = if (gpt && !conciseEdit) {
         if (cardHeightPx > 0) {
             gptPlusCornerShiftForHeight(
                 cardHeightDp = cardHeightPx / density.density,
@@ -203,7 +212,7 @@ internal fun InputBar(
     val editorMax = metrics.editorMax.dp
     val toolbarHeight = metrics.row.dp
     val actions = if (gpt) GptToolbar else ToolbarAction.entries
-    val inset by animateFloatAsState(if (gpt && occupied) 10f else 16f, label = "composerInset")
+    val inset by animateFloatAsState(if (gpt && occupied && !conciseEdit) 10f else 16f, label = "composerInset")
     val expansion = animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
         animationSpec = tween(FoldAnimMs, easing = MotionEasing),
@@ -347,7 +356,7 @@ internal fun InputBar(
                         // 只有简洁风格需要这个高度；经典风格不写状态，避免展开动画逐帧
                         // 触发无意义的整条输入栏重组（也会让展开按钮的点击更稳）。
                         .onSizeChanged {
-                            if (gpt && cardHeightPx != it.height) cardHeightPx = it.height
+                            if (gpt && !conciseEdit && cardHeightPx != it.height) cardHeightPx = it.height
                         },
                 ) {
                     // ── 「修改输入」标题行 ─────────────────────────
@@ -360,12 +369,12 @@ internal fun InputBar(
                             imageMode = imageMode,
                             onCancelEdit = onCancelEdit,
                             modifier = Modifier.padding(
-                                start = metrics.inset.dp + if (gpt) 8.dp else 4.dp,
-                                end = if (gpt) 8.dp else 9.dp,
+                                start = metrics.inset.dp + if (layoutGpt) 8.dp else 4.dp,
+                                end = if (layoutGpt) 8.dp else 9.dp,
                                 // 经典编辑态：标题/关闭键顶距从 12dp 收到 7dp，
                                 // 抵消 26dp 关闭键内部图标/字体行盒的视觉下沉，
                                 // 让墨迹顶部落在约 14dp 的光学基线上。
-                                top = if (gpt) metrics.vertical.dp else (metrics.vertical - 5).dp,
+                                top = if (layoutGpt) metrics.vertical.dp else (metrics.vertical - 5).dp,
                             ),
                         )
                     }
@@ -383,7 +392,7 @@ internal fun InputBar(
                             .onSizeChanged { if (!voiceState.active) restingContentHeight = it.height },
                     ) {
                     PromptComposer(
-                        style = inputStyle,
+                        style = if (conciseEdit) ComposerStyle.SIMPLE else inputStyle,
                         occupied = occupied,
                         showActions = !voiceState.active,
                         topContent = attachmentContent.takeUnless { voiceState.active },
@@ -526,13 +535,22 @@ internal fun InputBar(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) { imageControls?.invoke(this) }
                                 } else if (editingUserMessage) {
-                                    // 编辑已发送的用户消息：左下保留星星菜单，隐藏设置 / 上下文 / 附件；
-                                    // 右侧是「仅保存」胶囊 + 无文字发送箭头（重发），与 main 的编辑布局一致。
-                                    ThinkingToggle(
-                                        enabled = controls.toolsActive,
-                                        expanded = thinkingPanelOpen,
-                                        onClick = onOpenThinkingPanel,
-                                    )
+                                    // 编辑已发送的用户消息：经典左下保留星星；简洁沿用其
+                                    // 左下加号（纯 +，32dp 行高与经典版式一致），不再换成星星。
+                                    if (gpt) {
+                                        AttachToolbarButton(
+                                            gpt = true,
+                                            attachPanelOpen = attachPanelOpen,
+                                            onClick = onAttachClick,
+                                            compact = true,
+                                        )
+                                    } else {
+                                        ThinkingToggle(
+                                            enabled = controls.toolsActive,
+                                            expanded = thinkingPanelOpen,
+                                            onClick = onOpenThinkingPanel,
+                                        )
+                                    }
                                 }
                                 val order = when {
                                     imageMode -> ImageToolbar
@@ -588,7 +606,7 @@ internal fun InputBar(
 
                                 SendButton(
                                     streaming = stopAction,
-                                    large = gpt,
+                                    large = layoutGpt,
                                     enabled = controls.primary != ComposerPrimaryAction.Disabled,
                                     imageMode = imageMode,
                                     editAndSend = editingUserMessage,
